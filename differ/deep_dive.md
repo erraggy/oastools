@@ -1025,7 +1025,17 @@ components:
         secret: {$ref: "#/components/schemas/Text", writeOnly: true} # WARNING in a request, ERROR in a response
 ```
 
-From 3.1.0 to 3.0.3 the three are a WARNING in a request, and in a response `note` and `secret` are an ERROR. The change is reported at the keyword, `document.components.schemas.Order.properties.note.maxLength`, with a message that says why. A `title`, `description`, `deprecated` or `nullable` there and an extension change nothing by it.
+From 3.1.0 to 3.0.3 the three are a WARNING in a request, and in a response `note` and `secret` are an ERROR. The change is reported at the keyword, `document.components.schemas.Order.properties.note.maxLength`, with a message that says why. A `title`, `description` or `deprecated` there and an extension change nothing by it. Nor does a `nullable`, which 3.1 does not define. One that only the 2.0 or 3.0 document writes beside a `$ref` was ignored there, so dropping it while the version is raised, or adding it while it is lowered, is not reported (one that only the 3.1 document writes still is):
+
+```yaml
+openapi: 3.0.3   # and 3.1.0 without the nullable
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        note: {$ref: "#/components/schemas/Text", nullable: true}   # not reported, in either direction
+```
 
 Nor does a keyword that repeats what the `$ref` names, since that holds at every version:
 

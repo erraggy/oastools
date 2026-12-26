@@ -707,6 +707,34 @@ func TestDiffKeywordRepeatedBesideRefInOneDocument(t *testing.T) {
 		schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", required: [a, b]}`), property(`{$ref: "REF/V", required: [b, c]}`), "V: {required: [a, b]}", "sent"))
 }
 
+// OAS 2.0 and 3.0 ignore a nullable beside a $ref and OAS 3.1 does not define the keyword, so
+// one that goes or comes with the version changes no value. What else changes is reported.
+func TestDiffNullableBesideRefByVersion(t *testing.T) {
+	uses := [][]string{{"sent"}, {"received"}, {"sent", "received"}}
+	for _, older := range []string{"2.0", "3.0.3"} {
+		for _, newer := range []string{"3.1.0", "3.2.0"} {
+			for _, use := range uses {
+				for _, at := range []string{"%s", "{properties: {a: %s}}", "{type: array, items: %s}", "{additionalProperties: %s}", "{allOf: [%s]}"} {
+					with, without := fmt.Sprintf(at, `{$ref: "REF/V", nullable: true}`), fmt.Sprintf(at, `{$ref: "REF/V"}`)
+					assert.Empty(t, schemaChanges(t, older, newer, with, without, "V: {type: string}", use...), "%s dropped, %s to %s, %v", with, older, newer, use)
+					assert.Empty(t, schemaChanges(t, newer, older, without, with, "V: {type: string}", use...), "%s added, %s to %s, %v", with, newer, older, use)
+					assert.Empty(t, schemaChanges(t, older, newer, with, with, "V: {type: string}", use...), "%s kept, %s to %s, %v", with, older, newer, use)
+					assert.Empty(t, schemaChanges(t, newer, older, with, with, "V: {type: string}", use...), "%s kept, %s to %s, %v", with, newer, older, use)
+				}
+				// Nor is it reported where the $ref is not followed.
+				assert.Empty(t, schemaChanges(t, older, newer, `{properties: {a: {$ref: "other.yaml#/V", nullable: true}}}`, `{properties: {a: {$ref: "other.yaml#/V"}}}`, "", use...), "%s to %s, %v", older, newer, use)
+			}
+			with, without := `{properties: {a: {$ref: "REF/V", maxLength: 3, nullable: true}}}`, `{properties: {a: {$ref: "REF/V", maxLength: 3}}}`
+			assert.Equal(t, []string{"error added S.properties.a.maxLength"}, schemaChanges(t, older, newer, with, without, "V: {type: string}", "sent"))
+			assert.Equal(t, []string{"error removed S.properties.a.maxLength"}, schemaChanges(t, newer, older, without, with, "V: {type: string}", "received"))
+		}
+	}
+	// A nullable of the named schema itself is not beside a $ref.
+	const ref = `{properties: {a: {$ref: "REF/V"}}}`
+	assert.Equal(t, []string{"error modified document.components.schemas.V.nullable"},
+		gradedSummaries(diffCaseSpecs(t, versionDoc("3.0.3", ref, "V: {type: string, nullable: true}", "sent"), versionDoc("3.1.0", ref, "V: {type: string}", "sent"))))
+}
+
 // Only a change to a keyword that a $ref leaves out before OAS 3.1 is said to come from that.
 // What the schema says by itself, and a writeOnly the $ref names too, is compared as written.
 func TestDiffMessageOfChangesBesideRefByVersion(t *testing.T) {
@@ -714,7 +742,6 @@ func TestDiffMessageOfChangesBesideRefByVersion(t *testing.T) {
 	for _, tt := range []struct{ old, new, keyword string }{
 		{`{$ref: "REF/V", maxLength: 3, title: a, description: a, x-k: 1, deprecated: true}`, `{$ref: "REF/V", maxLength: 3, title: b, description: b, x-k: 2}`, "maxLength"},
 		{`{$ref: "REF/V", maxLength: 3, x-k: 1}`, `{$ref: "REF/V", maxLength: 3, x-l: 1}`, "maxLength"},
-		{`{$ref: "REF/V", maxLength: 3, nullable: true}`, `{$ref: "REF/V", maxLength: 3}`, "maxLength"},
 		{`{$ref: "REF/V", maxLength: 3}`, `{$ref: "other.yaml#/V", maxLength: 3}`, "maxLength"},
 		{`{$ref: "REF/V", required: [a], title: a}`, `{$ref: "REF/V", required: [a], title: b}`, "required[a]"},
 		{`{$ref: "REF/W", maxLength: 3, writeOnly: true}`, `{$ref: "REF/W", maxLength: 3}`, "maxLength"},

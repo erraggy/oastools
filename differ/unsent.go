@@ -293,8 +293,9 @@ func gather[T ~uint8 | ~uint16](known map[*parser.Schema]T, schema *parser.Schem
 // refAlone returns a schema without what it writes beside its $ref and the document
 // ignores, or the schema itself where that is nothing. What says nothing of the values
 // stays. So does what the $ref leads to as well, where other, the schema it is compared
-// with, writes that keyword too: it holds at every version then. A writeOnly that the $ref
-// leads to stays whatever other writes.
+// with, writes that keyword too: it holds at every version then. A nullable stays where other
+// writes one, since it does nothing in either. A writeOnly that the $ref leads to stays
+// whatever other writes.
 func (r *refDoc) refAlone(schema, other *parser.Schema) *parser.Schema {
 	if !r.onlyRef(schema) || !constrainsBesideRef(schema) && !schema.ReadOnly && !schema.WriteOnly {
 		return schema
@@ -303,7 +304,7 @@ func (r *refDoc) refAlone(schema, other *parser.Schema) *parser.Schema {
 	alone, read := r.alone[pair]
 	if !read {
 		alone = &parser.Schema{Ref: schema.Ref, Title: schema.Title, Description: schema.Description, Deprecated: schema.Deprecated,
-			Nullable: schema.Nullable, Extra: schema.Extra,
+			Nullable: schema.Nullable && other.Nullable, Extra: schema.Extra,
 			ReadOnly:  schema.ReadOnly && other.ReadOnly && r.annotated(schema, saysReadOnly) == yes,
 			WriteOnly: schema.WriteOnly && r.annotated(schema, saysWriteOnly) == yes}
 		ignored := r.repeatRef(alone, schema, other, true)
