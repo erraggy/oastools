@@ -156,8 +156,11 @@ func (e *Encoding) UnmarshalYAML(unmarshal func(any) error) error {
 	if e.AllowReserved {
 		return nil
 	}
+	// The other keys are taken as nodes, which reads nothing below them, so that a
+	// decoder set to refuse unknown fields does not refuse them here.
 	var written struct {
-		AllowReserved *bool `yaml:"allowReserved"`
+		AllowReserved *bool                `yaml:"allowReserved"`
+		Rest          map[string]yaml.Node `yaml:",inline"`
 	}
 	if err := unmarshal(&written); err != nil {
 		return err

@@ -176,3 +176,29 @@ itemEncoding: *a
 		assert.Contains(t, err.Error(), "excessive aliasing")
 	})
 }
+
+// A decoder told to refuse unknown fields still reads an encoding: the second read
+// names one field and has to let the others by.
+func TestEncodingYAMLDecodeWithKnownFields(t *testing.T) {
+	for _, tt := range []struct {
+		name, src string
+		want      Encoding
+	}{
+		{"no allowReserved", `contentType: text/plain
+`, Encoding{ContentType: "text/plain"}},
+		{"allowReserved false", `contentType: text/plain
+allowReserved: false
+`, Encoding{ContentType: "text/plain", AllowReservedFalse: true}},
+		{"an extension", `x-a: 1
+style: form
+`, Encoding{Style: "form", Extra: map[string]any{"x-a": 1}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			decoder := yaml.NewDecoder(strings.NewReader(tt.src))
+			decoder.KnownFields(true)
+			var got Encoding
+			require.NoError(t, decoder.Decode(&got))
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
