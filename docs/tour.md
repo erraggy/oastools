@@ -86,7 +86,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
 === "validate"
 
-    Checks a document against the rules of the version it declares, 2.0 through 3.2. Each finding names its location, the operation it belongs to, and the part of the specification it comes from.
+    Checks a document against the rules of the version it declares, 2.0 through 3.2. Each finding names its location and, where they apply, the operation it belongs to and the part of the specification it comes from.
 
     - **Go package:** `validator`
     - **Reads:** a file, a URL, or stdin
@@ -134,11 +134,11 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
 === "parse"
 
-    Prints a summary of the document, then the parsed document as JSON. It reports on a broken document too, which makes it the first command to reach for when a file will not load.
+    Prints a summary of the document, then the parsed document as JSON. It reports on a document that is readable but invalid too, which makes it the first command to reach for when another command refuses a file.
 
     - **Go package:** `parser`
     - **Reads:** a file, a URL, or stdin
-    - **Exit code 1:** the document could not be read
+    - **Exit code 1:** the document could not be parsed (with `--validate-structure`, also when it has structure errors)
 
     ```bash
     oastools parse specs/users.yaml
@@ -188,7 +188,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
 === "diff"
 
-    Compares a baseline with a proposed revision and gives every difference one of four severities: critical (consumers will break), error (consumers may break), warning (consumers should be aware) and info (not breaking). Critical and error together count as breaking.
+    Compares a baseline with a proposed revision. With `--breaking` it gives every difference one of four severities: critical (consumers will break), error (consumers may break), warning (consumers should be aware) and info (not breaking). Critical and error together count as breaking.
 
     - **Go package:** `differ`
     - **Reads:** two files or URLs
@@ -231,7 +231,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
     Merges two or more documents of the same major version (all 2.0 or all 3.x) into one. When two documents declare the same name, a collision strategy decides what happens, and paths, schemas and other components each take their own strategy.
 
     - **Go package:** `joiner`
-    - **Reads:** two or more files
+    - **Reads:** two or more files or URLs
     - **Exit code 1:** a collision under a strategy that stops, or a version mismatch
     - **Key flags:** `--schema-strategy`, `--path-strategy`, `--equivalence-mode`, `--rename-template`, `--semantic-dedup`, `--post-overlay`
 
@@ -338,7 +338,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
 !!! tip "Commands chain"
 
-    A file name of `-` means standard input, so commands pipe into each other with no temporary files:
+    For a command that reads one document, a file name of `-` means standard input, so commands pipe into each other with no temporary files:
 
     ```bash
     curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - | oastools validate -q -
@@ -356,7 +356,7 @@ The example fleet is three invented services, all OpenAPI 3.0.3. Every output be
 | Orders | `specs/orders.yaml` | 2.1.0 | 2 | 3 | 3 |
 | Payments | `specs/payments.yaml` | 0.9.0 | 3 | 3 | 2, then 3 after repair |
 
-The same steps apply to three services or to three hundred, because every step is one command per document inside a loop.
+The same steps apply to three services or to three hundred, because each per document step is one command inside a loop.
 
 === "1. Validate"
 
@@ -379,7 +379,7 @@ The same steps apply to three services or to three hundred, because every step i
 
     The Payments document has three real defects: two operations share one operation ID, a path parameter is used but never declared, and a reference points at a schema that does not exist. The [validate tab above](#the-ten-commands) shows the full output.
 
-    Each JSON record carries `Path`, `Message`, `SpecRef`, an `OperationContext` (method, path and operation ID, so a finding can be routed to the team that owns the endpoint), and `Line`, `Column` and `File` when source maps are on.
+    Each JSON record carries `Path` and `Message`, and where they apply `SpecRef`, an `OperationContext` (method, path and operation ID, so a finding can be routed to the team that owns the endpoint), and `Line`, `Column` and `File` when source maps are on.
 
     A reasonable fleet policy is to block on errors, which the specification forbids, and to track warnings, such as an operation with no summary, as a trend.
 
@@ -791,9 +791,9 @@ The import path is `github.com/erraggy/oastools/` followed by the package name.
 ### Safe with documents you did not write
 
 - **Confined file references.** A reference to another file resolves only inside a directory the caller named, and HTTP references are off unless explicitly enabled.
-- **Resource limits.** Reference depth, the number of external documents and the file size are bounded and configurable. The default maximum file size is 10 MB.
+- **Resource limits.** Reference depth, the number of external documents and the file size are bounded and configurable. By default a document may be up to 100 MiB and a file it references up to 10 MiB.
 - **Structured errors.** `oaserrors` works with `errors.Is` and `errors.As`, with types for parse, reference, validation, resource limit, conversion and configuration errors.
-- **Safe copies.** Every parser type has a generated `DeepCopy` method, so a program can change a copy without touching the original.
+- **Safe copies.** The parser's document types have generated `DeepCopy` methods, so a program can change a copy without touching the original.
 - **Deterministic output.** The same input gives the same output, in the same order, on every run.
 
 ## Versions and corpus
@@ -875,11 +875,11 @@ The repository was created on November 9, 2025, and v1.0.0 shipped a day later. 
 
 === "1. Breadth"
 
-    **November 2025 to January 2026.** Almost every release added a package or a command.
+    **November 2025 to January 2026.** The toolkit grew outward: the converter, differ, builder, generator, fixer and overlay packages all arrived.
 
     | Date | Version | Milestone |
     |------|---------|-----------|
-    | Nov 10, 2025 | v1.0.0 | First release: parser, validator and joiner |
+    | Nov 10, 2025 | v1.0.0 | First release |
     | Nov 16, 2025 | v1.5.0 | The converter: translate between OpenAPI versions |
     | Nov 18, 2025 | v1.7.0 | Benchmark infrastructure and performance work |
     | Nov 21, 2025 | v1.9.0 | The `diff` command and the differ package |
@@ -908,7 +908,7 @@ The repository was created on November 9, 2025, and v1.0.0 shipped a day later. 
     |------|---------|-----------|
     | Aug 1, 2026 | v1.59.0 | Full OpenAPI 3.2 support, and validation reaches much more of each document |
     | Aug 8, 2026 | v1.61.0 | Eight joiner correctness fixes |
-    | Aug 29, 2026 | v1.66.0 | Deduplication learns that a name can carry meaning, such as origin and destination |
+    | Aug 24, 2026 | v1.64.0 | Deduplication learns that a name can carry meaning, such as origin and destination |
     | Nov 28, 2026 | v1.68.0 | Security hardening: confined file references, bounded resolution, escaped generated code |
     | Dec 5, 2026 | v1.71.0 | Conversion that keeps what the author wrote |
     | Dec 13, 2026 | v1.74.0 | Join, convert and builder fidelity, and a much faster validate |

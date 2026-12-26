@@ -44,8 +44,7 @@
   background-color: var(--md-code-bg-color);
 }
 
-.md-typeset .tour-kpi__label,
-.md-typeset .tour-label {
+.md-typeset .tour-kpi__label {
   font-size: 0.6rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -77,7 +76,7 @@
 .md-typeset .tour-figure svg {
   display: block;
   width: 100%;
-  min-width: 34rem;
+  min-width: 30rem;
   height: auto;
   font-family: var(--md-text-font-family);
 }
