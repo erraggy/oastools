@@ -607,6 +607,14 @@ func TestDiffReadOnlyThatTheSourceSaidByAnotherKeyword(t *testing.T) {
 	assert.ElementsMatch(t, []string{"error added document.components.schemas.S.properties.id", "error modified document.components.schemas.Id.readOnly"}, gradedSummaries(result))
 }
 
+// A property is writeOnly by an entry of its own too, so one that goes from a schema that
+// lets anything through is one a response can hold from then on.
+func TestDiffRemovedPropertyThatIsWriteOnlyByAnEntry(t *testing.T) {
+	const holder, defined = `{additionalProperties: {$ref: "REF/Id"}}`, `{additionalProperties: {$ref: "REF/Id"}, properties: {id: {$ref: "REF/Id"}}}`
+	result := diffCaseSpecs(t, versionDoc("3.1.0", defined, `Id: {type: string, allOf: [{writeOnly: true}]}`, "received"), versionDoc("3.1.0", holder, `Id: {type: string}`, "received"))
+	assert.Contains(t, gradedSummaries(result), "error removed document.components.schemas.S.properties.id")
+}
+
 // The schema of a whole body, parameter or header stands outside properties, where OAS 3.0
 // gives readOnly no meaning and OAS 3.1 does. A component is reported where it is used so.
 func TestDiffReadOnlyValueWhereTheVersionIsRaised(t *testing.T) {
@@ -650,6 +658,25 @@ components:
 		assert.Empty(t, gradedSummaries(diffCaseSpecs(t, doc("3.1.0", schema), doc("3.2.0", schema))), schema)
 	}
 	assert.Empty(t, gradedSummaries(diffCaseSpecs(t, doc("3.0.3", `{type: string}`), doc("3.1.0", `{type: string}`))))
+}
+
+// A $ref that is not followed may name the component another one stands in, so an entry
+// whose property is, or may be, readOnly there may hold for a request only from OAS 3.1.
+func TestDiffRequiredNamedBesideAnUnfollowedRef(t *testing.T) {
+	const more = `L: {properties: {id: {$ref: "other.yaml#/X"}}, allOf: [{$ref: "other.yaml#/Y"}]}`
+	assert.Equal(t, []string{"error modified S.required[id]"}, schemaChanges(t, "3.0.3", "3.1.0", `{required: [id]}`, `{required: [id]}`, more, "sent"))
+	assert.Empty(t, schemaChanges(t, "3.0.3", "3.1.0", `{required: [other]}`, `{required: [other]}`, more, "sent"))
+}
+
+// A value of a base can be any schema that extends it by a discriminator, also where the
+// base is one of several entries of a component nothing uses.
+func TestDiffRequiredBesideABaseInAnEntry(t *testing.T) {
+	const more = `Pet: {discriminator: {propertyName: k}, properties: {k: {type: string}}}
+Dog: {allOf: [{$ref: "REF/Pet"}], properties: {x: {type: string, readOnly: true}}}`
+	for _, entry := range []string{`anyOf: [PET]`, `oneOf: [PET]`, `if: PET`, `if: {}, then: PET`, `if: {}, else: PET`, `dependentSchemas: {k: PET}`} {
+		schema := `{required: [x], ` + strings.ReplaceAll(entry, "PET", `{$ref: "REF/Pet"}`) + `}`
+		assert.Equal(t, []string{"error modified S.required[x]"}, schemaChanges(t, "3.0.3", "3.1.0", schema, schema, more), entry)
+	}
 }
 
 // A readOnly that one of the two documents alone says is reported where it is written, and
@@ -986,6 +1013,10 @@ func TestUnsentEntriesOfTuplePositions(t *testing.T) {
 		doc := newRefDoc(parseCase(t, versionDoc("2.0", `{allOf: [`+tt.one+`, `+tt.other+`]}`, "")))
 		at := doc.schemas["S"].AllOf[0].Items.([]*parser.Schema)[1]
 		assert.Equal(t, tt.want, doc.unsentRequired().of(at, "id", maxAppliedPairs), tt.name)
+		// Neither schema comes first.
+		doc = newRefDoc(parseCase(t, versionDoc("2.0", `{allOf: [`+tt.other+`, `+tt.one+`]}`, "")))
+		at = doc.schemas["S"].AllOf[1].Items.([]*parser.Schema)[1]
+		assert.Equal(t, tt.want, doc.unsentRequired().of(at, "id", maxAppliedPairs), "%s, the other way round", tt.name)
 	}
 }
 

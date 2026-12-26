@@ -98,7 +98,7 @@ paths:
 // read by nobody who was told the first.
 func TestDiffMediaTypeOfValue(t *testing.T) {
 	const components = `
-components: {mediaTypes: {M: {schema: {type: string}}}}`
+components: {mediaTypes: {M: {schema: {type: string}}, N: {}}}`
 	for _, place := range valuePlaces[:3] {
 		category, breaks, comes, goes := CategoryParameter, "error", "error", "warning"
 		switch place.name {
@@ -117,6 +117,7 @@ components: {mediaTypes: {M: {schema: {type: string}}}}`
 			{"a schema that comes", `content: {a/b: {}}`, `content: {a/b: {schema: {type: string}}}`, "", []string{comes + " added" + at + "content.a/b.schema"}},
 			{"a schema that goes", `content: {a/b: {schema: {type: string}}}`, `content: {a/b: {}}`, "", []string{goes + " removed" + at + "content.a/b.schema"}},
 			{"a $ref to what stood there", `content: {a/b: {schema: {type: string}}}`, `content: {a/b: {$ref: "#/components/mediaTypes/M"}}`, components, nil},
+			{"a $ref to another media type", `content: {a/b: {$ref: "#/components/mediaTypes/M"}}`, `content: {a/b: {$ref: "#/components/mediaTypes/N"}}`, components, []string{goes + " modified" + at + "content.a/b.$ref", goes + " removed" + at + "content.a/b.schema"}},
 			{"content for a schema", `schema: {type: string}`, `content: {a/b: {schema: {type: string}}}`, "", []string{breaks + " removed" + at + "schema"}},
 		} {
 			result := diffCaseSpecs(t, valueDoc("3.2.0", place.doc+tt.more, tt.source), valueDoc("3.2.0", place.doc+tt.more, tt.target))
