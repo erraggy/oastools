@@ -9,6 +9,7 @@ package validator
 
 import (
 	"github.com/erraggy/oastools/internal/docpath"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -89,8 +90,9 @@ func (v *Validator) validateOAS32FieldsNotYetIntroduced(doc *parser.OAS3Document
 	// reallocate. Its growth was the walk's only measured allocation.
 	g.path.Grow(16)
 
-	// The walk ranges maps, so it finds its errors in an order that varies. The
-	// order they are reported in is sortIssues's, over the whole result.
+	// The maps that lead to a path item or an encoding are walked in key order,
+	// because each of those is visited once: one that stands in two places is
+	// always reported at the same one.
 	g.document(doc)
 }
 
@@ -135,7 +137,8 @@ func (g *oas32Gate) document(doc *parser.OAS3Document) {
 	}
 
 	g.path.Field("paths")
-	for name, item := range doc.Paths {
+	for _, name := range maputil.SortedKeys(doc.Paths) {
+		item := doc.Paths[name]
 		g.path.Key(name)
 		g.pathItem(item)
 		g.path.Pop()
@@ -143,7 +146,8 @@ func (g *oas32Gate) document(doc *parser.OAS3Document) {
 	g.path.Pop()
 
 	g.path.Field("webhooks")
-	for name, item := range doc.Webhooks {
+	for _, name := range maputil.SortedKeys(doc.Webhooks) {
+		item := doc.Webhooks[name]
 		g.path.Key(name)
 		g.pathItem(item)
 		g.path.Pop()
@@ -193,7 +197,8 @@ func walkNamedIn[T any](g *oas32Gate, section string, items map[string]*T, visit
 		return
 	}
 	g.path.Field(section)
-	for name, item := range items {
+	for _, name := range maputil.SortedKeys(items) {
+		item := items[name]
 		if item == nil {
 			continue
 		}
@@ -241,7 +246,8 @@ func (g *oas32Gate) pathItem(item *parser.PathItem) {
 
 	if len(item.AdditionalOperations) > 0 {
 		g.path.Field("additionalOperations")
-		for method, op := range item.AdditionalOperations {
+		for _, method := range maputil.SortedKeys(item.AdditionalOperations) {
+			op := item.AdditionalOperations[method]
 			if op == nil {
 				continue
 			}
@@ -297,7 +303,8 @@ func (g *oas32Gate) callback(cb *parser.Callback) {
 	if cb == nil {
 		return
 	}
-	for expr, item := range *cb {
+	for _, expr := range maputil.SortedKeys(*cb) {
+		item := (*cb)[expr]
 		g.path.Key(expr)
 		g.pathItem(item)
 		g.path.Pop()
@@ -382,7 +389,8 @@ func (g *oas32Gate) encodings(encodings map[string]*parser.Encoding, visited map
 		return
 	}
 	g.path.Field("encoding")
-	for name, enc := range encodings {
+	for _, name := range maputil.SortedKeys(encodings) {
+		enc := encodings[name]
 		g.path.Key(name)
 		g.encoding(enc, visited, depth)
 		g.path.Pop()

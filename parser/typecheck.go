@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/maphash"
 	"math"
 	"slices"
 	"strconv"
@@ -62,11 +63,11 @@ const (
 )
 
 // typeFault is the error for one value of the wrong type. path is where it is, as
-// the message writes it, kept so that nothing has to read it back out. shortened
-// is set when that spelling is not the whole path, and so may be another field's.
+// the message writes it, which for a long one is not the whole path. all holds the
+// position of every value the same check found.
 type typeFault struct {
 	path, want, got string
-	shortened       bool
+	all             *InvalidTypePositions
 }
 
 func (e *typeFault) Error() string {
@@ -81,6 +82,9 @@ func (e *typeFault) Unwrap() error { return ErrInvalidType }
 type faults struct {
 	errs []error
 	segs []faultSeg
+	// positions holds where each fault is, those dropped past maxTypeFaults
+	// included. Nil when there is none.
+	positions *InvalidTypePositions
 	// dates holds the positions of dates where a string is expected, or is nil
 	// when there are none. The YAML decoder reads an unquoted date as a
 	// time.Time, which cannot be handed back as the text the document wrote.
@@ -104,6 +108,9 @@ type faultSeg struct {
 	date *dateNode
 	// rounded is this position in faults.rounded, likewise.
 	rounded *dateNode
+	// hash has read the path up to this position, once something under it is a
+	// fault.
+	hash *maphash.Hash
 }
 
 // addRounded records the field named key at the current position in rounded,
@@ -193,8 +200,8 @@ func (f *faults) wrong(want string, got any) {
 		f.addDate()
 		return
 	}
-	path, shortened := f.shortPath()
-	f.errs = append(f.errs, &typeFault{path: path, shortened: shortened, want: want, got: describeValue(got)})
+	f.addPosition()
+	f.errs = append(f.errs, &typeFault{path: f.shortPath(), want: want, got: describeValue(got), all: f.positions})
 	// Trimmed in batches, keeping the first by message so that the same ones are
 	// listed on every run, whatever order the maps came out in.
 	if len(f.errs) >= 2*maxTypeFaults {
@@ -222,8 +229,8 @@ func (f *faults) listed() []error {
 }
 
 // shortPath is the current position, the middle of a very long path left out and
-// a very long segment cut, and reports whether either happened.
-func (f *faults) shortPath() (string, bool) {
+// a very long segment cut.
+func (f *faults) shortPath() string {
 	// The two halves are measured first, so only what is kept is built.
 	head, used := 0, 0
 	for ; head < len(f.segs) && used < maxPathBytes/2; head++ {
@@ -234,7 +241,6 @@ func (f *faults) shortPath() (string, bool) {
 		used += f.segs[tail-1].length()
 	}
 	var b strings.Builder
-	shortened := head < tail
 	for i := 0; i < len(f.segs); i++ {
 		if i == head && head < tail {
 			// Jump the omitted middle: stepping through it costs its length on
@@ -253,12 +259,11 @@ func (f *faults) shortPath() (string, bool) {
 		if len(s.key) > maxSegmentBytes {
 			b.WriteString(strings.ToValidUTF8(s.key[:maxSegmentBytes], ""))
 			b.WriteString("...")
-			shortened = true
 			continue
 		}
 		b.WriteString(s.key)
 	}
-	return b.String(), shortened
+	return b.String()
 }
 
 // length is about how much of a message the segment takes.
@@ -301,6 +306,9 @@ func describeValue(v any) string {
 // is its error's own; field is that field's path, as a type fault spells it.
 type fieldError struct {
 	field string
+	// emptyIn is set when the error is that the map at field has no entry, to the
+	// path of the object holding it, which may be a Reference Object.
+	emptyIn string
 	error
 }
 
@@ -308,31 +316,42 @@ func atField(field string, err error) error { return &fieldError{field: field, e
 
 func (e *fieldError) Unwrap() error { return e.error }
 
-// withoutFaultedFields drops each structure error about a field a fault already
-// reports, so the empty field a fault leaves behind is not also reported as
-// missing.
+// withoutFaultedFields drops each structure error a fault already explains, so
+// what a fault leaves behind (an empty field, a map without the entry, a Reference
+// Object without its $ref) is not also reported as missing.
 func withoutFaultedFields(errs, faulted []error) []error {
 	if len(faulted) == 0 || len(errs) == 0 {
 		return errs
 	}
-	paths := make(map[string]bool, len(faulted))
-	for _, err := range faulted {
-		var fault *typeFault
-		// A shortened path does not identify a field.
-		if errors.As(err, &fault) && !fault.shortened {
-			paths[fault.path] = true
-		}
-	}
+	positions := positionsOf(faulted)
 	kept := errs[:0:0]
 	for _, err := range errs {
-		var field *fieldError
-		var structure *StructureError
-		if (errors.As(err, &field) && paths[field.field]) || (errors.As(err, &structure) && paths[structure.Path]) {
-			continue
+		if !positions.explain(err) {
+			kept = append(kept, err)
 		}
-		kept = append(kept, err)
 	}
 	return kept
+}
+
+// explain reports whether a value of the wrong type is why err was found.
+func (p *InvalidTypePositions) explain(err error) bool {
+	var field *fieldError
+	if errors.As(err, &field) {
+		if p.Has(field.field) {
+			return true
+		}
+		if field.emptyIn != "" && (p.Entries(field.field) > 0 || p.Has(field.emptyIn, "$ref")) {
+			return true
+		}
+	}
+	var structure *StructureError
+	if !errors.As(err, &structure) {
+		return false
+	}
+	if structure.Kind == StructureEmptyResponses && p.Entries(structure.Path) > 0 {
+		return true
+	}
+	return p.Has(structure.Path) || p.Has(structure.Path, "$ref")
 }
 
 // typeCheck is what checkDocumentTypes found in a document.

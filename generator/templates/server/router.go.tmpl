@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 {{- end}}
 	"net/http"
+	"slices"
 
 	"github.com/erraggy/oastools/httpvalidator"
 	"github.com/erraggy/oastools/parser"
@@ -38,6 +39,9 @@ func NewServerRouter(server ServerInterface, parsed *parser.ParseResult, opts ..
 			paths = append(paths, path)
 		}
 	}
+
+	// Sorted, so that an error names the same path on every run.
+	slices.Sort(paths)
 
 	pathMatcher, err := httpvalidator.NewPathMatcherSet(paths)
 	if err != nil {

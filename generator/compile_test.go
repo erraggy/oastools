@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/fixer"
@@ -367,31 +366,10 @@ components:
 	err = os.WriteFile(filepath.Join(outputDir, "go.mod"), []byte(goModContent), 0644)
 	require.NoError(t, err)
 
-	// Try to compile the generated code - this is the critical test
-	// Note: Split client files may have unused imports if operations are very simple,
-	// but the key test is that base client.go compiles with all required imports
 	cmd := exec.Command("go", "build", "./...")
 	cmd.Dir = outputDir
 	output, err := cmd.CombinedOutput()
-
-	// If compilation fails, check if it's just unused imports in split files (acceptable)
-	// vs missing imports in base client (the bug we fixed)
-	if err != nil {
-		outputStr := string(output)
-		// The critical issue we fixed was missing imports in base client.go
-		// If we see "undefined:" errors in base client, that's the real problem
-		if strings.Contains(outputStr, "client.go") && strings.Contains(outputStr, "undefined:") {
-			t.Fatalf("base client.go has undefined symbols (missing imports bug not fixed):\n%s", outputStr)
-		}
-		// Unused imports in split files are a minor issue, not the bug we're addressing
-		// We can note it but not fail the test
-		if strings.Contains(outputStr, "imported and not used") {
-			t.Logf("Note: Split client files have unused imports (pre-existing minor issue):\n%s", outputStr)
-		} else {
-			// Some other compilation error
-			t.Fatalf("unexpected compilation error:\n%s", outputStr)
-		}
-	}
+	require.NoError(t, err, string(output))
 }
 
 // TestGeneratedOAS2ClientCompiles verifies that generated OAS 2.0 (Swagger) client code

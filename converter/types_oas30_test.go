@@ -500,12 +500,6 @@ func TestTypesWrittenForOAS30(t *testing.T) {
 			issues: []string{"info||Null member of 'anyOf' replaced by 'nullable: true' on anyOf[0]"},
 		},
 		{
-			name:   "a member whose type is the empty name",
-			source: `{anyOf: [{type: ""}, {type: "null"}]}`,
-			want:   `{anyOf: [{type: ""}, {enum: [null]}]}`,
-			issues: []string{"info|.anyOf[1]|'type' of null replaced by 'enum: [null]'"},
-		},
-		{
 			name:   "nullable beside several types",
 			source: `{type: [string, integer], nullable: true}`,
 			want:   `{anyOf: [{type: string}, {type: integer}]}`,
@@ -557,6 +551,26 @@ func TestTypesWrittenForOAS30(t *testing.T) {
 				assert.Equal(t, values, accepted(schemaS(t, back.Document)), "values accepted after converting back")
 			})
 		}
+	}
+}
+
+// The empty name is no type, so a member that has it is left as written and does
+// not take the null member. The document is invalid before and after.
+func TestNullMemberBesideAnEmptyTypeName(t *testing.T) {
+	for _, version := range []string{"3.1.0", "3.2.0"} {
+		t.Run(version, func(t *testing.T) {
+			result := convertSpecText(t, typesSpec(version, `{anyOf: [{type: ""}, {type: "null"}]}`), "3.0.3")
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			members := doc.Components.Schemas["S"].AnyOf
+			require.Len(t, members, 2)
+			assert.Empty(t, members[0].Type)
+			assert.False(t, members[0].Nullable)
+			assert.Nil(t, members[1].Type)
+			assert.Equal(t, []any{nil}, members[1].Enum)
+			assert.Equal(t, []string{"info|.anyOf[1]|'type' of null replaced by 'enum: [null]'"},
+				issuesBelow(result, "components.schemas.S"))
+		})
 	}
 }
 

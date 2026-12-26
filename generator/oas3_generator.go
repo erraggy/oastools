@@ -3,7 +3,6 @@ package generator
 import (
 	"bytes"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
@@ -19,11 +18,13 @@ type oas3CodeGenerator struct {
 	doc *parser.OAS3Document
 }
 
-func newOAS3CodeGenerator(g *Generator, doc *parser.OAS3Document, result *GenerateResult) *oas3CodeGenerator {
+func newOAS3CodeGenerator(g *Generator, doc *parser.OAS3Document, behindRef map[operationKey]bool, result *GenerateResult) *oas3CodeGenerator {
 	cg := &oas3CodeGenerator{
 		doc: doc,
 	}
 	cg.initBase(g, result)
+
+	cg.operations = documentOperations(doc.Paths, oas3Version(doc.OASVersion), behindRef)
 
 	// Analyze document for file splitting
 	splitter := &FileSplitter{
@@ -33,12 +34,11 @@ func newOAS3CodeGenerator(g *Generator, doc *parser.OAS3Document, result *Genera
 		SplitByTag:           g.SplitByTag,
 		SplitByPathPrefix:    g.SplitByPathPrefix,
 	}
-	cg.splitPlan = splitter.AnalyzeOAS3(doc)
+	cg.splitPlan = splitter.analyzeOAS3(doc, cg.operations, g.serverGroupFileNames())
 
 	// Populate base fields for shared methods
 	cg.paths = doc.Paths
-	cg.oasVersion = doc.OASVersion
-	cg.httpMethods = httpMethods
+	cg.schemesPath = "components.securitySchemes"
 	cg.statusCodeDataBuilder = cg.buildStatusCodeData
 	cg.binderOperationDataBuilder = cg.buildBinderOperationData
 
@@ -109,13 +109,13 @@ func (cg *oas3CodeGenerator) generateSplitTypes() error {
 	return nil
 }
 
-// generateTypesFile generates a types file with only the specified types
+// generateTypesFile generates a types file with only the types of the schemas
+// includeTypes names
 func (cg *oas3CodeGenerator) generateTypesFile(fileName, comment string, allSchemas []schemaEntry, includeTypes map[string]bool) error {
 	// Build filtered types list (pre-allocate with reasonable capacity)
 	filteredSchemas := make([]schemaEntry, 0, len(includeTypes))
 	for _, entry := range allSchemas {
-		typeName := toTypeName(entry.name)
-		if includeTypes[typeName] || includeTypes[entry.name] {
+		if includeTypes[entry.name] {
 			filteredSchemas = append(filteredSchemas, entry)
 		}
 	}
@@ -181,35 +181,36 @@ type schemaEntry struct {
 	schema *parser.Schema
 }
 
-// collectSchemas collects and deduplicates schemas from components.
-// It tracks generated types to avoid duplicates and populates schemaNames map.
+// collectSchemas returns the schemas a type is generated for, in name order, and
+// populates generatedTypes and schemaNames. Of the schemas that come to one Go
+// type name, the first in that order is returned and each other one is reported,
+// as is one returned whose type refers to itself through another.
 func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 	if cg.doc.Components == nil || cg.doc.Components.Schemas == nil {
 		return nil
 	}
 
 	schemas := make([]schemaEntry, 0, len(cg.doc.Components.Schemas))
-	for name, schema := range cg.doc.Components.Schemas {
+	var skipped []string
+	for _, name := range maputil.SortedKeys(cg.doc.Components.Schemas) {
+		schema := cg.doc.Components.Schemas[name]
 		if schema == nil {
 			continue
 		}
 		// Check for duplicate type names (e.g., "user_profile" and "UserProfile" both become "UserProfile")
 		typeName := toTypeName(name)
+		cg.schemaNames[pathutil.SchemaRef(name)] = typeName
 		if cg.generatedTypes[typeName] {
 			cg.addIssue(fmt.Sprintf("components.schemas.%s", name),
 				fmt.Sprintf("duplicate type name %s - skipping", typeName), SeverityWarning)
+			skipped = append(skipped, name)
 			continue
 		}
 		cg.generatedTypes[typeName] = true
 
 		schemas = append(schemas, schemaEntry{name: name, schema: schema})
-		cg.schemaNames[pathutil.SchemaRef(name)] = typeName
 	}
-
-	// Sort for deterministic output
-	sort.Slice(schemas, func(i, j int) bool {
-		return schemas[i].name < schemas[j].name
-	})
+	cg.reportSelfTypes(schemas, skipped, "components.schemas", pathutil.SchemaRef, false)
 
 	return schemas
 }
@@ -312,10 +313,14 @@ func (cg *oas3CodeGenerator) buildValidateTag(schema *parser.Schema, required bo
 func (cg *oas3CodeGenerator) generateClient() error {
 	// Check if we should split into multiple files
 	if cg.splitPlan != nil && cg.splitPlan.NeedsSplit {
-		return cg.generateSplitClient()
+		if err := cg.generateSplitClient(); err != nil {
+			return err
+		}
+	} else if err := cg.generateSingleClient(); err != nil {
+		return err
 	}
 
-	return cg.generateSingleClient()
+	return cg.checkClientOperations()
 }
 
 // generateSingleClient generates all client code in a single file (original behavior)
@@ -344,32 +349,15 @@ func (cg *oas3CodeGenerator) generateSingleClient() error {
 	writeClientBoilerplate(&buf, cg.doc.Info)
 
 	// Generate methods for each operation
-	if cg.doc.Paths != nil {
-		// Sort paths for deterministic output
-		pathKeys := maputil.SortedKeys(cg.doc.Paths)
-
-		for _, path := range pathKeys {
-			pathItem := cg.doc.Paths[path]
-			if pathItem == nil {
-				continue
-			}
-
-			operations := parser.GetOperations(pathItem, cg.doc.OASVersion)
-			for _, method := range httpMethods {
-				op := operations[method]
-				if op == nil {
-					continue
-				}
-
-				code, err := cg.generateClientMethod(path, method, op)
-				if err != nil {
-					cg.addIssue(fmt.Sprintf("paths.%s.%s", path, parser.OperationPathSegment(pathItem, method, op)), fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
-					continue
-				}
-				buf.WriteString(code)
-				cg.result.GeneratedOperations++
-			}
+	for o := range cg.operations.named() {
+		code, err := cg.generateClientMethod(o.methodName, o.path, o.method, o.op)
+		if err != nil {
+			cg.addIssue(o.location(), fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
+			cg.failedOperations++
+			continue
 		}
+		buf.WriteString(code)
+		cg.result.GeneratedOperations++
 	}
 
 	// Write helper functions
@@ -388,8 +376,8 @@ func (cg *oas3CodeGenerator) generateSplitClient() error {
 		return err
 	}
 
-	// Build a map of operation ID to path/method for quick lookup
-	opToPathMethod := buildOperationMap(cg.doc.Paths, cg.doc.OASVersion)
+	// Build a map of method name to path/method for quick lookup
+	opToPathMethod := buildOperationMap(cg.operations)
 
 	// Generate a client file for each group
 	for _, group := range cg.splitPlan.Groups {
@@ -484,7 +472,7 @@ func (cg *oas3CodeGenerator) generateClientGroupFile(group FileGroup, opToPathMe
 	buf.WriteString(")\n\n")
 
 	// Generate each operation in this group using shared helper
-	generateGroupClientMethods(&buf, group, opToPathMethod, cg.result, cg.addIssue, cg.generateClientMethod)
+	cg.failedOperations += generateGroupClientMethods(&buf, group, opToPathMethod, cg.result, cg.addIssue, cg.generateClientMethod)
 
 	// Format and append the file
 	fileName := fmt.Sprintf("client_%s.go", group.Name)
@@ -496,10 +484,8 @@ func (cg *oas3CodeGenerator) generateClientGroupFile(group FileGroup, opToPathMe
 // generateClientMethod generates a client method for an operation
 //
 //nolint:unparam // error return kept for API consistency with interface requirements
-func (cg *oas3CodeGenerator) generateClientMethod(path, method string, op *parser.Operation) (string, error) {
+func (cg *oas3CodeGenerator) generateClientMethod(methodName, path, method string, op *parser.Operation) (string, error) {
 	var buf bytes.Buffer
-
-	methodName := operationToMethodName(op, path, method)
 
 	// Build parameter list
 	var params []string
@@ -641,16 +627,15 @@ func (cg *oas3CodeGenerator) generateServer() error {
 		return cg.generateSplitServer()
 	}
 
-	return cg.generateSingleServer()
+	cg.generateSingleServer()
+	return nil
 }
 
 // generateSingleServer generates all server code in a single file (original behavior)
-func (cg *oas3CodeGenerator) generateSingleServer() error {
+func (cg *oas3CodeGenerator) generateSingleServer() {
 	// Use shared function with request type callback for single-file mode
-	_, err := generateBaseServerShared(&baseServerContext{
-		paths:                   cg.doc.Paths,
-		oasVersion:              cg.doc.OASVersion,
-		httpMethods:             httpMethods,
+	generateBaseServerShared(&baseServerContext{
+		operations:              cg.operations,
 		packageName:             cg.result.PackageName,
 		needsTime:               cg.operationsNeedTimeImport(),
 		result:                  cg.result,
@@ -660,44 +645,20 @@ func (cg *oas3CodeGenerator) generateSingleServer() error {
 		generateRequestTypes:    cg.writeRequestTypes,
 		schemaTypes:             cg.generatedTypes,
 	})
-	return err
 }
 
 // writeRequestTypes generates request types for all operations.
 // This is used as a callback for single-file server generation.
-func (cg *oas3CodeGenerator) writeRequestTypes(buf *bytes.Buffer, generatedMethods map[string]bool) {
-	for _, path := range maputil.SortedKeys(cg.doc.Paths) {
-		pathItem := cg.doc.Paths[path]
-		if pathItem == nil {
-			continue
-		}
-
-		operations := parser.GetOperations(pathItem, cg.doc.OASVersion)
-		for _, method := range httpMethods {
-			op := operations[method]
-			if op == nil {
-				continue
-			}
-
-			methodName := operationToMethodName(op, path, method)
-			// Skip if method was not added to interface (was filtered as duplicate)
-			if !generatedMethods[methodName] {
-				continue
-			}
-
-			reqType := cg.generateRequestType(path, method, op)
-			if reqType != "" {
-				buf.WriteString(reqType)
-			}
-		}
+func (cg *oas3CodeGenerator) writeRequestTypes(buf *bytes.Buffer) {
+	for o := range cg.operations.named() {
+		buf.WriteString(cg.generateRequestType(o.methodName, o.op))
 	}
 }
 
 // generateSplitServer generates server code split across multiple files
 func (cg *oas3CodeGenerator) generateSplitServer() error {
 	return generateSplitServerShared(&splitServerContext{
-		paths:               cg.doc.Paths,
-		oasVersion:          cg.doc.OASVersion,
+		operations:          cg.operations,
 		splitPlan:           cg.splitPlan,
 		result:              cg.result,
 		addIssue:            cg.addIssue,
@@ -707,14 +668,9 @@ func (cg *oas3CodeGenerator) generateSplitServer() error {
 }
 
 // generateBaseServer generates the base server.go with interface and unimplemented struct.
-// Returns a map of generated method names (to exclude duplicates from request type generation).
-//
-//nolint:unparam // error return kept for API consistency and future extensibility
-func (cg *oas3CodeGenerator) generateBaseServer() (map[string]bool, error) {
-	return generateBaseServerShared(&baseServerContext{
-		paths:                   cg.doc.Paths,
-		oasVersion:              cg.doc.OASVersion,
-		httpMethods:             httpMethods,
+func (cg *oas3CodeGenerator) generateBaseServer() {
+	generateBaseServerShared(&baseServerContext{
+		operations:              cg.operations,
 		packageName:             cg.result.PackageName,
 		needsTime:               cg.operationsNeedTimeImport(),
 		schemaTypes:             cg.generatedTypes,
@@ -726,15 +682,14 @@ func (cg *oas3CodeGenerator) generateBaseServer() (map[string]bool, error) {
 }
 
 // generateServerMethodSignature generates the interface method signature
-func (cg *oas3CodeGenerator) generateServerMethodSignature(path, method string, op *parser.Operation) string {
-	return buildServerMethodSignature(path, method, op, cg.getResponseType(op), cg.generatedTypes)
+func (cg *oas3CodeGenerator) generateServerMethodSignature(methodName string, op *parser.Operation) string {
+	return buildServerMethodSignature(methodName, op, cg.getResponseType(op), cg.generatedTypes)
 }
 
 // generateRequestType generates a request struct for an operation
-func (cg *oas3CodeGenerator) generateRequestType(path, method string, op *parser.Operation) string {
+func (cg *oas3CodeGenerator) generateRequestType(methodName string, op *parser.Operation) string {
 	var buf bytes.Buffer
 
-	methodName := operationToMethodName(op, path, method)
 	wrapperName := resolveWrapperName(methodName, cg.generatedTypes)
 
 	fmt.Fprintf(&buf, "// %s contains the request data for %s.\n", wrapperName, methodName)
@@ -817,57 +772,44 @@ var httpMethods = []string{
 
 // operationsNeedTimeImport checks if any operation parameters or responses use time.Time
 func (cg *oas3CodeGenerator) operationsNeedTimeImport() bool {
-	if cg.doc.Paths == nil {
-		return false
-	}
+	for o := range cg.operations.named() {
+		op := o.op
 
-	for _, pathItem := range cg.doc.Paths {
-		if pathItem == nil {
-			continue
-		}
-
-		operations := parser.GetOperations(pathItem, cg.doc.OASVersion)
-		for _, op := range operations {
-			if op == nil {
+		// Check parameters
+		for _, param := range op.Parameters {
+			if param == nil || param.Schema == nil {
 				continue
 			}
+			if needsTimeImport(param.Schema) {
+				return true
+			}
+		}
 
-			// Check parameters
-			for _, param := range op.Parameters {
-				if param == nil || param.Schema == nil {
-					continue
-				}
-				if needsTimeImport(param.Schema) {
+		// Check request body
+		if op.RequestBody != nil {
+			for _, mediaType := range op.RequestBody.Content {
+				if mediaType != nil && mediaType.Schema != nil && needsTimeImport(mediaType.Schema) {
 					return true
 				}
 			}
+		}
 
-			// Check request body
-			if op.RequestBody != nil {
-				for _, mediaType := range op.RequestBody.Content {
+		// Check responses
+		if op.Responses != nil {
+			for _, resp := range op.Responses.Codes {
+				if resp == nil {
+					continue
+				}
+				for _, mediaType := range resp.Content {
 					if mediaType != nil && mediaType.Schema != nil && needsTimeImport(mediaType.Schema) {
 						return true
 					}
 				}
 			}
-
-			// Check responses
-			if op.Responses != nil {
-				for _, resp := range op.Responses.Codes {
-					if resp == nil {
-						continue
-					}
-					for _, mediaType := range resp.Content {
-						if mediaType != nil && mediaType.Schema != nil && needsTimeImport(mediaType.Schema) {
-							return true
-						}
-					}
-				}
-				if op.Responses.Default != nil {
-					for _, mediaType := range op.Responses.Default.Content {
-						if mediaType != nil && mediaType.Schema != nil && needsTimeImport(mediaType.Schema) {
-							return true
-						}
+			if op.Responses.Default != nil {
+				for _, mediaType := range op.Responses.Default.Content {
+					if mediaType != nil && mediaType.Schema != nil && needsTimeImport(mediaType.Schema) {
+						return true
 					}
 				}
 			}
@@ -919,13 +861,13 @@ func (cg *oas3CodeGenerator) generateSecurityEnforceFile() {
 
 // generateSingleSecurityEnforce generates all security enforcement in a single file.
 func (cg *oas3CodeGenerator) generateSingleSecurityEnforce() {
-	opSecurity := ExtractOperationSecurityOAS3(cg.doc)
+	opSecurity := operationSecurity(cg.operations, cg.doc.Security)
 	generateSingleSecurityEnforceShared(cg.securityContext(), opSecurity, cg.doc.Security)
 }
 
 // generateSplitSecurityEnforce generates security enforcement split across multiple files.
 func (cg *oas3CodeGenerator) generateSplitSecurityEnforce() {
-	opSecurity := ExtractOperationSecurityOAS3(cg.doc)
+	opSecurity := operationSecurity(cg.operations, cg.doc.Security)
 	generateSplitSecurityEnforceShared(cg.securityContext(), opSecurity, cg.doc.Security)
 }
 
@@ -1084,7 +1026,8 @@ func (cg *oas3CodeGenerator) buildBinderOperationData(methodName string, op *par
 	if op.RequestBody != nil {
 		opData.HasBody = true
 		if op.RequestBody.Content != nil {
-			for _, mediaType := range op.RequestBody.Content {
+			for _, contentType := range schemautil.SortedContentTypes(op.RequestBody.Content) {
+				mediaType := op.RequestBody.Content[contentType]
 				if mediaType != nil && mediaType.Schema != nil {
 					opData.BodyType = cg.schemaToGoType(mediaType.Schema, true)
 					break
@@ -1145,10 +1088,11 @@ func (cg *oas3CodeGenerator) buildStatusCodeData(code string, resp *parser.Respo
 
 // generateServerRouter generates HTTP router code
 func (cg *oas3CodeGenerator) generateServerRouter() error {
+	if len(cg.paths) == 0 {
+		return nil
+	}
 	return generateServerRouterShared(&serverRouterContext{
-		paths:        cg.doc.Paths,
-		oasVersion:   cg.doc.OASVersion,
-		httpMethods:  httpMethods,
+		operations:   cg.operations,
 		packageName:  cg.result.PackageName,
 		serverRouter: cg.g.ServerRouter,
 		hasResponses: cg.g.ServerResponses,

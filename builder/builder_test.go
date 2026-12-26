@@ -362,6 +362,16 @@ func TestBuilder_MarshalYAML(t *testing.T) {
 	assert.Contains(t, string(data), "title: Test API")
 }
 
+func TestBuilder_MarshalYAMLKeepsAnIndentedFirstLine(t *testing.T) {
+	data, err := New(parser.OASVersion320).SetTitle("t").SetVersion("1").SetDescription("\t\nb").MarshalYAML()
+	require.NoError(t, err)
+	result, err := parser.ParseWithOptions(parser.WithBytes(data))
+	require.NoError(t, err, "%s", data)
+	document, ok := result.OAS3Document()
+	require.True(t, ok)
+	assert.Equal(t, "\t\nb", document.Info.Description)
+}
+
 func TestBuilder_MarshalYAML_Error(t *testing.T) {
 	b := New(parser.OASVersion320)
 	// Add accumulated error to cause build to fail

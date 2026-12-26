@@ -451,7 +451,7 @@ if result.HasCriticalIssues() {
     }
 }
 
-data, _ := yaml.Marshal(result.Document)
+data, _ := result.ToParseResult().MarshalOrderedYAML()
 os.WriteFile("swagger.yaml", data, 0644)
 ```
 
@@ -506,7 +506,7 @@ for _, file := range files {
 
     // Write output with matching extension
     outFile := strings.TrimSuffix(file, ".yaml") + "-v3.yaml"
-    data, _ := yaml.Marshal(result.Document)
+    data, _ := result.ToParseResult().MarshalOrderedYAML()
     os.WriteFile(outFile, data, 0644)
 
     fmt.Printf("Converted %s: %d warnings, %d critical\n",
@@ -534,7 +534,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | A name outside `^[a-zA-Z0-9._-]+$` in any of those four maps | Renamed | One warning per rename; every `$ref`, security requirement and discriminator value follows |
 | `consumes` + body param | `requestBody.content` | Media types explicit |
 | `produces` + schema | `response.content` | Media types explicit |
-| `type: file` | Binary string + format | `type: string, format: binary` |
+| `type: file` (a `formData` parameter or a response schema) | Binary string + format | `type: string, format: binary`; another `format` written beside it is replaced, with an Info |
 | `discriminator: petType` | `discriminator.propertyName` | Bare string promoted to the object form |
 | `collectionFormat` | `style` + `explode` | See [Array serialization](#array-serialization) |
 | `info.termsOfService` (free text) | Dropped unless it is a URL | Warning issued; OAS 3.x requires a URL |
@@ -1170,7 +1170,7 @@ result, _ := converter.ConvertWithOptions(
     converter.WithFilePath("api.yaml"),
     converter.WithTargetVersion("2.0"),
 )
-data, _ := yaml.Marshal(result.Document)
+data, _ := result.ToParseResult().MarshalOrderedYAML()
 os.WriteFile("swagger.yaml", data, 0644)
 // Webhooks, callbacks, links silently dropped!
 ```
@@ -1346,7 +1346,7 @@ Understanding what information is lost during conversion is crucial for making i
 |---------|--------|------------|
 | `collectionFormat` with no `style` equivalent | Written as comma separated, or one part per element | Warning issued; see [Array serialization](#array-serialization) |
 | `allowEmptyValue` | Defined for query parameters in 3.x too | Kept on a query parameter. A `formData` parameter becomes a request body property, which has no equivalent, so it is dropped with a warning |
-| File type | Becomes binary string | Functionally equivalent |
+| File type | Becomes binary string | Functionally equivalent. A `format` other than `binary` beside it is replaced, with an Info |
 
 ### OAS 3.0 <-> OAS 3.1 (Semantic Only)
 
@@ -1551,7 +1551,7 @@ Note: Conversion issues are converted to string warnings in the resulting ParseR
 
 4. **Use overlays for fixes** - Pre/post conversion overlays can address gaps that the converter cannot handle automatically.
 
-5. **Preserve format** - Use `result.ToParseResult()` to chain with other packages, or marshal `result.Document` directly to maintain output consistency.
+5. **Preserve format** - Use `result.ToParseResult()` to chain with other packages, and write YAML with `result.ToParseResult().MarshalOrderedYAML()`. `yaml.Marshal(result.Document)` can write a string whose text begins with a space or a tab so that it is refused or read back as another string, with no error.
 
 6. **Test round-trip conversions** - If you need bidirectional compatibility, test converting A->B->A and verify the result.
 

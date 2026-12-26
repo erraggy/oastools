@@ -216,7 +216,7 @@ jsonBytes, _ := result.MarshalOrderedJSON()
 yamlBytes, _ := result.MarshalOrderedYAML()
 ```
 
-This is useful for hash-based caching, minimizing diffs, and CI pipelines that compare serialized output.
+This is useful for hash-based caching, minimizing diffs, and CI pipelines that compare serialized output. With order preserved, these methods write `result.Data`, which does not have every change made to `result.Document`: to write a document you have changed, call `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()`.
 
 **OAS 3.2.0 and JSON Schema 2020-12 Features:**
 
@@ -733,22 +733,28 @@ for _, issue := range result.Issues {
 
 ```go
 import (
-    "os"
     "encoding/json"
-    "go.yaml.in/yaml/v4"
+    "log"
+    "os"
+
+    "github.com/erraggy/oastools/converter"
+    "github.com/erraggy/oastools/parser"
 )
 
 result, err := converter.ConvertWithOptions(
     converter.WithFilePath("swagger.yaml"),
     converter.WithTargetVersion("3.0.3"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-// Write as YAML (preserves input format by default)
+// Write in the format of the input
 var output []byte
 if result.SourceFormat == parser.SourceFormatJSON {
     output, _ = json.MarshalIndent(result.Document, "", "  ")
 } else {
-    output, _ = yaml.Marshal(result.Document)
+    output, _ = result.ToParseResult().MarshalOrderedYAML()
 }
 
 os.WriteFile("openapi.yaml", output, 0600)
@@ -1285,19 +1291,21 @@ result, err := generator.GenerateWithOptions(
 **Security Enforcement (Server-Side):**
 
 ```go
-// Generate security validation middleware
+// Generate the operations' security requirements and a validator.
+// The file is written only when a client is generated too.
 result, err := generator.GenerateWithOptions(
     generator.WithFilePath("openapi.yaml"),
     generator.WithPackageName("api"),
+    generator.WithClient(true),
     generator.WithServer(true),
     generator.WithSecurityEnforce(true),
 )
 
 // Generated enforcement code includes:
 // - SecurityRequirement struct
-// - OperationSecurityRequirements map
-// - SecurityValidator for validating requests
-// - RequireSecurityMiddleware for enforcement
+// - OperationSecurity map, keyed by the name of the operation's Go method
+// - SecurityValidator, whose ValidateOperation says whether a scheme the
+//   operation lists is configured with the scopes it needs
 ```
 
 **OpenID Connect Discovery:**
@@ -1314,7 +1322,7 @@ result, err := generator.GenerateWithOptions(
 // Generated OIDC code includes:
 // - OIDCConfiguration struct
 // - OIDCDiscoveryClient for .well-known discovery
-// - NewOAuth2ClientFromOIDC() helper
+// - GetOAuth2ConfigFromOIDC() helper
 ```
 
 **File Splitting for Large APIs:**
@@ -1333,9 +1341,10 @@ result, err := generator.GenerateWithOptions(
 )
 
 // Files will be split based on:
-// 1. Operation tags (e.g., users_client.go, orders_client.go)
-// 2. Path prefixes (e.g., api_v1_client.go, api_v2_client.go)
-// 3. Shared types in types.go
+// 1. Operation tags (e.g., client_users.go, client_orders.go)
+// 2. Path prefixes, when the tags give one group (e.g., client_v1.go, client_v2.go)
+// 3. Letter ranges of operationIds, when the path prefixes do too (e.g., client_a_f.go)
+// Types used by several groups are in types.go
 ```
 
 **README Generation:**
@@ -1460,14 +1469,11 @@ spec := builder.New(parser.OASVersion300).
         builder.WithResponse(http.StatusBadRequest, Error{}),
     )
 
-// Build the document
-doc, err := spec.BuildOAS3()
+// Build the document as YAML (or as JSON with MarshalJSON)
+data, err := spec.MarshalYAML()
 if err != nil {
     log.Fatal(err)
 }
-
-// Convert to YAML/JSON
-data, _ := yaml.Marshal(doc)
 fmt.Println(string(data))
 ```
 

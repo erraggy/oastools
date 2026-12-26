@@ -16,7 +16,6 @@ import (
 
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
-	"go.yaml.in/yaml/v4"
 )
 
 // MutationStats tracks modifications made during the walk.
@@ -107,7 +106,7 @@ func main() {
 	}
 
 	// Output the modified document as YAML
-	output, err := yaml.Marshal(result.Document)
+	output, err := result.MarshalOrderedYAML()
 	if err != nil {
 		log.Fatalf("Marshal error: %v", err)
 	}

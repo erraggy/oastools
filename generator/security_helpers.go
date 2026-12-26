@@ -3,6 +3,7 @@ package generator
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -50,6 +51,7 @@ import (
 
 	// Sort scheme names for deterministic output
 	schemeNames := maputil.SortedKeys(schemes)
+	goNames := schemeGoNames(schemes)
 
 	for _, name := range schemeNames {
 		scheme := schemes[name]
@@ -57,7 +59,7 @@ import (
 			continue
 		}
 
-		helper := g.generateSchemeHelper(name, scheme)
+		helper := g.generateSchemeHelper(goNames[name], scheme)
 		if helper != "" {
 			buf.WriteString(helper)
 			buf.WriteString("\n")
@@ -367,6 +369,82 @@ func sanitizeSecurityFunctionName(name string) string {
 	runes := []rune(s)
 	runes[0] = unicode.ToUpper(runes[0])
 	return string(runes)
+}
+
+// schemeGoNames returns the name that stands for each scheme in the generated
+// code, as in With{name}APIKey and {name}OAuth2Client. Two schemes with one name
+// that would declare one ClientOption, as my-auth and my_auth can, are told
+// apart: MyAuth and MyAuth2, in the order of their names in the document.
+func schemeGoNames(schemes map[string]*parser.SecurityScheme) map[string]string {
+	summaries := make([]SecuritySchemeSummary, 0, len(schemes))
+	for _, name := range maputil.SortedKeys(schemes) {
+		if s := schemes[name]; s != nil {
+			summaries = append(summaries, SecuritySchemeSummary{Name: name, Type: s.Type, Location: s.In, Scheme: s.Scheme})
+		}
+	}
+	names := make(map[string]string, len(summaries))
+	for i, goName := range summaryGoNames(summaries) {
+		names[summaries[i].Name] = goName
+	}
+	return names
+}
+
+// summaryGoNames is schemeGoNames for summaries ordered by name.
+func summaryGoNames(schemes []SecuritySchemeSummary) []string {
+	names := make([]string, len(schemes))
+	// The indexes of the schemes that have a ClientOption. The others declare
+	// nothing another name could meet.
+	var withOption []int
+	for i, scheme := range schemes {
+		names[i] = sanitizeSecurityFunctionName(scheme.Name)
+		if clientOptionSuffix(scheme) != "" {
+			withOption = append(withOption, i)
+		}
+	}
+	goName := func(i, number int) string {
+		if number == 0 {
+			return names[withOption[i]]
+		}
+		return names[withOption[i]] + strconv.Itoa(number)
+	}
+	numbers := distinctNumbers(len(withOption), func(i, number int) string {
+		return goName(i, number) + clientOptionSuffix(schemes[withOption[i]])
+	}, func(string) bool { return true })
+	for i, number := range numbers {
+		names[withOption[i]] = goName(i, number)
+	}
+	return names
+}
+
+// clientOptionSuffix returns what follows a scheme's name in the name of its
+// ClientOption, or "" for a scheme that has none.
+func clientOptionSuffix(scheme SecuritySchemeSummary) string {
+	switch scheme.Type {
+	case schemeTypeAPIKey:
+		switch scheme.Location {
+		case parser.ParamInHeader:
+			return "APIKey"
+		case parser.ParamInQuery:
+			return "APIKeyQuery"
+		case parser.ParamInCookie:
+			return "APIKeyCookie"
+		}
+	case schemeTypeBasic:
+		return "BasicAuth"
+	case schemeTypeHTTP:
+		switch strings.ToLower(scheme.Scheme) {
+		case schemeTypeBasic:
+			return "BasicAuth"
+		case "bearer":
+			return "BearerToken"
+		}
+		return "HTTPAuth"
+	case schemeTypeOAuth2:
+		return "OAuth2Token"
+	case schemeTypeOpenIDConnect:
+		return "Token"
+	}
+	return ""
 }
 
 // GenerateSecurityImports returns the imports needed for security helpers.

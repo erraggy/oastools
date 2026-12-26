@@ -106,28 +106,94 @@ components:
 	assert.Equal(t, `"null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "enum: [null]" to admit null alone, or "nullable: true" beside one of those types to admit null as well.`, found[0].Message)
 }
 
-// OAS 3.0 ignores what stands beside a $ref. A schema held there is still
-// checked, as one that another $ref may name.
-func TestTypeBesideARefAtOAS30(t *testing.T) {
-	const body = `
+// The type faults of TestTypeInAnIgnoredPlaceAtOAS30, each with the path its
+// error has below the schema that holds it.
+var oas30TypeFaults = []struct{ name, typ, at string }{
+	{"null", `"null"`, ""},
+	{"a list", `[string, "null"]`, ".type"},
+	{"a list of one name", `[string]`, ".type"},
+	{"an unknown name", `strang`, ".type"},
+	{"a number", `5`, ".type"},
+}
+
+// Where OAS 3.0 says content SHALL be ignored, no rule for `type` reports,
+// whatever the fault, and where the same schema counts each fault is one error.
+func TestTypeInAnIgnoredPlaceAtOAS30(t *testing.T) {
+	const header = `
 info: {title: t, version: "1"}
-paths: {}
-components:
-  schemas:
-    T: {type: string}
-    A: {$ref: '#/components/schemas/T', type: [string, "null"]}
-    B: {$ref: '#/components/schemas/T', type: "null"}
-    C: {type: object, properties: {p: {$ref: '#/components/schemas/T', type: [string, integer]}}}
 `
-	for _, version := range []string{"3.0.0", "3.0.4"} {
-		t.Run(version, func(t *testing.T) {
-			assert.Empty(t, typeErrors(t, "openapi: "+version+body))
-		})
+	const components = `
+components:
+  schemas: {T: {type: string}}
+  parameters: {P: {name: p, in: query, schema: {type: string}}}
+  headers: {H: {schema: {type: string}}}
+  responses: {R: {description: ok}}
+  requestBodies: {B: {content: {a/b: {}}}}
+`
+	operation := func(method, fields string) string {
+		return header + "paths: {/a: {" + method + ": {summary: s, responses: {\"200\": {description: ok}}, " + fields + "}}}" + components
 	}
-	found := typeErrors(t, "openapi: 3.0.3"+body+`    D: {$ref: '#/components/schemas/T', properties: {p: {type: [string]}}}
-`)
-	require.Len(t, found, 1)
-	assert.Equal(t, "components.schemas.D.properties.p.type", found[0].Path)
+	places := []struct {
+		name string
+		spec func(schema string) string
+		// live is where the error is when the place counts, and empty for an ignored place.
+		live string
+	}{
+		{name: "a schema that counts", live: "paths./a.post.requestBody.content.a/b.schema",
+			spec: func(s string) string { return operation("post", "requestBody: {content: {a/b: {schema: "+s+"}}}") }},
+		{name: "below a schema that counts", live: "paths./a.post.requestBody.content.a/b.schema.properties.p.not",
+			spec: func(s string) string {
+				return operation("post", "requestBody: {content: {a/b: {schema: {properties: {p: {not: "+s+"}}}}}}")
+			}},
+		{name: "beside a schema's $ref",
+			spec: func(s string) string {
+				return operation("post", "requestBody: {content: {a/b: {schema: {$ref: '#/components/schemas/T', type: "+strings.TrimSuffix(strings.TrimPrefix(s, "{type: "), "}")+"}}}}")
+			}},
+		{name: "below what stands beside a schema's $ref",
+			spec: func(s string) string {
+				return operation("post", "requestBody: {content: {a/b: {schema: {$ref: '#/components/schemas/T', properties: {p: {items: "+s+"}}, not: "+s+"}}}}")
+			}},
+		{name: "beside a parameter's $ref",
+			spec: func(s string) string {
+				return operation("post", "parameters: [{$ref: '#/components/parameters/P', schema: "+s+", content: {a/b: {schema: "+s+"}}}]")
+			}},
+		{name: "beside a header's $ref",
+			spec: func(s string) string {
+				return operation("post", "requestBody: {content: {multipart/form-data: {encoding: {p: {headers: {X: {$ref: '#/components/headers/H', schema: "+s+"}}}}}}}")
+			}},
+		{name: "beside a response's $ref",
+			spec: func(s string) string {
+				return operation("post", "callbacks: {c: {https://h: {post: {responses: {\"200\": {$ref: '#/components/responses/R', content: {a/b: {schema: "+s+"}}, headers: {X: {schema: "+s+"}}}}}}}}")
+			}},
+		{name: "beside a request body's $ref",
+			spec: func(s string) string {
+				return operation("post", "requestBody: {$ref: '#/components/requestBodies/B', content: {a/b: {schema: "+s+"}}}")
+			}},
+		{name: "the requestBody of a GET",
+			spec: func(s string) string { return operation("get", "requestBody: {content: {a/b: {schema: "+s+"}}}") }},
+		{name: "the headers of an encoding that does not apply",
+			spec: func(s string) string {
+				return operation("post", "requestBody: {content: {application/json: {encoding: {p: {headers: {X: {schema: "+s+"}}}}}}}")
+			}},
+		{name: "a component beside its $ref",
+			spec: func(s string) string {
+				return header + "paths: {}" + strings.Replace(components, "schemas: {T: {type: string}}",
+					"schemas: {T: {type: string}, A: {$ref: '#/components/schemas/T', allOf: ["+s+"], additionalProperties: "+s+"}}", 1)
+			}},
+	}
+	for _, place := range places {
+		for _, fault := range oas30TypeFaults {
+			t.Run(place.name+"/"+fault.name, func(t *testing.T) {
+				found := errorsAt(t, "openapi: 3.0.3"+place.spec("{type: "+fault.typ+"}"))
+				if place.live == "" {
+					assert.Empty(t, found)
+					return
+				}
+				require.Len(t, found, 1)
+				assert.Contains(t, found, place.live+fault.at)
+			})
+		}
+	}
 }
 
 // A list that a document repeats by alias is cut in the error at each use.
@@ -189,5 +255,30 @@ components:
 		t.Run(tt.version, func(t *testing.T) {
 			assert.Empty(t, typeErrors(t, tt.spec))
 		})
+	}
+}
+
+// A schema that a document built in Go holds beside a $ref and also where it
+// counts is reported once.
+func TestSharedTypeReportedOnceAtOAS30(t *testing.T) {
+	for _, typ := range []any{"null", []any{"string", "null"}} {
+		shared := &parser.Schema{Type: typ}
+		result, err := New().ValidateParsed(parser.ParseResult{
+			Version: "3.0.3", OASVersion: parser.OASVersion303,
+			Document: &parser.OAS3Document{
+				OpenAPI: "3.0.3", OASVersion: parser.OASVersion303,
+				Info:  &parser.Info{Title: "t", Version: "1"},
+				Paths: parser.Paths{},
+				Components: &parser.Components{Schemas: map[string]*parser.Schema{
+					"A": {Type: "object"},
+					"B": {Type: "object", Properties: map[string]*parser.Schema{
+						"a": {Ref: "#/components/schemas/A", Not: shared},
+						"b": shared,
+					}},
+				}},
+			},
+		})
+		require.NoError(t, err)
+		assert.Len(t, result.Errors, 1, "%v", typ)
 	}
 }

@@ -106,13 +106,13 @@ output validate (not strict): errors 0  warnings 5
 order sha256 693a229e7fdb4f6f561e13b7bd7652afc9b83b0563e81b2b9ceb2ef88c8811d8
 
 == generate (client, server, types)
-files 16  types 1538  operations 312
+files 25  types 1538  operations 612
 issues: critical 0  warning 0  info 4
   info components.schemas.deleted_external_account: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.deleted_payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.external_account: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 15  sha256 d507c46c1dea0394e9b0525850891af3c316b91cf341fa89db7300127ec0429e
+go files 24  sha256 abe128cd6dc994cf4ba90f48c9b8a1c55e8cad19bc9d5076d0cf121a642b23a9
 other files (not hashed): README.md
 
 == diff with itself

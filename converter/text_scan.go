@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"strings"
 
-	"go.yaml.in/yaml/v4"
+	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // scanDepthLimit is how many values deep eachString follows a document. A value
@@ -174,7 +174,7 @@ func unusedPrefixes(doc any, prefixes, lengthen [2]string) [2]string {
 func writtenText(doc any) string {
 	data, err := json.Marshal(doc)
 	if err != nil {
-		data, err = yaml.Marshal(doc)
+		data, err = yamlutil.Marshal(doc)
 	}
 	if err != nil {
 		return ""

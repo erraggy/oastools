@@ -8,6 +8,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -109,7 +110,7 @@ func writtenTree(doc any) (tree any, err error) {
 		err = json.Unmarshal(data, &tree)
 		return tree, err
 	}
-	data, err := yaml.Marshal(doc)
+	data, err := yamlutil.Marshal(doc)
 	if err != nil {
 		return nil, err
 	}

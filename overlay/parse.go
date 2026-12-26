@@ -187,7 +187,7 @@ func IsOverlayDocument(data []byte) bool {
 
 // MarshalOverlay serializes an overlay to YAML bytes.
 func MarshalOverlay(o *Overlay) ([]byte, error) {
-	data, err := yaml.Marshal(o)
+	data, err := yamlutil.Marshal(o)
 	if err != nil {
 		return nil, fmt.Errorf("overlay: failed to marshal: %w", err)
 	}
