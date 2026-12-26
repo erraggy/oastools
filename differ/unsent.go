@@ -414,8 +414,8 @@ type appliedPair struct {
 }
 
 // appliedWalk finds the pairs of schemas that apply to one value. Each pair is read
-// once, so a recursive schema ends, and which pairs are found does not depend on the
-// order they are read in.
+// once, so a recursive schema ends, and neither which pairs are found nor how many
+// depends on the order they are read in.
 type appliedWalk struct {
 	doc *refDoc
 	// direct holds what [directExtensions] found, and extensions what
@@ -493,11 +493,14 @@ func (w *appliedWalk) read(pair appliedPair) {
 	if !followed {
 		w.beside[a.schema] = true
 	}
-	for _, part := range parts {
-		w.add(appliedPair{a, part.applied, pair.inside})
-	}
 	if pair.inside {
+		for _, part := range parts {
+			w.add(appliedPair{a, part.applied, true})
+		}
 		return
+	}
+	for _, part := range parts {
+		w.together(a, part.applied)
 	}
 	parts, followed = w.parts(a)
 	if !followed {

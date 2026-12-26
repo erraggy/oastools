@@ -824,6 +824,31 @@ U: {required: [id], properties: {id: {readOnly: true}}}`))
 	}
 }
 
+// Whether a document has more pairs than the bound does not depend on the order they are
+// read in, and past it nothing that was found is kept, since that does.
+func TestAppliedPairsBoundIsDeterministic(t *testing.T) {
+	doc := newRefDoc(parseCase(t, versionDoc("3.0.3", `{allOf: [{$ref: "REF/A"}, {$ref: "REF/B"}, {required: [id], properties: {o: {required: [id]}}}]}`,
+		`A: {allOf: [{$ref: "REF/C"}, {properties: {o: {$ref: "REF/B"}}}]}
+B: {anyOf: [{$ref: "REF/C"}, {properties: {id: {readOnly: true}}}]}
+C: {properties: {id: {readOnly: true}, o: {$ref: "REF/A"}}}`)))
+	uses := doc.unsentRequired().uses
+	most := 0
+	for maxPairs, stopped := 1, true; stopped; maxPairs++ {
+		require.Less(t, maxPairs, 1000)
+		stopped = readApplied(uses, maxPairs).stopped
+		for range 50 {
+			walk := readApplied(uses, maxPairs)
+			require.Equal(t, stopped, walk.stopped, "with at most %d pairs", maxPairs)
+			if stopped {
+				require.Empty(t, walk.found)
+				require.Empty(t, walk.beside)
+			}
+		}
+		most = maxPairs
+	}
+	assert.Greater(t, most, 100, "too few pairs to tell orders apart")
+}
+
 // The tuple form of items is OAS 2.0's, and each position is held to what the other
 // schema asks there.
 func TestUnsentEntriesOfTuplePositions(t *testing.T) {
