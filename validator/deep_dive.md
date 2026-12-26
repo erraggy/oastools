@@ -521,7 +521,7 @@ earlier document using it is rejected by the parameter-location check rather
 than by this gate:
 
 ```text
-"querystring" is not a valid parameter location (must be query, header, path, or cookie)
+"querystring" is not a location of a parameter in this version; 'in' must be one of: query, header, path, cookie
 ```
 
 An error rather than a warning is deliberate. The document declares a version
@@ -658,7 +658,21 @@ Each operation (GET, POST, PUT, etc.) is validated for completeness and correctn
   and is not reported. See [Version-Specific Field Gating](#version-specific-field-gating)
 - A `responses` object that is present must hold at least one response: a status code, a range such as `2XX`, or `default`. Specification extensions (`x-`) do not count. This holds in every version and for every operation wherever it appears (paths, webhooks, callbacks, `components.pathItems`, `additionalOperations`), and is reported at the Responses Object, for example `paths./a.get.responses`. The parser's structure check reports the same fault for the operations under `paths` and `webhooks`, so `fix` lists it as a problem no fix covers and `convert` refuses the document. `validate` reports it once, at the Responses Object: the parser's copy is a `*parser.StructureError` of kind `StructureEmptyResponses`, which the validator recognizes and leaves out
 - A runtime expression that a value claims to be must follow the specification's grammar: a Link Object's `parameters` values and `requestBody`, and the keys of a Callback Object, in every position they appear (operations, callbacks, webhooks, `components.links`, `components.callbacks`, `components.pathItems`). A string is held to the grammar only when it begins with `$request.` or `$response.` or embeds `{$...}`; anything else is a constant and passes. An embedded expression must close its brace, a `header.` source needs a token, and a `body#` pointer must be a JSON Pointer. A `$request.header.`, `$request.query.` or `$request.path.` expression must also name a parameter that the enclosing operation or its path item declares (the specification says request parameters MUST be declared in the parameters of the parent operation); a header token is compared case-insensitively, a query or path name exactly, `Accept`, `Content-Type` and `Authorization` are never reported because a parameter of those names is ignored, an OAS 3.2 `in: querystring` parameter supplies any query name, and a parameter whose `$ref` cannot be followed leaves the answer unknown so nothing is reported. A Link, Callback or Response under `components` has no parent operation where it is declared, so there it is checked for grammar only; each operation that reaches it by `$ref` checks the names against its own parameters, and the error is reported at that `$ref` (for example `paths./a.get.responses.200.links.L.$ref`). A Link holding `$ref` is read no further, since its siblings are ignored
-- Each response under `components.responses` (or root `responses` at OAS 2.0) must have a `description`; a `$ref` alias is accepted
+- Every Response Object must have a `description` at OAS 2.0, 3.0 and 3.1, wherever it appears: under an operation, in a callback or webhook, and under `components.responses` (root `responses` at OAS 2.0). `description: ""` is one. OAS 3.2 made the field optional. A `$ref` stands for the whole object, except in the root `responses` of OAS 2.0, which hold Response Objects alone: `Alias: {$ref: '#/responses/R'}` there is an error, and the headers written beside the `$ref` are held to the rules. A `schema` written beside it is not read
+- A response written with no value is read as an empty Response Object under an operation, and holds no Response Object to check under `components.responses` (root `responses` at OAS 2.0):
+
+```yaml
+openapi: 3.1.0
+paths:
+  /pets:
+    get:
+      responses:
+        "200":      # Response must have a description
+components:
+  responses:
+    Blank:          # no error
+```
+
 - An operation under `additionalOperations` (OAS 3.2) is reported at `paths./p.additionalOperations.PURGE`, where the document spells it. A key that names a method the Path Item defines with a fixed field (`get`, `GET`, `Query`), compared ignoring case, is an error at that key, on paths, webhooks, `components.pathItems` and callbacks
 
 **Errors:**
@@ -675,10 +689,117 @@ Parameters are checked for correct structure and usage.
 
 **Structural Checks:**
 
+These rules hold for a Parameter Object wherever it appears: on an operation or a
+path item, under `paths`, `webhooks`, a callback or `components.pathItems`, and
+under `components.parameters` (root `parameters` at OAS 2.0). A component is
+checked once, where it is declared, and not at each `$ref` to it. In a document
+parsed with `parser.WithResolveRefs(true)` each `$ref` is a copy of what it names,
+so a fault in a component is also reported at each copy, and a value of the wrong
+type, reported where it was written, can be called missing at a copy.
+
+What the specification says SHALL be ignored is not held to them:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    get:
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+          content: {}                          # beside a $ref
+        - {name: Accept, in: header}           # also Content-Type and Authorization, in any case
+      responses:
+        "200":
+          description: ok
+          headers: {Content-Type: {description: d}}   # here and in an encoding
+```
+
+OAS 2.0 does not say so of the headers, so there they are held to the rules.
+
+Nor is a `requestBody` at OAS 3.0 under a method whose request body HTTP gives no meaning, which is every one but POST, PUT and PATCH. OAS 3.1 permits it, so there it is held to the rules:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    get:
+      requestBody: {content: {application/json: {schema: {type: strang}}}}   # ignored: no error for the type
+      responses: {"200": {description: ok}}
+```
+
+A field the declared version does not have gets an error saying so, and what stands under it is left alone as well: `webhooks` at 3.0, and `itemSchema`, `components.mediaTypes`, `query` and `additionalOperations` before 3.2. The error for `webhooks` is the parser's, so a document built in Go does not get it.
+
+`components.pathItems` at 3.0 gets no error of its own. What stands under it is left alone, except that a path parameter of a path item must still have `required: true`:
+
+```yaml
+openapi: 3.0.3
+components:
+  pathItems:
+    Pet:
+      parameters:
+        - {name: id, in: path, schema: {type: strang}}   # Path parameters must have required: true; no error for the type
+```
+
+Nor are the headers of an encoding that does not apply:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:                            # held to the rules
+            encoding: {photo: {headers: {X-Id: {schema: {type: string}}}}}
+          application/json:                               # ignored: not a multipart
+            encoding: {photo: {headers: {X-Id: {}}}}
+      responses:
+        "200":
+          description: ok
+          content:
+            multipart/mixed:                              # ignored before 3.2: not a request body
+              encoding: {photo: {headers: {X-Id: {}}}}
+```
+
+An encoding nested in another (OAS 3.2) goes by the `contentType` of the one around it. In `multipart/form-data` and `application/x-www-form-urlencoded`, an encoding that writes `style`, `explode` or `allowReserved` has its `contentType` ignored, so the headers of those nested in it are ignored as well. `explode: false` and `allowReserved: false` count as written; `style: ""` is read as if it were not. Under `components.mediaTypes` the media type is not known, so the headers there are held to the rules.
+
+An encoding whose key names no property SHALL be ignored from OAS 3.2 (before that the key MUST name one). The keys are not compared with the schema's properties, so its headers are held to the rules:
+
+```yaml
+openapi: 3.2.0
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {type: object, properties: {photo: {type: string}}}
+            encoding: {other: {headers: {X-Id: {}}}}      # Header must have either a schema or content
+```
+
 - `name` is required
-- `in` is required and must be one of: path, query, header, cookie
+- `in` is required, and must be one of the locations the version has:
+
+| Version | Values of `in` |
+|---------|----------------|
+| 2.0 | `query`, `header`, `path`, `formData`, `body` |
+| 3.0, 3.1 | `query`, `header`, `path`, `cookie` |
+| 3.2 | `query`, `querystring`, `header`, `path`, `cookie` |
+
 - Path parameters must have `required: true`
-- Schema or content must be defined (OAS 3.x)
+- OAS 2.0: an `in: body` parameter must have a `schema`, and any other a `type`
+- OAS 3.x: a parameter must have a `schema` or `content`, and not both. A `content` map must have exactly one entry, and one of the wrong type counts
+- The `style` of a parameter with a `schema` is one its location takes. Any other is an error from OAS 3.2, the first version to say that such a combination is "not permitted", and a warning at 3.0 and 3.1, also when the version does not define the style at all (`cookie`, `comma`). Whether it suits the schema's type is not checked:
+
+| Location | Values of `style` |
+|----------|-------------------|
+| `path` | `matrix`, `label`, `simple` |
+| `query` | `form`, `spaceDelimited`, `pipeDelimited`, `deepObject` |
+| `header`, and a Header Object | `simple` |
+| `cookie` | `form`, and from 3.2 `cookie` |
+
+- A Header Object, in a response, an encoding or `components.headers`, is held to the same rules for `schema` and `content`, and a `style` other than `simple` is an error at every 3.x version. An OAS 2.0 response header must have a `type`
+- OAS 2.0: an Items Object, in a parameter, a header or another `items`, must have a `type`
 - A cookie parameter with `explode: false` (style `form` or `cookie`, or unset) is an error in a document declaring 3.2.1 or later; 3.2.0 and earlier allow it
 - No two parameters in one list share a `name` and `in`: `Duplicate parameter 'q' in 'query' (first at parameters[0])`. A `$ref` is followed to the parameter it names, and a path item parameter overridden by an operation one is allowed, since each list is checked alone. A header parameter's name is compared ignoring case, in every version, so `X-Id` and `x-id` are duplicates
 - Templated paths that differ only in the names of their variables (`/pets/{id}` and `/pets/{name}`) are an error, reported against each later path in sorted order
@@ -705,11 +826,49 @@ appears, so the same checks apply in each place.
 - Valid `type` values when present
 - Correct `format` for the specified `type`
 - `$ref` targets must resolve to existing schemas
-- Nested schema structures (allOf, oneOf, anyOf, properties, items, additionalProperties)
+- Nested schema structures (`allOf`, `oneOf`, `anyOf`, `not`, `properties`, `items`, `additionalProperties`), and from OAS 3.1 those under `prefixItems`, `contains`, `patternProperties`, `propertyNames`, `dependentSchemas`, `if`, `then`, `else`, `contentSchema`, `$defs`, `unevaluatedItems` and `unevaluatedProperties`
 - `enum` members must match `type`; a mismatch is a warning. `null` is accepted with `nullable: true` at 3.0 and `x-nullable: true` at 2.0, integers beyond int64 are accepted, and NaN and infinity are not
 - `minimum` above `maximum`, or `minLength` above `maxLength`, is a warning
+- `type` names a type: see [Type Names](#type-names)
 - `required` names need not appear in `properties`, since composition and `additionalProperties` can supply them
 - `discriminator` uses the form its version requires: a bare string in OAS 2.0, an object with `propertyName` in OAS 3.0+. Skipped when `ParseResult.OASVersion` is unset or invalid, since an unrecognized version says nothing about which form is correct
+
+#### Type Names
+
+A `type` that names no type is an error at the `type` itself (`components.schemas.Pet.type`), or at the entry of a list (`components.schemas.Pet.type[1]`):
+
+```yaml
+openapi: 3.1.0
+components:
+  schemas:
+    A: {type: String}           # "String" is not a type here; it must be one of: array, boolean, ...
+    B: {type: [string, null]}   # "type" lists null; ... To admit null, write it in quotes: "null"
+    C: {type: [string, string]} # "type" lists "string" more than once; remove the repeat
+    D: {type: 5}                # "type" is 5; it must be the name of a type
+    E: {type: []}               # "type" is an empty list; it must name at least one type
+```
+
+| Object | Names | List |
+|--------|-------|------|
+| Schema Object, OAS 3.1 and later | `array`, `boolean`, `integer`, `null`, `number`, `object`, `string` | One or more names, each at most once |
+| Schema Object, OAS 3.0 | The same without `null` | Not covered by this rule |
+| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema`, outside a list | One or more names, each at most once |
+| OAS 2.0 Parameter (not `in: body`), Header and Items Object | `array`, `boolean`, `integer`, `number`, `string`, and `file` for a parameter with `in: formData` | Error |
+
+- OAS 2.0 takes `type` from JSON Schema draft 4, which has `"null"` and lists. OAS 3.0 is the first version to refuse them
+- Before OAS 3.1 a `type` beside a `$ref`, or anywhere below what stands beside one, is ignored
+- At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords. In the schema of a response or a body parameter no other schema rule looks there either, except the check that a `$ref` resolves
+- The names are the same whatever dialect a schema declares, as the other schema rules read no `$schema` either. A dialect with type names of its own gets an error:
+
+```yaml
+openapi: 3.1.0
+components:
+  schemas:
+    Price: {$schema: 'https://example.com/dialect', type: money}   # "money" is not a type here
+```
+
+- A long list has its first eight entries checked. A valid one has no more than seven, so a longer one always gets an error
+- A response reaches a definition through a `$ref`, so `file` is accepted at the root of any OAS 2.0 definition, one that only a body parameter uses included
 
 **Reference Validation:**
 

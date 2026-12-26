@@ -113,6 +113,14 @@ is decoded before the document version is known to it. Rejecting the form that i
 wrong for the version is the validator's job, and re-spelling it for a target
 version is the converter's.
 
+### Response Descriptions
+
+A Response's `description` is REQUIRED before OAS 3.2, and `""` is a valid one. Every decoder sets `Response.EmptyDescription` when the document writes `""`, and the marshalers write it back; call `HasDescription()` and not `Description != ""`. A `Response` built in Go with neither field set has no description.
+
+### Encoding allowReserved
+
+From OAS 3.2 an Encoding Object that writes `allowReserved`, `false` included, has its `contentType` ignored under `multipart/form-data` and `application/x-www-form-urlencoded`. Every decoder sets `Encoding.AllowReservedFalse` when the document writes `false`, and the marshalers write it back; call `HasAllowReserved()` to ask whether the field has a value. A null is no value, and an `Encoding` built in Go with neither field set has none. `Parameter.AllowReserved` has no such flag: there `false` reads as absent and is not written back.
+
 ### Server Variable Defaults
 
 A Server Variable's `default` is REQUIRED and a string, so `""` is a valid default. Every decoder sets `ServerVariable.DefaultAbsent` when the key is missing or is not a string; call `HasDefault()` and not `Default != ""`. A `ServerVariable` built in Go leaves `DefaultAbsent` false, so its default is whatever `Default` holds. `DefaultAbsent` is not a serialized field: the JSON and YAML marshalers leave `default` out when it is absent and write it, even as `""`, when it is present, so a round trip keeps the difference. Copy with `DeepCopy()` as for any parser type.
@@ -529,14 +537,20 @@ nil `err` as "this document is valid" misses every structural fault.
 
 A structure error that names the object it concerns is a `*parser.StructureError`,
 which carries a `Kind`, the dot-joined `Path` and the `Message` (use
-`errors.As`). Today only the empty Responses Object has one; the rest are plain
-errors.
+`errors.As`). The empty Responses Object has one, as does an operation's parameter
+with no `name`, with no `in` or one its version does not define, or (in an OAS 3.x
+document) in `path` without `required: true`. The rest are plain errors.
 
 A value of the wrong type for its field is also reported in `result.Errors`, and
 the document is returned **without** the value. Check
 `result.InvalidTypeError()` before writing the document out or enforcing what it
 says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
-last entry counts the rest.
+last entry counts the rest. To tell a field that was written with the wrong type
+from a missing one, ask `result.InvalidTypePositions().Has(path)`, which knows of
+every such value, listed or not. Under a long path, `Has(path, "name")` asks about
+a field without building the field's path. A key may hold a dot, so two positions can have
+one path: a header named `A.content` is at the path of the `content` of a header
+named `A`.
 
 `info.version` is the exception. `version: 1.10` without quotes is read as the
 string `"1.10"`, with a warning in `result.Warnings`, because nothing in a
