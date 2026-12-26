@@ -1039,6 +1039,8 @@ components:
     B: {content: {application/json: {schema: ` + schema + `}}}
   headers:
     H: {schema: ` + schema + `}
+  responses:
+    R: {description: ok, content: {application/json: {schema: ` + schema + `}}}
   schemas:
     S: ` + schema + `
 `
@@ -1835,4 +1837,65 @@ components:
 	result, err := d.DiffParsed(*source, *target)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"error modified document.components.schemas.S.oneOf[0].minLength"}, gradedSummaries(result))
+}
+
+// A schema that applies a component beside a readOnly takes the component's required entry
+// out of effect wherever that schema is written, though no operation leads to it.
+func TestDiffReadOnlyBesideComponentInEveryKindOfComponent(t *testing.T) {
+	const wrap = `{allOf: [{$ref: "#/components/schemas/S"}, {properties: {id: {readOnly: true}}}]}`
+	const content = `{content: {application/json: {schema: ` + wrap + `}}}`
+	const item = `{post: {requestBody: ` + content + `, responses: {"204": {description: ok}}}}`
+	for kind, component := range map[string]string{
+		"schemas":       wrap,
+		"parameters":    `{name: p, in: query, schema: ` + wrap + `}`,
+		"requestBodies": content,
+		"responses":     `{description: ok, content: {application/json: {schema: ` + wrap + `}}}`,
+		"headers":       `{schema: ` + wrap + `}`,
+		"callbacks":     `{"{$request.body#/url}": ` + item + `}`,
+		"pathItems":     item,
+		"mediaTypes":    `{schema: ` + wrap + `}`,
+	} {
+		doc := func(version string) string {
+			more := "    S: {type: object, required: [id]}\n"
+			if kind == "schemas" {
+				more += "    R: " + component + "\n"
+			} else {
+				more += "  " + kind + ":\n    R: " + component + "\n"
+			}
+			return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /send:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/S"}}}}
+      responses: {"204": {description: ok}}
+components:
+  schemas:
+` + more
+		}
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc("3.0.3"), doc("3.1.0"))), "error modified document.components.schemas.S.required[id]", kind)
+	}
+}
+
+// A schema that names no property takes none from the unevaluatedProperties that called it
+// readOnly.
+func TestDiffReadOnlyRuleReplacedBesideAllOfThatNamesNothing(t *testing.T) {
+	for _, version := range []string{"3.1.0", "3.2.0"} {
+		for entry, want := range map[string]string{`{title: t}`: "info", `{properties: {id: {type: string}}}`: "error"} {
+			schema := `{allOf: [` + entry + `], unevaluatedProperties: {readOnly: true}`
+			assert.Equal(t, []string{want + " added S.additionalProperties"},
+				schemaChanges(t, version, version, schema+`}`, schema+`, additionalProperties: {readOnly: true}}`, "", "sent"), "%s at %s", entry, version)
+		}
+	}
+}
+
+// A required entry comes into effect where the property is defined as writeOnly too, though
+// another schema said before that it is readOnly.
+func TestDiffRequiredOfPropertyDefinedAsReadAndWriteOnly(t *testing.T) {
+	for _, version := range []string{"2.0", "3.0.3"} {
+		assert.Contains(t, schemaChanges(t, version, version, `{required: [id], allOf: [{properties: {}}]}`,
+			`{required: [id], properties: {id: {readOnly: true, writeOnly: true}}, allOf: [{properties: {id: {readOnly: true}}}]}`, "", "sent"),
+			"info modified S.required[id]", version)
+	}
 }

@@ -1223,6 +1223,23 @@ components:
 	}
 }
 
+// Which component is found first to define a property says nothing of the others.
+func TestAddsPropertyWhateverTheOrderOfComponents(t *testing.T) {
+	parsed := parseCase(t, versionDoc("3.0.3", `{$ref: "REF/Base"}`, `Base: {type: object, properties: {n: {type: string}}, discriminator: {propertyName: k}}
+Limits: {allOf: [{$ref: "REF/Base"}, {properties: {n: {maxLength: 10}}}]}
+Adds: {allOf: [{$ref: "REF/Base"}, {properties: {n: {maxLength: 10}, bark: {type: boolean}}}]}
+Shares: {allOf: [{$ref: "REF/Base"}, {properties: {both: {type: string}}}]}
+SharesToo: {allOf: [{$ref: "REF/Base"}, {properties: {both: {type: string}}}]}`))
+	for range 50 {
+		doc := newRefDoc(parsed)
+		w := newUseWalk(&doc)
+		assert.False(t, w.addsProperty("Limits"))
+		assert.True(t, w.addsProperty("Adds"))
+		assert.True(t, w.addsProperty("Shares"))
+		assert.True(t, w.addsProperty("SharesToo"))
+	}
+}
+
 // A keyword beside a $ref applies from OAS 3.1, so a property written there makes a
 // subtype only from then on.
 func TestDiffDirectionThroughRefWithPropertyBeside(t *testing.T) {

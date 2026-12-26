@@ -23,8 +23,11 @@ type outsideCase struct {
 	// NewDraft is the draft of the new document where that is not Draft. JSON Schema says
 	// nothing of a document changing its version, so only a "spec rule" has one.
 	NewDraft string `json:"new_draft"`
-	Old, New map[string]json.RawMessage
-	Values   []json.RawMessage
+	// OldVersions are the versions of the old document the case speaks of, where those are
+	// not all that go by Draft. Note says why.
+	OldVersions []string `json:"old_versions"`
+	Old, New    map[string]json.RawMessage
+	Values      []json.RawMessage
 	// Sentences holds what the specification says of a "spec rule", by its version, and
 	// Grades the grade that follows for a schema used in a request, in a response and in
 	// both. Note says why a use has no grade there. A "verdict" states grades where no
@@ -64,15 +67,19 @@ func (c outsideCase) doc(t *testing.T, version string, schemas map[string]json.R
 	return versionDoc(version, compact("S"), more.String(), outsideUses[use]...)
 }
 
-// grade returns the gravest grade of the changes the differ reports for the case.
+// grade returns the gravest grade of the changes the differ reports for the case. Between
+// OAS 2.0 and 3.x those under the schemas alone count: a request body and a body parameter
+// take each other's place there, which is an error whatever the schemas are.
 func (c outsideCase) grade(t *testing.T, from, to, use string) string {
 	t.Helper()
 	result := diffCaseSpecs(t, c.doc(t, from, c.Old, use), c.doc(t, to, c.New, use))
-	require.NotEmpty(t, result.Changes)
-	gravest := SeverityInfo
+	gravest, compared := SeverityInfo, false
 	for _, change := range result.Changes {
-		gravest = graver(gravest, change.Severity)
+		if (from == "2.0") == (to == "2.0") || strings.HasPrefix(change.Path, schemasPath(from)) {
+			gravest, compared = graver(gravest, change.Severity), true
+		}
 	}
+	require.True(t, compared, "nothing is reported for a schema used in %s", use)
 	return gravest.String()
 }
 
@@ -121,8 +128,14 @@ func TestDiffAgreesWithOutsideVerdicts(t *testing.T) {
 
 	for _, c := range table.Cases {
 		require.NotEmpty(t, outsideVersions[c.Draft], "%s: no OAS version uses the draft %q", c.Name, c.Draft)
+		olds := outsideVersions[c.Draft]
+		if len(c.OldVersions) > 0 {
+			require.Subset(t, olds, c.OldVersions, c.Name)
+			require.NotEmpty(t, c.Note, "%s: a version is left out and the case does not say why", c.Name)
+			olds = c.OldVersions
+		}
 		var pairs [][2]string
-		for _, from := range outsideVersions[c.Draft] {
+		for _, from := range olds {
 			if c.NewDraft == "" {
 				pairs = append(pairs, [2]string{from, from})
 				continue

@@ -153,6 +153,19 @@
       "grades": {"request": "info", "response": "info", "both": "info"}
     },
     {
+      "name": "a property that is readOnly by an entry of its allOf becomes required",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "old": {"S": {"type": "object", "properties": {"id": {"type": "string", "allOf": [{"type": "string", "readOnly": true}]}}}},
+      "new": {"S": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string", "allOf": [{"type": "string", "readOnly": true}]}}}},
+      "values": [{}],
+      "sentences": {
+        "2.0": "This means that it MAY be sent as part of a response but MUST NOT be sent as part of the request.",
+        "3.0.4": "If the property is marked as `readOnly` being `true` and is in the `required` list, the `required` will take effect on the response only."
+      },
+      "grades": {"request": "info", "response": "info", "both": "info"}
+    },
+    {
       "name": "an enum value removed from the readOnly schema a property's $ref names",
       "kind": "spec rule",
       "draft": "draft4",
@@ -409,17 +422,17 @@
       "kind": "spec rule",
       "draft": "draft4",
       "new_draft": "2020-12",
+      "old_versions": ["3.0.3"],
       "old": {"S": {"type": "string", "readOnly": true}},
       "new": {"S": {"type": "string", "readOnly": true}},
       "values": ["a"],
       "sentences": {
-        "2.0": "Relevant only for Schema `\"properties\"` definitions.",
         "3.0.4": "Relevant only for Schema Object `properties` definitions.",
         "3.1.2": "MAY either ignore a `readOnly` field or treat it as an error.",
         "3.2.0": "MAY either ignore a `readOnly` field or treat it as an error."
       },
       "grades": {"request": "error", "both": "error"},
-      "note": "Nothing is reported for the value in a response, which asks what it did before."
+      "note": "Nothing is reported for the value in a response, which asks what it did before. From 2.0 the value is not compared: its body parameter is removed and a request body added."
     },
     {
       "name": "a readOnly property added where additionalProperties asked the same of it",
