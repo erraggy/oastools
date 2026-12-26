@@ -363,6 +363,8 @@ func (d *Differ) requiredInEffectUnified(source, target *parser.Schema, name str
 		return "", false, false // graded with the reference that comes or goes
 	case oneVersion && inSourceProperties && inTargetProperties && sourceReadOnly != targetReadOnly:
 		return "", false, false // graded as a changed readOnly, in the property or in the schema its $ref names
+	case is == isSent && inTargetProperties && sourceReadOnly && !targetReadOnly && refOf(before) == "" && refOf(after) == "":
+		return "", false, false // graded as a changed readOnly in the property
 	case oneVersion && is == isSent && targetReadOnly:
 		return fmt.Sprintf("required field %q holds for a request now: the property is writeOnly too", name), true, true
 	case oneVersion && is == isSent:
@@ -370,9 +372,9 @@ func (d *Differ) requiredInEffectUnified(source, target *parser.Schema, name str
 	case oneVersion:
 		return fmt.Sprintf("required field %q no longer holds for a request: the property is readOnly now", name), false, true
 	case was == isUnsent:
-		return fmt.Sprintf("required field %q holds for a request now: from OAS 3.1 a readOnly property can be sent", name), true, true
+		return fmt.Sprintf("required field %q holds for a request now: before OAS 3.1 that of a readOnly property does not", name), true, true
 	case was == mayBeUnsent:
-		return fmt.Sprintf("required field %q may hold for a request only now: from OAS 3.1 a readOnly property can be sent, and whether this one is readOnly is not worked out", name), true, true
+		return fmt.Sprintf("required field %q may hold for a request only now: before OAS 3.1 that of a readOnly property does not, and whether this one was readOnly is not worked out", name), true, true
 	case is == isUnsent:
 		return fmt.Sprintf("required field %q no longer holds for a request: before OAS 3.1 a readOnly property is not sent", name), false, true
 	}
@@ -391,11 +393,8 @@ func (d *Differ) requiredUnsent(s side, schema *parser.Schema, name string) unse
 	if _, defined := schema.Properties[name]; known != isSent || defined || !doc.readOnlyUnsent || d.refsOf(s.other()).readOnlyUnsent || d.at.component.kind != schemaComponent {
 		return known
 	}
-	written := make(map[*parser.Schema]bool)
-	for whole := range d.documentUses()[s].beside.loose {
-		if doc.anyWritten(whole, func(other *parser.Schema) bool { return doc.readOnlyProperty(other.Properties[name]) != isSent }, written) {
-			return mayBeUnsent
-		}
+	if doc.unsentRequired().namedLoose(d.documentUses()[s].beside.loose)[name] {
+		return mayBeUnsent
 	}
 	return isSent
 }
@@ -542,7 +541,7 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 			}
 			// A server may refuse a readOnly property at every version, and its required
 			// entry can hold all the same.
-			if said, _ := d.targetRefs.saysReadOnly(targetSchema); said {
+			if d.targetRefs.annotated(targetSchema, saysReadOnly) == yes {
 				d.at.hidden = at.hidden | everyWay&^readOnlyBreaks
 				severity = graver(severity, d.gradeImpact(d.propertyAdded(name, parser.NewBoolSchema(false), source, target), SeverityInfo))
 			}
@@ -616,6 +615,7 @@ func (d *Differ) diffSchemaTupleUnified(source, target []*parser.Schema, sourceR
 			d.addChange(result, itemPath, ChangeTypeRemoved, CategorySchema,
 				d.elementRemoved(targetRest(), i, source[i]), source[i], nil, fmt.Sprintf("%s tuple element removed", fieldName))
 		default:
+			d.diffReadOnlyRuleByVersionUnified(source[i], target[i], itemPath, result)
 			d.diffSchemaRecursiveUnified(source[i], target[i], itemPath, visited, result)
 		}
 	}
@@ -683,6 +683,7 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	// Both same shape - compare
 	switch sourceType {
 	case schemaOrBoolSchema:
+		d.diffReadOnlyRuleByVersionUnified(source.(*parser.Schema), target.(*parser.Schema), itemsPath, result)
 		d.diffSchemaRecursiveUnified(source.(*parser.Schema), target.(*parser.Schema), itemsPath, visited, result)
 	case schemaOrBoolTuple:
 		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), d.elementsAfter(inSource, sourceSchema), d.elementsAfter(inTarget, targetSchema), itemsPath, "items", visited, result)
@@ -771,6 +772,7 @@ func (d *Differ) diffSchemaAdditionalUnified(source, target any, kind leftoverKi
 	case schemaOrBoolSchema:
 		sourceSchema := source.(*parser.Schema)
 		targetSchema := target.(*parser.Schema)
+		d.diffReadOnlyRuleByVersionUnified(sourceSchema, targetSchema, addPropsPath, result)
 		d.diffSchemaRecursiveUnified(sourceSchema, targetSchema, addPropsPath, visited, result)
 	case schemaOrBoolTuple:
 		d.diffSchemaTupleUnified(source.([]*parser.Schema), target.([]*parser.Schema), nothingAsked, nothingAsked, addPropsPath, fieldName, visited, result)

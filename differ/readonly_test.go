@@ -1,6 +1,9 @@
 package differ
 
 import (
+	"fmt"
+	"math/rand/v2"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -631,7 +634,7 @@ func TestDiffReadOnlyRequiredInBothIsNotReportedInSimpleMode(t *testing.T) {
 // A reference that is not followed may say that a property is readOnly. An entry for one
 // is an error where the version is raised, and the message says that it is not known.
 func TestDiffReadOnlyRequiredInBothBesideUnfollowedRef(t *testing.T) {
-	const holds, mayHold = "holds for a request now: from OAS 3.1 a readOnly property can be sent", "may hold for a request only now: from OAS 3.1 a readOnly property can be sent, and whether this one is readOnly is not worked out"
+	const holds, mayHold = "holds for a request now: before OAS 3.1 that of a readOnly property does not", "may hold for a request only now: before OAS 3.1 that of a readOnly property does not, and whether this one was readOnly is not worked out"
 	const mayNotHold = "may no longer hold for a request: before OAS 3.1 a readOnly property is not sent, and whether this one is readOnly is not worked out"
 	for _, tt := range []struct {
 		name, schema, more string
@@ -943,4 +946,405 @@ func TestDiffReadOnlyOfUnknownVersion(t *testing.T) {
 			assert.Equal(t, want, result.Changes[0].Severity, "%s, %s", use, change)
 		}
 	}
+}
+
+// schemaChanges returns the graded summaries of the changes under the schemas of a pair
+// of documents of the given versions, whatever else the versions change.
+func schemaChanges(t *testing.T, from, to, source, target, more string, uses ...string) []string {
+	t.Helper()
+	var found []string
+	for _, summary := range gradedSummaries(diffCaseSpecs(t, versionDoc(from, source, more, uses...), versionDoc(to, target, more, uses...))) {
+		severity, rest, _ := strings.Cut(summary, " ")
+		how, path, _ := strings.Cut(rest, " ")
+		if path, ok := strings.CutPrefix(path, schemasPath(from)); ok {
+			found = append(found, severity+" "+how+" "+path)
+		}
+	}
+	return found
+}
+
+// A schema that is written under another keyword while the version changes is not the
+// same rule there: a required readOnly property in it holds for a request from OAS 3.1
+// alone, and one that is only readOnly should not be sent before.
+func TestDiffReadOnlyUnderAnotherKeywordAcrossVersions(t *testing.T) {
+	const q = `{type: object, required: [b], properties: {b: {type: integer, readOnly: true}}}`
+	const o = `{type: object, properties: {b: {type: integer, readOnly: true}}}`
+	old, newer := []string{"3.0.3"}, []string{"3.1.0", "3.2.0"}
+	for _, tt := range []struct {
+		name, source, target string
+		from, to             []string
+		change               string
+		// within is the grade in a request where the version stays the target's.
+		within string
+	}{
+		{"items to prefixItems", `{type: array, items: ` + q + `}`, `{type: array, prefixItems: [` + q + `]}`, old, newer, "added S.prefixItems", "info"},
+		{"a tuple to prefixItems", `{type: array, items: [` + q + `]}`, `{type: array, prefixItems: [` + q + `]}`, []string{"2.0"}, newer, "added S.prefixItems", ""},
+		{"additionalProperties to patternProperties", `{type: object, additionalProperties: ` + q + `}`, `{type: object, patternProperties: {"": ` + q + `}}`, old, newer, "added S.patternProperties.", "warning"},
+		{"a property to additionalProperties", `{type: object, properties: {p: ` + q + `}}`, `{type: object, additionalProperties: ` + q + `}`, []string{"2.0", "3.0.3"}, newer, "removed S.properties.p", "warning"},
+		{"a property to patternProperties", `{type: object, properties: {p: ` + q + `}}`, `{type: object, patternProperties: {"^p$": ` + q + `}}`, old, newer, "removed S.properties.p", "warning"},
+		{"additionalProperties to a property", `{type: object, additionalProperties: ` + q + `}`, `{type: object, additionalProperties: ` + q + `, properties: {p: ` + q + `}}`, old, newer, "added S.properties.p", "info"},
+		{"a property of an allOf entry to the schema", `{allOf: [{properties: {p: ` + q + `}}]}`, `{properties: {p: ` + q + `}}`, []string{"2.0", "3.0.3"}, newer, "added S.properties.p", "info"},
+		{"a pattern to a property, lowered", `{type: object, patternProperties: {"^p$": ` + o + `}}`, `{type: object, properties: {p: ` + o + `}}`, newer, []string{"2.0", "3.0.3"}, "added S.properties.p", "info"},
+		{"a pattern of an allOf entry to a property, lowered", `{allOf: [{patternProperties: {"^p$": ` + o + `}}]}`, `{properties: {p: ` + o + `}}`, newer, []string{"2.0", "3.0.3"}, "added S.properties.p", "info"},
+		{"a property to additionalProperties, lowered", `{type: object, properties: {p: ` + o + `}}`, `{type: object, additionalProperties: ` + o + `}`, newer, []string{"2.0", "3.0.3"}, "removed S.properties.p", "warning"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, from := range tt.from {
+				for _, to := range tt.to {
+					for _, uses := range [][]string{{"sent"}, {"sent", "received"}} {
+						assert.Contains(t, schemaChanges(t, from, to, tt.source, tt.target, "", uses...), "error "+tt.change, "%s to %s, used %v", from, to, uses)
+					}
+					// Nothing it asks of a response changes with the version.
+					assert.NotContains(t, schemaChanges(t, from, to, tt.source, tt.target, "", "received"), "error "+tt.change, "%s to %s in a response", from, to)
+				}
+			}
+			if tt.within != "" {
+				assert.Contains(t, schemaChanges(t, tt.to[0], tt.to[0], tt.source, tt.target, "", "sent"), tt.within+" "+tt.change)
+			}
+		})
+	}
+
+	// The other annotations of the two schemas are no part of what they ask.
+	assert.Contains(t, schemaChanges(t, "3.0.3", "3.1.0", `{additionalProperties: {type: string, writeOnly: true}}`,
+		`{additionalProperties: {type: string, writeOnly: true}, properties: {p: {type: string}}}`, "", "received"), "info added S.properties.p")
+}
+
+// A media type a request body starts to list was covered by a range before, whose schema
+// asked less in OAS 3.0.
+func TestDiffReadOnlyOfCoveredMediaTypeAcrossVersions(t *testing.T) {
+	doc := func(version, content string) string {
+		const body = `{schema: {type: object, required: [b], properties: {b: {readOnly: true}}}}`
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {` + strings.ReplaceAll(content, "BODY", body) + `}}
+      responses: {"204": {description: ok}}
+`
+	}
+	const change = " added document.paths./a.post.requestBody.content.application/json"
+	for from, want := range map[string]string{"3.0.3": "error", "3.1.0": "info"} {
+		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, doc(from, `"application/*": BODY`), doc("3.1.0", `"application/*": BODY, application/json: BODY`))), want+change, from)
+	}
+}
+
+// OAS 2.0 and 3.0 give readOnly a meaning in properties alone, and from OAS 3.1 it
+// applies wherever it stands. So raising the version makes the other properties or the
+// elements of a schema readOnly, as adding the keyword to them does.
+func TestDiffReadOnlyRuleWhereTheVersionIsRaised(t *testing.T) {
+	const all = "2.0 3.0.3"
+	for _, tt := range []struct {
+		name, schema, more, versions string
+		// at is where it is reported, and nothing where it is not.
+		at string
+	}{
+		{"additionalProperties", `{additionalProperties: {readOnly: true}}`, "", all, "S.additionalProperties"},
+		{"items", `{type: array, items: {type: string, readOnly: true}}`, "", all, "S.items"},
+		{"items by a $ref", `{type: array, items: {$ref: "REF/Id"}}`, `Id: {type: string, readOnly: true}`, all, "S.items"},
+		{"items by an entry", `{type: array, items: {allOf: [{type: string}, {readOnly: true}]}}`, "", all, "S.items"},
+		{"items beside a $ref", `{type: array, items: {$ref: "REF/Id", readOnly: true}}`, `Id: {type: string}`, all, "S.items"},
+		{"a tuple position", `{type: array, items: [{type: string}, {readOnly: true}]}`, "", "2.0", "S.items[1]"},
+		{"additionalItems", `{type: array, items: [{type: string}], additionalItems: {readOnly: true}}`, "", "2.0", "S.additionalItems"},
+		{"in a property", `{properties: {p: {type: array, items: {readOnly: true}}}}`, "", all, "S.properties.p.items"},
+		{"items without it", `{type: array, items: {type: string}}`, "", all, ""},
+		{"writeOnly items", `{type: array, items: {writeOnly: true}}`, "", all, ""},
+		{"a property", `{properties: {id: {type: string, readOnly: true}}}`, "", all, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for older := range strings.FieldsSeq(tt.versions) {
+				for _, newer := range []string{"3.1.0", "3.2.0"} {
+					var want []string
+					if tt.at != "" {
+						want = []string{"error modified " + tt.at}
+					}
+					assert.ElementsMatch(t, want, schemaChanges(t, older, newer, tt.schema, tt.schema, tt.more, "sent"), "%s to %s", older, newer)
+					assert.ElementsMatch(t, want, schemaChanges(t, older, newer, tt.schema, tt.schema, tt.more, "sent", "received"), "%s to %s, used both ways", older, newer)
+					assert.Empty(t, schemaChanges(t, older, newer, tt.schema, tt.schema, tt.more, "received"), "%s to %s in a response", older, newer)
+					if tt.at != "" && tt.at != "S.properties.p.items" {
+						assert.Empty(t, schemaChanges(t, newer, older, tt.schema, tt.schema, tt.more, "sent"), "%s to %s", newer, older)
+					}
+				}
+				assert.Empty(t, schemaChanges(t, older, older, tt.schema, tt.schema, tt.more, "sent"))
+			}
+			assert.Empty(t, schemaChanges(t, "3.1.0", "3.2.0", tt.schema, tt.schema, tt.more, "sent"))
+		})
+	}
+
+	// One document alone says it: that is reported at the keyword.
+	assert.Equal(t, []string{"error modified S.items.readOnly"}, schemaChanges(t, "3.0.3", "3.1.0", `{items: {type: string}}`, `{items: {type: string, readOnly: true}}`, "", "sent"))
+	assert.Equal(t, []string{"error modified S.items.readOnly"}, schemaChanges(t, "3.0.3", "3.1.0", `{items: {type: string, readOnly: true}}`, `{items: {type: string}}`, "", "sent"))
+
+	header := func(version, name string) string {
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: ` + name + `, in: header, schema: {type: array, items: {type: string, readOnly: true}}}]
+      responses: {"204": {description: ok}}
+`
+	}
+	for name, want := range map[string]string{"Accept": "info", "X-Filter": "error"} {
+		assert.Equal(t, []string{want + " modified document.paths./a.get.parameters[" + name + ":header].schema.items"},
+			gradedSummaries(diffCaseSpecs(t, header("3.0.3", name), header("3.1.0", name))))
+	}
+}
+
+// The simple mode reports what is written differently, and a version that changes what
+// readOnly means writes nothing differently in a schema.
+func TestDiffReadOnlyByVersionIsNotReportedInSimpleMode(t *testing.T) {
+	for _, tt := range []struct{ from, to, schema, more string }{
+		{"3.1.0", "3.0.3", `{properties: {id: {type: string, readOnly: true}}}`, ""},
+		{"3.0.3", "3.1.0", `{properties: {id: {$ref: "REF/Id", readOnly: true}}}`, "Id: {type: string}"},
+		{"3.0.3", "3.1.0", `{type: array, items: {readOnly: true}}`, ""},
+	} {
+		result, err := New().DiffParsed(parseCase(t, versionDoc(tt.from, tt.schema, tt.more, "sent")), parseCase(t, versionDoc(tt.to, tt.schema, tt.more, "sent")))
+		require.NoError(t, err)
+		for _, change := range result.Changes {
+			assert.NotContains(t, change.Path, "components", tt.schema)
+		}
+	}
+}
+
+// What one property is not used for says nothing of the next one compared, whichever
+// that is.
+func TestDiffReadOnlyBesideRemovedReadOnlyWhereTheVersionIsRaised(t *testing.T) {
+	const p = `P: {type: string}`
+	for range 50 {
+		assert.ElementsMatch(t, []string{"error modified S.properties.id", "warning removed S.properties.r"},
+			schemaChanges(t, "3.0.3", "3.1.0", `{properties: {r: {type: string, readOnly: true}, id: {$ref: "REF/P", readOnly: true}}}`,
+				`{properties: {id: {$ref: "REF/P", readOnly: true}}}`, p, "sent"))
+	}
+}
+
+// A readOnly tuple position is graded for requests, and what is compared after it for
+// every way the schema is used.
+func TestDiffAfterReadOnlyPrefixItem(t *testing.T) {
+	const more = `contains: {enum: [x, y]}, propertyNames: {enum: [x, y]}}`
+	const moreAfter = `contains: {enum: [y, z]}, propertyNames: {enum: [y, z]}}`
+	assert.ElementsMatch(t, []string{"error added S.prefixItems[1]", "error added S.contains.enum", "error added S.propertyNames.enum", "error removed S.contains.enum", "error removed S.propertyNames.enum"},
+		schemaChanges(t, "3.1.0", "3.1.0", `{items: true, prefixItems: [{}], `+more, `{items: true, prefixItems: [{}, {readOnly: true}], `+moreAfter, "", "sent", "received"))
+	assert.ElementsMatch(t, []string{"info added S.prefixItems[1]", "error added S.contains.enum", "error added S.propertyNames.enum", "info removed S.contains.enum", "info removed S.propertyNames.enum"},
+		schemaChanges(t, "3.1.0", "3.1.0", `{items: true, prefixItems: [{}], `+more, `{items: true, prefixItems: [{}, {readOnly: true}], `+moreAfter, "", "received"))
+}
+
+// An if takes the writeOnly of the branch beside it along, and a branch says nothing
+// without one.
+func TestDiffIfBesideWriteOnlyBranch(t *testing.T) {
+	for _, branch := range []string{"then", "else"} {
+		with, without := `{if: {type: string}, `+branch+`: {writeOnly: true}}`, `{`+branch+`: {writeOnly: true}}`
+		for _, version := range []string{"3.1.0", "3.2.0"} {
+			for use, want := range map[string]string{"received": "error", "sent": "warning"} {
+				assert.Equal(t, []string{want + " removed S.if"}, schemaChanges(t, version, version, with, without, "", use), "%s at %s, %s", branch, version, use)
+				assert.Equal(t, []string{want + " added S.if"}, schemaChanges(t, version, version, without, with, "", use), "%s at %s, %s", branch, version, use)
+			}
+		}
+	}
+}
+
+// Each change is reported once, where it is written, with a reason that applies.
+func TestDiffReadOnlyReportedOnce(t *testing.T) {
+	const id = `P: {type: string}`
+	for _, tt := range []struct {
+		name, from, to, source, target string
+		want                           []string
+	}{
+		{"readOnly beside a $ref removed while the version is raised", "3.0.3", "3.1.0", `{properties: {id: {$ref: "REF/P", readOnly: true}}}`, `{properties: {id: {$ref: "REF/P"}}}`,
+			[]string{"error modified S.properties.id.readOnly"}},
+		{"readOnly added while the version is raised", "3.0.3", "3.1.0", `{properties: {id: {type: string}}}`, `{properties: {id: {type: string, readOnly: true}}}`,
+			[]string{"error modified S.properties.id.readOnly"}},
+		{"a readOnly tuple position added", "2.0", "2.0", `{type: array, items: [{}], additionalItems: true}`, `{type: array, items: [{}, {readOnly: true}], additionalItems: true}`,
+			[]string{"info added S.items[1]"}},
+		{"a property that is both moves to an entry that says readOnly", "3.0.3", "3.0.3", `{required: [id], properties: {id: {readOnly: true, writeOnly: true}}}`, `{required: [id], allOf: [{properties: {id: {readOnly: true}}}]}`,
+			[]string{"info modified S.required[id]", "warning removed S.properties.id", "error added S.allOf[0]"}},
+		{"a readOnly property added inside a readOnly one that takes anything", "3.0.3", "3.0.3", `{properties: {p: {readOnly: true, additionalProperties: true, properties: {a: {}}}}}`,
+			`{properties: {p: {readOnly: true, additionalProperties: true, properties: {a: {}, b: {readOnly: true}}}}}`, []string{"info added S.properties.p.properties.b"}},
+		{"readOnly removed from a required property while the version is raised", "3.0.3", "3.1.0", `{required: [id], properties: {id: {type: string, readOnly: true}}}`, `{required: [id], properties: {id: {type: string}}}`,
+			[]string{"error modified S.properties.id.readOnly"}},
+		{"readOnly removed from a required property written out, for a $ref", "3.0.3", "3.1.0", `{required: [id], properties: {id: {type: string, readOnly: true}}}`, `{required: [id], properties: {id: {$ref: "REF/P"}}}`,
+			[]string{"error added S.properties.id.$ref", "error modified S.properties.id.readOnly", "error modified S.required[id]"}},
+		{"a property that is both removed beside one that is readOnly while the version is raised", "3.0.3", "3.1.0", `{required: [id], properties: {id: {readOnly: true, writeOnly: true}}, allOf: [{properties: {id: {readOnly: true}}}]}`,
+			`{required: [id], allOf: [{properties: {id: {readOnly: true}}}]}`, []string{"warning removed S.properties.id", "error modified S.required[id]"}},
+		{"a readOnly entry of a required property removed while the version is raised", "3.0.3", "3.1.0", `{required: [id], properties: {id: {allOf: [{type: string}, {readOnly: true}]}}}`, `{required: [id], properties: {id: {allOf: [{type: string}]}}}`,
+			[]string{"error removed S.properties.id.allOf[1]", "error modified S.required[id]"}},
+		{"readOnly that only the newer version reads, on a property another schema calls readOnly", "3.0.3", "3.1.0",
+			`{required: [id], properties: {id: {$ref: "REF/P", readOnly: true}}, allOf: [{properties: {id: {readOnly: true}}}]}`, `{required: [id], properties: {id: {$ref: "REF/P", readOnly: true}}, allOf: [{properties: {id: {readOnly: true}}}]}`,
+			[]string{"error modified S.properties.id", "error modified S.required[id]"}},
+	} {
+		assert.ElementsMatch(t, tt.want, schemaChanges(t, tt.from, tt.to, tt.source, tt.target, id, "sent"), tt.name)
+	}
+
+	assert.ElementsMatch(t, []string{"error removed S.properties.id.$ref", "error modified S.properties.id.readOnly", "error modified S.required[id]"},
+		schemaChanges(t, "3.0.3", "3.1.0", `{required: [id], properties: {id: {$ref: "REF/Id"}}}`, `{required: [id], properties: {id: {type: string}}}`, "Id: {type: string, readOnly: true}", "sent"))
+
+	// Where a $ref leads to the readOnly, that is graded by the uses of the component it
+	// names, which can be milder than those of the entry.
+	const holder = "\nT: {required: [id], properties: {id: {$ref: \"REF/Id\"}}}"
+	assert.ElementsMatch(t, []string{"error modified document.components.schemas.T.required[id]", "warning modified document.components.schemas.Id.readOnly"},
+		gradedSummaries(diffCaseSpecs(t, versionDoc("3.0.3", `{items: {$ref: "REF/Id"}}`, "Id: {type: string, readOnly: true}"+holder, "received"),
+			versionDoc("3.1.0", `{items: {$ref: "REF/Id"}}`, "Id: {type: string}"+holder, "received"))))
+}
+
+// What the schemas a schema leads to say of who sends a value is worked out once for
+// each, and is what reading them one by one from there gives, in a cycle too.
+func TestAnnotatedInGraphs(t *testing.T) {
+	random := rand.New(rand.NewPCG(1, 2))
+	for range 300 {
+		const count = 9
+		schemas := make(map[string]*parser.Schema)
+		nodes := make([]*parser.Schema, 0, count)
+		for i := range count {
+			node := &parser.Schema{ReadOnly: random.IntN(6) == 0, WriteOnly: random.IntN(6) == 0}
+			nodes = append(nodes, node)
+			schemas[string(rune('A'+i))] = node
+		}
+		for _, node := range nodes {
+			other := func() *parser.Schema { return nodes[random.IntN(count)] }
+			switch random.IntN(6) {
+			case 0:
+				node.Ref = "#/components/schemas/" + string(rune('A'+random.IntN(count)))
+				node.AllOf = []*parser.Schema{other()}
+			case 1:
+				node.AllOf = []*parser.Schema{other(), nil, other()}
+			case 2:
+				node.AnyOf = []*parser.Schema{other()}
+			case 3:
+				node.OneOf = []*parser.Schema{other(), other()}
+			case 4:
+				if random.IntN(3) == 0 {
+					node.Ref = "other.yaml#/X"
+				}
+			}
+		}
+		for _, beside := range []bool{false, true} {
+			doc := &refDoc{schemas: schemas, schemaPrefix: "#/components/schemas/", besideSchemaRef: beside}
+			var read func(schema *parser.Schema, what annotation, seen map[*parser.Schema]bool) (said, unfollowed bool)
+			read = func(schema *parser.Schema, what annotation, seen map[*parser.Schema]bool) (said, unfollowed bool) {
+				if schema == nil || seen[schema] {
+					return false, false
+				}
+				seen[schema] = true
+				var parts []*parser.Schema
+				if schema.Ref != "" {
+					target, ok := doc.schemaAt(schema.Ref)
+					unfollowed = !ok
+					parts = append(parts, target)
+				}
+				if schema.Ref == "" || beside {
+					said = what.on(schema)
+					parts = slices.Concat(parts, schema.AllOf, schema.AnyOf, schema.OneOf)
+				}
+				for _, part := range parts {
+					partSaid, partUnfollowed := read(part, what, seen)
+					said, unfollowed = said || partSaid, unfollowed || partUnfollowed
+				}
+				return said, unfollowed
+			}
+			for _, i := range random.Perm(count) {
+				for what := range annotations {
+					want := no
+					switch said, unfollowed := read(nodes[i], what, make(map[*parser.Schema]bool)); {
+					case said:
+						want = yes
+					case unfollowed:
+						want = maybe
+					}
+					require.Equal(t, want, doc.annotated(nodes[i], what))
+				}
+			}
+		}
+	}
+}
+
+// Reading a document for its readOnly properties costs what its size does, however its
+// schemas lead to each other: four times the schemas do not take sixteen times the memory.
+func TestUnsentRequiredCostGrowsWithTheDocument(t *testing.T) {
+	ref := func(name string, i int) string { return fmt.Sprintf(`{$ref: "REF/%s%d"}`, name, i) }
+	each := func(count int, line func(i int) string) []string {
+		lines := make([]string, count)
+		for i := range lines {
+			lines[i] = line(i)
+		}
+		return lines
+	}
+	properties := func(count int, schema string) string {
+		return `{required: [p0], properties: {` + strings.Join(each(count, func(i int) string { return fmt.Sprintf("p%d: %s", i, schema) }), ", ") + `}}`
+	}
+	const base = `B0: {type: object, discriminator: {propertyName: k}, properties: {k: {type: string}, id: {readOnly: true}}}`
+	for name, shape := range map[string]func(count int) (schema, more string){
+		"properties that name a chain": func(count int) (string, string) {
+			return properties(count, ref("C", 0)), strings.Join(append(each(count, func(i int) string { return fmt.Sprintf("C%d: {allOf: [%s]}", i, ref("C", i+1)) }),
+				fmt.Sprintf("C%d: {required: [b], properties: {b: {type: string}}}", count)), "\n")
+		},
+		"properties that name a chain that ends in additionalProperties": func(count int) (string, string) {
+			return properties(count, ref("C", 0)), strings.Join(append(each(count, func(i int) string { return fmt.Sprintf("C%d: {allOf: [%s]}", i, ref("C", i+1)) }),
+				fmt.Sprintf("C%d: {additionalProperties: true, readOnly: true}", count)), "\n")
+		},
+		"properties that name a wide anyOf": func(count int) (string, string) {
+			return properties(count, ref("Big", 0)), `Big0: {anyOf: [` + strings.Join(each(count, func(i int) string { return fmt.Sprintf("{maxLength: %d}", i+1) }), ", ") + `]}`
+		},
+		"properties that name each schema of a chain": func(count int) (string, string) {
+			return `{required: [p0], properties: {` + strings.Join(each(count, func(i int) string { return fmt.Sprintf("p%d: %s", i, ref("C", i)) }), ", ") + `}}`,
+				strings.Join(append(each(count, func(i int) string { return fmt.Sprintf("C%d: {allOf: [%s]}", i, ref("C", i+1)) }),
+					fmt.Sprintf("C%d: {required: [b], properties: {b: {type: string}}}", count)), "\n")
+		},
+		"a chain of subtypes": func(count int) (string, string) {
+			return ref("B", 0), base + "\n" + strings.Join(each(count, func(i int) string { return fmt.Sprintf("B%d: {allOf: [%s, {required: [id]}]}", i+1, ref("B", i)) }), "\n")
+		},
+		"a chain of subtypes with properties": func(count int) (string, string) {
+			return ref("B", 0), base + "\n" + strings.Join(each(count, func(i int) string {
+				return fmt.Sprintf("B%d: {allOf: [%s, {required: [id], properties: {x%d: {}}}]}", i+1, ref("B", i), i+1)
+			}), "\n")
+		},
+	} {
+		cost := func(count int) float64 {
+			schema, more := shape(count)
+			doc := newRefDoc(parseCase(t, versionDoc("3.0.3", schema, more, "sent")))
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			doc.unsentRequired()
+			runtime.ReadMemStats(&after)
+			return float64(after.TotalAlloc - before.TotalAlloc)
+		}
+		assert.Less(t, cost(1600)/cost(400), 8.0, name)
+	}
+}
+
+// The subtypes of a base are found for one that is asked about.
+func TestSubtypesAreFoundWhereABaseIsUsed(t *testing.T) {
+	doc := newRefDoc(parseCase(t, versionDoc("3.0.3", `{$ref: "REF/B0"}`, `B0: {type: object, discriminator: {propertyName: k}, properties: {k: {type: string}, id: {readOnly: true}}}
+B1: {allOf: [{$ref: "REF/B0"}, {required: [id]}]}
+B2: {allOf: [{$ref: "REF/B1"}, {required: [id]}]}
+B3: {allOf: [{$ref: "REF/B2"}, {required: [id]}]}`, "sent")))
+	pairs := readApplied(doc.unsentRequired().uses, maxAppliedPairs)
+	assert.Contains(t, pairs.extensions, "B0")
+	assert.NotContains(t, pairs.extensions, "B1")
+	assert.NotContains(t, pairs.extensions, "B2")
+}
+
+// The schemas with a reference that is not followed are read once for the names they
+// may call readOnly, and not again for each required entry.
+func TestDiffRequiredBesideUnfollowedRefsCostGrowsWithTheDocument(t *testing.T) {
+	cost := func(count int) float64 {
+		required, properties, more := make([]string, count), make([]string, count), make([]string, count)
+		for i := range count {
+			required[i] = fmt.Sprintf("p%d", i)
+			properties[i] = fmt.Sprintf("p%d: {readOnly: true}", i)
+			more[i] = fmt.Sprintf(`L%d: {allOf: [{$ref: "other.yaml#/X"}]}`, i)
+		}
+		schema, others := `{required: [`+strings.Join(required, ", ")+`]}`, `R: {properties: {`+strings.Join(properties, ", ")+"}}\n"+strings.Join(more, "\n")
+		source, target := parseCase(t, versionDoc("3.0.3", schema, others, "sent")), parseCase(t, versionDoc("3.1.0", schema, others, "sent"))
+		d := New()
+		d.Mode = ModeBreaking
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := d.DiffParsed(source, target)
+		runtime.ReadMemStats(&after)
+		require.NoError(t, err)
+		return float64(after.TotalAlloc - before.TotalAlloc)
+	}
+	assert.Less(t, cost(800)/cost(200), 8.0)
 }

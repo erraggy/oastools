@@ -377,47 +377,29 @@ func (r *refDoc) leftoverMarks(schema *parser.Schema) direction {
 	case !appliesOthers(schema):
 		return ownLeftoverMarks(schema)
 	}
-	if marks, known := r.marks[schema]; known {
-		return marks
-	}
-	seen := make(map[*parser.Schema]bool)
-	marks := r.leftoverMarksUnseen(schema, seen)
 	if r.marks == nil {
 		r.marks = make(map[*parser.Schema]direction)
 	}
-	if marks == 0 {
-		// Each schema read applies no more than this one does.
-		for read := range seen {
-			r.marks[read] = 0
-		}
-	}
-	r.marks[schema] = marks
-	return marks
-}
-
-func (r *refDoc) leftoverMarksUnseen(schema *parser.Schema, seen map[*parser.Schema]bool) direction {
-	if schema == nil || seen[schema] {
-		return 0
-	}
-	seen[schema] = true
-	marks := ownLeftoverMarks(schema)
-	if schema.DynamicRef != "" {
-		marks |= maybeStatedMarks
-	}
-	if schema.Ref != "" {
-		if target, ok := r.schemaAt(schema.Ref); ok {
-			marks |= r.leftoverMarksUnseen(target, seen)
-		} else {
+	return gather(r.marks, schema, func(schema *parser.Schema, lead func(*parser.Schema)) direction {
+		marks := ownLeftoverMarks(schema)
+		if schema.DynamicRef != "" {
 			marks |= maybeStatedMarks
 		}
-	}
-	eachSubschema(schema, func(child *parser.Schema, under keyword) {
-		switch under {
-		case inAllOf, inAlternative, inOneOf, inIf:
-			marks |= r.leftoverMarksUnseen(child, seen)
+		if schema.Ref != "" {
+			target, ok := r.schemaAt(schema.Ref)
+			if !ok {
+				marks |= maybeStatedMarks
+			}
+			lead(target)
 		}
+		eachSubschema(schema, func(child *parser.Schema, under keyword) {
+			switch under {
+			case inAllOf, inAlternative, inOneOf, inIf:
+				lead(child)
+			}
+		})
+		return marks
 	})
-	return marks
 }
 
 // ownLeftoverMarks returns the marks for the keywords of one schema.
@@ -561,6 +543,10 @@ type useWalk struct {
 	instances  map[string]direction
 	extensions map[string][]string
 	inherits   map[string]bool
+	// additions holds what [useWalk.addsProperty] worked out for each component schema,
+	// and definers what [useWalk.definersOf] found.
+	additions map[*parser.Schema]addition
+	definers  map[string][]string
 	// whole is the outermost schema applied to the value being read, and beside
 	// holds what was found applied to one value with each component schema.
 	whole  *parser.Schema
@@ -1289,9 +1275,39 @@ func eachPart(schema *parser.Schema, visit func(part *parser.Schema)) {
 // additionalProperties that refuses something, or under properties a name that no
 // schema it extends defines, nor any schema that one includes.
 func (w *useWalk) addsProperty(name string) bool {
-	own, extended := make(map[string]bool), make(map[string]bool)
-	if w.ownProperties(name, own, extended, make(map[string]bool), make(map[string]bool)) {
-		return true
+	root := w.doc.schemas[name]
+	if root == nil {
+		return false
+	}
+	if w.additions == nil {
+		w.additions = make(map[*parser.Schema]addition)
+	}
+	has := gather(w.additions, root, func(schema *parser.Schema, lead func(*parser.Schema)) (has addition) {
+		w.eachOwnPart(schema, func(part *parser.Schema) {
+			rest, isSchema := part.AdditionalProperties.(*parser.Schema)
+			if len(part.PatternProperties) > 0 || isSchema && accepted(rest) != acceptedAll {
+				has |= addsUnnamed
+			}
+			if len(part.Properties) > 0 {
+				has |= addsNamed
+			}
+		}, func(_ string, included *parser.Schema) { lead(included) }, func(string) { has |= extendsAnother })
+		return has
+	})
+	if has&addsUnnamed != 0 || has&(addsNamed|extendsAnother) != addsNamed|extendsAnother {
+		return has&(addsUnnamed|addsNamed) != 0
+	}
+
+	own, extends := make(map[string]bool), make(map[string]bool)
+	w.ownProperties(name, own, extends, make(map[string]bool))
+	for property := range own {
+		if definers := w.definersOf(property); len(definers) == 1 && definers[0] == name {
+			return true
+		}
+	}
+	extended, seen := make(map[string]bool), make(map[string]bool)
+	for base := range extends {
+		w.definedProperties(base, extended, seen)
 	}
 	for property := range own {
 		if !extended[property] {
@@ -1301,22 +1317,45 @@ func (w *useWalk) addsProperty(name string) bool {
 	return false
 }
 
-// ownProperties collects the names a component's own keywords define under
-// properties, and those the schemas it extends define. It reports whether its own
-// keywords define a property without a name: see [useWalk.addsProperty].
-func (w *useWalk) ownProperties(name string, own, extended, seen, seenExtended map[string]bool) bool {
-	if seen[name] {
-		return false
+// addition is what the own keywords of a component schema hold: see
+// [useWalk.addsProperty].
+type addition uint8
+
+const (
+	addsUnnamed    addition = 1 << iota // a property without a name
+	addsNamed                           // one under properties
+	extendsAnother                      // a component that has a discriminator or extends one that does
+)
+
+// definersOf returns the component schemas that define a property of the given name in
+// keywords of their own. A property that one component alone defines is in no other schema
+// that component extends, which spares reading them all for each subtype in a long chain.
+func (w *useWalk) definersOf(property string) []string {
+	if w.definers == nil {
+		w.definers = make(map[string][]string)
+		for name, schema := range w.doc.schemas {
+			eachPart(schema, func(part *parser.Schema) {
+				if part.Ref != "" && !w.doc.besideSchemaRef {
+					return
+				}
+				for property := range part.Properties {
+					if held := w.definers[property]; len(held) == 0 || held[len(held)-1] != name {
+						w.definers[property] = append(held, name)
+					}
+				}
+			})
+		}
 	}
-	seen[name] = true
-	unnamed := false
-	eachPart(w.doc.schemas[name], func(part *parser.Schema) {
+	return w.definers[property]
+}
+
+// eachOwnPart calls own for each part of a component schema that holds keywords of its
+// own, and include or extend for each component a part names: include for one whose
+// keywords count as its own, and extend for one it extends.
+func (w *useWalk) eachOwnPart(schema *parser.Schema, own func(part *parser.Schema), include func(name string, schema *parser.Schema), extend func(name string)) {
+	eachPart(schema, func(part *parser.Schema) {
 		if part.Ref == "" || w.doc.besideSchemaRef {
-			rest, isSchema := part.AdditionalProperties.(*parser.Schema)
-			unnamed = unnamed || len(part.PatternProperties) > 0 || isSchema && accepted(rest) != acceptedAll
-			for property := range part.Properties {
-				own[property] = true
-			}
+			own(part)
 		}
 		if part.Ref == "" {
 			return
@@ -1325,12 +1364,25 @@ func (w *useWalk) ownProperties(name string, own, extended, seen, seenExtended m
 		switch {
 		case !ok:
 		case len(discriminatorsOf(target)) == 0 && !w.inheritsDiscriminator(other):
-			unnamed = w.ownProperties(other, own, extended, seen, seenExtended) || unnamed
+			include(other, target)
 		default:
-			w.definedProperties(other, extended, seenExtended)
+			extend(other)
 		}
 	})
-	return unnamed
+}
+
+// ownProperties collects the names a component's own keywords define under
+// properties, and the components it extends.
+func (w *useWalk) ownProperties(name string, own, extends, seen map[string]bool) {
+	if seen[name] {
+		return
+	}
+	seen[name] = true
+	w.eachOwnPart(w.doc.schemas[name], func(part *parser.Schema) {
+		for property := range part.Properties {
+			own[property] = true
+		}
+	}, func(other string, _ *parser.Schema) { w.ownProperties(other, own, extends, seen) }, func(other string) { extends[other] = true })
 }
 
 // definedProperties collects the names a component schema defines under properties,
@@ -1501,7 +1553,7 @@ func (r *refDoc) unusedInPart(property *parser.Schema) direction {
 	if ways := r.unusedWays(property); ways != 0 {
 		return ways
 	}
-	if said, _ := r.annotated(property, func(s *parser.Schema) bool { return s.WriteOnly && !s.ReadOnly }, make(map[*parser.Schema]bool)); said {
+	if r.annotated(property, saysWriteOnlyAlone) == yes {
 		return received | receivedNegated
 	}
 	return 0

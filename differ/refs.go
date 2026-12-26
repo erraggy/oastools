@@ -62,6 +62,10 @@ type refDoc struct {
 	roots map[*parser.Schema]string
 	// unsent holds what [refDoc.unsentRequired] found.
 	unsent *unsentEntries
+	// annotatedBy holds, for each annotation, what [refDoc.annotated] worked out.
+	annotatedBy [annotations]map[*parser.Schema]answer
+	// newer is what [refDoc.readAsNewer] returns.
+	newer *refDoc
 }
 
 // rootName returns the name of the component a schema is, if it is one.

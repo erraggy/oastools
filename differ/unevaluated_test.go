@@ -1270,7 +1270,8 @@ components:
 	parsed := parseCase(t, spec)
 	document, ok := parsed.OAS3Document()
 	require.True(t, ok)
-	refs := newRefDoc(parsed)
+	d := New()
+	d.sourceRefs = newRefDoc(parsed)
 	schemas := make([]*parser.Schema, 0, len(texts))
 	for _, name := range maputil.SortedKeys(document.Components.Schemas) {
 		schemas = append(schemas, document.Components.Schemas[name])
@@ -1278,7 +1279,7 @@ components:
 	require.Len(t, schemas, len(texts))
 	for _, name := range []string{"a", "b", "c", "d"} {
 		test := func(schema *parser.Schema) bool {
-			return refs.namesProperty(schema, name, &parser.Schema{Type: "integer"})
+			return d.namesProperty(inSource, schema, name, &parser.Schema{Type: "integer"})
 		}
 		var want, got []*parser.Schema
 		for _, schema := range schemas {

@@ -50,6 +50,8 @@ type unsentEntries struct {
 	uses       *useWalk
 	// pairs holds what the schemas applied together say, once a name is asked for.
 	pairs *appliedWalk
+	// loose holds what [unsentEntries.namedLoose] found.
+	loose map[string]bool
 }
 
 // of returns what is known of the property that a required entry of a schema names.
@@ -76,6 +78,27 @@ func (u *unsentEntries) readPairs(maxPairs int) {
 	}
 }
 
+// namedLoose returns the names of the properties that are, or may be, readOnly by one of
+// the given schemas, which hold a reference that is not followed, or by one it applies to
+// the same value.
+func (u *unsentEntries) namedLoose(loose map[*parser.Schema]bool) map[string]bool {
+	if u.loose == nil {
+		u.loose = make(map[string]bool)
+		doc, seen := u.uses.doc, make(map[*parser.Schema]bool)
+		for whole := range loose {
+			doc.anyWritten(whole, func(schema *parser.Schema) bool {
+				for name, property := range schema.Properties {
+					if doc.readOnlyProperty(property) != isSent {
+						u.loose[name] = true
+					}
+				}
+				return false
+			}, seen)
+		}
+	}
+	return u.loose
+}
+
 // besideUnfollowed reports whether a schema is, or may be, applied together with a
 // reference that is not followed, which may say of any property that it is readOnly.
 func (u *unsentEntries) besideUnfollowed(schema *parser.Schema) bool {
@@ -86,54 +109,165 @@ func (u *unsentEntries) besideUnfollowed(schema *parser.Schema) bool {
 	return u.pairs.stopped || u.pairs.beside[schema]
 }
 
+// annotation is what a schema can say of who sends a value.
+type annotation uint8
+
+const (
+	saysReadOnly annotation = iota
+	saysWriteOnly
+	saysReadOnlyAlone  // and not writeOnly
+	saysWriteOnlyAlone // and not readOnly
+	annotations
+)
+
+func (a annotation) on(schema *parser.Schema) bool {
+	switch a {
+	case saysReadOnly:
+		return schema.ReadOnly
+	case saysWriteOnly:
+		return schema.WriteOnly
+	case saysReadOnlyAlone:
+		return schema.ReadOnly && !schema.WriteOnly
+	}
+	return schema.WriteOnly && !schema.ReadOnly
+}
+
+// answer is what is known of a question. The answers of several schemas are combined by
+// an or, and one that is known is yes whatever else is not.
+type answer uint8
+
+const (
+	no answer = 0
+	// maybe is the answer of a reference that is not followed.
+	maybe answer = 1 << iota
+	yes
+)
+
 // readOnlyProperty reports whether the schema of a property says that the property is
 // readOnly: itself, by its $ref, beside which OAS 2.0 and 3.0 ignore every keyword, or by
 // an entry of its allOf, anyOf or oneOf.
 func (r *refDoc) readOnlyProperty(property *parser.Schema) unsentness {
-	said, known := r.annotated(property, func(s *parser.Schema) bool { return s.ReadOnly && !s.WriteOnly }, make(map[*parser.Schema]bool))
-	switch {
-	case said:
+	switch r.annotated(property, saysReadOnlyAlone) {
+	case yes:
 		return isUnsent
-	case !known:
+	case maybe:
 		return mayBeUnsent
 	}
 	return isSent
 }
 
-// annotated reports whether test holds for a schema, for what its $ref names, or for an
-// entry of its allOf, anyOf or oneOf, any number of steps down. What is written beside a
-// $ref counts from OAS 3.1. known is false where a reference that is not followed may say
-// otherwise.
-func (r *refDoc) annotated(schema *parser.Schema, test func(*parser.Schema) bool, seen map[*parser.Schema]bool) (said, known bool) {
-	if schema == nil || seen[schema] {
-		return false, true
-	}
-	seen[schema] = true
-	known = true
-	if schema.Ref != "" {
-		target, ok := r.schemaAt(schema.Ref)
-		if ok {
-			said, known = r.annotated(target, test, seen)
-		} else {
-			known = false
+// annotated reports whether an annotation is written on a schema, on what its $ref names,
+// or on an entry of its allOf, anyOf or oneOf, any number of steps down. What is written
+// beside a $ref counts from OAS 3.1.
+func (r *refDoc) annotated(schema *parser.Schema, what annotation) answer {
+	written := func(schema *parser.Schema) answer {
+		if (schema.Ref == "" || r.besideSchemaRef) && what.on(schema) {
+			return yes
 		}
-		if said || !r.besideSchemaRef {
-			return said, known
-		}
+		return no
 	}
-	if test(schema) {
-		return true, true
+	switch {
+	case schema == nil:
+		return no
+	case written(schema) == yes:
+		return yes
+	case schema.Ref == "" && len(schema.AllOf)+len(schema.AnyOf)+len(schema.OneOf) == 0:
+		return no
+	case r.annotatedBy[what] == nil:
+		r.annotatedBy[what] = make(map[*parser.Schema]answer)
 	}
-	for _, entries := range [...][]*parser.Schema{schema.AllOf, schema.AnyOf, schema.OneOf} {
-		for _, entry := range entries {
-			entrySaid, entryKnown := r.annotated(entry, test, seen)
-			if entrySaid {
-				return true, true
+	found := gather(r.annotatedBy[what], schema, func(schema *parser.Schema, lead func(*parser.Schema)) answer {
+		says := written(schema)
+		if schema.Ref != "" {
+			target, ok := r.schemaAt(schema.Ref)
+			if !ok {
+				says |= maybe
 			}
-			known = known && entryKnown
+			lead(target)
+			if !r.besideSchemaRef {
+				return says
+			}
+		}
+		for _, entries := range [...][]*parser.Schema{schema.AllOf, schema.AnyOf, schema.OneOf} {
+			for _, entry := range entries {
+				lead(entry)
+			}
+		}
+		return says
+	})
+	if found&yes != 0 {
+		return yes
+	}
+	return found
+}
+
+// gather returns the or of what read says of a schema and of every schema it leads to,
+// any number of steps away. read calls lead for each schema one step away. known keeps the
+// answer of each schema read, so that one that many lead to is read once. The answers go
+// from each schema to those that lead to it, so that they are complete in a cycle too.
+func gather[T ~uint8 | ~uint16](known map[*parser.Schema]T, schema *parser.Schema, read func(schema *parser.Schema, lead func(*parser.Schema)) T) T {
+	if found, done := known[schema]; done {
+		return found
+	}
+	var walk struct {
+		at    *parser.Schema // the schema being read
+		found T              // what the schemas it leads to are known to say from before
+		todo  []*parser.Schema
+		// leading holds, for each schema met here, those that lead to it.
+		leading map[*parser.Schema][]*parser.Schema
+	}
+	lead := func(part *parser.Schema) {
+		if part == nil {
+			return
+		}
+		from, met := walk.leading[part]
+		if !met && part != schema {
+			if found, done := known[part]; done {
+				walk.found |= found
+				return
+			}
+			walk.todo = append(walk.todo, part)
+		}
+		if walk.leading == nil {
+			walk.leading = make(map[*parser.Schema][]*parser.Schema)
+		}
+		walk.leading[part] = append(from, walk.at)
+	}
+	walk.at = schema
+	var told []*parser.Schema // whose answer is still to be passed on
+	for {
+		walk.found = 0
+		own := read(walk.at, lead)
+		known[walk.at] = own | walk.found
+		if known[walk.at] != 0 && walk.leading != nil {
+			told = append(told, walk.at)
+		}
+		last := len(walk.todo) - 1
+		if last < 0 {
+			break
+		}
+		walk.at, walk.todo = walk.todo[last], walk.todo[:last]
+	}
+	for len(told) > 0 {
+		next := told[len(told)-1]
+		told = told[:len(told)-1]
+		for _, from := range walk.leading[next] {
+			if known[from]|known[next] != known[from] {
+				known[from] |= known[next]
+				told = append(told, from)
+			}
 		}
 	}
-	return false, known
+	return known[schema]
+}
+
+// readAsNewer returns the same document read as one of OAS 3.1, where what is written
+// beside a schema's $ref applies.
+func (r *refDoc) readAsNewer() *refDoc {
+	if r.newer == nil {
+		r.newer = &refDoc{schemas: r.schemas, schemaPrefix: r.schemaPrefix, besideSchemaRef: true}
+	}
+	return r.newer
 }
 
 // unsentRequired returns what a readOnly property takes out of effect for what is sent.
@@ -179,8 +313,8 @@ func (u *unsentEntries) readNames() {
 // there are more than maxPairs, nothing found is kept, since what was found first
 // depends on the order of the walk.
 func readApplied(uses *useWalk, maxPairs int) *appliedWalk {
-	w := &appliedWalk{doc: uses.doc, maxPairs: maxPairs, extensions: extensionsByBase(uses.beside.heldBy), seen: make(map[appliedPair]bool),
-		readOnly: make(map[*parser.Schema]unsentness), found: make(map[requiredEntry]unsentness), beside: make(map[*parser.Schema]bool)}
+	w := &appliedWalk{doc: uses.doc, maxPairs: maxPairs, direct: directExtensions(uses.beside.heldBy), extensions: make(map[string][]string),
+		seen: make(map[appliedPair]bool), found: make(map[requiredEntry]unsentness), beside: make(map[*parser.Schema]bool)}
 	for schema, instance := range uses.outermost {
 		w.itself(applied{schema, instance})
 	}
@@ -192,7 +326,7 @@ func readApplied(uses *useWalk, maxPairs int) *appliedWalk {
 	if w.stopped {
 		return &appliedWalk{stopped: true}
 	}
-	w.seen, w.pending, w.readOnly = nil, nil, nil
+	w.seen, w.pending = nil, nil
 	return w
 }
 
@@ -224,9 +358,9 @@ func reachAll[T any](w *useWalk, kind componentKind, components map[string]T) {
 	}
 }
 
-// extensionsByBase returns, for each component, those an instance of it can be one of by
-// a discriminator, through any number of steps, given the components that hold each.
-func extensionsByBase(heldBy map[componentKey]map[string]bool) map[string][]string {
+// directExtensions returns, for each component, those an instance of it can be one of by
+// a discriminator, given the components that hold each.
+func directExtensions(heldBy map[componentKey]map[string]bool) map[string][]string {
 	direct := make(map[string][]string)
 	for extension, bases := range heldBy {
 		if extension.kind != schemaComponent {
@@ -236,23 +370,32 @@ func extensionsByBase(heldBy map[componentKey]map[string]bool) map[string][]stri
 			direct[base] = append(direct[base], extension.name)
 		}
 	}
-	all := make(map[string][]string, len(direct))
-	for base := range direct {
-		found := map[string]bool{base: true}
-		for todo := []string{base}; len(todo) > 0; {
+	return direct
+}
+
+// extensionsOf returns the components an instance of the named one can be one of by a
+// discriminator, through any number of steps. They are found for a component that is
+// asked about: those of every component in a chain of subtypes are as many as the pairs
+// of its components.
+func (w *appliedWalk) extensionsOf(name string) []string {
+	extensions, read := w.extensions[name]
+	if !read {
+		found := map[string]bool{name: true}
+		for todo := []string{name}; len(todo) > 0; {
 			next := todo[len(todo)-1]
 			todo = todo[:len(todo)-1]
-			for _, extension := range direct[next] {
+			for _, extension := range w.direct[next] {
 				if !found[extension] {
 					found[extension] = true
 					todo = append(todo, extension)
 				}
 			}
 		}
-		delete(found, base)
-		all[base] = maputil.SortedKeys(found)
+		delete(found, name)
+		extensions = maputil.SortedKeys(found)
+		w.extensions[name] = extensions
 	}
-	return all
+	return extensions
 }
 
 // applied is a schema applied to a value. instance is as in [useWalk.schema].
@@ -274,13 +417,13 @@ type appliedPair struct {
 // once, so a recursive schema ends, and which pairs are found does not depend on the
 // order they are read in.
 type appliedWalk struct {
-	doc        *refDoc
-	extensions map[string][]string
-	maxPairs   int
-	seen       map[appliedPair]bool
-	pending    []appliedPair
-	// readOnly holds what the schema of each property read says.
-	readOnly map[*parser.Schema]unsentness
+	doc *refDoc
+	// direct holds what [directExtensions] found, and extensions what
+	// [appliedWalk.extensionsOf] was asked for.
+	direct, extensions map[string][]string
+	maxPairs           int
+	seen               map[appliedPair]bool
+	pending            []appliedPair
 
 	found map[requiredEntry]unsentness
 	// beside holds the schemas applied together with a reference that is not followed,
@@ -319,16 +462,18 @@ func (w *appliedWalk) read(pair appliedPair) {
 	parts, followed := w.parts(b)
 	if a.schema == b.schema {
 		w.says(a.schema, a.schema)
+		others := 0 // how many parts stand before the first with the same alternative
 		for i, part := range parts {
+			if w.stopped {
+				return
+			}
 			w.itself(part.applied)
 			w.add(appliedPair{a, part.applied, true})
-			for _, other := range parts[:i] {
-				if w.stopped {
-					return
-				}
-				if part.alternative == 0 || part.alternative != other.alternative {
-					w.together(other.applied, part.applied)
-				}
+			if part.alternative == 0 || part.alternative != parts[others].alternative {
+				others = i
+			}
+			for _, other := range parts[:others] {
+				w.together(other.applied, part.applied)
 			}
 		}
 		eachSubschema(a.schema, func(child *parser.Schema, under keyword) {
@@ -375,12 +520,7 @@ func (w *appliedWalk) says(schema, other *parser.Schema) {
 		if property == nil {
 			continue
 		}
-		says, known := w.readOnly[property]
-		if !known {
-			says = w.doc.readOnlyProperty(property)
-			w.readOnly[property] = says
-		}
-		if says != isSent {
+		if says := w.doc.readOnlyProperty(property); says != isSent {
 			entry := requiredEntry{schema, name}
 			w.found[entry] = max(w.found[entry], says)
 		}
@@ -388,7 +528,7 @@ func (w *appliedWalk) says(schema, other *parser.Schema) {
 }
 
 // appliedPart is a schema another one applies to the same value. Those with the same
-// alternative, other than 0, are entries of one anyOf or oneOf.
+// alternative, other than 0, are entries of one anyOf or oneOf, and stand together.
 type appliedPart struct {
 	applied
 	alternative int
@@ -405,7 +545,7 @@ func (w *appliedWalk) parts(a applied) (parts []appliedPart, followed bool) {
 		}
 		parts = append(parts, appliedPart{applied{target, a.instance}, oneOf})
 		if name, _, isComponent := pathutil.LookupComponent(w.doc.schemas, ref, w.doc.schemaPrefix); isComponent && a.instance {
-			for _, extension := range w.extensions[name] {
+			for _, extension := range w.extensionsOf(name) {
 				parts = append(parts, appliedPart{applied{w.doc.schemas[extension], false}, oneOf})
 			}
 		}
@@ -472,12 +612,6 @@ func elementAt(schema *parser.Schema, position int) *parser.Schema {
 	return rest
 }
 
-// saysReadOnly reports whether a schema says that a value is readOnly: see
-// [refDoc.annotated].
-func (r *refDoc) saysReadOnly(schema *parser.Schema) (said, known bool) {
-	return r.annotated(schema, func(s *parser.Schema) bool { return s.ReadOnly }, make(map[*parser.Schema]bool))
-}
-
 // diffReadOnlyByVersionUnified reports a property that both documents define alike, and
 // that a request could hold before and may be refused for now, because the version says
 // another thing of its readOnly. That is what adding the keyword within one version does,
@@ -508,7 +642,7 @@ func (d *Differ) diffReadOnlyByVersionUnified(name string, source, target, holde
 func (d *Differ) unsentByVersion(source, target, holder *parser.Schema) string {
 	switch is := d.targetRefs.readOnlyProperty(target); {
 	case is != isSent:
-		if said, known := d.sourceRefs.saysReadOnly(source); !said && known {
+		if d.sourceRefs.annotated(source, saysReadOnly) == no {
 			return ""
 		}
 		if is == isUnsent {
@@ -523,15 +657,25 @@ func (d *Differ) unsentByVersion(source, target, holder *parser.Schema) string {
 // appliesByVersion reports whether a readOnly that the source writes beside a $ref, where
 // OAS 2.0 and 3.0 ignore it, applies in the target.
 func (d *Differ) appliesByVersion(source, target *parser.Schema) bool {
-	if said, _ := d.targetRefs.saysReadOnly(target); !said {
-		return false
+	return d.targetRefs.annotated(target, saysReadOnly) == yes && d.sourceRefs.annotated(source, saysReadOnly) != yes &&
+		d.sourceRefs.readAsNewer().annotated(source, saysReadOnly) == yes
+}
+
+// diffReadOnlyRuleByVersionUnified reports a schema for properties or elements that no
+// name is given for, which both documents call readOnly, where the version is raised to
+// OAS 3.1 or later. The keyword starts to apply to them there (see
+// [Differ.readOnlyRuleGrade]), so a request that held one can be refused for it.
+func (d *Differ) diffReadOnlyRuleByVersionUnified(source, target *parser.Schema, path string, result *DiffResult) {
+	if d.Mode != ModeBreaking || !d.sourceRefs.readOnlyUnsent || d.targetRefs.readOnlyUnsent || d.targetRefs.annotated(target, saysReadOnly) != yes ||
+		d.sourceRefs.readAsNewer().annotated(source, saysReadOnly) != yes || d.direction()&readOnlyBreaks == 0 {
+		return
 	}
-	if said, _ := d.sourceRefs.saysReadOnly(source); said {
-		return false
+	severity := SeverityError
+	if d.at.ignored {
+		severity = SeverityInfo
 	}
-	asTheTarget := refDoc{schemas: d.sourceRefs.schemas, schemaPrefix: d.sourceRefs.schemaPrefix, besideSchemaRef: true}
-	said, _ := asTheTarget.saysReadOnly(source)
-	return said
+	d.addChange(result, path, ChangeTypeModified, CategorySchema, severity, source, target,
+		"a value here may be refused in a request now: from OAS 3.1 readOnly applies outside properties too")
 }
 
 // readOnlyRuleGrade grades a schema of the target for properties or elements that no name
@@ -543,7 +687,7 @@ func (d *Differ) readOnlyRuleGrade(severity Severity, source, target any) Severi
 	if !isSchema || d.targetRefs.readOnlyUnsent || accepted(source) == acceptedNone || d.gradeWhere(readOnlyBreaks) != SeverityError {
 		return severity
 	}
-	if said, _ := d.targetRefs.saysReadOnly(schema); !said {
+	if d.targetRefs.annotated(schema, saysReadOnly) != yes {
 		return severity
 	}
 	return SeverityError

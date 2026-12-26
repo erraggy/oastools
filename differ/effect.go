@@ -194,6 +194,28 @@ func coversAll(general, other any) bool {
 	return (a.Enum == nil) == (b.Enum == nil) && rules.Equals(&otherRules)
 }
 
+// covers is [coversAll] for a value of one document, on the given side, and one of the
+// other. Two schemas written alike can ask different things of a request where the
+// versions of the documents read readOnly differently, so they are compared there.
+func (d *Differ) covers(s side, general, other any) bool {
+	if !coversAll(general, other) {
+		return false
+	}
+	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent || accepted(general) == acceptedAll || accepted(other) == acceptedNone {
+		return true
+	}
+	source, target := general.(*parser.Schema), other.(*parser.Schema)
+	if s == inTarget {
+		source, target = target, source
+	}
+	var found DiffResult
+	d.diffSchemaRecursiveUnified(source, target, "", newSchemaVisited(), &found)
+	return !slices.ContainsFunc(found.Changes, func(change Change) bool {
+		// Two schemas written alike can have other annotations of their own.
+		return change.Severity == SeverityError && change.Path != ".readOnly" && change.Path != ".writeOnly"
+	})
+}
+
 // leftover is what a document asks of the properties or elements that nothing
 // names. rule is nil where that is nothing.
 type leftover struct {
@@ -242,17 +264,17 @@ func (d *Differ) unevaluated(s side, kind leftoverKind) leftover {
 	return leftover{closed: d.closedWays(s, kind)}
 }
 
-// refuses returns the impact of a change with effect e where these leftovers are
-// to take every value the given schema accepts. Whatever is not known to is taken
-// to refuse some.
-func (l leftover) refuses(value any, e effect) impact {
-	if !coversAll(l.rule, value) {
+// leftoverRefuses returns the impact of a change with effect e where the leftovers of
+// one document are to take every value a schema of the other accepts. Whatever is not
+// known to is taken to refuse some.
+func (d *Differ) leftoverRefuses(rest leftover, s side, value any, e effect) impact {
+	if !d.covers(s, rest.rule, value) {
 		return impact{effect: e}
 	}
 	if accepted(value) == acceptedNone {
 		return impact{}
 	}
-	return impact{closed: l.closed, inClosed: e}
+	return impact{closed: rest.closed, inClosed: e}
 }
 
 // takesLeftover reports whether a schema is known to accept whatever one document
@@ -263,7 +285,7 @@ func (d *Differ) takesLeftover(value any, rest leftover, s side, mayName func(sc
 	if accepted(value) == acceptedAll {
 		return true
 	}
-	if !coversAll(value, rest.rule) {
+	if !d.covers(s.other(), value, rest.rule) {
 		return false
 	}
 	return rest.by == nil || !d.refsOf(s).anyInPlace(rest.by, func(schema *parser.Schema) bool {
@@ -307,9 +329,9 @@ func (d *Differ) takeover(kind leftoverKind, before, after any) impact {
 	var change impact
 	switch {
 	case before == nil:
-		change = d.unevaluated(inSource, kind).refuses(after, widened)
+		change = d.leftoverRefuses(d.unevaluated(inSource, kind), inSource, after, widened)
 	case after == nil:
-		change = d.unevaluated(inTarget, kind).refuses(before, narrowed)
+		change = d.leftoverRefuses(d.unevaluated(inTarget, kind), inTarget, before, narrowed)
 	}
 	change.effect |= acceptedEffect(before, after)
 	return change
@@ -353,15 +375,11 @@ func (d *Differ) ruleSeverity(s side, entry *parser.Schema, change func(...*pars
 // (see [Differ.readOnlyGrade]), since the schema says it of the value it applies to (see
 // [refDoc.annotated]).
 func (d *Differ) annotationSeverity(s side, schema *parser.Schema) Severity {
-	says := func(test func(*parser.Schema) bool) bool {
-		said, _ := d.refsOf(s).annotated(schema, test, make(map[*parser.Schema]bool))
-		return said
-	}
 	severity := SeverityInfo
-	if d.gradeWhere(readOnlyBreaks) == SeverityError && says(func(s *parser.Schema) bool { return s.ReadOnly }) {
+	if d.gradeWhere(readOnlyBreaks) == SeverityError && d.refsOf(s).annotated(schema, saysReadOnly) == yes {
 		severity = d.readOnlyGrade(s)
 	}
-	if severity != SeverityError && d.gradeWhere(writeOnlyBreaks) == SeverityError && says(func(s *parser.Schema) bool { return s.WriteOnly }) {
+	if severity != SeverityError && d.gradeWhere(writeOnlyBreaks) == SeverityError && d.refsOf(s).annotated(schema, saysWriteOnly) == yes {
 		severity = SeverityError
 	}
 	return severity
@@ -443,7 +461,7 @@ func mayNameAny(kind leftoverKind) func(schema *parser.Schema, evaluates bool) b
 // properties or another pattern names has to satisfy the entry too.
 func (d *Differ) patternImpact(s side, schema *parser.Schema, pattern string, entry *parser.Schema) impact {
 	rest := d.leftover(s, properties, schema)
-	change := rest.refuses(entry, widened)
+	change := d.leftoverRefuses(rest, s, entry, widened)
 	takes := d.takesLeftover(entry, rest, s, mayNameAny(properties))
 	for name, property := range schema.Properties {
 		if matches, known := plainPatternMatches(pattern, name); matches || !known {
@@ -519,7 +537,8 @@ func (r *refDoc) anyUnseen(schema *parser.Schema, test func(*parser.Schema) bool
 // property schema accepts. What it asks of such a value is in its patternProperties
 // and then, unless one of them matches, in additionalProperties or an
 // unevaluatedProperties. An entry of patternProperties the defining schema holds
-// too was asked of the value already.
+// too was asked of the value already, and what a new version changes in it is graded
+// at the entry.
 //
 // The reverse of e breaks where the property schema refuses a value that was
 // accepted there: see [Differ.undefinedTook].
@@ -531,7 +550,7 @@ func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, pr
 			continue
 		}
 		shared, isShared := defining.PatternProperties[pattern]
-		if !coversAll(rule, property) && (!isShared || !coversAll(rule, shared)) {
+		if !d.covers(s, rule, property) && (!isShared || !coversAll(rule, shared)) {
 			return impact{effect: e}
 		}
 		matched = matched || matches
@@ -539,7 +558,7 @@ func (d *Differ) undefinedRefuses(s side, schema *parser.Schema, name string, pr
 	if matched {
 		return impact{}
 	}
-	return d.leftover(s, properties, schema).refuses(property, e)
+	return d.leftoverRefuses(d.leftover(s, properties, schema), s, property, e)
 }
 
 // undefinedTook returns the impact of a change with effect e that breaks where a
@@ -556,7 +575,7 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 		if known && !matches {
 			continue
 		}
-		takes := coversAll(property, rule)
+		takes := d.covers(s.other(), property, rule)
 		if matches && takes {
 			return impact{}
 		}
@@ -566,7 +585,7 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 		return impact{effect: e}
 	}
 	rest := d.leftover(s, properties, schema)
-	rest.unstated = rest.unstated && !d.refsOf(s).namesProperty(schema, name, property) && !d.namedBeside(s, name, property)
+	rest.unstated = rest.unstated && !d.namesProperty(s, schema, name, property) && !d.namedBeside(s, name, property)
 	return d.leftoverTook(property, rest, s, func(other *parser.Schema, evaluates bool) bool {
 		return mayNameProperty(other, name, evaluates)
 	}, e)
@@ -574,20 +593,19 @@ func (d *Differ) undefinedTook(property *parser.Schema, s side, schema *parser.S
 
 // namedBeside reports whether a schema of one document that applies to the value at
 // d.at, in place around or beside the one there, says that a property of the given
-// name is part of what it describes: see [refDoc.namesProperty]. Such a schema stands around
+// name is part of what it describes: see [Differ.namesProperty]. Such a schema stands around
 // or beside the one at d.at, or around or beside a use of the component d.at is at
 // the root of: see [Differ.anyBeside].
 func (d *Differ) namedBeside(s side, name string, property *parser.Schema) bool {
 	if d.Mode != ModeBreaking {
 		return false
 	}
-	doc := d.refsOf(s)
-	return d.anyBesideNaming(s, &name, func(other *parser.Schema) bool { return doc.namesProperty(other, name, property) })
+	return d.anyBesideNaming(s, &name, func(other *parser.Schema) bool { return d.namesProperty(s, other, name, property) })
 }
 
-// namesProperty reports whether the keywords of one schema say that a property of the
-// given name is part of what it describes, where its own properties do not define
-// the name or define it otherwise than the given property schema:
+// namesProperty reports whether the keywords of a schema of one document say that a
+// property of the given name is part of what it describes, where its own properties do
+// not define the name or define it otherwise than the given property schema of the other:
 //
 //   - required lists the name
 //   - properties holds an entry for the name that is not known to accept only what
@@ -598,15 +616,15 @@ func (d *Differ) namedBeside(s side, name string, property *parser.Schema) bool 
 //   - dependentSchemas holds an entry for the name
 //   - propertyNames holds the name in its enum, or as its const, in the schema written
 //     there or in one that schema applies to the name (see [refDoc.anyInPlace])
-func (r *refDoc) namesProperty(schema *parser.Schema, name string, property *parser.Schema) bool {
+func (d *Differ) namesProperty(s side, schema *parser.Schema, name string, property *parser.Schema) bool {
 	if isPropertyRequired(name, schema.Required) {
 		return true
 	}
-	if entry, defined := schema.Properties[name]; defined && !coversAll(property, entry) {
+	if entry, defined := schema.Properties[name]; defined && !d.covers(s.other(), property, entry) {
 		return true
 	}
 	for pattern, rule := range schema.PatternProperties {
-		if matches, known := plainPatternMatches(pattern, name); (matches || !known) && !coversAll(property, rule) {
+		if matches, known := plainPatternMatches(pattern, name); (matches || !known) && !d.covers(s.other(), property, rule) {
 			return true
 		}
 	}
@@ -618,13 +636,13 @@ func (r *refDoc) namesProperty(schema *parser.Schema, name string, property *par
 	if _, depends := schema.DependentSchemas[name]; depends {
 		return true
 	}
-	return r.anyInPlace(schema.PropertyNames, func(names *parser.Schema) bool {
+	return d.refsOf(s).anyInPlace(schema.PropertyNames, func(names *parser.Schema) bool {
 		return containsValue(names.Enum, name) || names.Const != nil && equalutil.JSONEqual(names.Const, name)
 	})
 }
 
-// namesAProperty reports whether a schema holds any of the keywords [refDoc.namesProperty]
-// and [namesPosition] read, whatever the name or the position.
+// namesAProperty reports whether a schema holds any of the keywords [Differ.namesProperty]
+// and [Differ.namesPosition] read, whatever the name or the position.
 func namesAProperty(schema *parser.Schema) bool {
 	_, tuple := schemautil.SchemaTuple(schema.Items)
 	return len(schema.Required)+len(schema.Properties)+len(schema.PatternProperties)+len(schema.DependentRequired)+len(schema.DependentSchemas)+len(schema.PrefixItems) > 0 ||
@@ -638,16 +656,16 @@ func (d *Differ) positionNamedBeside(s side, position int, element *parser.Schem
 	if d.Mode != ModeBreaking {
 		return false
 	}
-	return d.anyBeside(s, func(other *parser.Schema) bool { return namesPosition(other, position, element) })
+	return d.anyBeside(s, func(other *parser.Schema) bool { return d.namesPosition(s, other, position, element) })
 }
 
-// namesPosition reports whether prefixItems, or an OAS 2.0 tuple, of one schema holds
-// the given position with a schema that is not known to accept only what the given
-// element schema does.
-func namesPosition(schema *parser.Schema, position int, element *parser.Schema) bool {
+// namesPosition reports whether prefixItems, or an OAS 2.0 tuple, of a schema of one
+// document holds the given position with a schema that is not known to accept only what
+// the given element schema of the other does.
+func (d *Differ) namesPosition(s side, schema *parser.Schema, position int, element *parser.Schema) bool {
 	tuple, _ := schemautil.SchemaTuple(schema.Items)
 	for _, positions := range [...][]*parser.Schema{schema.PrefixItems, tuple} {
-		if position < len(positions) && !coversAll(element, positions[position]) {
+		if position < len(positions) && !d.covers(s.other(), element, positions[position]) {
 			return true
 		}
 	}
@@ -672,7 +690,7 @@ func (d *Differ) anyBeside(s side, test func(*parser.Schema) bool) bool {
 }
 
 // anyBesideNaming is [Differ.anyBeside] for a test that holds only for a schema
-// [refDoc.namesProperty] may hold for with the given name, where one is given.
+// [Differ.namesProperty] may hold for with the given name, where one is given.
 func (d *Differ) anyBesideNaming(s side, name *string, test func(*parser.Schema) bool) bool {
 	doc := d.refsOf(s)
 	seen := make(map[*parser.Schema]bool)
@@ -729,7 +747,7 @@ func (d *Differ) anyBesideUses(s side, name *string, test func(*parser.Schema) b
 }
 
 // naming returns the schemas that write the given property name in a keyword
-// [refDoc.namesProperty] reads. Those of anyName may name it by a pattern too.
+// [Differ.namesProperty] reads. Those of anyName may name it by a pattern too.
 func (u *usesSchemas) naming(name string) []*parser.Schema {
 	if u.named == nil {
 		u.named = make(map[string][]*parser.Schema)
@@ -925,7 +943,7 @@ func (d *Differ) elementAdded(rest leftover, first int, elements ...*parser.Sche
 	defer func() { d.at.hidden = hidden }()
 	d.at.hidden |= everyWay &^ readOnlyBreaks
 	for i, element := range elements {
-		if said, _ := d.targetRefs.saysReadOnly(element); said {
+		if d.targetRefs.annotated(element, saysReadOnly) == yes {
 			severity = graver(severity, d.elementSeverity(widened, SeverityInfo, rest, inSource, first+i, []*parser.Schema{parser.NewBoolSchema(false)}))
 		}
 	}
@@ -941,7 +959,7 @@ func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover
 	for i, element := range elements {
 		rest := rest
 		rest.unstated = rest.unstated && !d.positionNamedBeside(without, first+i, element)
-		what := rest.refuses(element, change).with(d.leftoverTook(element, rest, without, mayNameElementAt(first+i), change.opposite()))
+		what := d.leftoverRefuses(rest, without, element, change).with(d.leftoverTook(element, rest, without, mayNameElementAt(first+i), change.opposite()))
 		severity = graver(severity, d.gradeImpact(what, harmless))
 	}
 	return severity

@@ -55,7 +55,7 @@ func replaced[T any](kind refKind[T], before, after *T, compare func(before, aft
 
 func (d *Differ) responseReplaced(before, after *parser.Response) effect {
 	return replaced(d.responseRefs(), before, after, func(before, after *parser.Response) effect {
-		return schemaReplaced(before.Schema, after.Schema) | d.contentReplaced(before.Content, after.Content) | d.headersReplaced(before.Headers, after.Headers)
+		return d.schemaReplaced(before.Schema, after.Schema) | d.contentReplaced(before.Content, after.Content) | d.headersReplaced(before.Headers, after.Headers)
 	})
 }
 
@@ -92,7 +92,7 @@ func (d *Differ) headerReplaced(before, after *parser.Header) effect {
 	if (before.Content == nil) != (after.Content == nil) {
 		return unknown
 	}
-	change := schemaReplaced(before.Schema, after.Schema) | d.contentReplaced(before.Content, after.Content)
+	change := d.schemaReplaced(before.Schema, after.Schema) | d.contentReplaced(before.Content, after.Content)
 	if before.Required != after.Required {
 		change |= requiredEffect(after.Required)
 	}
@@ -119,15 +119,16 @@ func (d *Differ) contentReplaced(before, after map[string]*parser.MediaType) eff
 
 func (d *Differ) mediaTypeReplaced(before, after *parser.MediaType) effect {
 	return replaced(d.mediaTypeRefs("media type", CategoryResponse), before, after, func(before, after *parser.MediaType) effect {
-		return schemaReplaced(before.Schema, after.Schema) | schemaReplaced(before.ItemSchema, after.ItemSchema)
+		return d.schemaReplaced(before.Schema, after.Schema) | d.schemaReplaced(before.ItemSchema, after.ItemSchema)
 	})
 }
 
-func schemaReplaced(before, after *parser.Schema) effect {
+func (d *Differ) schemaReplaced(before, after *parser.Schema) effect {
 	var change effect
-	if !coversAll(after, before) {
+	if !d.covers(inTarget, after, before) {
 		change |= narrowed
 	}
+	// Another version changes what a request may hold, and widened breaks a response.
 	if !coversAll(before, after) {
 		change |= widened
 	}
