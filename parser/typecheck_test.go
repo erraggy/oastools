@@ -2,6 +2,7 @@ package parser
 
 import (
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -217,6 +218,47 @@ paths:
         "200": {description: ok}
 `)
 	require.NotEmpty(t, explicit.Errors, "an explicit false is still reported")
+}
+
+// A map whose only entry has the wrong type is not also reported as empty, and an
+// object whose $ref has the wrong type is not held to the rules for one written in
+// place. A fault beside what is missing hides nothing.
+func TestFaultIsTheOnlyErrorAboutWhatItLeavesBehind(t *testing.T) {
+	const (
+		ok   = `responses: {"200": {description: ok}}`
+		oas2 = `swagger: "2.0"`
+		oas3 = `openapi: 3.0.3`
+	)
+	for _, tt := range []struct {
+		name, version, operation string
+		// missing is the field a second error calls missing, or empty for no such error.
+		missing string
+	}{
+		{"request body content entry", oas3, `{requestBody: {content: {a/b: 5}}, ` + ok + `}`, ""},
+		{"request body content", oas3, `{requestBody: {content: 5}, ` + ok + `}`, ""},
+		{"request body $ref", oas3, `{requestBody: {$ref: 5}, ` + ok + `}`, ""},
+		{"parameter $ref", oas3, `{parameters: [{$ref: 5}], ` + ok + `}`, ""},
+		{"OAS 2.0 parameter $ref", oas2, `{parameters: [{$ref: 5}], ` + ok + `}`, ""},
+		{"only response", oas3, `{responses: {"200": 5}}`, ""},
+		{"only OAS 2.0 response", oas2, `{responses: {default: 5}}`, ""},
+		{"request body description", oas3, `{requestBody: {description: 5}, ` + ok + `}`, "requestBody.content"},
+		{"parameter name", oas3, `{parameters: [{name: 5}], ` + ok + `}`, "parameters[0].in"},
+		{"another parameter's $ref", oas3, `{parameters: [{$ref: 5}, {in: query}], ` + ok + `}`, "parameters[1].name"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result := parseSpec(t, tt.version+`
+info: {title: T, version: "1"}
+paths: {/a: {post: `+tt.operation+`}}
+`)
+			require.Len(t, faultPathsOf(t, result.Errors), 1)
+			if tt.missing == "" {
+				assert.Len(t, result.Errors, 1, "%v", result.Errors)
+				return
+			}
+			require.Len(t, result.Errors, 2, "%v", result.Errors)
+			assert.Contains(t, errors.Join(result.Errors...).Error(), "missing required field 'paths./a.post."+tt.missing+"'")
+		})
+	}
 }
 
 func parseSpec(t *testing.T, spec string) *ParseResult {
