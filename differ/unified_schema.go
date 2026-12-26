@@ -71,7 +71,7 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	}
 
 	if d.Mode == ModeBreaking && d.sourceRefs.besideSchemaRef != d.targetRefs.besideSchemaRef {
-		before, after := d.sourceRefs.refAlone(source), d.targetRefs.refAlone(target)
+		before, after := d.sourceRefs.refAlone(source, target), d.targetRefs.refAlone(target, source)
 		if before != source || after != target {
 			start := len(result.Changes)
 			defer func() {
@@ -423,7 +423,7 @@ func (d *Differ) requiredInEffectUnified(source, target *parser.Schema, name str
 		return "", false, false // graded as a changed readOnly in the property
 	case mayHold:
 		return fmt.Sprintf("required field %q may hold for a request now: the property is no longer known to be readOnly", name), true, true
-	case oneVersion && was == mayBeUnsent && d.sourceRefs.unsentRequired().holdsEitherWay(source, name):
+	case was == mayBeUnsent && d.sourceRefs.unsentRequired().holdsEitherWay(source, name):
 		return "", false, false
 	case oneVersion && was == mayBeUnsent:
 		return fmt.Sprintf("required field %q may hold for a request only now: whether the property was readOnly is not worked out", name), true, true

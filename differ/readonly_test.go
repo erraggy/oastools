@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -628,6 +629,165 @@ func TestDiffKeywordRepeatedBesideRefByVersion(t *testing.T) {
 			}
 		}
 		assert.Equal(t, []string{"schema description changed"}, messages, beside)
+	}
+}
+
+// A keyword beside a $ref that repeats what the $ref names asks nothing of its own, so its
+// going from the document that ignores it is no change. Beside one that both documents
+// write, it is compared.
+func TestDiffKeywordRepeatedBesideRefInOneDocument(t *testing.T) {
+	property := func(schema string) string { return `{properties: {a: ` + schema + `}}` }
+	const alone = `{$ref: "REF/V"}`
+	for _, keyword := range []string{"type: object", "format: date", "enum: [a, b]", "pattern: ^a", "multipleOf: 2", "maximum: 5", "minimum: 5",
+		"maximum: 5, exclusiveMaximum: true", "maxLength: 5", "minLength: 5", "maxItems: 5", "minItems: 5", "uniqueItems: true", "maxProperties: 5",
+		"minProperties: 5", "required: [b, a]"} {
+		beside := `{$ref: "REF/V", ` + keyword + `}`
+		for _, older := range []string{"2.0", "3.0.3"} {
+			for _, more := range []string{"V: {" + keyword + "}", "V: {allOf: [{" + keyword + "}]}"} {
+				assert.Empty(t, schemaChanges(t, older, "3.1.0", property(beside), property(alone), more, "sent", "received"), "%s goes from %s", keyword, older)
+				assert.Empty(t, schemaChanges(t, "3.1.0", older, property(alone), property(beside), more, "sent", "received"), "%s comes in %s", keyword, older)
+			}
+		}
+	}
+
+	// A readOnly that goes from beside a $ref to a readOnly schema leaves the property readOnly,
+	// and lowering the version is reported for the property alone.
+	const readOnly = `{$ref: "REF/V", readOnly: true}`
+	for _, older := range []string{"2.0", "3.0.3"} {
+		assert.Empty(t, schemaChanges(t, older, "3.1.0", property(readOnly), property(alone), "V: {readOnly: true}", "sent", "received"), older)
+		assert.Equal(t, []string{"error modified S.properties.a"}, schemaChanges(t, "3.1.0", older, property(alone), property(readOnly), "V: {readOnly: true}", "sent", "received"), older)
+	}
+
+	// Where both write it with another value, or the other names, the difference is reported.
+	assert.Equal(t, []string{"error modified S.properties.a.maxLength"},
+		schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", maxLength: 3}`), property(`{$ref: "REF/V", maxLength: 2}`), "V: {maxLength: 3}", "sent"))
+	assert.Equal(t, []string{"error added S.properties.a.required[c]"},
+		schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", required: [a, b]}`), property(`{$ref: "REF/V", required: [b, c]}`), "V: {required: [a, b]}", "sent"))
+}
+
+// A schema that is compared with two others is read for each: what it repeats beside its
+// $ref stays only where the other writes it.
+func TestRefAloneForEachOther(t *testing.T) {
+	doc := newRefDoc(parseCase(t, versionDoc("3.0.3", `{$ref: "REF/V", maxLength: 3}`, "V: {maxLength: 3}", "sent")))
+	schema, limit := doc.schemas["S"], 5
+	assert.Same(t, schema, doc.refAlone(schema, &parser.Schema{MaxLength: &limit}))
+	assert.Nil(t, doc.refAlone(schema, &parser.Schema{}).MaxLength)
+	assert.Same(t, doc.refAlone(schema, schema), schema)
+}
+
+// What a $ref names is read once for all the schemas with a keyword beside a $ref to it, and
+// once for each keyword and value, however many of them lead to it.
+func TestDiffKeywordRepeatedBesideRefCostGrowsWithTheDocument(t *testing.T) {
+	each := func(count int, line func(i int) string) []string {
+		lines := make([]string, count)
+		for i := range lines {
+			lines[i] = line(i)
+		}
+		return lines
+	}
+	for name, shape := range map[string]func(count int) (schema, more string){
+		"one component with many entries": func(count int) (string, string) {
+			return `{properties: {` + strings.Join(each(count, func(i int) string { return fmt.Sprintf(`p%d: {$ref: "REF/V", maxLength: 3}`, i) }), ", ") + `}}`,
+				`V: {allOf: [` + strings.Join(each(count, func(int) string { return "{type: string}" }), ", ") + `]}`
+		},
+		"a value of its own in each": func(count int) (string, string) {
+			return `{properties: {` + strings.Join(each(count, func(i int) string { return fmt.Sprintf(`p%d: {$ref: "REF/V", maxLength: %d}`, i, i+1) }), ", ") + `}}`,
+				`V: {allOf: [` + strings.Join(each(count, func(i int) string { return fmt.Sprintf("{maxLength: %d}", i+1) }), ", ") + `]}`
+		},
+		"a chain with each step named": func(count int) (string, string) {
+			return `{properties: {` + strings.Join(each(count, func(i int) string { return fmt.Sprintf(`p%d: {$ref: "REF/C%d", maxLength: 3}`, i, i) }), ", ") + `}}`,
+				strings.Join(append(each(count, func(i int) string { return fmt.Sprintf(`C%d: {allOf: [{$ref: "REF/C%d"}]}`, i, i+1) }), fmt.Sprintf("C%d: {maxLength: 3}", count)), "\n")
+		},
+	} {
+		cost := func(count int) float64 {
+			schema, more := shape(count)
+			doc := newRefDoc(parseCase(t, versionDoc("3.0.3", schema, more, "sent")))
+			properties := doc.schemas["S"].Properties
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			for _, property := range properties {
+				doc.refAlone(property, property)
+			}
+			runtime.ReadMemStats(&after)
+			return float64(after.TotalAlloc - before.TotalAlloc)
+		}
+		assert.Less(t, cost(1600)/cost(400), 8.0, name)
+	}
+}
+
+// A repeated keyword is found through $refs and allOf entries that lead back to each other,
+// whichever schema is asked about first.
+func TestAsksInGraphs(t *testing.T) {
+	spelled, ok := equalutil.AppendJSONKey(nil, true)
+	require.True(t, ok)
+	random := rand.New(rand.NewPCG(3, 4))
+	for range 300 {
+		const count = 8
+		schemas := make(map[string]*parser.Schema)
+		nodes := make([]*parser.Schema, 0, count)
+		for i := range count {
+			node := &parser.Schema{UniqueItems: random.IntN(5) == 0}
+			nodes = append(nodes, node)
+			schemas[string(rune('A'+i))] = node
+		}
+		for _, node := range nodes {
+			ref := func() string { return "#/components/schemas/" + string(rune('A'+random.IntN(count))) }
+			switch random.IntN(3) {
+			case 0:
+				node.Ref = ref()
+			case 1:
+				node.AllOf = []*parser.Schema{{Ref: ref(), UniqueItems: true}, nil, {AllOf: []*parser.Schema{{Ref: ref()}}}}
+			}
+		}
+		doc := &refDoc{schemas: schemas, schemaPrefix: "#/components/schemas/"}
+		var read func(schema *parser.Schema, seen map[*parser.Schema]bool) bool
+		read = func(schema *parser.Schema, seen map[*parser.Schema]bool) bool {
+			if schema == nil || seen[schema] {
+				return false
+			}
+			seen[schema] = true
+			if schema.Ref != "" {
+				target, _ := doc.schemaAt(schema.Ref)
+				return read(target, seen)
+			}
+			return schema.UniqueItems || slices.ContainsFunc(schema.AllOf, func(entry *parser.Schema) bool { return read(entry, seen) })
+		}
+		for _, i := range random.Perm(count) {
+			require.Equal(t, read(nodes[i], make(map[*parser.Schema]bool)), doc.asks(nodes[i], asked{"uniqueItems", string(spelled)}))
+		}
+	}
+}
+
+// Beside a $ref that repeats a required entry, OAS 3.0 ignores the readOnly of the property
+// and the entry holds for a request, as from OAS 3.1.
+func TestDiffRepeatedRequiredBesideAnIgnoredReadOnly(t *testing.T) {
+	const schema = `{properties: {a: {$ref: "REF/V", required: [b], properties: {b: {type: string, readOnly: true}}}}}`
+	const more = `V: {type: object, required: [b], properties: {b: {type: string}}}`
+	for _, older := range []string{"2.0", "3.0.3"} {
+		assert.Equal(t, []string{"error added S.properties.a.properties.b"}, schemaChanges(t, older, "3.1.0", schema, schema, more, "sent"))
+		assert.Equal(t, []string{"warning removed S.properties.a.properties.b"}, schemaChanges(t, "3.1.0", older, schema, schema, more, "sent"))
+	}
+}
+
+// What other schemas say of a property counts for a required entry repeated beside a $ref
+// though other keywords there are ignored.
+func TestDiffRepeatedRequiredBesideAnIgnoredKeyword(t *testing.T) {
+	const schema = `{properties: {a: {$ref: "REF/V", required: [b], maxProperties: 3}}}`
+	changes := func(before, after string) []Change {
+		return diffCaseSpecs(t, versionDoc("3.1.0", schema, before, "received"), versionDoc("3.0.3", schema, after, "received")).Changes
+	}
+	var messages []string
+	for _, change := range changes(`V: {required: [b], properties: {b: {type: string, writeOnly: true}}}`, `V: {required: [b], properties: {b: {type: string, writeOnly: true, readOnly: true}}}`) {
+		if strings.HasSuffix(change.Path, "S.properties.a.required[b]") {
+			messages = append(messages, change.Message)
+		}
+	}
+	require.Len(t, messages, 1)
+	assert.Contains(t, messages[0], "the property is readOnly too")
+
+	for _, change := range changes(`V: {required: [b], properties: {b: {type: string, readOnly: true}}}`,
+		`V: {required: [b], properties: {b: {type: string, readOnly: true}}, allOf: [{$ref: "other.yaml#/X"}]}`) {
+		assert.NotContains(t, change.Path, "S.properties.a.required[b]")
 	}
 }
 
@@ -1807,6 +1967,17 @@ func TestDiffRequiredBesideUnfollowedRefHoldsEitherWay(t *testing.T) {
 			added = schemaChanges(t, version, version, without, fmt.Sprintf(with, "deprecated"), "", "received")
 			assert.Contains(t, added, "error modified S.required[a]", "%s at %s", with, version)
 		}
+	}
+}
+
+// A property known to be writeOnly is readOnly too at most, so its required entry held for a
+// request before OAS 3.1 as it does from there, whatever a reference that is not followed says.
+func TestDiffRequiredOfWriteOnlyBesideUnfollowedRefWhereTheVersionIsRaised(t *testing.T) {
+	const schema = `{type: object, required: [pw], properties: {pw: {type: string%s}}, allOf: [{$ref: "other.yaml#/X"}]}`
+	for _, older := range []string{"2.0", "3.0.3"} {
+		writeOnly, neither := fmt.Sprintf(schema, ", writeOnly: true"), fmt.Sprintf(schema, "")
+		assert.Empty(t, schemaChanges(t, older, "3.1.0", writeOnly, writeOnly, "", "sent"), older)
+		assert.Equal(t, []string{"error modified S.required[pw]"}, schemaChanges(t, older, "3.1.0", neither, neither, "", "sent"), older)
 	}
 }
 

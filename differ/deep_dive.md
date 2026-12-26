@@ -986,7 +986,7 @@ components:
             id: {type: string}
 ```
 
-Were `Base` in another file, its `$ref` would not be followed and could name a schema that says `readOnly`, so raising the version is an ERROR for each entry beside it, with a message that says the entry may hold only now. Such a `$ref` counts for the object it is applied to, and not for the objects inside that one.
+Were `Base` in another file, its `$ref` would not be followed and could name a schema that says `readOnly`, so raising the version is an ERROR for each entry beside it, with a message that says the entry may hold only now. An entry whose property is known to be `writeOnly` is not reported, since it held for a request before too, even if that `$ref` says `readOnly`. Such a `$ref` counts for the object it is applied to, and not for the objects inside that one.
 
 A `$ref` can also lead to a schema inside a component. It uses that schema by itself, so the `readOnly` beside it, or a `not` around it, takes nothing away. With this parameter `status` is sent in 3.0 too, and a value removed from it is an ERROR. Which schema inside `Order` is meant is not worked out, so the parameter counts for all of them:
 
