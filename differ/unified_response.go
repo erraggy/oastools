@@ -138,6 +138,7 @@ func (d *Differ) diffHeaderUnified(source, target *parser.Header, path string, r
 		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryResponse,
 			d.grade(schemaBesideEffect(source.Schema, nil, target.Content != nil), SeverityError, SeverityWarning), source.Schema, nil, "header schema removed")
 	}
+	d.diffValueContentUnified(source.Content, target.Content, CategoryResponse, path, result)
 
 	// Compare Header extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
@@ -208,32 +209,72 @@ func ignoredHeader(version parser.OASVersion, name string) bool {
 // diffResponseSchemaUnified compares the schema of a response body: a media
 // type's, or in OAS 2.0 the response's own.
 func (d *Differ) diffResponseSchemaUnified(source, target *parser.Schema, path string, result *DiffResult) {
+	d.diffWholeSchemaUnified(source, target, CategoryResponse, path, result)
+}
+
+// diffWholeSchemaUnified compares the schema of a whole value, which either side may
+// lack. The category is that of what holds the schema.
+func (d *Differ) diffWholeSchemaUnified(source, target *parser.Schema, category ChangeCategory, path string, result *DiffResult) {
 	switch {
 	case source != nil && target != nil:
 		d.diffSchemaUnified(source, target, path, result)
 	case source != nil:
-		d.addChange(result, path, ChangeTypeRemoved, CategoryResponse,
+		d.addChange(result, path, ChangeTypeRemoved, category,
 			d.grade(acceptedEffect(source, nil), SeverityError, SeverityWarning), source, nil, "schema removed")
 	case target != nil:
-		d.addChange(result, path, ChangeTypeAdded, CategoryResponse,
+		d.addChange(result, path, ChangeTypeAdded, category,
 			d.grade(acceptedEffect(nil, target), SeverityError, SeverityInfo), nil, target, "schema added")
 	}
 }
 
 // diffMediaTypeUnified compares individual MediaType objects
 func (d *Differ) diffMediaTypeUnified(source, target *parser.MediaType, path string, result *DiffResult) {
+	d.diffMediaTypeInUnified(source, target, CategoryResponse, path, result)
+}
+
+// diffMediaTypeInUnified compares MediaType objects held by something of the given
+// category.
+func (d *Differ) diffMediaTypeInUnified(source, target *parser.MediaType, category ChangeCategory, path string, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
 	// A Media Type $ref has nothing beside it to compare.
 	if mediaTypeRef(source) != mediaTypeRef(target) {
-		diffRefs(d, d.mediaTypeRefs("media type", CategoryResponse), source, target, path, result, d.diffMediaTypeUnified)
+		diffRefs(d, d.mediaTypeRefs("media type", category), source, target, path, result, func(source, target *parser.MediaType, path string, result *DiffResult) {
+			d.diffMediaTypeInUnified(source, target, category, path, result)
+		})
 		return
 	}
 
 	// Compare schemas if present
-	d.diffResponseSchemaUnified(source.Schema, target.Schema, path+".schema", result)
+	d.diffWholeSchemaUnified(source.Schema, target.Schema, category, path+".schema", result)
 
 	// Compare MediaType extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
+}
+
+// diffValueContentUnified compares the content of a parameter or a header, which holds
+// the one media type its value is written in. A value written in another one is not read
+// as it was. Content that takes the place of a schema is graded with the schema.
+func (d *Differ) diffValueContentUnified(source, target map[string]*parser.MediaType, category ChangeCategory, path string, result *DiffResult) {
+	if len(source) == 0 || len(target) == 0 {
+		return
+	}
+	sourceFolded := foldMap(source, httputil.MediaTypeKey)
+	targetFolded := foldMap(target, httputil.MediaTypeKey)
+	for key, entry := range sourceFolded {
+		at := fmt.Sprintf("%s.content.%s", path, entry.name)
+		if other, exists := targetFolded[key]; exists {
+			d.diffMediaTypeInUnified(entry.value, other.value, category, at, result)
+			continue
+		}
+		d.addChange(result, at, ChangeTypeRemoved, category,
+			d.grade(unknown, SeverityError, SeverityWarning), entry.value, nil, fmt.Sprintf("media type %q removed", entry.name))
+	}
+	for key, entry := range targetFolded {
+		if _, exists := sourceFolded[key]; !exists {
+			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeAdded, category,
+				SeverityInfo, nil, entry.value, fmt.Sprintf("media type %q added", entry.name))
+		}
+	}
 }
 
 // diffResponseContentUnified compares response content maps

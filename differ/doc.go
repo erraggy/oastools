@@ -293,6 +293,7 @@ Common breaking changes detected in ModeBreaking:
   - Made optional parameters required (SeverityError)
   - Schemas that accept less in a request, such as a removed enum value (SeverityError)
   - Schemas that accept more in a response, such as an added enum value (SeverityError)
+  - Another media type in the content of a parameter or a response header (SeverityError)
   - Removed success response codes, or any response code of a webhook (SeverityError)
   - Listed response codes that the default response or a range such as 4XX described
     in another way, or stopped listing them (SeverityError)
@@ -386,6 +387,8 @@ Header comparison includes:
   - Required flag changes
   - Type modifications (deprecation status and style in ModeSimple only)
   - Schema changes (delegates to schema comparison)
+  - Content changes, as those of a parameter's content: the schema of its media type is
+    compared, and another media type is a removal and an addition
   - Extensions on Header objects
   - Header names compared ignoring case, and media type keys compared as HTTP
     compares them, so a respelled name is not a removal and an addition

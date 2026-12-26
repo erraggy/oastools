@@ -52,6 +52,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Changed a `$ref` that cannot be followed, such as one into another document
 - Removed a response schema
 - Removed a content type from a request body or a response
+- Changed the media type a parameter or a response header is written in, where `content` describes it
 - Removed schemas or security schemes, or changed a security scheme's type
 
 **Impact:** Consumers may receive validation errors, type errors, or unexpected behavior.
@@ -199,7 +200,7 @@ These changes produce no output today:
 - A `const` of `null`: it is read as no `const`, so changing a `const` to `null` reads as removing it
 - Reusable examples and callbacks, and an operation's `callbacks` and `servers` ([#581](https://github.com/erraggy/oastools/issues/581))
 - A media type's `encoding` and `itemSchema` ([#581](https://github.com/erraggy/oastools/issues/581))
-- OAS 2.0 parameter constraints, and `style`, `explode` or `content` ([#582](https://github.com/erraggy/oastools/issues/582))
+- OAS 2.0 parameter constraints, and `style` or `explode` ([#582](https://github.com/erraggy/oastools/issues/582))
 - Deprecating a response header, and OAS 3.x response examples
 - Removing a `minimum`, `maximum`, length or count bound, in a response too, where it lets more values through
 - Any change to `exclusiveMaximum` or `exclusiveMinimum`

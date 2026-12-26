@@ -47,6 +47,7 @@ func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path str
 				d.grade(schemaBesideEffect(source.Schema, nil, target.Content != nil), SeverityError, SeverityWarning), source.Schema, nil, "parameter schema removed")
 		}
 	}
+	d.diffValueContentUnified(source.Content, target.Content, CategoryParameter, path, result)
 
 	// Compare Parameter extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)

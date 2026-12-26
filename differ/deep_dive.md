@@ -799,7 +799,16 @@ responses:
 
 Two such entries are compared by their media types, their headers (one the later entry lacks counts as removed, one it alone has counts where it is required, and a `Content-Type` entry of an OAS 3 document counts for nothing in either) and the schemas of both, where a schema has to accept anything or to be written like the other. Whatever that leaves open is an ERROR.
 
-The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared.
+The schema of a parameter or header is graded as added or removed too, and one replaced by `content` or an OAS 2.0 type is an ERROR, since the two are not compared. Where both documents use `content`, the schema in it is compared like any other, and another media type is an ERROR, since the value is written in another way:
+
+```yaml
+parameters:
+  - name: filter
+    in: query
+    content:
+      application/json:           # changed to application/xml: ERROR
+        schema: {type: string}    # changed to integer: ERROR in a request
+```
 
 A schema under `components` (or `definitions`) is graded by where the operations of both documents use it, however many `$ref`s lie between: through properties, `allOf`, reusable parameters, bodies, responses, headers, path items and callbacks, the schemas a `discriminator` maps to, and those that extend the discriminated schema by `allOf`. An `allOf` written in place that names a discriminated schema can hold any of these too. So can a component that includes the discriminated schema and defines no property of its own, since it is another name for that schema. A component that defines a property is one subtype, so it can hold only what extends it in turn:
 
