@@ -45,40 +45,38 @@ oastools replaces that patchwork with one Go engine that ships three ways: a com
 
 A document validates the same way in your terminal, inside your Go service, and when an AI assistant asks, because all three run the same code.
 
-<figure class="tour-figure">
-<svg viewBox="0 0 960 190" role="img" aria-label="OpenAPI documents enter one parser, and the parsed document feeds the command line program, the Go library and the MCP server.">
-<rect class="tour-svg-box" x="10" y="35" width="190" height="120"/>
-<text class="tour-svg-kicker" x="26" y="62">INPUTS</text>
-<text class="tour-svg-title" x="26" y="88">Files, URLs, stdin</text>
-<text class="tour-svg-text" x="26" y="110">OpenAPI 2.0 to 3.2</text>
-<text class="tour-svg-text" x="26" y="132">YAML or JSON, detected</text>
-<line class="tour-svg-line tour-svg-line--core" x1="200" y1="95" x2="255" y2="95"/>
-<polygon class="tour-svg-accent" points="255,90 265,95 255,100"/>
-<rect class="tour-svg-box tour-svg-box--core" x="265" y="20" width="230" height="150"/>
-<text class="tour-svg-kicker tour-svg-kicker--core" x="283" y="48">ONE ENGINE</text>
-<text class="tour-svg-title" x="283" y="74">parser and source maps</text>
-<text class="tour-svg-text" x="283" y="98">Confined $ref resolution</text>
-<text class="tour-svg-text" x="283" y="118">Deterministic ordering</text>
-<text class="tour-svg-text" x="283" y="138">4 runtime dependencies</text>
-<text class="tour-svg-text" x="283" y="158">Parsed once, reused in memory</text>
-<path class="tour-svg-line" d="M 495 95 L 540 95 M 540 35 L 540 155 M 540 35 L 580 35 M 540 95 L 580 95 M 540 155 L 580 155"/>
-<polygon class="tour-svg-arrow" points="580,31 588,35 580,39"/>
-<polygon class="tour-svg-arrow" points="580,91 588,95 580,99"/>
-<polygon class="tour-svg-arrow" points="580,151 588,155 580,159"/>
-<rect class="tour-svg-box" x="588" y="12" width="360" height="46"/>
-<rect class="tour-svg-accent" x="588" y="12" width="4" height="46"/>
-<text class="tour-svg-title" x="606" y="33">1. Command line</text>
-<text class="tour-svg-text" x="606" y="49">10 commands, pipes, exit codes for CI</text>
-<rect class="tour-svg-box" x="588" y="72" width="360" height="46"/>
-<rect class="tour-svg-accent" x="588" y="72" width="4" height="46"/>
-<text class="tour-svg-title" x="606" y="93">2. Go library</text>
-<text class="tour-svg-text" x="606" y="109">12 public packages, one options style</text>
-<rect class="tour-svg-box" x="588" y="132" width="360" height="46"/>
-<rect class="tour-svg-accent" x="588" y="132" width="4" height="46"/>
-<text class="tour-svg-title" x="606" y="153">3. MCP server</text>
-<text class="tour-svg-text" x="606" y="169">17 tools for Claude Code, Cursor, VS Code</text>
-</svg>
-</figure>
+<div class="tour-flow">
+  <div class="tour-flow__box">
+    <span class="tour-flow__kicker">Inputs</span>
+    <strong>Files, URLs, stdin</strong>
+    <span>OpenAPI 2.0 to 3.2</span>
+    <span>YAML or JSON, detected</span>
+  </div>
+  <div class="tour-flow__arrow" aria-hidden="true"></div>
+  <div class="tour-flow__box tour-flow__box--core">
+    <span class="tour-flow__kicker">One engine</span>
+    <strong>Parser and source maps</strong>
+    <span>Confined $ref resolution</span>
+    <span>Deterministic ordering</span>
+    <span>4 runtime dependencies</span>
+    <span>Parsed once, reused in memory</span>
+  </div>
+  <div class="tour-flow__arrow" aria-hidden="true"></div>
+  <div class="tour-flow__stack">
+    <div class="tour-flow__box tour-flow__box--surface">
+      <strong>1. Command line</strong>
+      <span>10 commands, pipes, exit codes for CI</span>
+    </div>
+    <div class="tour-flow__box tour-flow__box--surface">
+      <strong>2. Go library</strong>
+      <span>12 public packages, one options style</span>
+    </div>
+    <div class="tour-flow__box tour-flow__box--surface">
+      <strong>3. MCP server</strong>
+      <span>17 tools for Claude Code, Cursor, VS Code</span>
+    </div>
+  </div>
+</div>
 
 ### The ten commands
 
@@ -134,11 +132,11 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
 === "parse"
 
-    Prints a summary of the document, then the parsed document as JSON. It reports on a document that is readable but invalid too, which makes it the first command to reach for when another command refuses a file.
+    Prints a summary of the document, then the parsed document as JSON. It prints both for a document that parses but is not valid, which makes it the first command to reach for when another command refuses a file.
 
     - **Go package:** `parser`
     - **Reads:** a file, a URL, or stdin
-    - **Exit code 1:** the document could not be parsed (with `--validate-structure`, also when it has structure errors)
+    - **Exit code 1:** the document could not be parsed or holds a value of the wrong type (with `--validate-structure`, also when it has structure errors)
 
     ```bash
     oastools parse specs/users.yaml
@@ -164,7 +162,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
 === "convert"
 
-    Translates a document between OpenAPI 2.0, 3.0, 3.1 and 3.2, keeps the input format (YAML or JSON), and reports everything it rewrote and everything the target version cannot say.
+    Translates a document between OpenAPI 2.0, 3.0, 3.1 and 3.2, keeps the input format (YAML or JSON), and reports what it rewrote and what the target version cannot say.
 
     - **Go package:** `converter`
     - **Reads:** a file, a URL, or stdin
@@ -542,7 +540,7 @@ The same steps apply to three services or to three hundred, because each per doc
 
     === "accept-left"
 
-        The default. Keeps the first definition and warns about each collision. Fine for `Error`, wrong for `Address`: the catalog keeps the Users shape, so the Orders postal code is gone, with only a warning to say so. Result: **6 schemas**, exit code 0.
+        The default for schemas. Keeps the first definition and warns about each collision. Fine for `Error`, wrong for `Address`: the catalog keeps the Users shape, so the Orders postal code is gone, with only a warning to say so. Result: **6 schemas**, exit code 0.
 
         ```bash
         oastools join -o platform.yaml specs/users.yaml specs/orders.yaml specs/payments.yaml
@@ -813,10 +811,11 @@ The same idea is spelled differently in each OpenAPI version. A field that may b
 |------|----|---------|
 | 2.0 | 3.0, 3.1 or 3.2 | Full support |
 | 3.x | a higher 3.x | Full support, each rewrite reported |
-| 3.x | 2.0 | Some features cannot be expressed, and each one is reported |
+| 3.x | 2.0 | Some features cannot be expressed. Each is reported, except `oneOf`, `anyOf` and `not`, which are written as they are |
+| 3.1 | 3.0 | Accepted. Not every 3.1 schema keyword is rewritten or reported yet |
 | 3.2 | 3.0 or 3.1 | Lossy: each 3.2 field in use is reported and preserved, so the result is not valid for the target until you act on it |
 
-With `--strict`, a reported warning fails the command. The [CLI reference](cli-reference.md) has the detail for each pair.
+With `--strict`, a reported warning fails the command. Validate what a downgrade writes: `validate` holds the output to the version it now declares. The [CLI reference](cli-reference.md) and the [white paper](whitepaper.md#7-converter-package) have the detail for each pair, including what is not reported yet.
 
 ### The corpus
 
@@ -919,7 +918,7 @@ Two rules come up again and again in the release notes.
 <div class="tour-rules">
   <div class="tour-rule">
     <strong>1. Report a loss, never approximate.</strong>
-    <span>When the target of a conversion cannot say what the source says, oastools reports it instead of writing something close.</span>
+    <span>When the target of a conversion cannot say what the source says, oastools reports it instead of writing something close. Where it does not yet, that is a defect.</span>
   </div>
   <div class="tour-rule">
     <strong>2. One answer on every run.</strong>
