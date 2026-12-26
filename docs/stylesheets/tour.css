@@ -1,0 +1,205 @@
+/*
+ * Styles for the visual tour page (docs/tour.md).
+ *
+ * Every rule is scoped to a .tour- class, and every color comes from a
+ * Material for MkDocs variable, so the page follows the site palette in
+ * light and dark mode.
+ */
+
+.md-typeset .tour-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.6rem;
+  margin: 0 0 1.2em;
+  font-size: 0.7rem;
+}
+
+.md-typeset .tour-facts span {
+  padding: 0.15rem 0.6rem;
+  border: 0.05rem solid var(--md-default-fg-color--lightest);
+  border-radius: 1rem;
+  color: var(--md-default-fg-color--light);
+  white-space: nowrap;
+}
+
+.md-typeset .tour-facts strong {
+  color: var(--md-default-fg-color);
+}
+
+.md-typeset .tour-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.8rem;
+  margin: 1.5em 0;
+}
+
+.md-typeset .tour-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.8rem;
+  border: 0.05rem solid var(--md-default-fg-color--lightest);
+  border-top: 0.2rem solid var(--md-primary-fg-color);
+  border-radius: 0.2rem;
+  background-color: var(--md-code-bg-color);
+}
+
+.md-typeset .tour-kpi__label,
+.md-typeset .tour-label {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .tour-kpi__value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--md-primary-fg-color);
+}
+
+.md-typeset .tour-kpi__note {
+  font-size: 0.65rem;
+  line-height: 1.5;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .tour-figure {
+  margin: 1.5em 0;
+  padding: 0.8rem;
+  overflow-x: auto;
+  border: 0.05rem solid var(--md-default-fg-color--lightest);
+  border-radius: 0.2rem;
+}
+
+.md-typeset .tour-figure svg {
+  display: block;
+  width: 100%;
+  min-width: 34rem;
+  height: auto;
+  font-family: var(--md-text-font-family);
+}
+
+.tour-figure .tour-svg-box {
+  fill: var(--md-default-bg-color);
+  stroke: var(--md-default-fg-color--lighter);
+  stroke-width: 1;
+}
+
+.tour-figure .tour-svg-box--core {
+  stroke: var(--md-primary-fg-color);
+  stroke-width: 2;
+}
+
+.tour-figure .tour-svg-accent {
+  fill: var(--md-primary-fg-color);
+}
+
+.tour-figure .tour-svg-line {
+  fill: none;
+  stroke: var(--md-default-fg-color--light);
+  stroke-width: 1.5;
+}
+
+.tour-figure .tour-svg-line--core {
+  stroke: var(--md-primary-fg-color);
+  stroke-width: 2;
+}
+
+.tour-figure .tour-svg-arrow {
+  fill: var(--md-default-fg-color--light);
+}
+
+.tour-figure .tour-svg-title {
+  fill: var(--md-default-fg-color);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.tour-figure .tour-svg-text {
+  fill: var(--md-default-fg-color--light);
+  font-size: 12px;
+}
+
+.tour-figure .tour-svg-kicker {
+  fill: var(--md-default-fg-color--light);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.tour-figure .tour-svg-kicker--core {
+  fill: var(--md-primary-fg-color);
+}
+
+.md-typeset .tour-bars {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1.5em 0 0.5em;
+  padding: 0.8rem;
+  border: 0.05rem solid var(--md-default-fg-color--lightest);
+  border-radius: 0.2rem;
+}
+
+.md-typeset .tour-bar {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr 2.4rem;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.7rem;
+}
+
+.md-typeset .tour-bar__track {
+  height: 1.1rem;
+  background-color: var(--md-code-bg-color);
+}
+
+.md-typeset .tour-bar__fill {
+  display: block;
+  height: 100%;
+  background-color: var(--md-primary-fg-color);
+}
+
+.md-typeset .tour-bar__value {
+  font-family: var(--md-code-font-family);
+  font-weight: 700;
+  text-align: right;
+}
+
+.md-typeset .tour-caption {
+  margin-top: 0;
+  font-size: 0.65rem;
+  color: var(--md-default-fg-color--light);
+}
+
+.md-typeset .tour-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.8rem;
+  margin: 1.5em 0;
+}
+
+.md-typeset .tour-rule {
+  padding: 0.8rem;
+  border-left: 0.2rem solid var(--md-primary-fg-color);
+  background-color: var(--md-code-bg-color);
+}
+
+.md-typeset .tour-rule strong {
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.md-typeset .tour-rule span {
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+}
+
+@media print {
+  .md-typeset .tour-bar__fill {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
