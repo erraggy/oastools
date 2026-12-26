@@ -592,6 +592,172 @@ func TestOverlayOnAValueThatFailsTheSecondTime(t *testing.T) {
 	})
 }
 
+// limited writes its number a set number of times and fails every time after.
+type limited struct{ writes, limit int }
+
+func (l *limited) MarshalJSON() ([]byte, error) {
+	l.writes++
+	if l.writes > l.limit {
+		return nil, errors.New("written too often")
+	}
+	return []byte("1234567890123456800"), nil
+}
+
+// A typed document in an update value is turned into its JSON form once for the
+// action, however many nodes the action matches, so every match is given the
+// same value. A document holding a large number is written twice for that.
+func TestTypedDocumentInUpdateIsWrittenOnceForEveryMatch(t *testing.T) {
+	nested := func(value any) *parser.OAS3Document {
+		return &parser.OAS3Document{
+			OpenAPI: "3.0.3",
+			Info:    &parser.Info{Title: "n", Version: "1", Extra: map[string]any{"x-value": value}},
+			Paths:   parser.Paths{},
+		}
+	}
+	document := func(slots []any) *parser.ParseResult {
+		return &parser.ParseResult{Document: &parser.OAS3Document{
+			OpenAPI: "3.0.3",
+			Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-slots": slots}},
+			Paths:   parser.Paths{},
+		}}
+	}
+	apply := func(t *testing.T, slots []any, update any) []any {
+		t.Helper()
+		applied, err := NewApplier().ApplyParsed(document(slots), &Overlay{
+			Version: "1.0.0",
+			Info:    Info{Title: "o", Version: "1"},
+			Actions: []Action{{Target: "$.info.x-slots[*]", Update: update}},
+		})
+		require.NoError(t, err)
+		got, isList := requireMember(t, requireMember(t, applied.Document, "info"), "x-slots").([]any)
+		require.True(t, isList)
+		require.Len(t, got, 3)
+		return got
+	}
+	wantNested := map[string]any{
+		"openapi": "3.0.3",
+		"info":    map[string]any{"title": "n", "version": "1", "x-value": float64(1234567890123456800)},
+		"paths":   map[string]any{},
+	}
+
+	t.Run("merged into each object", func(t *testing.T) {
+		value := &limited{limit: 3}
+		got := apply(t, []any{map[string]any{}, map[string]any{}, map[string]any{}},
+			map[string]any{"x-nested": nested(value)})
+		for i, slot := range got {
+			assert.Equal(t, map[string]any{"x-nested": wantNested}, slot, "match %d", i)
+		}
+		assert.Equal(t, 2, value.writes)
+	})
+
+	t.Run("replacing each scalar", func(t *testing.T) {
+		value := &limited{limit: 3}
+		got := apply(t, []any{"a", "b", "c"}, nested(value))
+		for i, slot := range got {
+			assert.Equal(t, wantNested, slot, "match %d", i)
+		}
+		assert.Equal(t, 2, value.writes)
+	})
+
+	t.Run("in a list replacing each scalar", func(t *testing.T) {
+		value := &limited{limit: 3}
+		got := apply(t, []any{"a", "b", "c"}, []any{nested(value)})
+		for i, slot := range got {
+			assert.Equal(t, []any{wantNested}, slot, "match %d", i)
+		}
+		assert.Equal(t, 2, value.writes)
+	})
+
+	t.Run("each match holds a copy of its own", func(t *testing.T) {
+		got := apply(t, []any{"a", "b", "c"}, nested(float64(1.5)))
+		first, isMap := got[0].(map[string]any)
+		require.True(t, isMap)
+		first["openapi"] = "changed"
+		assert.Equal(t, "3.0.3", requireMember(t, got[1], "openapi"))
+	})
+}
+
+// A typed document in an update value replaces an object it is put on, as any
+// value that is not a map does, and the dry run names the same operation.
+func TestTypedDocumentInUpdateReplacesItsTarget(t *testing.T) {
+	nested := &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Info:    &parser.Info{Title: "n", Version: "1"},
+		Paths:   parser.Paths{},
+	}
+	wantNested := map[string]any{
+		"openapi": "3.0.3",
+		"info":    map[string]any{"title": "n", "version": "1"},
+		"paths":   map[string]any{},
+	}
+	unwritable := &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Info:    &parser.Info{Title: "n", Version: "1", Extra: map[string]any{"x-value": &limited{}}},
+		Paths:   parser.Paths{},
+	}
+	tests := []struct {
+		name          string
+		slot          func() map[string]any
+		update, want  any
+		wantOperation string
+	}{
+		{
+			name:          "the document on an object",
+			slot:          func() map[string]any { return map[string]any{"keep": "kept"} },
+			update:        nested,
+			want:          wantNested,
+			wantOperation: "replace",
+		},
+		{
+			name:          "the document under a key that holds an object",
+			slot:          func() map[string]any { return map[string]any{"k": map[string]any{"keep": "kept"}} },
+			update:        map[string]any{"k": nested},
+			want:          map[string]any{"k": wantNested},
+			wantOperation: "update",
+		},
+		{
+			name:          "a document with no JSON form on an object",
+			slot:          func() map[string]any { return map[string]any{"keep": "kept"} },
+			update:        unwritable,
+			want:          map[string]any{},
+			wantOperation: "replace",
+		},
+		{
+			name:          "a nil document on an object",
+			slot:          func() map[string]any { return map[string]any{"keep": "kept"} },
+			update:        (*parser.OAS3Document)(nil),
+			want:          map[string]any(nil),
+			wantOperation: "replace",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			document := func() *parser.ParseResult {
+				return &parser.ParseResult{Document: &parser.OAS3Document{
+					OpenAPI: "3.0.3",
+					Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-slot": tt.slot()}},
+					Paths:   parser.Paths{},
+				}}
+			}
+			overlay := &Overlay{
+				Version: "1.0.0",
+				Info:    Info{Title: "o", Version: "1"},
+				Actions: []Action{{Target: "$.info.x-slot", Update: tt.update}},
+			}
+			applied, err := NewApplier().ApplyParsed(document(), overlay)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, requireMember(t, requireMember(t, applied.Document, "info"), "x-slot"))
+			require.Len(t, applied.Changes, 1)
+			assert.Equal(t, tt.wantOperation, applied.Changes[0].Operation)
+
+			preview, err := NewApplier().DryRun(document(), overlay)
+			require.NoError(t, err)
+			require.Len(t, preview.Changes, 1)
+			assert.Equal(t, tt.wantOperation, preview.Changes[0].Operation)
+		})
+	}
+}
+
 // written writes its own JSON from a field it does not export.
 type written struct{ number float64 }
 
