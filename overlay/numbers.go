@@ -147,7 +147,7 @@ func readAmbiguousNumbers(v, replaced any) {
 func numberValue(digits string) (any, bool) {
 	if digits != "-0" {
 		if n, err := strconv.ParseInt(digits, 10, 64); err == nil {
-			if n == int64(int(n)) {
+			if n >= math.MinInt && n <= math.MaxInt {
 				return int(n), true
 			}
 			return n, true
