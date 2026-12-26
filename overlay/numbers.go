@@ -39,14 +39,12 @@ func typedDocToMap(doc any) (map[string]any, error) {
 
 	// A number left over is a float64 or an integer written with the same digits.
 	// Written again with every large integer replaced, the document has the
-	// replacement where it holds an integer.
-	data, err = json.Marshal(make(integerReplacer).replace(reflect.ValueOf(doc)).Interface())
-	if err != nil {
-		return nil, err
-	}
-	replaced, err := decodeJSONForm(data)
-	if err != nil {
-		return nil, err
+	// replacement where it holds an integer. A document that cannot be written or
+	// read the second time shows no replacement, so each number left over is a
+	// float64.
+	var replaced map[string]any
+	if data, err := json.Marshal(make(integerReplacer).replace(reflect.ValueOf(doc)).Interface()); err == nil {
+		replaced, _ = decodeJSONForm(data)
 	}
 	readAmbiguousNumbers(result, replaced)
 	return result, nil
@@ -248,7 +246,10 @@ func (r integerReplacer) replace(v reflect.Value) reflect.Value {
 		out.Elem().Set(r.replace(v.Elem()))
 		return out
 	case reflect.Struct:
+		// The copy starts as v, so that it holds the fields v does not export:
+		// the JSON a struct writes for itself may be read from one.
 		out := reflect.New(v.Type()).Elem()
+		out.Set(v)
 		for i := range v.NumField() {
 			if v.Type().Field(i).IsExported() {
 				out.Field(i).Set(r.replace(v.Field(i)))

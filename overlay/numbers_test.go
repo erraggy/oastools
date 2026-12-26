@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"encoding/json"
+	"errors"
 	"math/big"
 	"os"
 	"os/exec"
@@ -543,6 +544,72 @@ func TestOverlayOnAValueWrittenDifferentlyTheSecondTime(t *testing.T) {
 	assert.Equal(t, 2, value.writes)
 	assert.Equal(t, []any{float64(1234567890123456800)},
 		requireMember(t, requireMember(t, applied.Document, "info"), "x-value"))
+}
+
+// failing writes its number once and fails every time after.
+type failing struct{ writes int }
+
+func (f *failing) MarshalJSON() ([]byte, error) {
+	f.writes++
+	if f.writes > 1 {
+		return nil, errors.New("written once already")
+	}
+	return []byte("1234567890123456800"), nil
+}
+
+// A document that cannot be written the second time keeps what the first write
+// held, with the number left over a float64.
+func TestOverlayOnAValueThatFailsTheSecondTime(t *testing.T) {
+	document := func(value any) *parser.OAS3Document {
+		return &parser.OAS3Document{
+			OpenAPI: "3.0.3",
+			Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-value": value}},
+			Paths:   parser.Paths{},
+		}
+	}
+
+	t.Run("the document", func(t *testing.T) {
+		value := &failing{}
+		applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: document(value)}, describeInfo())
+		require.NoError(t, err)
+		assert.Equal(t, 2, value.writes)
+		assert.Equal(t, float64(1234567890123456800),
+			requireMember(t, requireMember(t, applied.Document, "info"), "x-value"))
+	})
+
+	t.Run("a document in an update value", func(t *testing.T) {
+		value := &failing{}
+		applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: document("unchanged")}, &Overlay{
+			Version: "1.0.0",
+			Info:    Info{Title: "o", Version: "1"},
+			Actions: []Action{{Target: "$.info", Update: map[string]any{"x-nested": document(value)}}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 2, value.writes)
+		nested := requireMember(t, requireMember(t, applied.Document, "info"), "x-nested")
+		assert.Equal(t, "3.0.3", requireMember(t, nested, "openapi"))
+		assert.Equal(t, float64(1234567890123456800), requireMember(t, requireMember(t, nested, "info"), "x-value"))
+	})
+}
+
+// written writes its own JSON from a field it does not export.
+type written struct{ number float64 }
+
+func (w written) MarshalJSON() ([]byte, error) { return json.Marshal(w.number) }
+
+// A struct of no package is copied with the fields it does not export, which the
+// JSON it writes for itself may be read from.
+func TestOverlayKeepsTheUnexportedFieldsOfAStructOfNoPackage(t *testing.T) {
+	const number = 1234567890123456800
+	value := struct{ *written }{&written{number}}
+	applied, err := NewApplier().ApplyParsed(&parser.ParseResult{Document: &parser.OAS3Document{
+		OpenAPI: "3.0.3",
+		Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-value": value}},
+		Paths:   parser.Paths{},
+	}}, describeInfo())
+	require.NoError(t, err)
+	assert.Equal(t, float64(number), requireMember(t, requireMember(t, applied.Document, "info"), "x-value"))
+	assert.Equal(t, float64(number), value.number, "the document given is changed")
 }
 
 // linked reaches itself by a field JSON leaves out.

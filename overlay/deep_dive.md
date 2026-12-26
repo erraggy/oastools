@@ -89,7 +89,7 @@ Given a typed parser document, each number of it has one of these types in `Appl
 | Whole number between -2^53 and 2^53 the parser holds as a `float64` | `int`, or `int64` where `int` is too short for it |
 | Any other number, and negative zero | `float64` |
 
-So YAML output spells `maximum: 1000000` and `example: 1000000.0`, which the parser holds as a `float64`, `1000000` and not `1e+06`. A larger one stays the `float64` it is, since the digits JSON writes for a `float64` can be those of another integer: 1234567890123456800 for 1234567890123456768. In a document built in Go, an integer with such digits that a type declared outside the `parser` package holds is a `float64` too.
+So YAML output spells `maximum: 1000000` and `example: 1000000.0`, which the parser holds as a `float64`, `1000000` and not `1e+06`. A larger one stays the `float64` it is, since the digits JSON writes for a `float64` can be those of another integer: 1234567890123456800 for 1234567890123456768. In a document built in Go, an integer with such digits that a type declared outside the `parser` package holds is a `float64` too. A Go value that writes its own JSON is written twice when the document holds such digits, and is expected to write the same both times: where the second writing fails, the number is a `float64`, and where it holds `1` in the place of the digits, the number is read as an integer.
 
 A number in an update is read as the parser reads a YAML one: an integer from -2^63 to below 2^64, written with no fraction and no exponent, keeps every digit, and any other number is a `float64`:
 
