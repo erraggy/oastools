@@ -1762,6 +1762,54 @@ func TestDiffDirectionIsNotWorkedOutUnasked(t *testing.T) {
 // field added to the parser later fails here until eachSubschema reads it.
 func TestEachSubschemaReachesEveryField(t *testing.T) {
 	child := &parser.Schema{Type: "string"}
+	eachSchemaField(child, func(field string, schema *parser.Schema) {
+		reached := 0
+		eachSubschema(schema, func(got *parser.Schema, _ keyword) {
+			if got == child {
+				reached++
+			}
+		})
+		assert.Equal(t, 1, reached, field)
+	})
+}
+
+// So is each for the component its $ref names, and the schema itself stays as it was.
+func TestByNameReachesEveryField(t *testing.T) {
+	doc := refDoc{schemas: map[string]*parser.Schema{"A": {}}, schemaPrefix: "#/definitions/"}
+	child := &parser.Schema{Ref: "#/definitions/A"}
+	eachSchemaField(child, func(field string, schema *parser.Schema) {
+		refs := func(schema *parser.Schema) (found []string) {
+			eachSubschema(schema, func(got *parser.Schema, _ keyword) {
+				if got != nil {
+					found = append(found, got.Ref)
+				}
+			})
+			return found
+		}
+		assert.Equal(t, []string{"A"}, refs(doc.byName(schema)), field)
+		assert.Equal(t, []string{"#/definitions/A"}, refs(schema), field)
+	})
+}
+
+// A document built in Go can hold a schema that contains itself, or one in many places.
+func TestByNameOfSharedObjects(t *testing.T) {
+	doc := refDoc{}
+	loop := &parser.Schema{Type: "object"}
+	loop.Properties = map[string]*parser.Schema{"a": loop}
+	view := doc.byName(loop)
+	assert.Same(t, view, view.Properties["a"])
+
+	shared := &parser.Schema{Type: "string"}
+	for range 100 {
+		shared = &parser.Schema{AllOf: []*parser.Schema{shared, shared}}
+	}
+	doc.byName(shared)
+	assert.Len(t, doc.named, 102)
+}
+
+// eachSchemaField calls yield with a schema for each field of one that holds a schema,
+// where only that field is set, and holds child.
+func eachSchemaField(child *parser.Schema, yield func(field string, schema *parser.Schema)) {
 	schemaType := reflect.TypeFor[parser.Schema]()
 	for i := range schemaType.NumField() {
 		field := schemaType.Field(i)
@@ -1785,13 +1833,7 @@ func TestEachSubschemaReachesEveryField(t *testing.T) {
 		}
 		schema := &parser.Schema{}
 		reflect.ValueOf(schema).Elem().Field(i).Set(reflect.ValueOf(value))
-		reached := 0
-		eachSubschema(schema, func(got *parser.Schema, _ keyword) {
-			if got == child {
-				reached++
-			}
-		})
-		assert.Equal(t, 1, reached, field.Name)
+		yield(field.Name, schema)
 	}
 }
 

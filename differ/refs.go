@@ -75,6 +75,8 @@ type refDoc struct {
 	// compared with another, and written the schema it did so for.
 	alone   map[[2]*parser.Schema]*parser.Schema
 	written map[*parser.Schema]*parser.Schema
+	// named holds what [refDoc.byName] returned.
+	named map[*parser.Schema]*parser.Schema
 	// targets holds what [refDoc.readTarget] found, and asked, for each thing asked there,
 	// which schemas [refDoc.asks] found to ask it.
 	targets map[*parser.Schema]*refTarget
@@ -115,6 +117,52 @@ func newRefDoc(pr parser.ParseResult) refDoc {
 		refs.parameters, refs.callbacks, refs.callbackRefs = c.Parameters, c.Callbacks, c.CallbackRefs
 	}
 	return refs
+}
+
+// byName returns a view of a schema in which each $ref, at any depth, is what [refName] returns
+// for it. A schema that several hold, or that holds itself, has one view.
+func (r *refDoc) byName(schema *parser.Schema) *parser.Schema {
+	if schema == nil {
+		return nil
+	}
+	if view, ok := r.named[schema]; ok {
+		return view
+	}
+	if r.named == nil {
+		r.named = make(map[*parser.Schema]*parser.Schema)
+	}
+	view := *schema
+	r.named[schema] = &view
+	view.Ref = refName(schema, r.schemas, r.schemaPrefix)
+	for _, field := range [...]*map[string]*parser.Schema{&view.Properties, &view.PatternProperties, &view.DependentSchemas, &view.Defs} {
+		entries := maps.Clone(*field)
+		for name, entry := range entries {
+			entries[name] = r.byName(entry)
+		}
+		*field = entries
+	}
+	list := func(entries []*parser.Schema) []*parser.Schema {
+		entries = slices.Clone(entries)
+		for i, entry := range entries {
+			entries[i] = r.byName(entry)
+		}
+		return entries
+	}
+	for _, field := range [...]*[]*parser.Schema{&view.AllOf, &view.AnyOf, &view.OneOf, &view.PrefixItems} {
+		*field = list(*field)
+	}
+	for _, field := range [...]*any{&view.Items, &view.AdditionalItems, &view.UnevaluatedItems, &view.AdditionalProperties, &view.UnevaluatedProperties} {
+		switch value := (*field).(type) {
+		case *parser.Schema:
+			*field = r.byName(value)
+		case []*parser.Schema:
+			*field = list(value)
+		}
+	}
+	for _, field := range [...]**parser.Schema{&view.Not, &view.If, &view.Then, &view.Else, &view.Contains, &view.PropertyNames, &view.ContentSchema} {
+		*field = r.byName(*field)
+	}
+	return &view
 }
 
 // refKind is one kind of object a $ref can stand for, as each document of a run

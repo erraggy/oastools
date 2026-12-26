@@ -679,6 +679,17 @@ func TestDiffKeywordRepeatedBesideRefInOneDocument(t *testing.T) {
 		assert.Equal(t, []string{"error modified S.properties.a"}, schemaChanges(t, "3.1.0", older, property(alone), property(readOnly), "V: {readOnly: true}", "sent", "received"), older)
 	}
 
+	// Neither the order of an enum nor a member written twice says anything.
+	for _, repeated := range []string{"enum: [b, 1, a]", "enum: [a, b, 1, a]"} {
+		for _, older := range []string{"2.0", "3.0.3"} {
+			assert.Empty(t, schemaChanges(t, older, "3.1.0", property(alone), property(`{$ref: "REF/V", `+repeated+`}`), "V: {enum: [a, 1, b]}", "sent", "received"), repeated)
+			assert.Empty(t, schemaChanges(t, "3.1.0", older, property(`{$ref: "REF/V", `+repeated+`}`), property(alone), "V: {enum: [a, 1, b]}", "sent", "received"), repeated)
+		}
+	}
+	for _, other := range []string{"enum: [a, 1]", `enum: [a, "1", b]`} {
+		assert.Contains(t, strings.Join(schemaChanges(t, "3.0.3", "3.1.0", property(alone), property(`{$ref: "REF/V", `+other+`}`), "V: {enum: [a, 1, b]}", "sent"), " "), "error added S.properties.a.enum", other)
+	}
+
 	// Where both write it with another value, or the other names, the difference is reported.
 	assert.Equal(t, []string{"error modified S.properties.a.maxLength"},
 		schemaChanges(t, "3.0.3", "3.1.0", property(`{$ref: "REF/V", maxLength: 3}`), property(`{$ref: "REF/V", maxLength: 2}`), "V: {maxLength: 3}", "sent"))
@@ -1709,6 +1720,10 @@ func TestDiffTupleRewrittenAsPrefixItems(t *testing.T) {
 			{"a position more, which additionalItems refuses", tuple(`, additionalItems: false`, str), prefix(str, integer), "info", "error", "warning", wider, narrower},
 			{"a $ref to one component", tuple("", named), prefix(named), "info", "info", "warning", harmless, harmless},
 			{"a $ref to another component", tuple("", named), prefix(`{$ref: "REF/Q"}`), "error", "error", "error", harmless, harmless},
+			{"a $ref to one component in items", tuple("", `{type: array, items: `+named+`}`), prefix(`{type: array, items: ` + named + `}`), "info", "info", "warning", harmless, harmless},
+			{"a $ref to one component further down", tuple("", `{allOf: [{properties: {p: `+named+`}}]}`), prefix(`{allOf: [{properties: {p: ` + named + `}}]}`), "info", "info", "warning", harmless, harmless},
+			{"a $ref to another component in items", tuple("", `{type: array, items: `+named+`}`), prefix(`{type: array, items: {$ref: "REF/Q"}}`), "error", "error", "error", harmless, harmless},
+			{"a required readOnly property beside a $ref", tuple("", `{required: [id], properties: {id: {type: string, readOnly: true}, p: `+named+`}}`), prefix(`{required: [id], properties: {id: {type: string, readOnly: true}, p: ` + named + `}}`), "error", "info", "warning", harmless, harmless},
 			{"no element after, alike", tuple(`, additionalItems: false`, str), prefix(str, "false"), "info", "info", "warning", harmless, harmless},
 			{"the elements after, alike", tuple(`, additionalItems: `+integer, str), prefix(str, integer+after), "info", "info", "warning", harmless, harmless},
 			{"no element after from now on", tuple("", str), prefix(str, "false"), "info", "info", "warning", narrower, wider},
@@ -1754,6 +1769,16 @@ func TestDiffTupleRewrittenAsPrefixItems(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// OAS 2.0 and 3.x spell a $ref to one component otherwise, at any depth of a schema.
+func TestDiffPropertyWithNestedRefToAdditionalPropertiesAcrossVersions(t *testing.T) {
+	const list, other, more = `{type: array, items: {$ref: "REF/A"}}`, `{type: array, items: {$ref: "REF/B"}}`, "A: {type: string}\nB: {type: string}"
+	const source = `{properties: {o: ` + list + `}}`
+	for _, pair := range [][2]string{{"2.0", "3.0.3"}, {"3.0.3", "2.0"}, {"2.0", "3.1.0"}, {"3.1.0", "2.0"}, {"3.0.3", "3.0.3"}} {
+		assert.Contains(t, schemaChanges(t, pair[0], pair[1], source, `{additionalProperties: `+list+`}`, more, "sent", "received"), "warning removed S.properties.o", pair)
+		assert.Contains(t, schemaChanges(t, pair[0], pair[1], source, `{additionalProperties: `+other+`}`, more, "sent"), "error removed S.properties.o", pair)
 	}
 }
 

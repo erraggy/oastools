@@ -199,8 +199,7 @@ func coversAll(general, other any) bool {
 // other. Two schemas written alike can ask different things of a request where the
 // versions of the documents read readOnly differently, so they are compared there.
 func (d *Differ) covers(s side, general, other any) bool {
-	other = d.respelled(s, general, other)
-	if !coversAll(general, other) {
+	if !coversAll(d.namedAlike(s, general, other)) {
 		return false
 	}
 	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent || accepted(general) == acceptedAll || accepted(other) == acceptedNone {
@@ -218,22 +217,17 @@ func (d *Differ) covers(s side, general, other any) bool {
 	})
 }
 
-// respelled returns other, a schema-or-bool value of the document that is not on the given
-// side, with its $ref spelled as that of general, where both name one component: OAS 2.0 and
-// 3.x keep the schemas in different places.
-func (d *Differ) respelled(s side, general, other any) any {
+// namedAlike returns a schema-or-bool value of the document on the given side, and one of the
+// other, with each $ref in them replaced by the name of its component, where their spelling can
+// differ: OAS 2.0 and 3.x keep the schemas in different places.
+func (d *Differ) namedAlike(s side, general, other any) (any, any) {
 	a, isSchema := general.(*parser.Schema)
 	b, otherIsSchema := other.(*parser.Schema)
-	if !isSchema || !otherIsSchema || refOf(a) == refOf(b) {
-		return other
-	}
 	doc, otherDoc := d.refsOf(s), d.refsOf(s.other())
-	if refName(a, doc.schemas, doc.schemaPrefix) != refName(b, otherDoc.schemas, otherDoc.schemaPrefix) {
-		return other
+	if !isSchema || !otherIsSchema || doc.schemaPrefix == otherDoc.schemaPrefix && refOf(a) == refOf(b) {
+		return general, other
 	}
-	view := *b
-	view.Ref = a.Ref
-	return &view
+	return doc.byName(a), otherDoc.byName(b)
 }
 
 // leftover is what a document asks of the properties or elements that nothing

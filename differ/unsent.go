@@ -336,12 +336,7 @@ var repeatable = [...]struct {
 	copy    func(to, from *parser.Schema)
 }{
 	{"type", func(s *parser.Schema) any { return orNone(formatSchemaType(s.Type)) }, func(to, from *parser.Schema) { to.Type = from.Type }},
-	{"enum", func(s *parser.Schema) any {
-		if s.Enum == nil {
-			return nil
-		}
-		return s.Enum
-	}, func(to, from *parser.Schema) { to.Enum = from.Enum }},
+	{"enum", func(s *parser.Schema) any { return enumMembers(s.Enum) }, func(to, from *parser.Schema) { to.Enum = from.Enum }},
 	{"uniqueItems", func(s *parser.Schema) any { return orNone(s.UniqueItems) }, func(to, from *parser.Schema) { to.UniqueItems = from.UniqueItems }},
 	{"format", func(s *parser.Schema) any { return orNone(s.Format) }, func(to, from *parser.Schema) { to.Format = from.Format }},
 	{"pattern", func(s *parser.Schema) any { return orNone(s.Pattern) }, func(to, from *parser.Schema) { to.Pattern = from.Pattern }},
@@ -356,6 +351,25 @@ var repeatable = [...]struct {
 	{"minItems", func(s *parser.Schema) any { return pointed(s.MinItems) }, func(to, from *parser.Schema) { to.MinItems = from.MinItems }},
 	{"maxProperties", func(s *parser.Schema) any { return pointed(s.MaxProperties) }, func(to, from *parser.Schema) { to.MaxProperties = from.MaxProperties }},
 	{"minProperties", func(s *parser.Schema) any { return pointed(s.MinProperties) }, func(to, from *parser.Schema) { to.MinProperties = from.MinProperties }},
+}
+
+// enumMembers returns a value that is the same for two enums with the same members, in
+// whatever order and however often each is written, or nil for no enum. Where a member has no
+// key, as a date in YAML has none, it is the enum itself.
+func enumMembers(enum []any) any {
+	if enum == nil {
+		return nil
+	}
+	members := make([]string, len(enum))
+	for i, member := range enum {
+		key, ok := equalutil.AppendJSONKey(nil, member)
+		if !ok {
+			return enum
+		}
+		members[i] = string(key)
+	}
+	slices.Sort(members)
+	return slices.Compact(members)
 }
 
 // orNone returns a value, or nil for the zero one.
