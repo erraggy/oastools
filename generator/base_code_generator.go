@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -19,9 +18,15 @@ type baseCodeGenerator struct {
 	splitPlan      *SplitPlan        // file splitting plan for large APIs
 
 	// Version-agnostic document access (set in constructor)
-	paths       parser.Paths
-	oasVersion  parser.OASVersion
-	httpMethods []string
+	paths parser.Paths
+	// schemesPath is the path of the security schemes in the document.
+	schemesPath string
+
+	// operations lists the document's operations.
+	operations operationList
+	// failedOperations counts the operations whose client method could not be
+	// written, each reported in an issue.
+	failedOperations int
 
 	// Version-specific callbacks (set in constructor)
 	statusCodeDataBuilder      func(string, *parser.Response) StatusCodeData
@@ -39,9 +44,10 @@ func (b *baseCodeGenerator) initBase(g *Generator, result *GenerateResult) {
 // securityContext returns a securityGenerationContext for shared security generation functions.
 func (b *baseCodeGenerator) securityContext() *securityGenerationContext {
 	return &securityGenerationContext{
-		result:    b.result,
-		splitPlan: b.splitPlan,
-		addIssue:  b.addIssue,
+		result:      b.result,
+		splitPlan:   b.splitPlan,
+		schemesPath: b.schemesPath,
+		addIssue:    b.addIssue,
 	}
 }
 
@@ -228,40 +234,12 @@ func (b *baseCodeGenerator) generateServerResponses() error {
 		Operations: make([]ResponseOperationData, 0),
 	}
 
-	// Track generated methods to avoid duplicates
-	generatedMethods := make(map[string]bool)
-
-	// Sort paths for deterministic output
-	pathKeys := maputil.SortedKeys(b.paths)
-
-	for _, path := range pathKeys {
-		pathItem := b.paths[path]
-		if pathItem == nil {
-			continue
-		}
-
-		operations := parser.GetOperations(pathItem, b.oasVersion)
-		for _, method := range b.httpMethods {
-			op := operations[method]
-			if op == nil {
-				continue
-			}
-
-			methodName := operationToMethodName(op, path, method)
-			if generatedMethods[methodName] {
-				continue
-			}
-			generatedMethods[methodName] = true
-
-			// Build response operation data
-			opData := ResponseOperationData{
-				MethodName:   methodName,
-				ResponseType: methodName + "Response",
-				StatusCodes:  b.buildStatusCodes(op, "paths."+path+"."+parser.OperationPathSegment(pathItem, method, op)),
-			}
-
-			data.Operations = append(data.Operations, opData)
-		}
+	for o := range b.operations.named() {
+		data.Operations = append(data.Operations, ResponseOperationData{
+			MethodName:   o.methodName,
+			ResponseType: o.methodName + "Response",
+			StatusCodes:  b.buildStatusCodes(o.op, o.location()),
+		})
 	}
 
 	// Execute template
@@ -313,35 +291,8 @@ func (b *baseCodeGenerator) generateServerBinder() error {
 		Operations: make([]BinderOperationData, 0),
 	}
 
-	// Track generated methods to avoid duplicates
-	generatedMethods := make(map[string]bool)
-
-	// Sort paths for deterministic output
-	pathKeys := maputil.SortedKeys(b.paths)
-
-	for _, path := range pathKeys {
-		pathItem := b.paths[path]
-		if pathItem == nil {
-			continue
-		}
-
-		operations := parser.GetOperations(pathItem, b.oasVersion)
-		for _, method := range b.httpMethods {
-			op := operations[method]
-			if op == nil {
-				continue
-			}
-
-			methodName := operationToMethodName(op, path, method)
-			if generatedMethods[methodName] {
-				continue
-			}
-			generatedMethods[methodName] = true
-
-			// Build binder operation data
-			opData := b.binderOperationDataBuilder(methodName, op)
-			data.Operations = append(data.Operations, opData)
-		}
+	for o := range b.operations.named() {
+		data.Operations = append(data.Operations, b.binderOperationDataBuilder(o.methodName, o.op))
 	}
 
 	// Execute template
@@ -361,10 +312,11 @@ func (b *baseCodeGenerator) generateServerBinder() error {
 
 // generateServerStubs generates testable stub implementations.
 func (b *baseCodeGenerator) generateServerStubs() error {
+	if len(b.paths) == 0 {
+		return nil
+	}
 	return generateServerStubsShared(&serverStubsContext{
-		paths:       b.paths,
-		oasVersion:  b.oasVersion,
-		httpMethods: b.httpMethods,
+		operations:  b.operations,
 		packageName: b.result.PackageName,
 		schemaTypes: b.generatedTypes,
 		result:      b.result,

@@ -5,6 +5,7 @@ package petstore
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/erraggy/oastools/httpvalidator"
@@ -36,6 +37,9 @@ func NewServerRouter(server ServerInterface, parsed *parser.ParseResult, opts ..
 			paths = append(paths, path)
 		}
 	}
+
+	// Sorted, so that an error names the same path on every run.
+	slices.Sort(paths)
 
 	pathMatcher, err := httpvalidator.NewPathMatcherSet(paths)
 	if err != nil {

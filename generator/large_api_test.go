@@ -664,17 +664,11 @@ func TestDuplicateOperationIdHandling(t *testing.T) {
 	result, err := gen.GenerateParsed(parseResult)
 	require.NoError(t, err)
 
-	// Should have warnings about duplicate method names
-	hasWarning := false
-	for _, issue := range result.Issues {
-		if issue.Severity == SeverityWarning && issue.Message != "" {
-			hasWarning = true
-			break
-		}
-	}
-	if !hasWarning {
-		t.Log("Note: No warning generated for duplicate operationId (may be acceptable)")
-	}
+	// Paths come in sorted order and GET before POST, so /pets keeps the method.
+	assert.Equal(t, []string{
+		"warning paths./users.get: duplicate method name GetUsers - skipping",
+		"warning paths./users.post: duplicate method name GetUsers - skipping",
+	}, issueLines(result))
 
 	// Verify generated server code compiles (only one method should be generated)
 	for _, file := range result.Files {
@@ -740,17 +734,11 @@ func TestDuplicateTypeNameHandling(t *testing.T) {
 	result, err := gen.GenerateParsed(parseResult)
 	require.NoError(t, err)
 
-	// Should have warnings about duplicate type names
-	warningCount := 0
-	for _, issue := range result.Issues {
-		if issue.Severity == SeverityWarning {
-			warningCount++
-		}
-	}
-	// We expect 2 warnings (UserProfile and User-Profile duplicate user_profile)
-	if warningCount < 2 {
-		t.Logf("Expected at least 2 warnings for duplicate type names, got %d", warningCount)
-	}
+	// User-Profile sorts first, so it has the type and the other two are skipped.
+	assert.Equal(t, []string{
+		"warning components.schemas.UserProfile: duplicate type name UserProfile - skipping",
+		"warning components.schemas.user_profile: duplicate type name UserProfile - skipping",
+	}, issueLines(result))
 
 	// Verify generated types code compiles
 	for _, file := range result.Files {
@@ -1021,48 +1009,24 @@ func TestOAS2DuplicateOperationIdAcrossTags(t *testing.T) {
 			file.Name, string(file.Content))
 	}
 
-	// Verify we got the expected file structure with split files
-	expectedFiles := map[string]bool{
-		"types.go":           false,
-		"server.go":          false,
-		"client.go":          false,
-		"client_animals.go":  false,
-		"server_animals.go":  false,
-		"client_minerals.go": false,
-		"server_minerals.go": false,
-	}
-	for _, file := range result.Files {
-		expectedFiles[file.Name] = true
-	}
-	for fileName, found := range expectedFiles {
-		if !found {
-			t.Logf("Note: expected file %s not found (may be OK depending on split strategy)", fileName)
-		}
+	files := goFiles(result)
+	for _, name := range []string{
+		"types.go", "client.go", "client_animals.go", "client_minerals.go",
+		"server.go", "server_animals.go", "server_minerals.go",
+	} {
+		assert.Contains(t, files, name)
 	}
 
-	// Verify that the animals group got the duplicate operations (alphabetically first)
-	// and the plants group should NOT have duplicate operations
-	var animalsClientContent string
-	var plantsClientFound bool
-	for _, file := range result.Files {
-		if file.Name == "client_animals.go" {
-			animalsClientContent = string(file.Content)
-		}
-		if file.Name == "client_plants.go" {
-			plantsClientFound = true
-		}
-	}
-
-	// Animals should have the deduplicated operations
-	if animalsClientContent != "" {
-		assert.Contains(t, animalsClientContent, "ListItems")
-	}
-
-	// Plants should NOT have a separate client file since all its operations are duplicates
-	// of animals operations (which come first alphabetically)
-	if plantsClientFound {
-		t.Log("Note: plants client file exists - checking if it has any methods")
-	}
+	// Every operationId of plants is also one of animals, which comes first, so
+	// animals has the methods and plants has none.
+	assert.Contains(t, files["client_animals.go"], ") ListItems(")
+	assert.NotContains(t, files["client_plants.go"], "func (c *Client)")
+	assert.Equal(t, []string{
+		"warning paths./plants/items.get: duplicate method name ListItems - skipping",
+		"warning paths./plants/items.post: duplicate method name CreateItem - skipping",
+		"warning paths./plants/items/{itemId}.get: duplicate method name GetItem - skipping",
+		"warning paths./plants/items/{itemId}.delete: duplicate method name DeleteItem - skipping",
+	}, issueLines(result))
 }
 
 // TestOAS2DuplicateOperationIdSingleFile tests duplicate operationId handling

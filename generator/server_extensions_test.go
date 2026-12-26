@@ -642,53 +642,26 @@ func TestGenerateServerInvalidRouter(t *testing.T) {
 }
 
 func TestGenerateServerRouterEmptyPaths(t *testing.T) {
-	spec := `openapi: "3.0.0"
-info:
-  title: Empty API
-  version: "1.0.0"
+	specs := map[string]string{
+		"2.0": `
+swagger: "2.0"
+info: {title: Empty API, version: "1.0.0"}
 paths: {}
-`
-	tmpDir := t.TempDir()
-	tmpFile := filepath.Join(tmpDir, "empty.yaml")
-	err := os.WriteFile(tmpFile, []byte(spec), 0600)
-	require.NoError(t, err)
-
-	result, err := GenerateWithOptions(
-		WithFilePath(tmpFile),
-		WithPackageName("emptyapi"),
-		WithServer(true),
-		WithServerRouter("stdlib"),
-	)
-	require.NoError(t, err)
-
-	// Router should not be generated for empty paths
-	routerFile := result.GetFile("server_router.go")
-	assert.Nil(t, routerFile, "server_router.go should not be generated for empty paths")
-}
-
-func TestGenerateServerRouterChiEmptyPaths(t *testing.T) {
-	spec := `openapi: "3.0.0"
-info:
-  title: Empty API
-  version: "1.0.0"
+`,
+		"3.0": `
+openapi: 3.0.0
+info: {title: Empty API, version: "1.0.0"}
 paths: {}
-`
-	tmpDir := t.TempDir()
-	tmpFile := filepath.Join(tmpDir, "empty.yaml")
-	err := os.WriteFile(tmpFile, []byte(spec), 0600)
-	require.NoError(t, err)
-
-	result, err := GenerateWithOptions(
-		WithFilePath(tmpFile),
-		WithPackageName("emptyapi"),
-		WithServer(true),
-		WithServerRouter("chi"),
-	)
-	require.NoError(t, err)
-
-	// Chi router should not be generated for empty paths
-	routerFile := result.GetFile("server_router.go")
-	assert.Nil(t, routerFile, "server_router.go should not be generated for empty paths with chi router")
+`,
+	}
+	for version, spec := range specs {
+		for _, router := range []string{"stdlib", "chi"} {
+			t.Run(version+" "+router, func(t *testing.T) {
+				result := generateFromSpec(t, spec, WithServer(true), WithServerRouter(router))
+				assert.Nil(t, result.GetFile("server_router.go"), "server_router.go should not be generated for empty paths")
+			})
+		}
+	}
 }
 
 func TestGenerateServerStubsEmptyPaths(t *testing.T) {

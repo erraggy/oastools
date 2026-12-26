@@ -3,10 +3,8 @@ package generator
 import (
 	"bytes"
 	"fmt"
-	"sort"
 	"strings"
 
-	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -19,11 +17,13 @@ type oas2CodeGenerator struct {
 	doc *parser.OAS2Document
 }
 
-func newOAS2CodeGenerator(g *Generator, doc *parser.OAS2Document, result *GenerateResult) *oas2CodeGenerator {
+func newOAS2CodeGenerator(g *Generator, doc *parser.OAS2Document, behindRef map[operationKey]bool, result *GenerateResult) *oas2CodeGenerator {
 	cg := &oas2CodeGenerator{
 		doc: doc,
 	}
 	cg.initBase(g, result)
+
+	cg.operations = documentOperations(doc.Paths, parser.OASVersion20, behindRef)
 
 	// Analyze document for file splitting
 	splitter := &FileSplitter{
@@ -33,12 +33,11 @@ func newOAS2CodeGenerator(g *Generator, doc *parser.OAS2Document, result *Genera
 		SplitByTag:           g.SplitByTag,
 		SplitByPathPrefix:    g.SplitByPathPrefix,
 	}
-	cg.splitPlan = splitter.AnalyzeOAS2(doc)
+	cg.splitPlan = splitter.analyzeOAS2(doc, cg.operations, g.serverGroupFileNames())
 
 	// Populate base fields for shared methods
 	cg.paths = doc.Paths
-	cg.oasVersion = parser.OASVersion20
-	cg.httpMethods = oas2HttpMethods
+	cg.schemesPath = "securityDefinitions"
 	cg.statusCodeDataBuilder = cg.buildStatusCodeData
 	cg.binderOperationDataBuilder = cg.buildBinderOperationData
 
@@ -55,35 +54,34 @@ func (cg *oas2CodeGenerator) generateTypes() error {
 	return cg.generateSingleTypes()
 }
 
-// collectSchemas extracts all schemas from definitions and populates schemaNames mapping.
-// Returns a sorted slice of schema entries for deterministic output.
-// Duplicate type names (e.g., "user_profile" and "UserProfile" both becoming "UserProfile")
-// are detected and skipped with a warning.
-func (cg *oas2CodeGenerator) collectSchemas() []oas2SchemaEntry {
-	var schemas []oas2SchemaEntry
+// collectSchemas returns the definitions a type is generated for, in name order,
+// and populates generatedTypes and schemaNames. Of the definitions that come to
+// one Go type name, the first in that order is returned and each other one is
+// reported, as is one returned whose type refers to itself through another.
+func (cg *oas2CodeGenerator) collectSchemas() []schemaEntry {
+	var schemas []schemaEntry
+	var skipped []string
 	if cg.doc.Definitions != nil {
-		for name, schema := range cg.doc.Definitions {
+		for _, name := range maputil.SortedKeys(cg.doc.Definitions) {
+			schema := cg.doc.Definitions[name]
 			if schema == nil {
 				continue
 			}
 			// Check for duplicate type names (e.g., "user_profile" and "UserProfile" both become "UserProfile")
 			typeName := toTypeName(name)
+			cg.schemaNames[pathutil.DefinitionRef(name)] = typeName
 			if cg.generatedTypes[typeName] {
 				cg.addIssue(fmt.Sprintf("definitions.%s", name),
 					fmt.Sprintf("duplicate type name %s - skipping", typeName), SeverityWarning)
+				skipped = append(skipped, name)
 				continue
 			}
 			cg.generatedTypes[typeName] = true
 
-			schemas = append(schemas, oas2SchemaEntry{name: name, schema: schema})
-			cg.schemaNames[pathutil.DefinitionRef(name)] = typeName
+			schemas = append(schemas, schemaEntry{name: name, schema: schema})
 		}
 	}
-
-	// Sort schemas for deterministic output
-	sort.Slice(schemas, func(i, j int) bool {
-		return schemas[i].name < schemas[j].name
-	})
+	cg.reportSelfTypes(schemas, skipped, "definitions", pathutil.DefinitionRef, true)
 
 	return schemas
 }
@@ -172,13 +170,13 @@ func (cg *oas2CodeGenerator) generateSplitTypes() error {
 	return nil
 }
 
-// generateOAS2TypesFile generates a types file with only the specified types
-func (cg *oas2CodeGenerator) generateOAS2TypesFile(fileName, comment string, allSchemas []oas2SchemaEntry, includeTypes map[string]bool) error {
+// generateOAS2TypesFile generates a types file with only the types of the schemas
+// includeTypes names
+func (cg *oas2CodeGenerator) generateOAS2TypesFile(fileName, comment string, allSchemas []schemaEntry, includeTypes map[string]bool) error {
 	// Build filtered types list (pre-allocate with reasonable capacity)
-	filteredSchemas := make([]oas2SchemaEntry, 0, len(includeTypes))
+	filteredSchemas := make([]schemaEntry, 0, len(includeTypes))
 	for _, entry := range allSchemas {
-		typeName := toTypeName(entry.name)
-		if includeTypes[typeName] || includeTypes[entry.name] {
+		if includeTypes[entry.name] {
 			filteredSchemas = append(filteredSchemas, entry)
 		}
 	}
@@ -231,12 +229,6 @@ func (cg *oas2CodeGenerator) generateOAS2TypesFile(fileName, comment string, all
 	appendFormattedFile(cg.result, fileName, &buf, cg.addIssue)
 
 	return nil
-}
-
-// oas2SchemaEntry holds a schema name and its definition
-type oas2SchemaEntry struct {
-	name   string
-	schema *parser.Schema
 }
 
 // generateSchemaType generates Go code for a schema type
@@ -366,7 +358,7 @@ func (cg *oas2CodeGenerator) writeStructFields(buf *bytes.Buffer, schema *parser
 		goType := cg.schemaToGoType(propSchema, isRequired(schema.Required, propName))
 
 		// Check for self-reference (recursive type) - needs pointer indirection
-		if isSelfReference(propSchema, typeName) &&
+		if (goType == typeName || isSelfReference(propSchema, typeName)) &&
 			!strings.HasPrefix(goType, "*") &&
 			!strings.HasPrefix(goType, "[]") {
 			goType = "*" + goType
@@ -401,10 +393,14 @@ func (cg *oas2CodeGenerator) getArrayItemType(schema *parser.Schema) string {
 func (cg *oas2CodeGenerator) generateClient() error {
 	// Check if we should split into multiple files
 	if cg.splitPlan != nil && cg.splitPlan.NeedsSplit {
-		return cg.generateSplitClient()
+		if err := cg.generateSplitClient(); err != nil {
+			return err
+		}
+	} else if err := cg.generateSingleClient(); err != nil {
+		return err
 	}
 
-	return cg.generateSingleClient()
+	return cg.checkClientOperations()
 }
 
 // generateSingleClient generates all client code in a single file (original behavior)
@@ -431,32 +427,15 @@ func (cg *oas2CodeGenerator) generateSingleClient() error {
 	writeClientBoilerplate(&buf, cg.doc.Info)
 
 	// Generate methods for each operation
-	if cg.doc.Paths != nil {
-		// Sort paths for deterministic output
-		pathKeys := maputil.SortedKeys(cg.doc.Paths)
-
-		for _, path := range pathKeys {
-			pathItem := cg.doc.Paths[path]
-			if pathItem == nil {
-				continue
-			}
-
-			operations := parser.GetOperations(pathItem, parser.OASVersion20)
-			for _, method := range httpMethods {
-				op := operations[method]
-				if op == nil {
-					continue
-				}
-
-				code, err := cg.generateClientMethod(path, method, op)
-				if err != nil {
-					cg.addIssue(fmt.Sprintf("paths.%s.%s", path, method), fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
-					continue
-				}
-				buf.WriteString(code)
-				cg.result.GeneratedOperations++
-			}
+	for o := range cg.operations.named() {
+		code, err := cg.generateClientMethod(o.methodName, o.path, o.method, o.op)
+		if err != nil {
+			cg.addIssue(o.location(), fmt.Sprintf("failed to generate client method: %v", err), SeverityWarning)
+			cg.failedOperations++
+			continue
 		}
+		buf.WriteString(code)
+		cg.result.GeneratedOperations++
 	}
 
 	// Write helper functions
@@ -475,8 +454,8 @@ func (cg *oas2CodeGenerator) generateSplitClient() error {
 		return err
 	}
 
-	// Build a map of operation ID to path/method for quick lookup
-	opToPathMethod := buildOperationMap(cg.doc.Paths, parser.OASVersion20)
+	// Build a map of method name to path/method for quick lookup
+	opToPathMethod := buildOperationMap(cg.operations)
 
 	// Generate a client file for each group
 	for _, group := range cg.splitPlan.Groups {
@@ -521,7 +500,7 @@ func (cg *oas2CodeGenerator) generateOAS2ClientGroupFile(group FileGroup, opToPa
 	buf.WriteString(")\n\n")
 
 	// Generate each operation in this group using shared helper
-	generateGroupClientMethods(&buf, group, opToPathMethod, cg.result, cg.addIssue, cg.generateClientMethod)
+	cg.failedOperations += generateGroupClientMethods(&buf, group, opToPathMethod, cg.result, cg.addIssue, cg.generateClientMethod)
 
 	// Format and append the file
 	fileName := fmt.Sprintf("client_%s.go", group.Name)
@@ -533,10 +512,8 @@ func (cg *oas2CodeGenerator) generateOAS2ClientGroupFile(group FileGroup, opToPa
 // generateClientMethod generates a client method for an operation
 //
 //nolint:unparam // error return kept for API consistency with interface requirements
-func (cg *oas2CodeGenerator) generateClientMethod(path, method string, op *parser.Operation) (string, error) {
+func (cg *oas2CodeGenerator) generateClientMethod(methodName, path, method string, op *parser.Operation) (string, error) {
 	var buf bytes.Buffer
-
-	methodName := operationToMethodName(op, path, method)
 
 	// Build parameter list
 	var params []string
@@ -633,16 +610,15 @@ func (cg *oas2CodeGenerator) generateServer() error {
 		return cg.generateSplitServer()
 	}
 
-	return cg.generateSingleServer()
+	cg.generateSingleServer()
+	return nil
 }
 
 // generateSingleServer generates all server code in a single file (original behavior)
-func (cg *oas2CodeGenerator) generateSingleServer() error {
+func (cg *oas2CodeGenerator) generateSingleServer() {
 	// Use shared function with request type callback for single-file mode
-	_, err := generateBaseServerShared(&baseServerContext{
-		paths:                   cg.doc.Paths,
-		oasVersion:              parser.OASVersion20,
-		httpMethods:             oas2HttpMethods,
+	generateBaseServerShared(&baseServerContext{
+		operations:              cg.operations,
 		packageName:             cg.result.PackageName,
 		needsTime:               false, // OAS 2.0 doesn't support date-time in the same way
 		result:                  cg.result,
@@ -652,44 +628,20 @@ func (cg *oas2CodeGenerator) generateSingleServer() error {
 		generateRequestTypes:    cg.writeRequestTypes,
 		schemaTypes:             cg.generatedTypes,
 	})
-	return err
 }
 
 // writeRequestTypes generates request types for all operations.
 // This is used as a callback for single-file server generation.
-func (cg *oas2CodeGenerator) writeRequestTypes(buf *bytes.Buffer, generatedMethods map[string]bool) {
-	for _, path := range maputil.SortedKeys(cg.doc.Paths) {
-		pathItem := cg.doc.Paths[path]
-		if pathItem == nil {
-			continue
-		}
-
-		operations := parser.GetOperations(pathItem, parser.OASVersion20)
-		for _, method := range httpMethods {
-			op := operations[method]
-			if op == nil {
-				continue
-			}
-
-			methodName := operationToMethodName(op, path, method)
-			// Skip if method was not added to interface (was filtered as duplicate)
-			if !generatedMethods[methodName] {
-				continue
-			}
-
-			reqType := cg.generateRequestType(path, method, op)
-			if reqType != "" {
-				buf.WriteString(reqType)
-			}
-		}
+func (cg *oas2CodeGenerator) writeRequestTypes(buf *bytes.Buffer) {
+	for o := range cg.operations.named() {
+		buf.WriteString(cg.generateRequestType(o.methodName, o.op))
 	}
 }
 
 // generateSplitServer generates server code split across multiple files
 func (cg *oas2CodeGenerator) generateSplitServer() error {
 	return generateSplitServerShared(&splitServerContext{
-		paths:               cg.doc.Paths,
-		oasVersion:          parser.OASVersion20,
+		operations:          cg.operations,
 		splitPlan:           cg.splitPlan,
 		result:              cg.result,
 		addIssue:            cg.addIssue,
@@ -699,14 +651,9 @@ func (cg *oas2CodeGenerator) generateSplitServer() error {
 }
 
 // generateOAS2BaseServer generates the base server.go with interface and unimplemented struct.
-// Returns a map of generated method names (to exclude duplicates from request type generation).
-//
-//nolint:unparam // error return kept for API consistency and future extensibility
-func (cg *oas2CodeGenerator) generateOAS2BaseServer() (map[string]bool, error) {
-	return generateBaseServerShared(&baseServerContext{
-		paths:                   cg.doc.Paths,
-		oasVersion:              parser.OASVersion20,
-		httpMethods:             oas2HttpMethods,
+func (cg *oas2CodeGenerator) generateOAS2BaseServer() {
+	generateBaseServerShared(&baseServerContext{
+		operations:              cg.operations,
 		packageName:             cg.result.PackageName,
 		needsTime:               false, // OAS 2.0 doesn't support date-time in the same way
 		schemaTypes:             cg.generatedTypes,
@@ -718,15 +665,14 @@ func (cg *oas2CodeGenerator) generateOAS2BaseServer() (map[string]bool, error) {
 }
 
 // generateServerMethodSignature generates the interface method signature
-func (cg *oas2CodeGenerator) generateServerMethodSignature(path, method string, op *parser.Operation) string {
-	return buildServerMethodSignature(path, method, op, cg.getResponseType(op), cg.generatedTypes)
+func (cg *oas2CodeGenerator) generateServerMethodSignature(methodName string, op *parser.Operation) string {
+	return buildServerMethodSignature(methodName, op, cg.getResponseType(op), cg.generatedTypes)
 }
 
 // generateRequestType generates a request struct for an operation
-func (cg *oas2CodeGenerator) generateRequestType(path, method string, op *parser.Operation) string {
+func (cg *oas2CodeGenerator) generateRequestType(methodName string, op *parser.Operation) string {
 	var buf bytes.Buffer
 
-	methodName := operationToMethodName(op, path, method)
 	wrapperName := resolveWrapperName(methodName, cg.generatedTypes)
 
 	fmt.Fprintf(&buf, "// %s contains the request data for %s.\n", wrapperName, methodName)
@@ -826,13 +772,13 @@ func (cg *oas2CodeGenerator) generateSecurityEnforceFile() {
 
 // generateSingleSecurityEnforce generates all security enforcement in a single file.
 func (cg *oas2CodeGenerator) generateSingleSecurityEnforce() {
-	opSecurity := ExtractOperationSecurityOAS2(cg.doc)
+	opSecurity := operationSecurity(cg.operations, cg.doc.Security)
 	generateSingleSecurityEnforceShared(cg.securityContext(), opSecurity, cg.doc.Security)
 }
 
 // generateSplitSecurityEnforce generates security enforcement split across multiple files.
 func (cg *oas2CodeGenerator) generateSplitSecurityEnforce() {
-	opSecurity := ExtractOperationSecurityOAS2(cg.doc)
+	opSecurity := operationSecurity(cg.operations, cg.doc.Security)
 	generateSplitSecurityEnforceShared(cg.securityContext(), opSecurity, cg.doc.Security)
 }
 
@@ -860,18 +806,6 @@ func (cg *oas2CodeGenerator) generateReadmeFile(schemes map[string]*parser.Secur
 		Name:    "README.md",
 		Content: []byte(content),
 	})
-}
-
-// oas2HttpMethods defines the HTTP methods supported in OAS 2.0.
-// Unlike OAS 3.0+, OAS 2.0 does not support Trace or Query methods.
-var oas2HttpMethods = []string{
-	httputil.MethodGet,
-	httputil.MethodPut,
-	httputil.MethodPost,
-	httputil.MethodDelete,
-	httputil.MethodOptions,
-	httputil.MethodHead,
-	httputil.MethodPatch,
 }
 
 // buildStatusCodeData builds data for a single status code response (OAS 2.0)
@@ -975,10 +909,11 @@ func (cg *oas2CodeGenerator) getOAS2ParamSchemaType(param *parser.Parameter) str
 
 // generateServerRouter generates HTTP router code for OAS 2.0
 func (cg *oas2CodeGenerator) generateServerRouter() error {
+	if len(cg.paths) == 0 {
+		return nil
+	}
 	return generateServerRouterShared(&serverRouterContext{
-		paths:        cg.doc.Paths,
-		oasVersion:   parser.OASVersion20,
-		httpMethods:  oas2HttpMethods,
+		operations:   cg.operations,
 		packageName:  cg.result.PackageName,
 		serverRouter: cg.g.ServerRouter,
 		hasResponses: cg.g.ServerResponses,

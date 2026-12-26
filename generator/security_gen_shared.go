@@ -16,7 +16,7 @@ import (
 // Operation Mapping Helpers
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// OperationMapping holds the path, method, and operation for quick lookup by operation ID.
+// OperationMapping holds the path, method, and operation for quick lookup by method name.
 type OperationMapping struct {
 	Path   string
 	Method string
@@ -27,35 +27,24 @@ type OperationMapping struct {
 	segment string
 }
 
-// buildOperationMap builds a map of operation IDs to their path/method/operation info.
-// This uses parser.GetOperations which is version-aware and only returns methods valid
-// for the given OAS version (e.g., TRACE for OAS 3.0+, QUERY for OAS 3.2+).
-func buildOperationMap(paths parser.Paths, version parser.OASVersion) map[string]OperationMapping {
-	result := make(map[string]OperationMapping)
-
-	if paths == nil {
-		return result
-	}
-
-	for path, pathItem := range paths {
-		if pathItem == nil {
+// buildOperationMap maps the method name of each of a document's operations (see
+// documentOperations) to its path, method and operation.
+func buildOperationMap(operations operationList) map[string]OperationMapping {
+	result := make(map[string]OperationMapping, len(operations))
+	for i := range operations {
+		o := &operations[i]
+		// A name two operations share stands for the first one, and a custom
+		// method, which no code is generated for, never takes another's name.
+		if _, taken := result[o.methodName]; taken && (o.duplicate || o.custom) {
 			continue
 		}
-		operations := parser.GetOperations(pathItem, version)
-		for method, op := range operations {
-			if op == nil {
-				continue
-			}
-			opID := operationToMethodName(op, path, method)
-			result[opID] = OperationMapping{
-				Path:    path,
-				Method:  method,
-				Op:      op,
-				segment: parser.OperationPathSegment(pathItem, method, op),
-			}
+		result[o.methodName] = OperationMapping{
+			Path:    o.path,
+			Method:  o.method,
+			Op:      o.op,
+			segment: o.segment,
 		}
 	}
-
 	return result
 }
 
@@ -133,7 +122,9 @@ func appendFormattedFile(result *GenerateResult, fileName string, buf *bytes.Buf
 type securityGenerationContext struct {
 	result    *GenerateResult
 	splitPlan *SplitPlan
-	addIssue  issueAdder
+	// schemesPath is the path of the security schemes in the document.
+	schemesPath string
+	addIssue    issueAdder
 }
 
 // generateSecurityHelpersFileShared generates the security_helpers.go file.
@@ -158,41 +149,34 @@ func generateSecurityHelpersFileShared(ctx *securityGenerationContext, schemes m
 // generateOAuth2FilesShared generates OAuth2 flow files for each OAuth2 security scheme.
 // This is shared between OAS 2.0 and OAS 3.x generators.
 func generateOAuth2FilesShared(ctx *securityGenerationContext, schemes map[string]*parser.SecurityScheme) {
-	for name, scheme := range schemes {
-		if scheme == nil || scheme.Type != schemeTypeOAuth2 {
-			continue
-		}
-
-		g := NewOAuth2Generator(name, scheme)
+	goNames := schemeGoNames(schemes)
+	var generators []*OAuth2Generator
+	var schemeNames, fileNames []string
+	for _, name := range maputil.SortedKeys(schemes) {
+		g := NewOAuth2Generator(goNames[name], schemes[name])
 		if g == nil || !g.HasAnyFlow() {
 			continue
 		}
+		generators = append(generators, g)
+		schemeNames = append(schemeNames, name)
+		fileNames = append(fileNames, toFileName(name))
+	}
+
+	// One file declares what the files of all schemes use.
+	declared := oauth2Declared{}
+	for i, name := range assignFileNames(fileNames, nil) {
+		g, schemePath, fileName := generators[i], ctx.schemesPath+"."+schemeNames[i], "oauth2_"+name+".go"
 
 		// Validate OAuth2 endpoint URLs use HTTPS (or HTTP for localhost)
 		authURL, tokenURL := g.getURLs()
 		if authURL != "" && !isSecureURL(authURL) {
-			ctx.addIssue(fmt.Sprintf("securitySchemes.%s", name),
-				fmt.Sprintf("OAuth2 authorization URL uses insecure scheme: %s", authURL), SeverityWarning)
+			ctx.addIssue(schemePath, fmt.Sprintf("OAuth2 authorization URL uses insecure scheme: %s", authURL), SeverityWarning)
 		}
 		if tokenURL != "" && !isSecureURL(tokenURL) {
-			ctx.addIssue(fmt.Sprintf("securitySchemes.%s", name),
-				fmt.Sprintf("OAuth2 token URL uses insecure scheme: %s", tokenURL), SeverityWarning)
+			ctx.addIssue(schemePath, fmt.Sprintf("OAuth2 token URL uses insecure scheme: %s", tokenURL), SeverityWarning)
 		}
 
-		code := g.GenerateOAuth2File(ctx.result.PackageName)
-
-		// Format the code
-		formatted, err := formatAndFixImports("generated.go", []byte(code))
-		if err != nil {
-			ctx.addIssue(fmt.Sprintf("oauth2_%s.go", name), fmt.Sprintf("failed to format generated code: %v", err), SeverityWarning)
-			formatted = []byte(code)
-		}
-
-		fileName := fmt.Sprintf("oauth2_%s.go", toFileName(name))
-		ctx.result.Files = append(ctx.result.Files, GeneratedFile{
-			Name:    fileName,
-			Content: formatted,
-		})
+		appendFormattedFile(ctx.result, fileName, bytes.NewBufferString(g.generateFile(ctx.result.PackageName, &declared)), ctx.addIssue)
 	}
 }
 
@@ -218,18 +202,24 @@ func generateCredentialsFileShared(ctx *securityGenerationContext) {
 // generateOIDCDiscoveryFileShared generates the oidc_discovery.go file.
 // This is shared between OAS 2.0 and OAS 3.x generators.
 func generateOIDCDiscoveryFileShared(ctx *securityGenerationContext, schemes map[string]*parser.SecurityScheme) {
-	// Find the first OpenID Connect scheme to get the discovery URL
-	var discoveryURL string
-	for _, scheme := range schemes {
-		if scheme != nil && scheme.Type == "openIdConnect" && scheme.OpenIDConnectURL != "" {
-			discoveryURL = scheme.OpenIDConnectURL
-			break
+	// The file has one default discovery URL: the first scheme's, by name.
+	var discoveryURL, holder string
+	for _, name := range maputil.SortedKeys(schemes) {
+		scheme := schemes[name]
+		if scheme == nil || scheme.Type != schemeTypeOpenIDConnect || scheme.OpenIDConnectURL == "" {
+			continue
+		}
+		if discoveryURL == "" {
+			discoveryURL, holder = scheme.OpenIDConnectURL, name
+		} else if scheme.OpenIDConnectURL != discoveryURL {
+			ctx.addIssue(ctx.schemesPath+"."+name,
+				fmt.Sprintf("DefaultOIDCDiscoveryURL is the discovery URL of %q: pass this scheme's, %s, to NewOIDCDiscoveryClient", holder, scheme.OpenIDConnectURL), SeverityWarning)
 		}
 	}
 
 	// Validate OIDC discovery URL uses HTTPS (or HTTP for localhost)
 	if discoveryURL != "" && !isSecureURL(discoveryURL) {
-		ctx.addIssue("securitySchemes.openIdConnect",
+		ctx.addIssue(ctx.schemesPath+"."+holder,
 			fmt.Sprintf("OpenID Connect discovery URL uses insecure scheme: %s", discoveryURL), SeverityWarning)
 	}
 
@@ -293,9 +283,9 @@ func generateSplitSecurityEnforceShared(ctx *securityGenerationContext, opSecuri
 
 		// Filter operation security for this group
 		groupOpSecurity := make(OperationSecurityRequirements)
-		for _, opID := range group.Operations {
-			if sec, ok := opSecurity[opID]; ok {
-				groupOpSecurity[opID] = sec
+		for _, methodName := range group.Operations {
+			if sec, ok := opSecurity[methodName]; ok {
+				groupOpSecurity[methodName] = sec
 			}
 		}
 
@@ -346,18 +336,14 @@ func buildReadmeContextShared(b *readmeContextBuilder, secSummaries []SecuritySc
 
 	// Build split summary if applicable
 	var splitSummary *SplitSummary
-	if b.SplitPlan != nil && b.SplitPlan.NeedsSplit {
-		strategy := "by tag"
-		if !b.Config.SplitByTag {
-			strategy = "by path prefix"
-		}
+	if b.SplitPlan != nil && b.SplitPlan.NeedsSplit && len(b.SplitPlan.Groups) > 0 {
 		groups := make([]string, 0, len(b.SplitPlan.Groups))
 		for _, grp := range b.SplitPlan.Groups {
 			groups = append(groups, grp.DisplayName)
 		}
 		splitSummary = &SplitSummary{
 			WasSplit:        true,
-			Strategy:        strategy,
+			Strategy:        b.SplitPlan.strategy,
 			Groups:          groups,
 			SharedTypesFile: fileNameTypes,
 		}

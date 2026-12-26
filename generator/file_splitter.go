@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -12,15 +13,18 @@ import (
 // FileSplitter analyzes OpenAPI documents and determines how to split generated
 // code across multiple files for large APIs.
 type FileSplitter struct {
-	// MaxLinesPerFile is the estimated maximum lines per file before splitting.
+	// MaxLinesPerFile is the number of lines a document's code may be estimated
+	// at, 30 for each operation and 15 for each schema, before it is split.
 	// Default: 2000, 0 = no limit
 	MaxLinesPerFile int
 
-	// MaxTypesPerFile is the maximum types per file before splitting.
+	// MaxTypesPerFile is the number of schemas a document may have before it is
+	// split.
 	// Default: 200, 0 = no limit
 	MaxTypesPerFile int
 
-	// MaxOperationsPerFile is the maximum operations per file before splitting.
+	// MaxOperationsPerFile is the number of operations a document may have before
+	// it is split, and the most in a group made by operation ID.
 	// Default: 100, 0 = no limit
 	MaxOperationsPerFile int
 
@@ -66,19 +70,31 @@ type SplitPlan struct {
 
 	// EstimatedLines is the estimated total lines of generated code.
 	EstimatedLines int
+
+	// strategy says how the operations were split into Groups, as the end of the
+	// sentence "Files were split ...".
+	strategy string
 }
+
+// The strategies of a SplitPlan.
+const (
+	splitByTag        = "by tag"
+	splitByPathPrefix = "by path prefix"
+	splitIntoChunks   = "into chunks of operations ordered by operationId"
+)
 
 // FileGroup represents a group of operations and types that will be
 // generated into a single file.
 type FileGroup struct {
-	// Name is the group name (e.g., "users", "mail").
+	// Name is the group name (e.g., "users", "mail"), different for each group.
 	// Used for file naming: client_users.go, types_mail.go, etc.
 	Name string
 
 	// DisplayName is the human-readable name for documentation.
 	DisplayName string
 
-	// Operations contains the operation IDs in this group.
+	// Operations contains the names of the operations in this group: those of
+	// their Go methods, or in a plan that needs no split their operation IDs.
 	Operations []string
 
 	// Types contains the type names specific to this group.
@@ -122,6 +138,14 @@ type OperationInfo struct {
 	EstimatedLines int
 }
 
+// splitOperation is an operation to put into a group.
+type splitOperation struct {
+	OperationInfo
+
+	// operation is the operation as the document holds it.
+	operation *documentOperation
+}
+
 // TypeInfo contains information about a type/schema for grouping purposes.
 //
 // Deprecated: TypeInfo is not used by generator and will be removed in a future release.
@@ -141,13 +165,19 @@ type TypeInfo struct {
 
 // AnalyzeOAS3 analyzes an OAS 3.x document and returns a split plan.
 func (fs *FileSplitter) AnalyzeOAS3(doc *parser.OAS3Document) *SplitPlan {
+	return fs.analyzeOAS3(doc, documentOperations(doc.Paths, oas3Version(doc.OASVersion), nil), nil)
+}
+
+// analyzeOAS3 is AnalyzeOAS3 for the document's operations. No group gets a name
+// in reserved.
+func (fs *FileSplitter) analyzeOAS3(doc *parser.OAS3Document, documentOps operationList, reserved map[string]bool) *SplitPlan {
 	plan := &SplitPlan{
 		Groups:      make([]FileGroup, 0),
 		SharedTypes: make([]string, 0),
 	}
 
 	// Count operations
-	operations := fs.extractOAS3Operations(doc)
+	operations := extractOperations(documentOps)
 	plan.TotalOperations = len(operations)
 
 	// Count types
@@ -161,7 +191,8 @@ func (fs *FileSplitter) AnalyzeOAS3(doc *parser.OAS3Document) *SplitPlan {
 	}
 
 	// Group operations and build file groups using shared helpers
-	groups := fs.groupOperations(operations)
+	groups, strategy := fs.groupOperations(operations, reserved)
+	plan.strategy = strategy
 	typeUsage := fs.analyzeTypeUsage(doc, groups)
 	fs.buildFileGroupsFromGroups(groups, typeUsage, plan)
 
@@ -170,13 +201,19 @@ func (fs *FileSplitter) AnalyzeOAS3(doc *parser.OAS3Document) *SplitPlan {
 
 // AnalyzeOAS2 analyzes an OAS 2.0 document and returns a split plan.
 func (fs *FileSplitter) AnalyzeOAS2(doc *parser.OAS2Document) *SplitPlan {
+	return fs.analyzeOAS2(doc, documentOperations(doc.Paths, parser.OASVersion20, nil), nil)
+}
+
+// analyzeOAS2 is AnalyzeOAS2 for the document's operations. No group gets a name
+// in reserved.
+func (fs *FileSplitter) analyzeOAS2(doc *parser.OAS2Document, documentOps operationList, reserved map[string]bool) *SplitPlan {
 	plan := &SplitPlan{
 		Groups:      make([]FileGroup, 0),
 		SharedTypes: make([]string, 0),
 	}
 
 	// Count operations
-	operations := fs.extractOAS2Operations(doc)
+	operations := extractOperations(documentOps)
 	plan.TotalOperations = len(operations)
 
 	// Count types
@@ -190,7 +227,8 @@ func (fs *FileSplitter) AnalyzeOAS2(doc *parser.OAS2Document) *SplitPlan {
 	}
 
 	// Group operations and build file groups using shared helpers
-	groups := fs.groupOperations(operations)
+	groups, strategy := fs.groupOperations(operations, reserved)
+	plan.strategy = strategy
 	typeUsage := fs.analyzeOAS2TypeUsage(doc, groups)
 	fs.buildFileGroupsFromGroups(groups, typeUsage, plan)
 
@@ -214,7 +252,7 @@ func (fs *FileSplitter) needsSplit(operations, types, lines int) bool {
 // finalizePlanIfNoSplit estimates lines, checks if splitting is needed, and creates
 // a single group if not. Returns true if no split is needed (plan is complete).
 // This is shared between OAS 2.0 and OAS 3.x analysis.
-func (fs *FileSplitter) finalizePlanIfNoSplit(plan *SplitPlan, operations []*OperationInfo, getSchemaNames func() []string) bool {
+func (fs *FileSplitter) finalizePlanIfNoSplit(plan *SplitPlan, operations []*splitOperation, getSchemaNames func() []string) bool {
 	// Estimate lines (rough heuristic: 30 lines per operation, 15 lines per type)
 	plan.EstimatedLines = plan.TotalOperations*30 + plan.TotalTypes*15
 
@@ -236,62 +274,74 @@ func (fs *FileSplitter) finalizePlanIfNoSplit(plan *SplitPlan, operations []*Ope
 	return false
 }
 
-// groupOperations groups operations using the configured strategies (tag, path prefix, alphabetical).
+// groupOperations groups operations using the configured strategies (tag, path prefix,
+// alphabetical) and names each group. The groups are ordered by name, and the
+// strategy that made them is returned with them.
 // This is shared between OAS 2.0 and OAS 3.x analysis.
-func (fs *FileSplitter) groupOperations(operations []*OperationInfo) map[string][]*OperationInfo {
-	var groups map[string][]*OperationInfo
+func (fs *FileSplitter) groupOperations(operations []*splitOperation, reserved map[string]bool) ([]operationGroup, string) {
+	var byName map[string][]*splitOperation
+	strategy := splitByTag
 	if fs.SplitByTag {
-		groups = fs.groupByTag(operations)
+		byName = fs.groupByTag(operations)
 	}
 
 	// Fall back to path prefix if no tags or not enabled
-	if len(groups) <= 1 && fs.SplitByPathPrefix {
-		groups = fs.groupByPathPrefix(operations)
+	if len(byName) <= 1 && fs.SplitByPathPrefix {
+		byName = fs.groupByPathPrefix(operations)
+		strategy = splitByPathPrefix
 	}
 
-	// If still only one group, fall back to alphabetical chunking
-	if len(groups) <= 1 {
+	var groups []operationGroup
+	if len(byName) <= 1 {
+		// If still only one group, fall back to alphabetical chunking
 		groups = fs.groupAlphabetically(operations, fs.MaxOperationsPerFile)
+		strategy = splitIntoChunks
+	} else {
+		groups = make([]operationGroup, 0, len(byName))
+		for _, name := range maputil.SortedKeys(byName) {
+			groups = append(groups, operationGroup{name: name, ops: byName[name]})
+		}
 	}
 
-	return groups
+	names := make([]string, len(groups))
+	for i := range groups {
+		names[i] = fs.sanitizeGroupName(groups[i].name)
+	}
+	for i, name := range assignFileNames(names, reserved) {
+		groups[i].fileName = name
+	}
+	return groups, strategy
 }
 
 // buildFileGroupsFromGroups builds file groups from grouped operations and type usage info.
 // This is shared between OAS 2.0 and OAS 3.x analysis.
-func (fs *FileSplitter) buildFileGroupsFromGroups(groups map[string][]*OperationInfo, typeUsage map[string]*typeUsageInfo, plan *SplitPlan) {
-	// Build file groups
-	sortedGroupNames := maputil.SortedKeys(groups)
-
-	// Track method names across all groups to avoid duplicates.
-	// When two operations from different tags normalize to the same method name,
-	// only the first occurrence (alphabetically by group name) gets included.
-	assignedMethods := make(map[string]bool)
-
-	for _, groupName := range sortedGroupNames {
-		ops := groups[groupName]
+func (fs *FileSplitter) buildFileGroupsFromGroups(groups []operationGroup, typeUsage map[string]*typeUsageInfo, plan *SplitPlan) {
+	displayed := make(map[string]bool, len(groups))
+	for i, g := range groups {
 		group := FileGroup{
-			Name:        fs.sanitizeGroupName(groupName),
-			DisplayName: groupName,
-			Operations:  make([]string, 0, len(ops)),
+			Name:        g.fileName,
+			DisplayName: g.name,
+			Operations:  make([]string, 0, len(g.ops)),
 			Types:       make([]string, 0),
-			Tag:         groupName,
+			Tag:         g.name,
 		}
+		if displayed[g.name] {
+			group.DisplayName = g.fileName
+		}
+		displayed[group.DisplayName] = true
 
-		for _, op := range ops {
-			// Store the transformed Go method name to match code generator expectations
-			methodName := operationInfoToMethodName(op)
-			// Skip if this method name was already assigned to another group
-			if assignedMethods[methodName] {
+		for _, op := range g.ops {
+			// Another operation has this one's method name, and the method.
+			if op.operation.duplicate {
 				continue
 			}
-			assignedMethods[methodName] = true
-			group.Operations = append(group.Operations, methodName)
+			// Store the transformed Go method name to match code generator expectations
+			group.Operations = append(group.Operations, op.operation.methodName)
 		}
 
 		// Add group-specific types
 		for typeName, usage := range typeUsage {
-			if len(usage.groups) == 1 && usage.groups[0] == groupName {
+			if len(usage.groups) == 1 && usage.groups[0] == i {
 				group.Types = append(group.Types, typeName)
 			}
 		}
@@ -310,111 +360,28 @@ func (fs *FileSplitter) buildFileGroupsFromGroups(groups map[string][]*Operation
 	sort.Strings(plan.SharedTypes)
 }
 
-// extractOAS3Operations extracts operation info from an OAS 3.x document.
-func (fs *FileSplitter) extractOAS3Operations(doc *parser.OAS3Document) []*OperationInfo {
-	operations := make([]*OperationInfo, 0)
-
-	if doc.Paths == nil {
-		return operations
+// extractOperations returns the operations code is generated for, ordered by
+// operation ID. Two with one ID keep the order of documentOperations.
+func extractOperations(documentOps operationList) []*splitOperation {
+	operations := make([]*splitOperation, 0, len(documentOps))
+	for o := range documentOps.supported() {
+		opID := o.op.OperationID
+		if o.fromPath {
+			opID = o.methodName
+		}
+		operations = append(operations, &splitOperation{
+			OperationInfo: OperationInfo{
+				OperationID:    opID,
+				Path:           o.path,
+				Method:         o.method,
+				Tags:           o.op.Tags,
+				EstimatedLines: 30,
+			},
+			operation: o,
+		})
 	}
 
-	for path, pathItem := range doc.Paths {
-		if pathItem == nil {
-			continue
-		}
-
-		// Iterate over each HTTP method
-		methodOps := map[string]*parser.Operation{
-			"get":          pathItem.Get,
-			"put":          pathItem.Put,
-			httpMethodPost: pathItem.Post,
-			"delete":       pathItem.Delete,
-			"options":      pathItem.Options,
-			"head":         pathItem.Head,
-			"patch":        pathItem.Patch,
-			"trace":        pathItem.Trace,
-		}
-
-		for method, op := range methodOps {
-			if op == nil {
-				continue
-			}
-
-			opID := op.OperationID
-			if opID == "" {
-				opID = operationToMethodName(op, path, method)
-			}
-
-			info := &OperationInfo{
-				OperationID:     opID,
-				Path:            path,
-				Method:          method,
-				Tags:            op.Tags,
-				ReferencedTypes: make([]string, 0),
-				EstimatedLines:  30,
-			}
-
-			operations = append(operations, info)
-		}
-	}
-
-	// Sort by operation ID for deterministic output
-	sort.Slice(operations, func(i, j int) bool {
-		return operations[i].OperationID < operations[j].OperationID
-	})
-
-	return operations
-}
-
-// extractOAS2Operations extracts operation info from an OAS 2.0 document.
-func (fs *FileSplitter) extractOAS2Operations(doc *parser.OAS2Document) []*OperationInfo {
-	operations := make([]*OperationInfo, 0)
-
-	if doc.Paths == nil {
-		return operations
-	}
-
-	for path, pathItem := range doc.Paths {
-		if pathItem == nil {
-			continue
-		}
-
-		// Iterate over each HTTP method
-		methodOps := map[string]*parser.Operation{
-			"get":          pathItem.Get,
-			"put":          pathItem.Put,
-			httpMethodPost: pathItem.Post,
-			"delete":       pathItem.Delete,
-			"options":      pathItem.Options,
-			"head":         pathItem.Head,
-			"patch":        pathItem.Patch,
-		}
-
-		for method, op := range methodOps {
-			if op == nil {
-				continue
-			}
-
-			opID := op.OperationID
-			if opID == "" {
-				opID = operationToMethodName(op, path, method)
-			}
-
-			info := &OperationInfo{
-				OperationID:     opID,
-				Path:            path,
-				Method:          method,
-				Tags:            op.Tags,
-				ReferencedTypes: make([]string, 0),
-				EstimatedLines:  30,
-			}
-
-			operations = append(operations, info)
-		}
-	}
-
-	// Sort by operation ID for deterministic output
-	sort.Slice(operations, func(i, j int) bool {
+	sort.SliceStable(operations, func(i, j int) bool {
 		return operations[i].OperationID < operations[j].OperationID
 	})
 
@@ -422,8 +389,8 @@ func (fs *FileSplitter) extractOAS2Operations(doc *parser.OAS2Document) []*Opera
 }
 
 // groupByTag groups operations by their first tag.
-func (fs *FileSplitter) groupByTag(operations []*OperationInfo) map[string][]*OperationInfo {
-	groups := make(map[string][]*OperationInfo)
+func (fs *FileSplitter) groupByTag(operations []*splitOperation) map[string][]*splitOperation {
+	groups := make(map[string][]*splitOperation)
 
 	for _, op := range operations {
 		tag := defaultName
@@ -438,8 +405,8 @@ func (fs *FileSplitter) groupByTag(operations []*OperationInfo) map[string][]*Op
 }
 
 // groupByPathPrefix groups operations by their first path segment.
-func (fs *FileSplitter) groupByPathPrefix(operations []*OperationInfo) map[string][]*OperationInfo {
-	groups := make(map[string][]*OperationInfo)
+func (fs *FileSplitter) groupByPathPrefix(operations []*splitOperation) map[string][]*splitOperation {
+	groups := make(map[string][]*splitOperation)
 
 	for _, op := range operations {
 		prefix := fs.extractPathPrefix(op.Path)
@@ -468,38 +435,27 @@ func (fs *FileSplitter) extractPathPrefix(path string) string {
 	return defaultName
 }
 
-// groupAlphabetically groups operations alphabetically by operation ID.
-func (fs *FileSplitter) groupAlphabetically(operations []*OperationInfo, maxPerGroup int) map[string][]*OperationInfo {
+// groupAlphabetically groups operations, already ordered by operation ID, into
+// chunks of maxPerGroup. The chunks are ordered by name, and two with one name
+// keep the order of their operations.
+func (fs *FileSplitter) groupAlphabetically(operations []*splitOperation, maxPerGroup int) []operationGroup {
 	if maxPerGroup <= 0 {
 		maxPerGroup = 100
 	}
 
-	groups := make(map[string][]*OperationInfo)
-	groupNum := 1
-	currentGroup := make([]*OperationInfo, 0, maxPerGroup)
-
-	for _, op := range operations {
-		currentGroup = append(currentGroup, op)
-
-		if len(currentGroup) >= maxPerGroup {
-			groupName := fs.getGroupNameFromOps(currentGroup)
-			groups[groupName] = currentGroup
-			currentGroup = make([]*OperationInfo, 0, maxPerGroup)
-			groupNum++
-		}
+	groups := make([]operationGroup, 0, len(operations)/maxPerGroup+1)
+	for chunk := range slices.Chunk(operations, maxPerGroup) {
+		groups = append(groups, operationGroup{name: fs.getGroupNameFromOps(chunk), ops: chunk})
 	}
-
-	// Don't forget the last group
-	if len(currentGroup) > 0 {
-		groupName := fs.getGroupNameFromOps(currentGroup)
-		groups[groupName] = currentGroup
-	}
+	slices.SortStableFunc(groups, func(a, b operationGroup) int {
+		return strings.Compare(a.name, b.name)
+	})
 
 	return groups
 }
 
 // getGroupNameFromOps generates a group name from the first and last operation.
-func (fs *FileSplitter) getGroupNameFromOps(ops []*OperationInfo) string {
+func (fs *FileSplitter) getGroupNameFromOps(ops []*splitOperation) string {
 	if len(ops) == 0 {
 		return "misc"
 	}
@@ -508,8 +464,8 @@ func (fs *FileSplitter) getGroupNameFromOps(ops []*OperationInfo) string {
 	}
 
 	// Use first letter range (e.g., "a_m" for operations starting with a-m)
-	first := strings.ToLower(ops[0].OperationID[:1])
-	last := strings.ToLower(ops[len(ops)-1].OperationID[:1])
+	first := strings.ToLower(firstCharacter(ops[0].OperationID))
+	last := strings.ToLower(firstCharacter(ops[len(ops)-1].OperationID))
 
 	if first == last {
 		return first
@@ -517,33 +473,9 @@ func (fs *FileSplitter) getGroupNameFromOps(ops []*OperationInfo) string {
 	return first + "_" + last
 }
 
-// typeUsageInfo tracks which groups use a type.
+// typeUsageInfo tracks which groups use a type, by index.
 type typeUsageInfo struct {
-	groups []string
-}
-
-// getOperationByMethod returns the operation for a given HTTP method from a PathItem.
-func (fs *FileSplitter) getOperationByMethod(pathItem *parser.PathItem, method string) *parser.Operation {
-	switch strings.ToLower(method) {
-	case "get":
-		return pathItem.Get
-	case "put":
-		return pathItem.Put
-	case httpMethodPost:
-		return pathItem.Post
-	case "delete":
-		return pathItem.Delete
-	case "options":
-		return pathItem.Options
-	case "head":
-		return pathItem.Head
-	case "patch":
-		return pathItem.Patch
-	case "trace":
-		return pathItem.Trace
-	default:
-		return nil
-	}
+	groups []int
 }
 
 // operationTypeCollector is a callback for collecting type references from an operation.
@@ -551,37 +483,23 @@ type operationTypeCollector func(op *parser.Operation, usedTypes map[string]bool
 
 // collectGroupTypeUsage iterates over operation groups and tracks which types each group uses.
 // This is shared between OAS 2.0 and OAS 3.x analysis.
-func (fs *FileSplitter) collectGroupTypeUsage(groups map[string][]*OperationInfo, usage map[string]*typeUsageInfo, paths parser.Paths, collector operationTypeCollector) {
-	for groupName, ops := range groups {
+func (fs *FileSplitter) collectGroupTypeUsage(groups []operationGroup, usage map[string]*typeUsageInfo, collector operationTypeCollector) {
+	for i, group := range groups {
 		usedTypes := make(map[string]bool)
-
-		for _, op := range ops {
-			if paths == nil {
-				continue
-			}
-			pathItem, ok := paths[op.Path]
-			if !ok || pathItem == nil {
-				continue
-			}
-
-			opObj := fs.getOperationByMethod(pathItem, op.Method)
-			if opObj == nil {
-				continue
-			}
-
-			collector(opObj, usedTypes)
+		for _, op := range group.ops {
+			collector(op.operation.op, usedTypes)
 		}
 
 		for typeName := range usedTypes {
 			if info, ok := usage[typeName]; ok {
-				info.groups = append(info.groups, groupName)
+				info.groups = append(info.groups, i)
 			}
 		}
 	}
 }
 
 // analyzeTypeUsage analyzes which groups use which types.
-func (fs *FileSplitter) analyzeTypeUsage(doc *parser.OAS3Document, groups map[string][]*OperationInfo) map[string]*typeUsageInfo {
+func (fs *FileSplitter) analyzeTypeUsage(doc *parser.OAS3Document, groups []operationGroup) map[string]*typeUsageInfo {
 	usage := make(map[string]*typeUsageInfo)
 
 	if doc.Components == nil || doc.Components.Schemas == nil {
@@ -590,11 +508,11 @@ func (fs *FileSplitter) analyzeTypeUsage(doc *parser.OAS3Document, groups map[st
 
 	// Initialize all types
 	for typeName := range doc.Components.Schemas {
-		usage[typeName] = &typeUsageInfo{groups: make([]string, 0)}
+		usage[typeName] = &typeUsageInfo{}
 	}
 
 	// Collect type usage per group using shared helper
-	fs.collectGroupTypeUsage(groups, usage, doc.Paths, fs.collectOAS3OperationTypes)
+	fs.collectGroupTypeUsage(groups, usage, fs.collectOAS3OperationTypes)
 
 	return usage
 }
@@ -696,7 +614,7 @@ func (fs *FileSplitter) extractRefName(ref string) string {
 }
 
 // analyzeOAS2TypeUsage analyzes type usage for OAS 2.0 documents.
-func (fs *FileSplitter) analyzeOAS2TypeUsage(doc *parser.OAS2Document, groups map[string][]*OperationInfo) map[string]*typeUsageInfo {
+func (fs *FileSplitter) analyzeOAS2TypeUsage(doc *parser.OAS2Document, groups []operationGroup) map[string]*typeUsageInfo {
 	usage := make(map[string]*typeUsageInfo)
 
 	if doc.Definitions == nil {
@@ -705,11 +623,11 @@ func (fs *FileSplitter) analyzeOAS2TypeUsage(doc *parser.OAS2Document, groups ma
 
 	// Initialize all types
 	for typeName := range doc.Definitions {
-		usage[typeName] = &typeUsageInfo{groups: make([]string, 0)}
+		usage[typeName] = &typeUsageInfo{}
 	}
 
 	// Collect type usage per group using shared helper
-	fs.collectGroupTypeUsage(groups, usage, doc.Paths, fs.collectOAS2OperationTypes)
+	fs.collectGroupTypeUsage(groups, usage, fs.collectOAS2OperationTypes)
 
 	return usage
 }
@@ -741,7 +659,7 @@ func (fs *FileSplitter) collectOAS2OperationTypes(op *parser.Operation, usedType
 }
 
 // getOperationIDs extracts operation IDs from a list of operations.
-func (fs *FileSplitter) getOperationIDs(operations []*OperationInfo) []string {
+func (fs *FileSplitter) getOperationIDs(operations []*splitOperation) []string {
 	ids := make([]string, len(operations))
 	for i, op := range operations {
 		ids[i] = op.OperationID

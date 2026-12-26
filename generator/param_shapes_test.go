@@ -61,7 +61,7 @@ func TestSchemaShape(t *testing.T) {
 
 // A document without components has nothing to follow a reference into.
 func TestShapeParamWithoutComponents(t *testing.T) {
-	cg := newOAS3CodeGenerator(New(), &parser.OAS3Document{}, &GenerateResult{})
+	cg := newOAS3CodeGenerator(New(), &parser.OAS3Document{}, nil, &GenerateResult{})
 	var data ParamBindData
 	cg.shapeParam(&data, &parser.Parameter{Schema: &parser.Schema{Ref: "#/components/schemas/Gone"}})
 	assert.Equal(t, ParamBindData{}, data)
@@ -73,7 +73,7 @@ func TestShapeParamOAS2DeepItems(t *testing.T) {
 	for range 20 {
 		items = &parser.Items{Type: "array", Items: items}
 	}
-	cg := newOAS2CodeGenerator(New(), &parser.OAS2Document{}, &GenerateResult{})
+	cg := newOAS2CodeGenerator(New(), &parser.OAS2Document{}, nil, &GenerateResult{})
 	var data ParamBindData
 	cg.shapeParam(&data, &parser.Parameter{Type: "array", Items: items})
 	assert.True(t, data.Binary)

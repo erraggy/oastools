@@ -1,7 +1,6 @@
 package overlay
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/jsonpath"
@@ -283,23 +282,29 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 		record.MatchCount = len(matches)
 
 		if len(matches) > 0 {
+			// Each typed document in the value is turned into its JSON form once
+			// for the action, so that every match is given a copy of one form.
+			value := action.Update
+			if holdsTypedDocument(value) {
+				value = writeTypedDocuments(value)
+			}
 			err := path.Modify(doc, func(elem any) any {
 				switch target := elem.(type) {
 				case map[string]any:
-					if update, ok := action.Update.(map[string]any); ok {
+					if update, ok := value.(map[string]any); ok {
 						record.Operation = "update"
 						return mergeDeep(target, update)
 					}
 					// If update is not a map, replace the value
 					record.Operation = "replace"
-					return deepCopyValue(action.Update)
+					return deepCopyValue(value)
 				case []any:
 					record.Operation = "append"
-					return append(target, deepCopyValue(action.Update))
+					return append(target, deepCopyValue(value))
 				default:
 					// For scalar values, replace
 					record.Operation = "replace"
-					return deepCopyValue(action.Update)
+					return deepCopyValue(value)
 				}
 			})
 
@@ -358,9 +363,67 @@ func deepCopy(doc any) (any, error) {
 	return deepCopyValue(doc), nil
 }
 
+// writtenDocument is the JSON form of a typed parser document in an update
+// value. It stands where the document stood, so that the value is merged or
+// replaces its target as it would with the document in it, and deepCopyValue
+// copies the form for each place the value is put.
+type writtenDocument struct{ form any }
+
+// writeTypedDocuments returns v with each typed parser document that
+// holdsTypedDocument finds in it replaced by its writtenDocument. It copies the
+// maps and slices of v and changes none.
+func writeTypedDocuments(v any) any {
+	switch val := v.(type) {
+	case *parser.OAS3Document, *parser.OAS2Document:
+		return writtenDocument{form: deepCopyValue(val)}
+	case map[string]any:
+		if val == nil {
+			return val
+		}
+		result := make(map[string]any, len(val))
+		for key, member := range val {
+			result[key] = writeTypedDocuments(member)
+		}
+		return result
+	case []any:
+		if val == nil {
+			return val
+		}
+		result := make([]any, len(val))
+		for i, element := range val {
+			result[i] = writeTypedDocuments(element)
+		}
+		return result
+	}
+	return v
+}
+
+// holdsTypedDocument reports whether v holds, at any depth of its maps and
+// slices, a typed parser document, which deepCopyValue writes as JSON.
+func holdsTypedDocument(v any) bool {
+	switch val := v.(type) {
+	case *parser.OAS3Document, *parser.OAS2Document:
+		return true
+	case map[string]any:
+		for _, member := range val {
+			if holdsTypedDocument(member) {
+				return true
+			}
+		}
+	case []any:
+		for _, element := range val {
+			if holdsTypedDocument(element) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // deepCopyValue recursively copies each map[string]any and []any in a value,
 // and turns a typed parser document found in it into its JSON form, or into an
-// empty map when it has none. A value of any other type is returned as it is.
+// empty map when it has none. A writtenDocument becomes a copy of its form. A
+// value of any other type is returned as it is.
 func deepCopyValue(v any) any {
 	if v == nil {
 		return nil
@@ -403,26 +466,14 @@ func deepCopyValue(v any) any {
 		}
 		return converted
 
+	case writtenDocument:
+		return deepCopyValue(val.form)
+
 	default:
 		// For unknown types, return as-is (they may be immutable or
 		// the caller may not need a deep copy for this type)
 		return val
 	}
-}
-
-// typedDocToMap converts a typed parser document to the map[string]any its
-// JSON form decodes to. A document JSON cannot hold is an error: YAML can write
-// `.nan` and `.inf`, and a document built in Go can hold any type.
-func typedDocToMap(doc any) (map[string]any, error) {
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
-	var result map[string]any
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, fmt.Errorf("its JSON form cannot be read back: %w", err)
-	}
-	return result, nil
 }
 
 // ParseOverlaySingle is a helper that returns an overlay from either an instance or a file path.
