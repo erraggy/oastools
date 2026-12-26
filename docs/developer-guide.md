@@ -1285,19 +1285,21 @@ result, err := generator.GenerateWithOptions(
 **Security Enforcement (Server-Side):**
 
 ```go
-// Generate security validation middleware
+// Generate the operations' security requirements and a validator.
+// The file is written only when a client is generated too.
 result, err := generator.GenerateWithOptions(
     generator.WithFilePath("openapi.yaml"),
     generator.WithPackageName("api"),
+    generator.WithClient(true),
     generator.WithServer(true),
     generator.WithSecurityEnforce(true),
 )
 
 // Generated enforcement code includes:
 // - SecurityRequirement struct
-// - OperationSecurityRequirements map
-// - SecurityValidator for validating requests
-// - RequireSecurityMiddleware for enforcement
+// - OperationSecurity map, keyed by the name of the operation's Go method
+// - SecurityValidator, whose ValidateOperation says whether a scheme the
+//   operation lists is configured with the scopes it needs
 ```
 
 **OpenID Connect Discovery:**
@@ -1314,7 +1316,7 @@ result, err := generator.GenerateWithOptions(
 // Generated OIDC code includes:
 // - OIDCConfiguration struct
 // - OIDCDiscoveryClient for .well-known discovery
-// - NewOAuth2ClientFromOIDC() helper
+// - GetOAuth2ConfigFromOIDC() helper
 ```
 
 **File Splitting for Large APIs:**
@@ -1333,9 +1335,10 @@ result, err := generator.GenerateWithOptions(
 )
 
 // Files will be split based on:
-// 1. Operation tags (e.g., users_client.go, orders_client.go)
-// 2. Path prefixes (e.g., api_v1_client.go, api_v2_client.go)
-// 3. Shared types in types.go
+// 1. Operation tags (e.g., client_users.go, client_orders.go)
+// 2. Path prefixes, when the tags give one group (e.g., client_v1.go, client_v2.go)
+// 3. Letter ranges of operationIds, when the path prefixes do too (e.g., client_a_f.go)
+// Types used by several groups are in types.go
 ```
 
 **README Generation:**

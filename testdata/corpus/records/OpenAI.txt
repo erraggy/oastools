@@ -152,13 +152,13 @@ output validate (not strict): errors 6  warnings 1
 order sha256 79b5182cd3137e4e7e31e66a0fc0536e7efc3429d7b54c4a81c48fbc0794d0fc
 
 == generate (client, server, types)
-files 124  types unstable  operations 425
+files 124  types 2583  operations 425
 issues: critical 0  warning 1  info 271
   messages 272  kinds 2
   271 x info components: union types (oneOf/anyOf) are generated as structs with pointer fields
-  1 x warning unstable: duplicate type name Model - skipping
-  sha256 of all 272 lines 8343af89722224167861409ef3e7738cd14ea7cc9e4d0193bdf00086177bd6fb
-go files 123  sha256 unstable
+  1 x warning components: duplicate type name Model - skipping
+  sha256 of all 272 lines 5ed4e7b209585bdd96d170936decffb5c322c742385d45b459c62faedf5c4eee
+go files 123  sha256 dc9ccd733b683a27f84f4108f9e5b6e94e5d9e8a40b64305209a1cc6abfa7922
 other files (not hashed): README.md
 
 == diff with itself

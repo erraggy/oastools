@@ -45,8 +45,20 @@ func NewOAuth2Generator(name string, scheme *parser.SecurityScheme) *OAuth2Gener
 	}
 }
 
+// oauth2Declared says which declarations that belong to no scheme a file of the
+// package holds already.
+type oauth2Declared struct {
+	token, pkce bool
+}
+
 // GenerateOAuth2File generates a complete oauth2.go file with token management.
 func (g *OAuth2Generator) GenerateOAuth2File(packageName string) string {
+	return g.generateFile(packageName, &oauth2Declared{})
+}
+
+// generateFile generates the scheme's file, with the declarations every scheme
+// shares that are not in declared yet, and adds them to it.
+func (g *OAuth2Generator) generateFile(packageName string, declared *oauth2Declared) string {
 	var buf bytes.Buffer
 
 	funcName := sanitizeSecurityFunctionName(g.Name)
@@ -76,7 +88,10 @@ import (
 	buf.WriteString(g.generateOAuth2Config(funcName))
 
 	// OAuth2 token
-	buf.WriteString(g.generateOAuth2Token())
+	if !declared.token {
+		buf.WriteString(g.generateOAuth2Token())
+		declared.token = true
+	}
 
 	// OAuth2 client
 	buf.WriteString(g.generateOAuth2Client(funcName))
@@ -84,7 +99,11 @@ import (
 	// Generate flow-specific methods
 	if g.hasAuthorizationCodeFlow() {
 		buf.WriteString(g.generateAuthorizationCodeFlow(funcName))
-		buf.WriteString(g.generatePKCEHelpers(funcName))
+		if !declared.pkce {
+			buf.WriteString(pkceChallenge)
+			declared.pkce = true
+		}
+		buf.WriteString(g.generatePKCEMethods(funcName))
 	}
 
 	if g.hasClientCredentialsFlow() {
@@ -421,10 +440,9 @@ func (g *OAuth2Generator) HasAnyFlow() bool {
 		g.hasPasswordFlow() || g.hasImplicitFlow()
 }
 
-// generatePKCEHelpers generates PKCE (Proof Key for Code Exchange) helper functions.
-// PKCE is recommended for all OAuth2 authorization code flows and required for public clients.
-func (g *OAuth2Generator) generatePKCEHelpers(funcName string) string {
-	return fmt.Sprintf(`// PKCEChallenge contains the code verifier and challenge for PKCE.
+// pkceChallenge declares what creates a PKCE (Proof Key for Code Exchange)
+// challenge, which every scheme with an authorization code flow uses.
+const pkceChallenge = `// PKCEChallenge contains the code verifier and challenge for PKCE.
 type PKCEChallenge struct {
 	// CodeVerifier is the random secret used to generate the challenge.
 	// Must be kept secret and sent in the token exchange request.
@@ -444,7 +462,7 @@ func GeneratePKCEChallenge() (*PKCEChallenge, error) {
 	// Generate a cryptographically random 32-byte verifier
 	verifierBytes := make([]byte, 32)
 	if _, err := rand.Read(verifierBytes); err != nil {
-		return nil, fmt.Errorf("failed to generate random bytes: %%w", err)
+		return nil, fmt.Errorf("failed to generate random bytes: %w", err)
 	}
 
 	// Encode to base64url without padding (per RFC 7636)
@@ -461,7 +479,12 @@ func GeneratePKCEChallenge() (*PKCEChallenge, error) {
 	}, nil
 }
 
-// GetAuthorizationURLWithPKCE returns the authorization URL with PKCE parameters.
+`
+
+// generatePKCEMethods generates the authorization code flow methods that use PKCE.
+// PKCE is recommended for all OAuth2 authorization code flows and required for public clients.
+func (g *OAuth2Generator) generatePKCEMethods(funcName string) string {
+	return fmt.Sprintf(`// GetAuthorizationURLWithPKCE returns the authorization URL with PKCE parameters.
 // This is the recommended method for all authorization code flows.
 func (c *%sOAuth2Client) GetAuthorizationURLWithPKCE(state string, pkce *PKCEChallenge) string {
 	params := url.Values{

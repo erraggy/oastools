@@ -393,6 +393,54 @@ When two names would collide in Go, one gets a suffix and the name on the wire d
 
 A path parameter is never a pointer, even when its schema is `nullable`, since a path segment cannot be absent. A client sends a pointer query field as the value it points to, and leaves it out when it is nil.
 
+### Schemas with one Go type name
+
+Two schemas whose names become one Go type name share one type. The first name in sorted order (uppercase letters come before lowercase ones) has it, whatever order the document writes them in, and each other one is skipped with a warning. A `$ref` to a skipped schema is typed as the one that was generated:
+
+```yaml
+components:
+  schemas:
+    pet: {type: object, properties: {id: {type: integer}}}    # skipped: duplicate type name Pet - skipping
+    Pet: {type: object, properties: {name: {type: string}}}   # type Pet, also for a $ref to pet
+```
+
+Rename one of the schemas to have both.
+
+A percent-encoded `$ref` is the exception, for a schema that has its type too: `#/definitions/order%20item` is typed as `Order20item`, which nothing declares, and the package does not build.
+
+When the schema that has the type is an alias of a skipped one, or holds it by value, the type refers to itself and the package does not build, which a second warning says:
+
+```yaml
+components:
+  schemas:
+    pet: {type: object, properties: {id: {type: integer}}}   # skipped
+    Pet: {$ref: '#/components/schemas/pet'}                  # type Pet = Pet
+    # type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas
+```
+
+A property typed as the struct that holds it does not cause this. It is a pointer, required or not, also in an `allOf` member:
+
+```yaml
+components:
+  schemas:
+    pet: {allOf: [{type: object, required: [parent], properties: {parent: {$ref: '#/components/schemas/pet'}}}]}   # Parent *Pet
+```
+
+Of three or more such schemas that refer to each other in turn, the message names only those that a generated type refers to. Another one can take the place of the schema you rename, so run `generate` again after renaming.
+
+The second warning is left out for a reference that is typed as `Pet` only because it ends in `pet`. The package does not build with any of these either:
+
+```yaml
+components:
+  schemas:
+    pet: {type: object, properties: {pet: {type: object}}}
+    Pet: {$ref: '#/components/schemas/pet/properties/pet'}   # a place inside a schema
+    # Pet: {$ref: '#/compon%65nts/schemas/pet'}              # a percent-encoded pointer
+    # Pet: {$ref: 'other.yaml#/components/schemas/pet'}      # another document
+```
+
+It is also left out when `pet:` is written with no value. That schema gets no type and no warning, and `Pet: {$ref: '#/components/schemas/pet'}` still refers to itself.
+
 ### Names the generator refuses
 
 A property name, a query parameter name (when a client is generated) or a discriminator property name becomes the name in a `json` struct tag. `encoding/json` only honors a tag name made of letters, digits, spaces and ``! # $ % & ( ) * + - . / : ; < = > ? @ [ ] ^ _ { | } ~``; for any other name it sends the field under its Go field name instead. Rather than generate a type that silently uses a different wire name than your spec, the generator refuses the document with an error that names each offender and its path. A backtick is the case that matters most for safety: it cannot appear in a raw string tag at all.
@@ -407,6 +455,102 @@ See also: [File splitting example](https://pkg.go.dev/github.com/erraggy/oastool
 
 Large API specifications like Microsoft Graph or Stripe can produce thousands of lines of generated code. The generator automatically splits output across multiple files based on configurable thresholds and grouping strategies.
 
+The limits are compared with the whole document: its operations, its schemas, and its lines, estimated at 30 for each operation and 15 for each schema. A document over one of them is split by the first of these that gives more than one group:
+
+1. The first tag of each operation. An operation with no tag is in the group `default`.
+2. The first path segment. A path that starts with a parameter is in the group `default`.
+3. Chunks of at most `MaxOperationsPerFile` operations (100 when it is 0), in the order of their operationIds. A chunk is named after the first letters of its first and last operationId, or after the operationId when it holds one operation.
+
+A group of the first two kinds is one file, even over the limits. The group's name, in lowercase with only letters, digits and underscores, ends the names of its files: `client_{group}.go`, `server_{group}.go`, `types_{group}.go` and `security_enforce_{group}.go`. A name with none of those characters left is `misc`. A name that is already taken gets the first free number from 2. With `WithMaxOperationsPerFile(2)`:
+
+```yaml
+paths:
+  /v1/apples:   {get: {operationId: getApples}}    # client_g.go
+  /v1/bananas:  {get: {operationId: getBananas}}   # client_g.go
+  /v1/cherries: {get: {operationId: getCherries}}  # client_g_2.go
+  /v1/dates:    {get: {operationId: getDates}}     # client_g_2.go
+  /v1/figs:     {get: {operationId: getFigs}}      # client_getfigs.go
+```
+
+Tags are numbered the same way: `Pets` and `pets` give `client_pets.go` and `client_pets_2.go`. So are two kinds of group whose own name would not work:
+
+| Group | Files | Why |
+|-------|-------|-----|
+| `router`, with `WithServerRouter` | `server_router_2.go`, `client_router_2.go`, `types_router_2.go`, `security_enforce_router_2.go` | `server_router.go` is the router, and a group has one name for all its files. The same holds for `middleware`, `binder`, `responses` and `stubs` with their options |
+| `test`, `windows`, `arm64` | `client_test_2.go`, `client_windows_2.go`, `client_arm64_2.go`, and the same for the other kinds of file | `go build` leaves out a file ending in `_test.go`, and one ending in the name of another operating system or architecture |
+
+The `oauth2_{scheme}.go` files are named the same way, from the names of the security schemes: `my-auth`, `my_auth` and `windows` give `oauth2_my_auth.go`, `oauth2_my_auth_2.go` and `oauth2_windows_2.go`. The Go names of the second scheme get a number too: its client is `MyAuth2OAuth2Client`.
+
+The generator writes its files and deletes none. A file that has another name than it had in an earlier run leaves the earlier one behind, and the package may stop building because both declare the same methods. Before regenerating into a directory after an upgrade, or after changing tags, paths, operationIds, security schemes or split settings, delete the old files:
+
+```bash
+# client_linux.go of an earlier version declares what client_linux_2.go does now
+find ./client -maxdepth 1 -type f \( -name 'client_*.go' -o -name 'server_*.go' -o -name 'types_*.go' \
+  -o -name 'oauth2_*.go' -o -name 'security_enforce_*.go' \) -delete
+oastools generate --client --max-ops-per-file 2 -o ./client -p api openapi.yaml
+```
+
+### Which Operations Get Code
+
+A client and a server have a method for every operation under `paths` whose method the document's OAS version defines, however the output is split. The ones that get none are reported as warnings, so `WithStrictMode(true)` and `--strict` fail on them:
+
+| Left out | Reported at |
+|----------|-------------|
+| An entry of `additionalOperations` (OAS 3.2) | `paths./a.additionalOperations.PURGE` |
+| An operation written under a path whose `operationId` comes to the Go method name of an earlier one that is (`get_pet` and `getPet`) | `paths./b.get` |
+| What is behind a path item `$ref` that names another document, no path item under `paths` or `components.pathItems`, or one more than ten path items away | `paths./c` |
+| In a path item a `$ref` names, an operation for a method that is also written beside the `$ref` | `paths./d` |
+
+Generation fails if the client or the split server files hold fewer operations for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
+
+A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. The parameters beside it and those of the path item it names are one list, for the operations on both sides. A parameter in both, by `name` and `in`, is taken from beside the `$ref`. In OAS 2.0, a body parameter beside the `$ref` also replaces one of another name behind it, since an operation has one body. A warning says that there are two lists:
+
+```yaml
+paths:
+  /items/{id}:
+    $ref: '#/components/pathItems/Item'
+    parameters:
+      - {name: limit, in: query, schema: {type: integer}}
+components:
+  pathItems:
+    Item:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: string}}
+      get: {operationId: getItem}   # takes id, and limit as an integer
+```
+
+An operation behind a `$ref` never takes the method name of one written under `paths`. Where another operation has the name its `operationId` comes to, also when that is the same path item reached from an earlier path, it is named after its path, which an info message says:
+
+```yaml
+paths:
+  /a: {$ref: '#/components/pathItems/Item'}    # client.GetItem
+  /b: {$ref: '#/components/pathItems/Item'}    # client.GetB
+  /c: {$ref: '#/components/pathItems/Other'}   # client.GetC
+  /d: {get: {operationId: getOther}}           # client.GetOther
+components:
+  pathItems:
+    Item:
+      get: {operationId: getItem}
+    Other:
+      get: {operationId: get_other}
+```
+
+The generated binder and validation middleware read the document they are given when the server runs, and `httpvalidator` does not follow a path item `$ref`. Parse that document with `parser.WithResolveRefs(true)`. Resolving puts the path item in place of the `$ref` and of what is written beside it, so the binder and the middleware check `limit` above as a string, leave a parameter written only beside the `$ref` unset, and refuse a request for an operation written there. Resolving also writes the path item at every path that names it, so for one named twice, as `Item` is above, `ParseResult.Errors` holds a `duplicate operationId` error. `NewRequestBinder` accepts such a result, but the generator refuses it: give the generator the document parsed without that option.
+
+An operation with no `operationId` is named after its method and path. When another operation has that name, it gets a number, which an info message says:
+
+```yaml
+paths:
+  /a-b: {get: {}}                      # client.GetAB2
+  /a_b: {get: {}}                      # client.GetAB3
+  /z:   {get: {operationId: getAB}}    # client.GetAB
+```
+
+Nothing is generated from the operations under `webhooks` or in an operation's `callbacks`, and no warning says so: they are requests the API sends, not ones it receives.
+
+A document built in Go may leave its `OASVersion` empty. It is then read as the version of the `ParseResult` that holds it, and as 3.0 when that has none either, which decides whether its `QUERY` operations get code.
+
 ### Advanced Security Features
 
 See also: [OAuth2 flows example](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithOAuth2Flows) on pkg.go.dev
@@ -417,9 +561,9 @@ Beyond basic authentication helpers, the generator supports advanced security sc
 
 **Credential Management** generates a `CredentialProvider` interface with built-in implementations for memory storage, environment variables, and credential chains.
 
-**Security Enforcement** generates server-side middleware for validating security requirements on incoming requests.
+**Security Enforcement** generates a `SecurityValidator` that checks that a scheme an operation lists is among those a server configures, with the scopes the operation needs. `OperationSecurity` holds each operation that has a generated method and a security requirement, `QUERY` operations (OAS 3.2) included.
 
-**OpenID Connect Discovery** generates clients for OIDC `.well-known` endpoint discovery and auto-configuration.
+**OpenID Connect Discovery** generates clients for OIDC `.well-known` endpoint discovery and auto-configuration. `DefaultOIDCDiscoveryURL` is the URL of the first `openIdConnect` scheme by name. A warning names each other scheme with another URL, which is passed to `NewOIDCDiscoveryClient` instead.
 
 [↑ Back to top](#top)
 
@@ -1176,9 +1320,9 @@ func main() {
         generator.WithClient(true),
         
         // File splitting configuration
-        generator.WithMaxLinesPerFile(2000),      // Split at 2000 lines
-        generator.WithMaxTypesPerFile(200),       // Max 200 types per file
-        generator.WithMaxOperationsPerFile(100),  // Max 100 operations per file
+        generator.WithMaxLinesPerFile(2000),      // Split over 2000 estimated lines
+        generator.WithMaxTypesPerFile(200),       // Split over 200 schemas
+        generator.WithMaxOperationsPerFile(100),  // Split over 100 operations
         generator.WithSplitByTag(true),           // Group by operation tags
         generator.WithSplitByPathPrefix(true),    // Fallback: group by path prefix
     )
@@ -1202,20 +1346,20 @@ func main() {
 ```
 generated/api/
 ├── client.go                 # Core client type and helpers
-├── users_client.go           # Operations tagged "users"
-├── orders_client.go          # Operations tagged "orders"
-├── products_client.go        # Operations tagged "products"
-├── admin_client.go           # Operations tagged "admin"
+├── client_admin.go           # Operations tagged "admin"
+├── client_orders.go          # Operations tagged "orders"
+├── client_products.go        # Operations tagged "products"
+├── client_users.go           # Operations tagged "users"
 ├── types.go                  # Shared types
-├── users_types.go            # Types for users operations
-├── orders_types.go           # Types for orders operations
+├── types_orders.go           # Types for orders operations
+├── types_users.go            # Types for users operations
 ├── security_helpers.go       # Authentication helpers
 └── README.md                 # Usage documentation
 ```
 
 ### Server-Side Security Enforcement
 
-Generate security validation middleware for server implementations:
+Generate the operations' security requirements and a `SecurityValidator`. The file is written only when a client is generated too:
 
 ```go
 package main
@@ -1230,8 +1374,9 @@ func main() {
     result, err := generator.GenerateWithOptions(
         generator.WithFilePath("api.yaml"),
         generator.WithPackageName("api"),
+        generator.WithClient(true),
         generator.WithServer(true),
-        generator.WithSecurityEnforce(true),  // Generate enforcement middleware
+        generator.WithSecurityEnforce(true),  // Generate SecurityValidator
     )
     if err != nil {
         log.Fatal(err)
@@ -1252,25 +1397,29 @@ type SecurityRequirement struct {
     Scopes []string
 }
 
-// OperationSecurityRequirements maps operation IDs to their security requirements.
-var OperationSecurityRequirements = map[string][]SecurityRequirement{
-    "listUsers":   {{Scheme: "bearerAuth", Scopes: []string{"read"}}},
-    "createUser":  {{Scheme: "bearerAuth", Scopes: []string{"write"}}},
-    "adminAction": {{Scheme: "bearerAuth", Scopes: []string{"admin"}}},
+// OperationSecurity maps the name of each operation's Go method to its security
+// requirements.
+var OperationSecurity = map[string][]SecurityRequirement{
+    "AdminAction": {{Scheme: "bearerAuth", Scopes: []string{"admin"}}},
+    "CreateUser":  {{Scheme: "bearerAuth", Scopes: []string{"write"}}},
+    "ListUsers":   {{Scheme: "bearerAuth", Scopes: []string{"read"}}},
 }
 
-// SecurityValidator validates security requirements for requests.
-type SecurityValidator struct {
-    // TokenValidator validates bearer tokens.
-    TokenValidator func(token string, scopes []string) error
-    // APIKeyValidator validates API keys.
-    APIKeyValidator func(key string) error
-}
+// ConfigureScheme says that a scheme is available, with these scopes.
+func (v *SecurityValidator) ConfigureScheme(scheme string, scopes ...string)
 
-// RequireSecurityMiddleware returns HTTP middleware that enforces security.
-func RequireSecurityMiddleware(validator *SecurityValidator) func(http.Handler) http.Handler {
-    // Implementation validates security per-operation
-}
+// ValidateOperation returns an error when none of the schemes listed for an
+// operation is configured with the scopes it needs. It returns nil for a name
+// that is not a key of OperationSecurity.
+func (v *SecurityValidator) ValidateOperation(methodName string) error
+```
+
+One scheme configured with its scopes is enough for `ValidateOperation`, also where the document requires two together:
+
+```yaml
+security:
+  - apiKey: []      # both are required, and ValidateOperation accepts either
+    clientId: []
 ```
 
 ### High-Performance Generation with Pre-Parsed Documents
@@ -1437,7 +1586,7 @@ type Generator struct {
 | `WithCredentialMgmt(bool)` | Enable credential management |
 | `WithSecurityEnforce(bool)` | Enable security enforcement |
 | `WithOIDCDiscovery(bool)` | Enable OIDC discovery client |
-| `WithMaxLinesPerFile(int)` | File splitting threshold |
+| `WithMaxLinesPerFile(int)` | Estimated lines over which the output is split |
 | `WithSplitByTag(bool)` | Group operations by tag |
 | `WithReadme(bool)` | Generate README.md |
 | `WithServerResponses(bool)` | Generate typed response writers |

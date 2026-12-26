@@ -904,13 +904,13 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | `oauth2_<scheme>.go` | `-oauth2-flows` | A client per OAuth2 scheme for its flows, plus `GeneratePKCEChallenge() (*PKCEChallenge, error)`, `GetAuthorizationURLWithPKCE(state, pkce)`, `ExchangeCodeWithPKCE(ctx, code, codeVerifier)` and `RefreshToken` |
 | `credentials.go` | `-credential-mgmt` | `CredentialProvider`, `NewMemoryCredentialProvider()` (filled with `Set(name, value)`), `NewEnvCredentialProvider(prefix)`, `NewCredentialChain(...)`, `WithCredentialProvider(provider, credentialName)` |
 | `oidc_discovery.go` | `-oidc-discovery` | `NewOIDCDiscoveryClient(discoveryURL, ...)` and `GetConfiguration(ctx)` |
-| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that the schemes an operation requires are configured |
+| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that a scheme an operation lists is configured with the scopes it needs |
 | `server.go` | `-server` | `ServerInterface` with one method per operation, a request struct per operation, `UnimplementedServer` |
 | `server_router.go` | `-server-router` | `NewServerRouter` dispatching requests to a `ServerInterface` (`stdlib` or `chi`) |
 | `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |
 | `README.md` | `-client`, unless `-no-readme` | What was generated and how to use it |
 
-`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or by line, type and operation counts (`WithSplitByTag`, `WithMaxLinesPerFile` and related options). The CLI requires `-o` for the output directory.
+`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or into chunks of operations, when the document's lines, types or operations are over a limit (`WithSplitByTag`, `WithMaxLinesPerFile` and related options); whichever way they are split, every operation of a path under `paths` whose method the document's OAS version defines is generated or named in a warning. The CLI requires `-o` for the output directory.
 
 ### 11.2 Type Mapping
 
@@ -940,7 +940,7 @@ Optional fields are pointers unless `-no-pointers` is given; slices and maps are
 
 ### 11.4 Limits
 
-An OAS 3.2 custom method is not generated:
+Nothing is generated from the operations under `webhooks` or in an operation's `callbacks`, with no warning. An OAS 3.2 custom method is not generated either:
 
 ```yaml
 paths:
@@ -948,11 +948,11 @@ paths:
     query:                     # generated: client.QueryKey
       operationId: queryKey
     additionalOperations:
-      PURGE:                   # skipped
+      PURGE:                   # skipped with a warning
         operationId: purgeKey
 ```
 
-The fixed-field methods, `query` included, get client and server methods; an operation under `additionalOperations` gets neither, and no issue is reported.
+The fixed-field methods, `query` included, get client and server methods; an operation under `additionalOperations` gets neither, and a warning names it (`paths./cache/{key}.additionalOperations.PURGE`).
 
 ### 11.5 Example
 

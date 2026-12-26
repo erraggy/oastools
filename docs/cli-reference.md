@@ -1134,7 +1134,7 @@ Generated code follows Go idioms, includes proper error handling, and is suitabl
 | `--no-security` | Don't generate security helper functions (default: false, security is generated) |
 | `--oauth2-flows` | Generate full OAuth2 token flow helpers |
 | `--credential-mgmt` | Generate credential management interfaces |
-| `--security-enforce` | Generate security enforcement middleware |
+| `--security-enforce` | Generate the operations' security requirements and a `SecurityValidator` |
 | `--oidc-discovery` | Generate OpenID Connect discovery client |
 | `--no-readme` | Don't generate README.md documentation (default: false, README is generated with `--client`) |
 
@@ -1154,11 +1154,23 @@ Generated code follows Go idioms, includes proper error handling, and is suitabl
 
 | Flag | Description |
 |------|-------------|
-| `--max-lines-per-file int` | Maximum lines per generated file (default: 2000) |
-| `--max-types-per-file int` | Maximum types per generated file (default: 200) |
-| `--max-ops-per-file int` | Maximum operations per generated file (default: 100) |
+| `--max-lines-per-file int` | Split the output of a document estimated at more lines than this: 30 for each operation and 15 for each schema (default: 2000) |
+| `--max-types-per-file int` | Split the output of a document with more schemas than this (default: 200) |
+| `--max-ops-per-file int` | Split the output of a document with more operations than this (default: 100) |
 | `--no-split-by-tag` | Disable splitting files by operation tag (splitting is enabled by default) |
 | `--no-split-by-path` | Disable splitting files by path prefix (splitting is enabled by default) |
+
+A document over a limit is split by tag, then by first path segment, and when that gives only one group, into chunks of at most `--max-ops-per-file` operations (100 when it is 0) ordered by operationId. The file of a tag or a path segment holds all of its operations, however many. A chunk is named after the first letters of its first and last operationId, or `misc` when neither is a letter from a to z or a digit, and a name already taken gets a number. Five operations `getApples` to `getFigs` under `/v1` with `--max-ops-per-file 2` give:
+
+```text
+client_g.go          getApples, getBananas
+client_g_2.go        getCherries, getDates
+client_getfigs.go    getFigs
+```
+
+Every operation of a path under `paths` whose method the document's OAS version defines is generated however the files are split, or named in a warning, which `--strict` fails on. One the version does not define, such as `query` in a 3.1 document, gets no code and no warning: `oastools validate` reports it. The operations in `callbacks` and `webhooks` get no code and no warning. `Operations:` in the output counts the generated ones. See [File Splitting for Large APIs](packages/generator.md#file-splitting-for-large-apis) for the other names that get a number, and [Which Operations Get Code](packages/generator.md#which-operations-get-code) for the operations that get none.
+
+The command deletes no files. When the output directory holds files of an earlier run, delete its `client_*.go`, `server_*.go`, `types_*.go`, `oauth2_*.go` and `security_enforce_*.go` first: a file whose name has changed since, such as `client_linux.go`, which is now `client_linux_2.go`, would declare the same methods twice.
 
 ### Examples
 
@@ -1205,10 +1217,10 @@ oastools generate --client --oauth2-flows --credential-mgmt --oidc-discovery --r
   -o ./client -p api openapi.yaml
 ```
 
-**Generate server with security enforcement:**
+**Generate server with security enforcement** (the file is written only with `--client`):
 
 ```bash
-oastools generate --server --security-enforce -o ./server -p api openapi.yaml
+oastools generate --client --server --security-enforce -o ./server -p api openapi.yaml
 ```
 
 **Generate with file splitting for large APIs:**
@@ -1292,7 +1304,7 @@ The command generates the following files in the output directory:
   - HTTP basic/bearer authentication helpers
   - OAuth2 token helpers
 
-- **`{scheme}_oauth2.go`** (when `--oauth2-flows` is used)
+- **`oauth2_{scheme}.go`** (when `--oauth2-flows` is used)
   - OAuth2Config and OAuth2Token types
   - OAuth2Client with flow-specific methods
   - Authorization code, client credentials, password flows
@@ -1307,14 +1319,13 @@ The command generates the following files in the output directory:
 
 - **`security_enforce.go`** (when `--security-enforce` is used)
   - SecurityRequirement struct
-  - OperationSecurityRequirements map
-  - SecurityValidator for request validation
-  - RequireSecurityMiddleware
+  - OperationSecurity map, keyed by the name of the operation's Go method
+  - SecurityValidator, whose `ValidateOperation` says whether a scheme the operation lists is configured with the scopes it needs
 
 - **`oidc_discovery.go`** (when `--oidc-discovery` is used)
   - OIDCConfiguration struct
   - OIDCDiscoveryClient for .well-known discovery
-  - NewOAuth2ClientFromOIDC helper
+  - GetOAuth2ConfigFromOIDC helper
 
 - **`README.md`** (generated with `--client`, disable with `--no-readme`)
   - API overview and version info
@@ -1467,6 +1478,50 @@ Proposed Changes:
 
 ℹ️  No changes were made (dry-run mode)
 ```
+
+#### Numbers
+
+An integer the overlay does not change is written with the digits `fix` and
+`convert` write for it:
+
+```yaml
+components:
+  schemas:
+    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
+```
+
+The YAML spelling differs for some numbers already in the specification. `fix`
+writes a whole number of a million or more, or of minus a million or less, with
+an exponent (`1e+06`, `-1e+06`) when it is a `maximum`, `minimum` or
+`multipleOf`, or when it is in an extension or in a value such as `example`,
+`default` or `enum` and the specification writes it with a fraction or an exponent
+(`1000000.0`). `overlay apply` writes `1000000` or `-1000000` for the same number
+when it is between -2^53 and 2^53.
+
+An integer in an update from -2^63 to below 2^64, written with no fraction and no
+exponent, keeps every digit. Any other number in an update is written as `fix`
+writes one: `maximum: 1000000.0` is `1e+06` in YAML output.
+
+A filter naming an integer finds it by the digits the specification writes. An integer of
+2^53 or more, or of -2^53 or less, is read as the `float64` nearest to it when it is
+a `maximum`, `minimum` or `multipleOf`, and in a JSON specification also when it is
+in an extension or in a value such as `example`, `default` or `enum`. A filter then
+selects any other integer with the same nearest `float64` too:
+
+```json
+"x-tenants": [
+  {"id": 9007199254740992},
+  {"id": 9007199254740993}
+]
+```
+
+`$.x-tenants[?(@.id == 9007199254740992)]` selects both entries here, and only the
+first one when the specification is YAML.
+
+An integer in a filter has to be from -2^63 to below 2^63: any other, such as
+18446744073709551615, is refused as an invalid number. A number written with a
+fraction is compared as a `float64` in every specification, so
+`@.id == 9007199254740993.0` selects both entries in YAML too.
 
 #### Numbers JSON Cannot Write
 

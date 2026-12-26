@@ -65,18 +65,17 @@ Ensuring that every endpoint in your API is correctly secured is paramount. It's
 
 **The Feature in Action**
 
-When enabled with [`GenerateSecurityEnforce`](https://pkg.go.dev/github.com/erraggy/oastools/generator#WithGenerateSecurityEnforce), the generator creates server-side middleware that automatically validates incoming requests against the `security` requirements defined for each operation in your OpenAPI specification.
+When enabled with [`GenerateSecurityEnforce`](https://pkg.go.dev/github.com/erraggy/oastools/generator#WithGenerateSecurityEnforce), and with a client, the generator writes the `security` requirements of each operation in your OpenAPI specification as Go data, and a validator to check them against the schemes your server has configured. It writes no middleware: your handler or middleware calls the validator, and checks the credentials.
 
 **Key Generated Artifacts:**
 
-- **[`SecurityRequirement`](https://pkg.go.dev/github.com/erraggy/oastools/generator#SecurityRequirement) Structs:** Type-safe representations of the security schemes defined in your spec.
-- **[`OperationSecurityRequirements`](https://pkg.go.dev/github.com/erraggy/oastools/generator#OperationSecurityRequirements) Map:** A map that links each operation ID to its specific security requirements.
-- **[`SecurityValidator`](https://pkg.go.dev/github.com/erraggy/oastools/generator#SecurityValidator):** Logic to validate a request against a set of security requirements.
-- **`RequireSecurityMiddleware`:** A plug-and-play middleware that enforces these requirements at runtime.
+- **`SecurityRequirement`:** A scheme an operation requires, with its scopes.
+- **`OperationSecurity`:** A map from the name of each operation's Go method to its requirements.
+- **`SecurityValidator`:** `ConfigureScheme` says which schemes your server has, with which scopes, and `ValidateOperation` says whether one that the operation lists is among them with the scopes it needs.
 
 **Why It Matters**
 
-This feature turns your OpenAPI specification into an **executable security policy**. It creates an unbreakable link between the security policy defined in your spec and the runtime behavior of your server, preventing entire classes of bugs where an endpoint is left unintentionally unsecured. By automating enforcement, it positions the spec as a strategic asset for security and compliance, aligning with modern "Policy as Code" principles.
+This feature turns your OpenAPI specification into an **executable security policy**. A server that calls the validator for each operation finds one whose schemes it has not configured, and the requirements it checks are regenerated with the spec. That positions the spec as a strategic asset for security and compliance, aligning with modern "Policy as Code" principles.
 
 ### 5. Taming Monolithic APIs with Intelligent Code Splitting
 
@@ -88,12 +87,12 @@ The generator provides configuration options to intelligently split the generate
 
 **Available Splitting Strategies:**
 
-- **[`WithSplitByTag(true)`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting):** Splits the generated operations into separate files based on their operation tags (e.g., `users.go`, `products.go`).
-- **[`WithMaxLinesPerFile(2000)`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting):** Automatically splits a file once it exceeds a specified line count, providing a fallback for untagged operations.
+- **[`WithSplitByTag(true)`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting):** Splits the generated operations into separate files based on their operation tags (e.g., `client_users.go`, `client_products.go`).
+- **[`WithMaxLinesPerFile(2000)`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting):** Splits the output of a document whose code is estimated at more lines than this. When the tags give only one group, the operations are split by the first segment of their path, or else into chunks ordered by operationId.
 
 **Why It Matters**
 
-This is more than a quality-of-life feature; it's critical for team scalability. A single, massive generated file is a notorious source of merge conflicts and a bottleneck for parallel development. By splitting files based on tags, `oastools` aligns the generated codebase with the API's feature domains. This allows different teams or developers to work on separate parts of the client (e.g., the "users" team in `users.go`, the "products" team in `products.go`) without collision, a profound benefit for large projects.
+This is more than a quality-of-life feature; it's critical for team scalability. A single, massive generated file is a notorious source of merge conflicts and a bottleneck for parallel development. By splitting files based on tags, `oastools` aligns the generated codebase with the API's feature domains. This allows different teams or developers to work on separate parts of the client (e.g., the "users" team in `client_users.go`, the "products" team in `client_products.go`) without collision, a profound benefit for large projects.
 
 ### Conclusion
 

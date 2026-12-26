@@ -146,6 +146,49 @@
 // the resulting ParseResult will be empty. For full version tracking, ensure the input
 // document is a typed document obtained from parsing.
 //
+// # Numbers
+//
+// An integer the overlay does not change keeps every digit the parser read:
+//
+//	components:
+//	  schemas:
+//	    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
+//
+// Given a typed parser document, an integer the parser holds as one is an int in
+// [ApplyResult].Document (an int64 where int is too short for it), or a uint64
+// when it is above the int64 range. So is a whole number between -2^53 and 2^53
+// that the parser holds as a float64, such as `maximum: 1000000` or `example:
+// 1000000.0`, unless it is negative zero, and YAML output spells it 1000000 and
+// not 1e+06. Any other number of the document stays the float64 the parser holds.
+// In a document built in Go, an integer of 2^53 or more held by a type declared
+// outside the parser package is a float64 when JSON writes a float64 with the same
+// digits. A map[string]any document keeps the types it holds.
+//
+// A number in an update is read as the parser reads a YAML one: an integer from
+// -2^63 to below 2^64, written with no fraction and no exponent, keeps every
+// digit, and any other number is a float64, so `maximum: 1000000.0` in an update
+// is spelled 1e+06 in YAML output.
+//
+// A filter naming an integer compares an integer of the document exactly, and a
+// float64 with the one nearest to the integer named. The parser holds a maximum,
+// minimum or multipleOf as a float64, and in a JSON document also an integer in an
+// extension or in a value such as example, default or enum, so a filter there finds
+// the number the document writes, and with it any other integer that has the same
+// nearest float64:
+//
+//	"x-tenants": [
+//	  {"id": 9007199254740992},
+//	  {"id": 9007199254740993}
+//	]
+//
+// The filter @.id == 9007199254740992 selects both entries here, and only the
+// first one in a YAML document.
+//
+// An integer in a filter has to be from -2^63 to below 2^63: any other, such
+// as 18446744073709551615, is refused as an invalid number. A number written with
+// a fraction is compared as a float64 in every document, so the filter
+// @.id == 9007199254740993.0 selects both entries in YAML too.
+//
 // # Values JSON Cannot Hold
 //
 // The actions are applied to the JSON form of a typed document, so one holding

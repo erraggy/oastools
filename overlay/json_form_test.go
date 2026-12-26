@@ -265,7 +265,7 @@ actions:
 	assertNaN(t, requireMember(t, reading, "default"))
 	assert.Equal(t, math.Inf(-1), requireMember(t, reading, "x-lowest"))
 	assert.Equal(t, map[string]any{"highest": math.Inf(1)}, requireMember(t, reading, "x-limits"))
-	assert.Equal(t, []any{float64(1), float64(2), math.Inf(1)}, requireMember(t, reading, "enum"))
+	assert.Equal(t, []any{1, 2, math.Inf(1)}, requireMember(t, reading, "enum"))
 	assert.Equal(t, math.Inf(-1), requireMember(t, reading, "example"))
 
 	reparsed, err := ReparseDocument(parsed, applied.Document)

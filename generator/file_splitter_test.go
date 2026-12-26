@@ -153,12 +153,12 @@ func TestFileSplitter_ExtractRefName(t *testing.T) {
 func TestFileSplitter_GroupByTag(t *testing.T) {
 	fs := NewFileSplitter()
 
-	operations := []*OperationInfo{
-		{OperationID: "listUsers", Tags: []string{"users"}},
-		{OperationID: "getUser", Tags: []string{"users"}},
-		{OperationID: "listPets", Tags: []string{"pets"}},
-		{OperationID: "getPet", Tags: []string{"pets", "animals"}},
-		{OperationID: "getHealth", Tags: nil},
+	operations := []*splitOperation{
+		{OperationInfo: OperationInfo{OperationID: "listUsers", Tags: []string{"users"}}},
+		{OperationInfo: OperationInfo{OperationID: "getUser", Tags: []string{"users"}}},
+		{OperationInfo: OperationInfo{OperationID: "listPets", Tags: []string{"pets"}}},
+		{OperationInfo: OperationInfo{OperationID: "getPet", Tags: []string{"pets", "animals"}}},
+		{OperationInfo: OperationInfo{OperationID: "getHealth", Tags: nil}},
 	}
 
 	groups := fs.groupByTag(operations)
@@ -172,12 +172,12 @@ func TestFileSplitter_GroupByTag(t *testing.T) {
 func TestFileSplitter_GroupByPathPrefix(t *testing.T) {
 	fs := NewFileSplitter()
 
-	operations := []*OperationInfo{
-		{OperationID: "listUsers", Path: "/users"},
-		{OperationID: "getUser", Path: "/users/{id}"},
-		{OperationID: "listPets", Path: "/pets"},
-		{OperationID: "getPet", Path: "/pets/{id}"},
-		{OperationID: "getHealth", Path: "/health"},
+	operations := []*splitOperation{
+		{OperationInfo: OperationInfo{OperationID: "listUsers", Path: "/users"}},
+		{OperationInfo: OperationInfo{OperationID: "getUser", Path: "/users/{id}"}},
+		{OperationInfo: OperationInfo{OperationID: "listPets", Path: "/pets"}},
+		{OperationInfo: OperationInfo{OperationID: "getPet", Path: "/pets/{id}"}},
+		{OperationInfo: OperationInfo{OperationID: "getHealth", Path: "/health"}},
 	}
 
 	groups := fs.groupByPathPrefix(operations)
@@ -278,12 +278,12 @@ func TestFileSplitter_AnalyzeOAS2_NoSplit(t *testing.T) {
 func TestFileSplitter_GroupAlphabetically(t *testing.T) {
 	fs := NewFileSplitter()
 
-	operations := []*OperationInfo{
-		{OperationID: "aOperation"},
-		{OperationID: "bOperation"},
-		{OperationID: "cOperation"},
-		{OperationID: "dOperation"},
-		{OperationID: "eOperation"},
+	operations := []*splitOperation{
+		{OperationInfo: OperationInfo{OperationID: "aOperation"}},
+		{OperationInfo: OperationInfo{OperationID: "bOperation"}},
+		{OperationInfo: OperationInfo{OperationID: "cOperation"}},
+		{OperationInfo: OperationInfo{OperationID: "dOperation"}},
+		{OperationInfo: OperationInfo{OperationID: "eOperation"}},
 	}
 
 	groups := fs.groupAlphabetically(operations, 2)
@@ -292,8 +292,8 @@ func TestFileSplitter_GroupAlphabetically(t *testing.T) {
 
 	// Verify all operations are in a group
 	totalOps := 0
-	for _, ops := range groups {
-		totalOps += len(ops)
+	for _, group := range groups {
+		totalOps += len(group.ops)
 	}
 	assert.Equal(t, 5, totalOps)
 }

@@ -64,6 +64,8 @@ func TestToParamName(t *testing.T) {
 		{"PetId", "petId"},
 		{"pet-id", "petId"},
 		{"pet_id", "petId"},
+		{"élan", "élan"},
+		{"Élan-vital", "élanVital"},
 	}
 
 	for _, tt := range tests {

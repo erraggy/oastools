@@ -66,7 +66,11 @@ type Action struct {
 
 // ApplyResult contains the result of applying an overlay to a document.
 type ApplyResult struct {
-	// Document is the transformed OpenAPI document.
+	// Document is the transformed OpenAPI document. Given a typed parser document
+	// it is a map[string]any, where a number that comes from the document is an
+	// int, an int64, a uint64 or a float64. A value an update placed keeps the
+	// type it has in the overlay, except that a *parser.OAS3Document or a
+	// *parser.OAS2Document in it becomes a map[string]any.
 	Document any
 
 	// SourceFormat is the original document format (YAML or JSON).
