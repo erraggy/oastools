@@ -2,12 +2,14 @@ package differ
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -816,6 +818,44 @@ func TestDiffRequiredRepeatedBesideRefCostOfEachName(t *testing.T) {
 	assert.Less(t, cost(64)/cost(1), 4.0)
 }
 
+// Each name of a required list beside a $ref is looked for in the list of the other schema
+// without reading that list for each. Reading it allocates nothing, so what is compared is the
+// time, with that of a step that grows with the names alone.
+func TestDiffLongRequiredRepeatedBesideRefIsReadOnce(t *testing.T) {
+	names := make([]string, 40_000)
+	for i := range names {
+		names[i] = fmt.Sprintf("n%05d", i)
+	}
+	const ref = "#/components/schemas/A"
+	schema := &parser.Schema{Ref: ref, Required: names}
+	other := &parser.Schema{Ref: ref, Required: slices.Clone(names)}
+	doc := &refDoc{schemas: map[string]*parser.Schema{"A": {Required: names}}, schemaPrefix: "#/components/schemas/"}
+	fastest := func(step func()) time.Duration {
+		least := time.Duration(math.MaxInt64)
+		for range 3 {
+			start := time.Now()
+			step()
+			least = min(least, time.Since(start))
+		}
+		return least
+	}
+	took := fastest(func() {
+		var repeated parser.Schema
+		rest := doc.repeatRef(&repeated, schema, other, true)
+		require.Empty(t, rest.Required)
+		require.Len(t, repeated.Required, len(names))
+	})
+	lookup := fastest(func() {
+		listed := make(map[string]bool)
+		for _, name := range names {
+			listed[name] = true
+		}
+		require.Len(t, listed, len(names))
+	})
+	t.Logf("%v, and %v to list the names in a map", took, lookup)
+	assert.Less(t, took, 50*lookup)
+}
+
 // A repeated keyword is found through $refs and entries that lead back to each other,
 // whichever schema is asked about first.
 func TestAsksInGraphs(t *testing.T) {
@@ -925,6 +965,33 @@ func TestDiffRepeatedRequiredBesideAnIgnoredReadOnly(t *testing.T) {
 	for _, older := range []string{"2.0", "3.0.3"} {
 		assert.Equal(t, []string{"error added S.properties.a.properties.b"}, schemaChanges(t, older, "3.1.0", schema, schema, more, "sent"))
 		assert.Equal(t, []string{"warning removed S.properties.a.properties.b"}, schemaChanges(t, "3.1.0", older, schema, schema, more, "sent"))
+	}
+}
+
+// OAS 2.0 and 3.0 ignore a required entry beside a $ref, whatever becomes of the property in
+// the schema that the $ref names. An entry of that schema is reported there.
+func TestDiffIgnoredRequiredOfPropertyThatIsNotAnnotatedAnyMore(t *testing.T) {
+	const annotated = `{$ref: "REF/B", required: [c], properties: {c: {type: string, %s: true}}}`
+	older := []string{"2.0", "3.0.3"}
+	for _, annotation := range []string{"readOnly", "writeOnly"} {
+		property := fmt.Sprintf(`properties: {c: {type: string, %s: true}}`, annotation)
+		for _, schema := range []string{fmt.Sprintf(annotated, annotation), `{$ref: "REF/B", required: [c]}`} {
+			for _, needs := range []string{"", "required: [c], "} {
+				for _, after := range []string{"", "properties: {c: {type: string}}"} {
+					for _, from := range older {
+						for _, to := range older {
+							before, after := "B: {type: object, "+needs+property+"}", "B: {type: object, "+needs+after+"}"
+							name := fmt.Sprintf("%s to %s, S: %s, %s to %s", from, to, schema, before, after)
+							result := diffCaseSpecs(t, versionDoc(from, schema, before, "sent", "received"), versionDoc(to, schema, after, "sent", "received"))
+							assert.NotEmpty(t, result.Changes, name)
+							for _, change := range result.Changes {
+								assert.NotContains(t, change.Path, "S.required[c]", name)
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }
 

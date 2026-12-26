@@ -414,8 +414,15 @@ func (r *refDoc) repeatRef(repeated, schema, other *parser.Schema, written bool)
 		}
 	}
 	rest.Required = nil
+	var listed map[string]bool // the names other requires
+	if len(schema.Required) > 0 {
+		listed = make(map[string]bool, len(other.Required))
+		for _, name := range other.Required {
+			listed[name] = true
+		}
+	}
 	for _, name := range schema.Required {
-		if slices.Contains(other.Required, name) == written && r.asks(target, asked{"required", name}) {
+		if listed[name] == written && r.asks(target, asked{"required", name}) {
 			repeated.Required = append(repeated.Required, name)
 		} else {
 			rest.Required = append(rest.Required, name)

@@ -305,7 +305,8 @@ func (d *Differ) diffSchemaObjectConstraintsUnified(source, target *parser.Schem
 // diffSchemaRequiredFieldsUnified compares required field lists. The entry of a
 // writeOnly property takes effect only on what is sent, and in OAS 2.0 and 3.0 that
 // of a readOnly one only on what is received (see [refDoc.requiredUnused]). So an entry
-// both documents have can hold for a request, or for a response, in one of them alone.
+// both documents have can hold for a request, or for a response, in one of them alone. One
+// that both ignore, because it stands beside a $ref, holds in neither.
 func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	sourceRequired := make(map[string]bool)
 	for _, req := range source.Required {
@@ -338,7 +339,7 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	}
 	d.at = at
 
-	if d.Mode != ModeBreaking {
+	if d.Mode != ModeBreaking || d.sourceRefs.onlyRef(source) && d.targetRefs.onlyRef(target) {
 		return
 	}
 	report := func(req, message string, required bool, ways direction) {
