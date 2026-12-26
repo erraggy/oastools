@@ -41,8 +41,9 @@ func forEachOAS3Schema(doc *parser.OAS3Document, visit schemaVisitor) {
 	}
 }
 
-// schemaPositionDepth is the room forEachOAS3Schema makes in its path up front,
-// enough for a schema under a callback's operation. A deeper walk grows it.
+// schemaPositionDepth is the room forEachOAS3Schema and addMissingResponses make
+// in their paths up front, enough for a schema under a callback's operation. A
+// deeper walk grows it.
 const schemaPositionDepth = 16
 
 func forEachComponentsSchema(comp *parser.Components, at *docpath.Path, visit schemaVisitor) {

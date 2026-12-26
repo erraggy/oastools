@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -303,11 +302,7 @@ func (cg *oas3CodeGenerator) buildValidateTag(schema *parser.Schema, required bo
 
 	// Enum constraint
 	if len(schema.Enum) > 0 {
-		var enumVals []string
-		for _, e := range schema.Enum {
-			enumVals = append(enumVals, equalutil.Text(e))
-		}
-		parts = append(parts, "oneof="+strings.Join(enumVals, " "))
+		parts = append(parts, "oneof="+strings.Join(enumTexts(schema.Enum), " "))
 	}
 
 	return strings.Join(parts, ",")

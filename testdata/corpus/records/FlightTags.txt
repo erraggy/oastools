@@ -22,7 +22,11 @@ output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 0  warning 10  info 0
+issues: critical 0  warning 14  info 0
+  warning paths./flights.get: Operation has no responses object, and OAS 2.0 requires at least one response; a default response is added (context: The added response is described as "No response is documented". A default response covers every status code, where the source documents none. It has no schema, which in OAS 2.0 says that no content is returned, where the source does not say. Document the operation's responses in the source to replace it)
+  warning paths./flights/delayed.get: Operation has no responses object, and OAS 2.0 requires at least one response; a default response is added (context: The added response is described as "No response is documented". A default response covers every status code, where the source documents none. It has no schema, which in OAS 2.0 says that no content is returned, where the source does not say. Document the operation's responses in the source to replace it)
+  warning paths./flights/domestic.get: Operation has no responses object, and OAS 2.0 requires at least one response; a default response is added (context: The added response is described as "No response is documented". A default response covers every status code, where the source documents none. It has no schema, which in OAS 2.0 says that no content is returned, where the source does not say. Document the operation's responses in the source to replace it)
+  warning paths./flights/international.get: Operation has no responses object, and OAS 2.0 requires at least one response; a default response is added (context: The added response is described as "No response is documented". A default response covers every status code, where the source documents none. It has no schema, which in OAS 2.0 says that no content is returned, where the source does not say. Document the operation's responses in the source to replace it)
   warning tags[0]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
   warning tags[0]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
   warning tags[1]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
@@ -33,22 +37,17 @@ issues: critical 0  warning 10  info 0
   warning tags[2]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
   warning tags[3]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
   warning tags[3]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
-output sha256 50523a4ad55b98ba668be5aca204ef9801a986dea4977f35fa149dd73cba7c30
-output parse: version 2.0  errors 4  warnings 0
-  error: oas 2.0: missing required field 'paths./flights.get.responses': Operation must have a responses object
-  error: oas 2.0: missing required field 'paths./flights/delayed.get.responses': Operation must have a responses object
-  error: oas 2.0: missing required field 'paths./flights/domestic.get.responses': Operation must have a responses object
-  error: oas 2.0: missing required field 'paths./flights/international.get.responses': Operation must have a responses object
-output validate (not strict): errors 4  warnings 0
-  error document: oas 2.0: missing required field 'paths./flights.get.responses': Operation must have a responses object
-  error document: oas 2.0: missing required field 'paths./flights/delayed.get.responses': Operation must have a responses object
-  error document: oas 2.0: missing required field 'paths./flights/domestic.get.responses': Operation must have a responses object
-  error document: oas 2.0: missing required field 'paths./flights/international.get.responses': Operation must have a responses object
-order sha256 c8804f85b037960907b967bdb764ddcd0175a447b7231807ded8434e35422681
+output sha256 870e4e1fe8280473a2cdb7fd91d2e56552a1a6ac7e60740ba07dc1ea588e40a0
+output parse: version 2.0  errors 0  warnings 0
+output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
-issues: critical 0  warning 10  info 1
+issues: critical 0  warning 14  info 1
   info openapi: Updated version from 3.2.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  warning paths./flights.get: Operation has no responses object, and OAS 3.0.3 requires at least one response; a default response is added (context: The added response is described as "No response is documented". A default response covers every status code, where the source documents none. Document the operation's responses in the source to replace it)
+  warning paths./flights/delayed.get: Operation has no responses object, and OAS 3.0.3 requires at least one response; a default response is added (context: The added response is described as "No response is documented". A default response covers every status code, where the source documents none. Document the operation's responses in the source to replace it)
+  warning paths./flights/domestic.get: Operation has no responses object, and OAS 3.0.3 requires at least one response; a default response is added (context: The added response is described as "No response is documented". A default response covers every status code, where the source documents none. Document the operation's responses in the source to replace it)
+  warning paths./flights/international.get: Operation has no responses object, and OAS 3.0.3 requires at least one response; a default response is added (context: The added response is described as "No response is documented". A default response covers every status code, where the source documents none. Document the operation's responses in the source to replace it)
   warning tags[0]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
   warning tags[0]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
   warning tags[1]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
@@ -59,17 +58,9 @@ issues: critical 0  warning 10  info 1
   warning tags[2]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
   warning tags[3]: 'kind' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
   warning tags[3]: 'summary' is OAS 3.2+ only and has no equivalent in OAS 3.0.3 (context: The field is preserved in the output, which is no longer a valid OAS 3.0.3 document; remove it or keep the target at 3.2)
-output sha256 3821815d066f4713467ab520582fc11310c6f3523fd25623f971b75cfc02f032
-output parse: version 3.0.3  errors 4  warnings 0
-  error: oas 3.0.3: missing required field 'paths./flights.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
-  error: oas 3.0.3: missing required field 'paths./flights/delayed.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
-  error: oas 3.0.3: missing required field 'paths./flights/domestic.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
-  error: oas 3.0.3: missing required field 'paths./flights/international.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
-output validate (not strict): errors 14  warnings 0
-  error document: oas 3.0.3: missing required field 'paths./flights.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
-  error document: oas 3.0.3: missing required field 'paths./flights/delayed.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
-  error document: oas 3.0.3: missing required field 'paths./flights/domestic.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
-  error document: oas 3.0.3: missing required field 'paths./flights/international.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+output sha256 ae3009fde1bc011cac0975b730d1f285251b51aca32ad107ba3a559bdac412b0
+output parse: version 3.0.3  errors 0  warnings 0
+output validate (not strict): errors 10  warnings 0
   error tags[0].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
   error tags[0].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
   error tags[1].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
@@ -80,7 +71,7 @@ output validate (not strict): errors 14  warnings 0
   error tags[2].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
   error tags[3].kind: kind was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field kind] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
   error tags[3].summary: summary was introduced in OpenAPI 3.2.0, but this document declares 3.0.3 [field summary] [spec https://spec.openapis.org/oas/v3.2.0.html#tag-object]
-order sha256 32b1702dc66ffc24eb7f544178ca397d54364ab70919c7519fe8151cec980889
+order sha256 e1279dd10aed45718b8b4935fce77d5e10906316fe2ac987e3596e8126c270ca
 
 == convert 3.1.0
 issues: critical 0  warning 10  info 1
