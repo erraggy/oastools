@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -346,6 +347,10 @@ Sub: {allOf: [{$ref: "REF/Mid"}, {required: [id], properties: {z: {}}}]}`, break
 		// OAS 3.0 has neither keyword, so the entry holds for nothing there.
 		{"in a then", `{then: ` + own + `}`, "", breaks, info},
 		{"around a dependentSchemas entry", `{properties: {id: ` + id + `}, dependentSchemas: {z: {required: [id]}}}`, "", breaks, info},
+		{"around a then", `{properties: {id: ` + id + `}, if: {type: object}, then: {required: [id]}}`, "", breaks, info},
+		{"around an else", `{properties: {id: ` + id + `}, if: {type: string}, else: {required: [id]}}`, "", breaks, info},
+		// Another value of the property can lead to another branch, whichever way the version goes.
+		{"around an if", `{properties: {id: ` + id + `}, if: {required: [id]}, then: {maxProperties: 1}}`, "", breaks, breaks},
 		// One of the schemas applies to another value than the one with the entry.
 		{"in another property", `{allOf: [{properties: {o: {required: [id]}}}, {properties: {p: {properties: {id: ` + id + `}}}}]}`, "", "", ""},
 		{"in a property the schema for others is not for", `{allOf: [{properties: {o: {}}, additionalProperties: {required: [id]}}, {properties: {o: {properties: {id: ` + id + `}}}}]}`, "", "", ""},
@@ -357,9 +362,13 @@ Dog: {type: object, properties: {id: ` + id + `}}`, "", ""},
 		{"in another subtype of one base", `{$ref: "REF/Base"}`, `Base: {type: object, discriminator: {propertyName: kind}, properties: {kind: {type: string}}}
 Cat: {allOf: [{$ref: "REF/Base"}, {required: [id], properties: {id: {type: string}}}]}
 Dog: {allOf: [{$ref: "REF/Base"}, {properties: {id: ` + id + `}}]}`, "", ""},
+		// The mapping leads to a property of R, which is not R itself.
+		{"around the place a discriminator maps to", `{allOf: [{$ref: "REF/Base"}, {required: [id]}]}`, `Base: {type: object, discriminator: {propertyName: kind, mapping: {r: "REF/R/properties/x"}}, properties: {kind: {type: string}}}
+R: {properties: {id: ` + id + `, x: {type: object}}}`, "", ""},
 		// OAS 3.0 ignores what stands beside a $ref.
 		{"in an entry beside its $ref", `{allOf: [{required: [id]}, {$ref: "REF/Base", properties: {id: ` + id + `}}]}`, `Base: {type: object}`, "", ""},
 		{"in an entry beside its $ref, of one property", `{allOf: [{properties: {o: {required: [id]}}}, {$ref: "REF/Base", properties: {o: {properties: {id: ` + id + `}}}}]}`, `Base: {type: object}`, "", ""},
+		{"beside the $ref of the entry before, of one property", `{allOf: [{$ref: "REF/Base", properties: {o: {properties: {id: ` + id + `}}}}, {properties: {o: {required: [id]}}}]}`, `Base: {type: object}`, "", ""},
 		{"with writeOnly", `{type: object, required: [id], properties: {id: {readOnly: true, writeOnly: true}}}`, "", "", ""},
 		// OAS 3.0 ignores readOnly beside a $ref, so the entry holds in both.
 		{"beside a $ref", `{type: object, required: [id], properties: {id: {$ref: "REF/Id", readOnly: true}}}`, `Id: {type: string}`, "", ""},
@@ -383,7 +392,7 @@ Dog: {allOf: [{$ref: "REF/Base"}, {properties: {id: ` + id + `}}]}`, "", ""},
 					assert.Equal(t, tt.raised, graded("3.0.3", newer, uses...), "3.0.3 to %s, used %v", newer, uses)
 					assert.Equal(t, tt.lowered, graded(newer, "3.0.3", uses...), "%s to 3.0.3, used %v", newer, uses)
 				}
-				if !slices.ContainsFunc([]string{"not:", "oneOf:", "anyOf:", "then:", "dependentSchemas:"}, func(keyword string) bool { return strings.Contains(tt.schema, keyword) }) { // OAS 2.0 has none
+				if !slices.ContainsFunc([]string{"not:", "oneOf:", "anyOf:", "then:", "else:", "dependentSchemas:"}, func(keyword string) bool { return strings.Contains(tt.schema, keyword) }) { // OAS 2.0 has none
 					assert.Equal(t, tt.raised, graded("2.0", newer, "sent"), "2.0 to %s", newer)
 					assert.Equal(t, tt.lowered, graded(newer, "2.0", "sent"), "%s to 2.0", newer)
 				}
@@ -563,6 +572,8 @@ func TestBesideUnfollowedPastTheBound(t *testing.T) {
 	assert.True(t, unsent.besideUnfollowed(doc.schemas["T"]))
 	unsent.pairs = &appliedWalk{stopped: true}
 	assert.True(t, unsent.besideUnfollowed(doc.schemas["S"]))
+	unsent.unfollowed = false
+	assert.False(t, unsent.besideUnfollowed(doc.schemas["S"]), "every reference is followed")
 }
 
 // A header OAS 3 says is ignored refuses no request, whatever its schema requires.
@@ -635,6 +646,7 @@ func TestDiffReadOnlyRequiredInBothIsNotReportedInSimpleMode(t *testing.T) {
 // is an error where the version is raised, and the message says that it is not known.
 func TestDiffReadOnlyRequiredInBothBesideUnfollowedRef(t *testing.T) {
 	const holds, mayHold = "holds for a request now: before OAS 3.1 that of a readOnly property does not", "may hold for a request only now: before OAS 3.1 that of a readOnly property does not, and whether this one was readOnly is not worked out"
+	const notHold = "no longer holds for a request: before OAS 3.1 a readOnly property is not sent"
 	const mayNotHold = "may no longer hold for a request: before OAS 3.1 a readOnly property is not sent, and whether this one is readOnly is not worked out"
 	for _, tt := range []struct {
 		name, schema, more string
@@ -656,6 +668,9 @@ func TestDiffReadOnlyRequiredInBothBesideUnfollowedRef(t *testing.T) {
 H: {allOf: [{$ref: "other.yaml#/X"}, {properties: {id: {readOnly: true}}}]}`, mayHold},
 		{"beside a definition of another schema than the one that defines the property", `{properties: {r: {$ref: "REF/R"}}}`, `R: {type: object, required: [id], properties: {id: {type: string}}}
 H: {allOf: [{$ref: "other.yaml#/X"}, {properties: {id: {readOnly: true}}}]}`, ""},
+		{"beside a definition of another schema that does not say so", `{properties: {r: {$ref: "REF/R"}}}`, `R: {type: object, required: [id]}
+H: {allOf: [{$ref: "other.yaml#/X"}, {properties: {id: {type: string}}}]}
+I: {properties: {id: {readOnly: false}}}`, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// The property is graded apart from the entry.
@@ -677,9 +692,11 @@ H: {allOf: [{$ref: "other.yaml#/X"}, {properties: {id: {readOnly: true}}}]}`, ""
 			assert.Equal(t, []string{`required field "id" ` + tt.raised}, messages)
 			severities, messages = reported("3.1.0", "3.0.3")
 			assert.Equal(t, []string{"info"}, severities)
+			lowered := notHold
 			if tt.raised == mayHold {
-				assert.Equal(t, []string{`required field "id" ` + mayNotHold}, messages)
+				lowered = mayNotHold
 			}
+			assert.Equal(t, []string{`required field "id" ` + lowered}, messages)
 			_, messages = reported("3.0.3", "3.0.3")
 			assert.Empty(t, messages)
 		})
@@ -1032,6 +1049,24 @@ func TestDiffReadOnlyUnderAnotherKeywordAcrossVersions(t *testing.T) {
 	// The other annotations of the two schemas are no part of what they ask.
 	assert.Contains(t, schemaChanges(t, "3.0.3", "3.1.0", `{additionalProperties: {type: string, writeOnly: true}}`,
 		`{additionalProperties: {type: string, writeOnly: true}, properties: {p: {type: string}}}`, "", "received"), "info added S.properties.p")
+	assert.Contains(t, schemaChanges(t, "3.0.3", "3.1.0", `{additionalProperties: {type: string, readOnly: true}}`,
+		`{additionalProperties: {type: string, readOnly: true}, properties: {p: {type: string}}}`, "", "sent"), "info added S.properties.p")
+
+	// A false schema accepts nothing in any version.
+	const closed, open = `{additionalProperties: false}`, `{additionalProperties: false, properties: {b: {type: string}}}`
+	assert.Equal(t, []string{"info added S.properties.b"}, schemaChanges(t, "3.0.3", "3.1.0", closed, open, "", "sent"))
+	assert.Equal(t, []string{"error removed S.properties.b"}, schemaChanges(t, "3.0.3", "3.1.0", open, closed, "", "sent"))
+
+	// What a schema is called is no part of what it asks either.
+	assert.Contains(t, schemaChanges(t, "3.0.3", "3.1.0", `{additionalProperties: {type: string, description: a}}`,
+		`{additionalProperties: {type: string, description: a}, properties: {p: {type: string, description: b}}}`, "", "sent"), "info added S.properties.p")
+
+	// Under a not, what the older version asks less of is what the schema refuses less of,
+	// whichever document says it.
+	const w, more = `{required: [id], allOf: [{$ref: "REF/K"}]}`, `K: {properties: {id: {type: string, readOnly: true}}}`
+	const plain, named = `{not: {additionalProperties: ` + w + `}}`, `{not: {additionalProperties: ` + w + `, properties: {p: ` + w + `}}}`
+	assert.Contains(t, schemaChanges(t, "3.1.0", "3.0.3", plain, named, more, "sent"), "error added S.not.properties.p")
+	assert.Contains(t, schemaChanges(t, "3.1.0", "3.0.3", named, plain, more, "sent"), "error removed S.not.properties.p")
 }
 
 // A media type a request body starts to list was covered by a range before, whose schema
@@ -1154,6 +1189,9 @@ func TestDiffAfterReadOnlyPrefixItem(t *testing.T) {
 		schemaChanges(t, "3.1.0", "3.1.0", `{items: true, prefixItems: [{}], `+more, `{items: true, prefixItems: [{}, {readOnly: true}], `+moreAfter, "", "sent", "received"))
 	assert.ElementsMatch(t, []string{"info added S.prefixItems[1]", "error added S.contains.enum", "error added S.propertyNames.enum", "info removed S.contains.enum", "info removed S.propertyNames.enum"},
 		schemaChanges(t, "3.1.0", "3.1.0", `{items: true, prefixItems: [{}], `+more, `{items: true, prefixItems: [{}, {readOnly: true}], `+moreAfter, "", "received"))
+	// Only a request can be refused for one, so under a not it takes nothing from a response.
+	assert.Equal(t, []string{"info added S.not.prefixItems[1]"},
+		schemaChanges(t, "3.1.0", "3.1.0", `{not: {items: true, prefixItems: [{}]}}`, `{not: {items: true, prefixItems: [{}, {readOnly: true}]}}`, "", "received"))
 }
 
 // An if takes the writeOnly of the branch beside it along, and a branch says nothing
@@ -1185,6 +1223,8 @@ func TestDiffReadOnlyReportedOnce(t *testing.T) {
 			[]string{"info added S.items[1]"}},
 		{"a property that is both moves to an entry that says readOnly", "3.0.3", "3.0.3", `{required: [id], properties: {id: {readOnly: true, writeOnly: true}}}`, `{required: [id], allOf: [{properties: {id: {readOnly: true}}}]}`,
 			[]string{"info modified S.required[id]", "warning removed S.properties.id", "error added S.allOf[0]"}},
+		{"a property that was both is only readOnly", "3.0.3", "3.0.3", `{required: [id], properties: {id: {readOnly: true, writeOnly: true}}}`, `{required: [id], properties: {id: {readOnly: true}}}`,
+			[]string{"info modified S.required[id]", "warning modified S.properties.id.writeOnly"}},
 		{"a readOnly property added inside a readOnly one that takes anything", "3.0.3", "3.0.3", `{properties: {p: {readOnly: true, additionalProperties: true, properties: {a: {}}}}}`,
 			`{properties: {p: {readOnly: true, additionalProperties: true, properties: {a: {}, b: {readOnly: true}}}}}`, []string{"info added S.properties.p.properties.b"}},
 		{"readOnly removed from a required property while the version is raised", "3.0.3", "3.1.0", `{required: [id], properties: {id: {type: string, readOnly: true}}}`, `{required: [id], properties: {id: {type: string}}}`,
@@ -1372,4 +1412,168 @@ func TestDiffRequiredBesideUnfollowedRefsCostGrowsWithTheDocument(t *testing.T) 
 		return float64(after.TotalAlloc - before.TotalAlloc)
 	}
 	assert.Less(t, cost(800)/cost(200), 8.0)
+}
+
+// A schema written in place is no component, so no reference of another document leads
+// back to it, and what stands beside one says nothing of its entries.
+func TestDiffRequiredWrittenInPlaceBesideUnfollowedRefs(t *testing.T) {
+	doc := func(version string) string {
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {required: [id]}}}}
+      responses: {"204": {description: ok}}
+components:
+  schemas:
+    H: {allOf: [{$ref: "other.yaml#/X"}, {properties: {id: {readOnly: true}}}]}
+`
+	}
+	for _, change := range diffCaseSpecs(t, doc("3.0.3"), doc("3.1.0")).Changes {
+		assert.NotContains(t, change.Path, "requestBody")
+	}
+}
+
+// Components can include each other, one that extends a base can include them, and a base
+// can be one of them.
+func TestDiffSubtypeOfComponentsThatIncludeEachOther(t *testing.T) {
+	// Without an end to the cycle this would fill the stack, which ends the process.
+	defer debug.SetMaxStack(debug.SetMaxStack(16 << 20))
+	const cyclicBase = `Base: {discriminator: {propertyName: k}, properties: {k: {type: string}}, allOf: [{$ref: "REF/X"}]}
+X: {allOf: [{$ref: "REF/Base"}, {$ref: "REF/Y"}]}
+Y: {allOf: [{$ref: "REF/X"}]}
+Root: {allOf: [{$ref: "REF/Base"}, {properties: {k: {}}}]}`
+	doc := newRefDoc(parseCase(t, versionDoc("3.0.3", `{$ref: "REF/Root"}`, cyclicBase, "sent")))
+	assert.False(t, newUseWalk(&doc).addsProperty("Root"), "it defines what its base does")
+	base := func(more string) string {
+		return `Base: {discriminator: {propertyName: k}, properties: {k: {type: string}` + more + `}, additionalProperties: true}
+Root: {allOf: [{$ref: "REF/Base"}, {$ref: "REF/X"}, {properties: {k: {}}}]}
+X: {allOf: [{$ref: "REF/Y"}]}
+Y: {allOf: [{$ref: "REF/X"}]}`
+	}
+	assert.Equal(t, []string{"error added document.components.schemas.Base.properties.z"},
+		gradedSummaries(diffCaseSpecs(t, versionDoc("3.0.3", `{$ref: "REF/Root"}`, base(""), "sent"), versionDoc("3.0.3", `{$ref: "REF/Root"}`, base(", z: {type: string}"), "sent"))))
+}
+
+// The schemas around a reference that is not followed are read for what they say of a
+// property, through the components they include, which can include each other.
+func TestDiffPropertyBesideUnfollowedRefInACycle(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(16 << 20))
+	const loose = `L: {allOf: [{$ref: "other.yaml#/X"}, {$ref: "REF/M"}]}
+M: {title: t, allOf: [{$ref: "REF/L"}]}`
+	const with, without = `{properties: {a: {}, b: {type: string}}}`, `{properties: {a: {}}}`
+	assert.Equal(t, []string{"info added S.properties.b"}, schemaChanges(t, "3.1.0", "3.1.0", without, with, loose, "sent"))
+	// One that says nothing of it takes nothing from another that does.
+	says := strings.Replace(loose, "title: t", "required: [b]", 1) + `
+N: {allOf: [{$ref: "other.yaml#/Y"}]}`
+	for range 50 {
+		require.Equal(t, []string{"error added S.properties.b"}, schemaChanges(t, "3.1.0", "3.1.0", without, with, says, "sent"))
+	}
+}
+
+// A document built in Go can hold a schema that is one of its own properties.
+func TestUnsentNamesOfSchemaInItself(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(16 << 20))
+	schema := &parser.Schema{Required: []string{"id"}, Properties: map[string]*parser.Schema{"id": {ReadOnly: true}}}
+	schema.Properties["next"] = schema
+	doc := newRefDoc(parser.ParseResult{OASVersion: parser.OASVersion303, Document: &parser.OAS3Document{OASVersion: parser.OASVersion303,
+		Paths: parser.Paths{}, Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": schema}}}})
+	unsent := doc.unsentRequired()
+	assert.Equal(t, map[string]bool{"id": true}, unsent.names)
+	assert.Equal(t, isUnsent, unsent.of(schema, "id", maxAppliedPairs))
+}
+
+// A property that one pattern matches is not left over, whether or not another pattern
+// can be read.
+func TestDiffPropertyMatchedBesideUnreadPattern(t *testing.T) {
+	const closed = `additionalProperties: false, patternProperties: {"^a": {}, "^[xy]": {}}`
+	for range 50 {
+		require.Equal(t, []string{"info added S.properties.ab"}, schemaChanges(t, "3.1.0", "3.1.0", `{`+closed+`}`, `{`+closed+`, properties: {ab: {type: string}}}`, "", "received"))
+	}
+}
+
+// A $ref can lead back to itself, and what is written beside one adds to its target from
+// OAS 3.1.
+func TestReadOrWriteOnlyThroughRefs(t *testing.T) {
+	const more = `P: {$ref: "REF/Q"}
+Q: {$ref: "REF/P"}
+W: {writeOnly: true}`
+	for version, want := range map[string]bool{"3.0.3": false, "3.1.0": true} {
+		doc := newRefDoc(parseCase(t, versionDoc(version, `{properties: {p: {$ref: "REF/P"}, w: {$ref: "REF/W", readOnly: true}}}`, more, "sent")))
+		readOnly, writeOnly := doc.readOrWriteOnly(doc.schemas["S"].Properties["p"])
+		assert.False(t, readOnly || writeOnly)
+		readOnly, writeOnly = doc.readOrWriteOnly(doc.schemas["S"].Properties["w"])
+		assert.Equal(t, want, readOnly)
+		assert.True(t, writeOnly)
+	}
+}
+
+// A component that includes another and extends a base adds nothing where the base holds
+// what it defines, unless it says something of names it does not list.
+func TestAddsProperty(t *testing.T) {
+	doc := newRefDoc(parseCase(t, versionDoc("3.1.0", `{$ref: "REF/Base"}`, `Base: {discriminator: {propertyName: k}, allOf: [{$ref: "REF/X"}, {properties: {k: {type: string}}}]}
+X: {properties: {z: {type: string}}}
+Same: {allOf: [{$ref: "REF/Base"}, {$ref: "REF/X"}]}
+More: {allOf: [{$ref: "REF/Base"}, {properties: {k: {}, y: {}}}]}
+Pattern: {allOf: [{$ref: "REF/Base"}, {properties: {k: {}}, patternProperties: {^x: {type: string}}}]}`, "sent")))
+	w := newUseWalk(&doc)
+	assert.False(t, w.addsProperty("Same"))
+	assert.True(t, w.addsProperty("More"))
+	assert.True(t, w.addsProperty("Pattern"))
+}
+
+// What two walks of one document found is taken together, whichever found it.
+func TestBesideUsesAdd(t *testing.T) {
+	one, two, both := componentKey{schemaComponent, "One"}, componentKey{schemaComponent, "Two"}, componentKey{schemaComponent, "Both"}
+	a, b := place{whole: &parser.Schema{Title: "a"}}, place{whole: &parser.Schema{Title: "b"}}
+	places := func(key componentKey, p place) map[componentKey]map[place]bool {
+		return map[componentKey]map[place]bool{key: {p: true}, both: {p: true}}
+	}
+	held := func(key componentKey, name string) map[componentKey]map[string]bool {
+		return map[componentKey]map[string]bool{key: {name: true}, both: {name: true}}
+	}
+	uses := besideUses{places: places(one, a), loose: map[*parser.Schema]bool{a.whole: true}}
+	uses.add(besideUses{places: places(two, b), heldBy: held(one, "A"), loose: map[*parser.Schema]bool{b.whole: true}})
+	uses.add(besideUses{heldBy: held(two, "B")})
+	assert.Equal(t, besideUses{
+		places: map[componentKey]map[place]bool{one: {a: true}, two: {b: true}, both: {a: true, b: true}},
+		heldBy: map[componentKey]map[string]bool{one: {"A": true}, two: {"B": true}, both: {"A": true, "B": true}},
+		loose:  map[*parser.Schema]bool{a.whole: true, b.whole: true},
+	}, uses)
+}
+
+// A blank entry of a map or a list says nothing, wherever what a document uses is read.
+func TestUsesOfBlankEntries(t *testing.T) {
+	doc := func(minLength string) string {
+		return `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  /blank:
+  /a:
+    post:
+      parameters: [{$ref: "#/components/parameters/P"}]
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/S"}}}}
+      responses: {"204": {description: ok}}
+components:
+  parameters:
+    P:
+  schemas:
+    S:
+      required: [id]
+      properties: {id: {type: string, readOnly: true}, blank: }
+      oneOf: [{type: string, minLength: ` + minLength + `}, null]
+`
+	}
+	d := New()
+	d.Mode = ModeBreaking
+	source, err := parser.New().ParseBytes([]byte(doc("1")))
+	require.NoError(t, err)
+	target, err := parser.New().ParseBytes([]byte(doc("2")))
+	require.NoError(t, err)
+	result, err := d.DiffParsed(*source, *target)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"error modified document.components.schemas.S.oneOf[0].minLength"}, gradedSummaries(result))
 }

@@ -65,6 +65,8 @@ func TestDiffResponseCodeTakenOver(t *testing.T) {
 		{"a component that is not there", "404", `{$ref: "#/components/responses/Gone"}`, text, "default", breaks, breaks, breaks, breaks},
 		{"one place in another document", "404", `{$ref: "o.yaml#/r"}`, `{$ref: "o.yaml#/r"}`, "default", warning, warning, breaks, warning},
 
+		{"nothing covers it, and it requires a header", "404", `{description: d, headers: {H: {required: true}}}`, object, `"5XX"`, warning, warning, breaks, warning},
+		{"a required header both have", "404", `{description: d, headers: {H: {required: true}}}`, `{description: d, headers: {H: {required: true}}}`, "default", warning, warning, breaks, warning},
 		{"a required header the code has", "404", `{description: d, headers: {H: {required: true}}}`, `{description: d}`, "default", breaks, warning, breaks, breaks},
 		{"a required header default has", "404", `{description: d}`, `{description: d, headers: {H: {$ref: "#/components/headers/H"}}}`, "default", warning, breaks, breaks, breaks},
 		{"an optional header the code has", "404", `{description: d, headers: {H: {schema: {type: string}}}}`, `{description: d}`, "default", breaks, warning, breaks, warning},

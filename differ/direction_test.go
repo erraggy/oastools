@@ -2,6 +2,7 @@ package differ
 
 import (
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -205,6 +206,8 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"prefixItems entry added beside items: true", `{prefixItems: [{}], items: true}`, `{prefixItems: [{}, {type: string}], items: true}`, "added .prefixItems[1]", breaks, info, breaks},
 		{"contains added", `{type: array}`, `{type: array, contains: {type: string}}`, "added .contains", breaks, info, breaks},
 		{"contains removed", `{type: array, contains: {type: string}}`, `{type: array}`, "removed .contains", warning, breaks, breaks},
+		{"contains removed beside maxContains", `{type: array, maxContains: 2, contains: {type: string}}`, `{type: array, maxContains: 2}`, "removed .contains", warning, breaks, breaks},
+		{"title changed", `{title: a}`, `{title: b}`, "modified .title", "info", "info", "info"},
 		{"propertyNames added", `{type: object}`, `{type: object, propertyNames: {maxLength: 3}}`, "added .propertyNames", breaks, warning, breaks},
 		{"propertyNames removed", `{type: object, propertyNames: {maxLength: 3}}`, `{type: object}`, "removed .propertyNames", warning, breaks, breaks},
 		{"patternProperties added", `{type: object}`, `{type: object, patternProperties: {a: {type: string}}}`, "added .patternProperties.a", breaks, warning, breaks},
@@ -306,6 +309,12 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"pattern that accepts anything removed", `{title: t, patternProperties: {^x: {}}}`, `{title: t}`, "removed .patternProperties.^x", warning, warning, warning},
 		{"pattern added that additionalProperties asks the same of", `{additionalProperties: {type: string}}`, `{additionalProperties: {type: string}, patternProperties: {^x: {type: string}}}`,
 			"added .patternProperties.^x", warning, warning, warning},
+		// A name has to satisfy every schema that applies to it, so one that takes the
+		// value does not make up for another that did not.
+		{"pattern added that matches a property alike, beside additionalProperties: true", `{additionalProperties: true, properties: {ab: {type: string}}}`,
+			`{additionalProperties: true, properties: {ab: {type: string}}, patternProperties: {^a: {type: string}}}`, "added .patternProperties.^a", breaks, warning, breaks},
+		{"pattern added beside one alike and additionalProperties: true", `{additionalProperties: true, patternProperties: {^b: {type: string}}}`,
+			`{additionalProperties: true, patternProperties: {^b: {type: string}, ^a: {type: string}}}`, "added .patternProperties.^a", breaks, warning, breaks},
 		{"pattern removed that additionalProperties asks the same of", `{additionalProperties: {type: string}, patternProperties: {^x: {type: string}}}`, `{additionalProperties: {type: string}}`,
 			"removed .patternProperties.^x", warning, warning, warning},
 		{"items that accept anything added", `{title: t}`, `{title: t, items: true}`, "added .items", warning, warning, warning},
@@ -1570,6 +1579,7 @@ components:
 
 		{"header made required", [3]string{`[]`, "", `, headers: {H: {}}`}, [3]string{`[]`, "", `, headers: {H: {required: true}}`}, "modified .responses[200].headers.H.required", "info", "error"},
 		{"header made optional", [3]string{`[]`, "", `, headers: {H: {required: true}}`}, [3]string{`[]`, "", `, headers: {H: {}}`}, "modified .responses[200].headers.H.required", "error", "info"},
+		{"optional header added", [3]string{`[]`}, [3]string{`[]`, "", `, headers: {H: {}}`}, "added .responses[200].headers.H", "info", "info"},
 		{"required header removed", [3]string{`[]`, "", `, headers: {H: {required: true}}`}, [3]string{`[]`}, "removed .responses[200].headers.H", "error", "error"},
 		{"shared required header removed", [3]string{`[]`, "", `, headers: {H: {$ref: "#/components/headers/Shared"}}`}, [3]string{`[]`}, "removed .responses[200].headers.H", "error", "error"},
 		{"optional header removed", [3]string{`[]`, "", `, headers: {H: {}}`}, [3]string{`[]`}, "removed .responses[200].headers.H", "error", "error"},
@@ -2031,4 +2041,15 @@ func TestDiffHiddenPropertyWithItsRequiredEntry(t *testing.T) {
 func TestTypeEffectOfUnreadableType(t *testing.T) {
 	assert.Equal(t, unknown, typeEffect(5, "string"))
 	assert.Equal(t, unknown, typeEffect("string", 5))
+}
+
+func TestEffectsOfRelatedValues(t *testing.T) {
+	assert.Equal(t, unknown, typeEffect("string", "number"))
+	assert.Equal(t, unknown, typeEffect("string", []string{"string"}), "two spellings of one type")
+	assert.Equal(t, narrowed, formatEffect("", "int32"))
+	assert.Equal(t, widened, formatEffect("int32", ""))
+	// A document built in Go can hold a multipleOf that is no positive number.
+	assert.NotPanics(t, func() { multipleOfEffect(0, 2) })
+	assert.Equal(t, unknown, multipleOfEffect(math.NaN(), 2))
+	assert.Equal(t, unknown, multipleOfEffect(2, math.Inf(1)))
 }
