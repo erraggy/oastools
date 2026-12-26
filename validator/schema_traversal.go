@@ -261,6 +261,9 @@ func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, u
 	}
 	visited[enc] = encodingVisit{headers: before.headers || now.headers, nested: max(before.nested, now.nested)}
 
+	if seen && now.nested <= before.nested {
+		return // here for the headers alone: what it nests has been read
+	}
 	nested := now.nested
 	byPosition := v.positionalUse(nested)
 

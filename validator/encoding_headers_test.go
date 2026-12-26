@@ -237,7 +237,8 @@ func TestSharedEncodingInAFormAndInAMultipart(t *testing.T) {
 // An encoding that two media types share is reported once: its own headers at the
 // first place they count, and what it nests at the first place that applies.
 func TestSharedEncodingWithHeadersIsReportedOnce(t *testing.T) {
-	orders := [][2]string{{"multipart/form-data", "multipart/mixed"}, {"multipart/mixed", "multipart/form-data"}}
+	const form, formData, mixed = "application/x-www-form-urlencoded", "multipart/form-data", "multipart/mixed"
+	orders := [][2]string{{formData, mixed}, {mixed, formData}, {form, mixed}, {mixed, form}, {form, formData}, {formData, form}}
 	for _, style := range []string{"", "form"} {
 		for _, order := range orders {
 			shared := &parser.Encoding{
@@ -263,9 +264,14 @@ func TestSharedEncodingWithHeadersIsReportedOnce(t *testing.T) {
 					held++
 				}
 			}
+			// With a style, what the encoding nests applies under multipart/mixed alone.
+			wantHeld := 1
+			if style != "" && order[0] != mixed && order[1] != mixed {
+				wantHeld = 0
+			}
 			assert.Equal(t, 1, own, "style %q, %v: %v", style, order, issueLines(result.Errors))
-			assert.Equal(t, 1, held, "style %q, %v: %v", style, order, issueLines(result.Errors))
-			assert.Len(t, result.Errors, 2, "style %q, %v: %v", style, order, issueLines(result.Errors))
+			assert.Equal(t, wantHeld, held, "style %q, %v: %v", style, order, issueLines(result.Errors))
+			assert.Len(t, result.Errors, 1+wantHeld, "style %q, %v: %v", style, order, issueLines(result.Errors))
 		}
 	}
 }
