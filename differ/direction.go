@@ -1559,6 +1559,38 @@ func (r *refDoc) unusedInPart(property *parser.Schema) direction {
 	return 0
 }
 
+// requiredUnused returns the ways the required entry of a property holds for nothing: those
+// of [refDoc.unusedWays], where an entry of the property's allOf, or a schema inside a
+// component that a $ref names, says readOnly or writeOnly too.
+func (r *refDoc) requiredUnused(property *parser.Schema) direction {
+	ways := r.unusedWays(property)
+	if ways != 0 || property == nil || property.Ref == "" && len(property.AllOf) == 0 {
+		return ways
+	}
+	readOnly, writeOnly := false, false
+	seen := make(map[*parser.Schema]bool)
+	var read func(schema *parser.Schema)
+	read = func(schema *parser.Schema) {
+		if schema == nil || seen[schema] {
+			return
+		}
+		seen[schema] = true
+		if schema.Ref != "" {
+			target, _ := r.schemaAt(schema.Ref)
+			read(target)
+			if !r.besideSchemaRef {
+				return
+			}
+		}
+		readOnly, writeOnly = readOnly || schema.ReadOnly, writeOnly || schema.WriteOnly
+		for _, entry := range schema.AllOf {
+			read(entry)
+		}
+	}
+	read(property)
+	return r.unusedWays(&parser.Schema{ReadOnly: readOnly, WriteOnly: writeOnly})
+}
+
 // readOrWriteOnly reports whether a schema is readOnly and whether it is writeOnly.
 // Either keyword can be written on the schema a $ref names, and from OAS 3.1 beside the
 // $ref too.

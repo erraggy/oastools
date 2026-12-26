@@ -1314,6 +1314,131 @@ func TestDiffReadOnlyBesideRemovedReadOnlyWhereTheVersionIsRaised(t *testing.T) 
 	}
 }
 
+// OAS 2.0 defines the positions of an array in items, and OAS 3.1 in prefixItems, so what
+// one asks of a position is compared with what the other does, wherever the array stands.
+func TestDiffTupleRewrittenAsPrefixItems(t *testing.T) {
+	const str, integer = `{type: string}`, `{type: integer}`
+	const required = `{type: object, required: [id], properties: {id: {type: string, readOnly: true}}}`
+	const enumAB, enumA = `{type: string, enum: [a, b]}`, `{type: string, enum: [a]}`
+	for _, place := range []struct{ schema, path string }{
+		{`%s`, ""},
+		{`{properties: {w: %s}}`, ".properties.w"},
+		{`{additionalProperties: %s}`, ".additionalProperties"},
+		{`{items: %s}`, ".items"},
+		{`{allOf: [%s]}`, ".allOf[0]"},
+	} {
+		tuple := func(more string, positions ...string) string {
+			return fmt.Sprintf(place.schema, `{type: array, items: [`+strings.Join(positions, ", ")+`]`+more+`}`)
+		}
+		prefix := func(positions ...string) string {
+			return fmt.Sprintf(place.schema, `{type: array, prefixItems: [`+strings.Join(positions, ", ")+`]}`)
+		}
+		for _, tt := range []struct {
+			name, older, newer string
+			// The grades of prefixItems where the version is raised in a request and in a
+			// response, and where it is lowered in a response.
+			raised, received, lowered string
+		}{
+			{"alike", tuple("", str), prefix(str), "info", "info", "warning"},
+			{"another type", tuple("", str), prefix(integer), "error", "error", "error"},
+			{"fewer values", tuple("", enumAB), prefix(enumA), "error", "error", "error"},
+			{"a required readOnly property", tuple("", required), prefix(required), "error", "info", "warning"},
+			{"readOnly", tuple("", `{type: string, readOnly: true}`), prefix(`{type: string, readOnly: true}`), "error", "info", "warning"},
+			{"another type in the second position", tuple("", str, str), prefix(str, integer), "error", "error", "error"},
+			{"another type, which additionalItems takes", tuple(`, additionalItems: `+integer, str), prefix(integer), "error", "error", "error"},
+			{"one position fewer", tuple("", str, integer), prefix(str), "info", "info", "warning"},
+			{"a position more, which additionalItems takes", tuple(`, additionalItems: `+integer, str), prefix(str, integer), "info", "info", "warning"},
+			{"a position more, which additionalItems refuses", tuple(`, additionalItems: false`, str), prefix(str, integer), "info", "error", "warning"},
+		} {
+			for _, version := range []string{"3.1.0", "3.2.0"} {
+				at := " S" + place.path + ".prefixItems"
+				for _, uses := range [][]string{{"sent"}, {"sent", "received"}} {
+					want := tt.raised
+					if len(uses) == 2 {
+						want = graver(severityNamed(t, tt.raised), severityNamed(t, tt.received)).String()
+					}
+					assert.Contains(t, schemaChanges(t, "2.0", version, tt.older, tt.newer, "", uses...), want+" added"+at, "%s, used %v", tt.name, uses)
+				}
+				assert.Contains(t, schemaChanges(t, "2.0", version, tt.older, tt.newer, "", "received"), tt.received+" added"+at, tt.name)
+				assert.Contains(t, schemaChanges(t, version, "2.0", tt.newer, tt.older, "", "received"), tt.lowered+" removed"+at, "%s, lowered", tt.name)
+			}
+		}
+	}
+}
+
+// A malformed document can hold a tuple from OAS 3.1 too, where what it asks of a position
+// can be readOnly already.
+func TestDiffReadOnlyTupleRewrittenAsPrefixItemsWithinAVersion(t *testing.T) {
+	const said, plain = `{type: string, readOnly: true}`, `{type: string}`
+	for _, version := range []string{"3.1.0", "3.2.0"} {
+		assert.Contains(t, schemaChanges(t, version, version, `{items: [`+said+`]}`, `{prefixItems: [`+said+`]}`, "", "sent"), "info added S.prefixItems", version)
+		assert.Contains(t, schemaChanges(t, version, version, `{items: [`+plain+`], additionalItems: `+said+`}`, `{prefixItems: [`+said+`]}`, "", "sent"), "error added S.prefixItems", version)
+	}
+}
+
+func severityNamed(t *testing.T, name string) Severity {
+	t.Helper()
+	for _, severity := range []Severity{SeverityInfo, SeverityWarning, SeverityError} {
+		if severity.String() == name {
+			return severity
+		}
+	}
+	require.Fail(t, "no such severity", name)
+	return 0
+}
+
+// The required entry of a property that is readOnly holds for nothing sent in OAS 2.0 and
+// 3.0, and that of a writeOnly one for nothing received, however the property's schema says
+// so. One entry of an anyOf does not say it of every value.
+func TestDiffRequiredOfPropertyAnnotatedByAnotherSchema(t *testing.T) {
+	const more = `Id: {type: string, %[1]s: true}
+H: {properties: {x: {type: string, %[1]s: true}}}
+Chain: {$ref: "REF/H/properties/x"}`
+	const plain, needs = `{properties: {id: %s}}`, `{required: [id], properties: {id: %s}}`
+	for _, tt := range []struct {
+		id  string
+		all bool // whether it says so of every value
+	}{
+		{`{type: string, %s: true}`, true},
+		{`{$ref: "REF/Id"}`, true},
+		{`{$ref: "REF/H/properties/x"}`, true},
+		{`{$ref: "REF/Chain"}`, true},
+		{`{type: string, allOf: [{type: string, %s: true}]}`, true},
+		{`{allOf: [{allOf: [{$ref: "REF/H/properties/x"}]}]}`, true},
+		{`{allOf: [{readOnly: true}, {writeOnly: true}]}`, false},
+		{`{type: string, allOf: [{type: string}]}`, false},
+		{`{$ref: "REF/Loop"}`, false},
+	} {
+		in := func(schema, annotation string) string {
+			return fmt.Sprintf(schema, strings.ReplaceAll(tt.id, "%s", annotation))
+		}
+		for _, version := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
+			unused := tt.all && (version == "2.0" || version == "3.0.3")
+			want := "error"
+			if unused {
+				want = "info"
+			}
+			beside := fmt.Sprintf(more, "readOnly") + "\nLoop: {allOf: [{$ref: \"REF/Loop\"}]}"
+			without, with := in(plain, "readOnly"), in(needs, "readOnly")
+			assert.Equal(t, []string{want + " added S.required[id]"}, schemaChanges(t, version, version, without, with, beside, "sent"), "%s at %s", tt.id, version)
+			assert.Equal(t, []string{"info added S.required[id]"}, schemaChanges(t, version, version, without, with, beside, "received"), "%s at %s in a response", tt.id, version)
+			assert.Equal(t, []string{want + " added S.required[id]"}, schemaChanges(t, version, version, without, with, beside, "sent", "received"), "%s at %s, used both ways", tt.id, version)
+
+			beside = fmt.Sprintf(more, "writeOnly") + "\nLoop: {allOf: [{$ref: \"REF/Loop\"}]}"
+			without, with = in(plain, "writeOnly"), in(needs, "writeOnly")
+			want = "error"
+			if tt.all {
+				want = "info"
+			}
+			assert.Equal(t, []string{want + " removed S.required[id]"}, schemaChanges(t, version, version, with, without, beside, "received"), "%s at %s, writeOnly", tt.id, version)
+			assert.Equal(t, []string{"info removed S.required[id]"}, schemaChanges(t, version, version, with, without, beside, "sent"), "%s at %s, writeOnly in a request", tt.id, version)
+		}
+	}
+	for _, id := range []string{`{anyOf: [{type: string, readOnly: true}, {type: integer}]}`, `{allOf: [{readOnly: true}, {$ref: "other.yaml#/X"}]}`} {
+		assert.Contains(t, schemaChanges(t, "3.0.3", "3.0.3", fmt.Sprintf(plain, id), fmt.Sprintf(needs, id), "", "sent"), "error added S.required[id]", id)
+	}
+}
+
 // A readOnly tuple position is graded for requests, and what is compared after it for
 // every way the schema is used.
 func TestDiffAfterReadOnlyPrefixItem(t *testing.T) {

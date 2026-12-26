@@ -287,7 +287,7 @@ func (d *Differ) diffSchemaObjectConstraintsUnified(source, target *parser.Schem
 
 // diffSchemaRequiredFieldsUnified compares required field lists. The entry of a
 // writeOnly property takes effect only on what is sent, and in OAS 2.0 and 3.0 that
-// of a readOnly one only on what is received (see [refDoc.unusedWays]). So an entry
+// of a readOnly one only on what is received (see [refDoc.requiredUnused]). So an entry
 // both documents have can hold for a request in one of them alone.
 func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	sourceRequired := make(map[string]bool)
@@ -305,7 +305,7 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	// Removed required fields - relaxing
 	for req := range sourceRequired {
 		if !targetRequired[req] {
-			d.at.hidden = at.hidden | d.sourceRefs.unusedWays(source.Properties[req])
+			d.at.hidden = at.hidden | d.sourceRefs.requiredUnused(source.Properties[req])
 			d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeRemoved, CategorySchema,
 				d.grade(widened, SeverityError, SeverityInfo), req, nil, fmt.Sprintf("required field %q removed", req))
 		}
@@ -314,7 +314,7 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	// Added required fields - stricter
 	for req := range targetRequired {
 		if !sourceRequired[req] {
-			d.at.hidden = at.hidden | d.targetRefs.unusedWays(target.Properties[req])
+			d.at.hidden = at.hidden | d.targetRefs.requiredUnused(target.Properties[req])
 			d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeAdded, CategorySchema,
 				d.grade(narrowed, SeverityError, SeverityInfo), nil, req, fmt.Sprintf("required field %q added", req))
 		}

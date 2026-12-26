@@ -229,6 +229,17 @@ type leftover struct {
 	// unstated says that no schema applied to the value writes a keyword for them:
 	// see [Differ.stated].
 	unstated bool
+	// tuple holds what an OAS 2.0 tuple asks of the elements in its positions, where
+	// prefixItems of the other document takes its place.
+	tuple []*parser.Schema
+}
+
+// at returns what is asked of the element at a position.
+func (rest leftover) at(position int) leftover {
+	if position < len(rest.tuple) {
+		return leftover{rule: rest.tuple[position]}
+	}
+	return rest
 }
 
 // ownRest returns the keyword of a schema that governs the properties, or the
@@ -911,9 +922,17 @@ func plainPatternMatches(pattern, name string) (matches, known bool) {
 }
 
 // elementsAfter returns a function for what one document asks of the elements after
-// the tuple of a schema at d.at. Only a changed length has to know.
+// the tuple of a schema at d.at. Only a changed length has to know. OAS 2.0 writes in items
+// what prefixItems is from OAS 3.1, so a schema without prefixItems can ask something of the
+// positions of the other's there.
 func (d *Differ) elementsAfter(s side, schema *parser.Schema) func() leftover {
-	return func() leftover { return d.leftover(s, items, schema) }
+	return func() leftover {
+		rest := d.leftover(s, items, schema)
+		if len(schema.PrefixItems) == 0 {
+			rest.tuple, _ = schemautil.SchemaTuple(schema.Items)
+		}
+		return rest
+	}
 }
 
 func tupleLengths(schema *parser.Schema) (prefix, tuple int) {
@@ -954,7 +973,7 @@ func (d *Differ) elementAdded(rest leftover, first int, elements ...*parser.Sche
 	defer func() { d.at.hidden = hidden }()
 	d.at.hidden |= everyWay &^ readOnlyBreaks
 	for i, element := range elements {
-		if d.targetRefs.annotated(element, saysReadOnly) == yes && !d.leftoverReadOnly(rest, mayNameElementAt(first+i)) {
+		if d.targetRefs.annotated(element, saysReadOnly) == yes && !d.leftoverReadOnly(rest.at(first+i), mayNameElementAt(first+i)) {
 			severity = graver(severity, d.elementSeverity(widened, SeverityInfo, rest, inSource, first+i, []*parser.Schema{parser.NewBoolSchema(false)}))
 		}
 	}
@@ -968,7 +987,7 @@ func (d *Differ) elementAdded(rest leftover, first int, elements ...*parser.Sche
 func (d *Differ) elementSeverity(change effect, harmless Severity, rest leftover, without side, first int, elements []*parser.Schema) Severity {
 	severity := harmless
 	for i, element := range elements {
-		rest := rest
+		rest := rest.at(first + i)
 		rest.unstated = rest.unstated && !d.positionNamedBeside(without, first+i, element)
 		what := d.leftoverRefuses(rest, without, element, change).with(d.leftoverTook(element, rest, without, mayNameElementAt(first+i), change.opposite()))
 		severity = graver(severity, d.gradeImpact(what, harmless))

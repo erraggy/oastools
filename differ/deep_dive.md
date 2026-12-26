@@ -667,6 +667,18 @@ properties:
   id: {type: string, readOnly: true}   # readOnly removed: ERROR in 3.0, WARNING in 3.1
 ```
 
+The same holds in 2.0 and 3.0 where an entry of the property's `allOf` is what says `readOnly`, or a schema its `$ref` names, so adding `required: [id]` is an INFO in a request here too:
+
+```yaml
+type: object
+required: [id]   # added
+properties:
+  id:
+    type: string
+    allOf:
+      - {type: string, readOnly: true}
+```
+
 An entry of the property's `allOf`, `anyOf` or `oneOf` can say `readOnly` or `writeOnly` too, itself, by its `$ref` or by an entry of its own. In 3.0 the request `{}` is accepted here, and refused once the `anyOf` is removed, so both the `anyOf` entry and `required[id]` are an ERROR in a request:
 
 ```yaml
@@ -780,6 +792,18 @@ additionalProperties: {type: string}
 ```
 
 A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`. A position added where none of them is written is INFO, and one added beside `items: true` is an ERROR in a request. So is one added where a schema applied to the same array defines that position otherwise in its own `prefixItems` or tuple.
+
+A tuple of 2.0 is a `prefixItems` from 3.1, so where one takes the other's place each position is compared with what stood there. The added `prefixItems` is an ERROR in a request here, wherever the array stands, since `["a"]` was accepted and is refused:
+
+```yaml
+openapi: 3.1.0   # was 2.0, with items: [{type: string}]
+components:
+  schemas:
+    Row:
+      type: array
+      prefixItems:
+        - {type: integer}
+```
 
 Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` or `unevaluatedItems` beside it governs the same values. Adding `additionalProperties: {type: string}` beside `unevaluatedProperties: false` therefore lets strings in, and is an ERROR in a response.
 
