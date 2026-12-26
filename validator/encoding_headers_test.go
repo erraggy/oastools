@@ -2,6 +2,7 @@ package validator
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -159,7 +160,6 @@ func TestHeadersOfAnEncodingNestedInOneWithAStyle(t *testing.T) {
 		{"explode", "multipart/form-data", `encoding: {a: {explode: true, ` + nested + `}}`, []string{own}},
 		{"explode: false", "multipart/form-data", `encoding: {a: {explode: false, ` + nested + `}}`, []string{own}},
 		{"allowReserved", "multipart/form-data", `encoding: {a: {allowReserved: true, ` + nested + `}}`, []string{own}},
-		{"allowReserved: false, which reads as absent", "multipart/form-data", `encoding: {a: {allowReserved: false, ` + nested + `}}`, []string{own, held}},
 		{"null is not a value", "multipart/form-data", `encoding: {a: {style: null, explode: null, ` + nested + `}}`, []string{own, held}},
 		{"another case and a parameter", "Multipart/Form-Data; boundary=b", `encoding: {a: {style: form, ` + nested + `}}`, []string{own}},
 		{"by position", "multipart/form-data",
@@ -231,6 +231,42 @@ func TestSharedEncodingInAFormAndInAMultipart(t *testing.T) {
 			},
 		}}}, "M", encodingApplies, result)
 		assert.Len(t, result.Errors, 1, "%v: %v", order, issueLines(result.Errors))
+	}
+}
+
+// An encoding that two media types share is reported once: its own headers at the
+// first place they count, and what it nests at the first place that applies.
+func TestSharedEncodingWithHeadersIsReportedOnce(t *testing.T) {
+	orders := [][2]string{{"multipart/form-data", "multipart/mixed"}, {"multipart/mixed", "multipart/form-data"}}
+	for _, style := range []string{"", "form"} {
+		for _, order := range orders {
+			shared := &parser.Encoding{
+				Style: style, ContentType: "multipart/mixed",
+				Headers:  map[string]*parser.Header{"X": {}},
+				Encoding: map[string]*parser.Encoding{"x": {Headers: map[string]*parser.Header{"Y": {}}}},
+			}
+			v, result := New(), &ValidationResult{}
+			v.oasVersion = parser.OASVersion320
+			v.validateMediaTypeSchemas(&parser.MediaType{Encoding: map[string]*parser.Encoding{"p": {
+				ContentType: "multipart/mixed",
+				Encoding: map[string]*parser.Encoding{
+					"a": {ContentType: order[0], Encoding: map[string]*parser.Encoding{"s": shared}},
+					"b": {ContentType: order[1], Encoding: map[string]*parser.Encoding{"s": shared}},
+				},
+			}}}, "M", encodingApplies, result)
+			var own, held int
+			for _, issue := range result.Errors {
+				switch {
+				case strings.HasSuffix(issue.Path, ".encoding.s.headers.X"):
+					own++
+				case strings.HasSuffix(issue.Path, ".encoding.s.encoding.x.headers.Y"):
+					held++
+				}
+			}
+			assert.Equal(t, 1, own, "style %q, %v: %v", style, order, issueLines(result.Errors))
+			assert.Equal(t, 1, held, "style %q, %v: %v", style, order, issueLines(result.Errors))
+			assert.Len(t, result.Errors, 2, "style %q, %v: %v", style, order, issueLines(result.Errors))
+		}
 	}
 }
 

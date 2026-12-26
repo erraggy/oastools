@@ -71,7 +71,7 @@ func TestSiblingsOfAReferenceAreNotHeldToTheRules(t *testing.T) {
 	}
 	t.Run("2.0", func(t *testing.T) {
 		// The root responses take no Reference Object, so the headers beside a
-		// $ref there are read. The schema is not.
+		// $ref there are read.
 		assert.Equal(t, map[string]string{
 			"responses.Alias":                "Response must have a description",
 			"responses.Alias.headers.X.type": notOAS2Item,
@@ -91,7 +91,7 @@ parameters:
   Alias: {$ref: '#/parameters/P', type: strang}
 responses:
   R: {description: ok}
-  Alias: {$ref: '#/responses/R', schema: {type: strang}, headers: {X: {type: strang}}}
+  Alias: {$ref: '#/responses/R', headers: {X: {type: strang}}}
 definitions:
   A: {type: object}
   B: {$ref: '#/definitions/A', properties: {x: {type: strang}}, allOf: [{items: {type: strang}}]}

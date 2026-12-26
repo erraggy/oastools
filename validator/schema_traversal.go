@@ -217,35 +217,51 @@ func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, 
 	}
 }
 
+// encodingVisit is what the walk has held an encoding to so far: whether its own
+// headers counted at some visit, and the most that applied of what it nests.
+type encodingVisit struct {
+	headers bool
+	nested  encodingUse
+}
+
 // validateEncodingSchemas validates the schemas an Encoding Object's headers
 // carry, and recurses through the encoding nesting 3.2 added. depth mirrors the
-// guard on [Validator.visitEncodingExamples], and visited holds the most that
-// applied of each encoding the walk has been to: one is visited again only where
-// more of it applies. The rules that speak in an ignored place report what they
-// find at each visit. Only a document built in Go can hold one encoding twice.
-func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, use encodingUse, result *ValidationResult, visited map[*parser.Encoding]encodingUse, depth int) {
+// guard on [Validator.visitEncodingExamples], and visited holds what each
+// encoding the walk has been to was held to: one is visited again only where its
+// headers count for the first time, or where more applies of what it nests, and
+// its headers are not read again once they have counted. The rules that speak in
+// an ignored place report what they find at each visit where the headers do not
+// count. Only a document built in Go can hold one encoding twice.
+func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, use encodingUse, result *ValidationResult, visited map[*parser.Encoding]encodingVisit, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth {
 		return
 	}
-	if most, seen := visited[enc]; seen && use <= most {
+	now := encodingVisit{headers: use >= encodingInFormData}
+	if encodingNests(enc) {
+		now.nested = v.nestedEncodingUse(enc, path, use)
+	}
+	before, seen := visited[enc]
+	if seen && (before.headers || !now.headers) && now.nested <= before.nested {
 		return
 	}
-	outer := v.enterIgnored(use < encodingInFormData)
-	if !v.skipsIgnored() {
-		v.validateHeaderMapNames(enc.Headers, path, v.specRef("#encoding-object"), result)
-		v.validateHeaderMapSchemas(enc.Headers, path, result)
+	if !before.headers {
+		outer := v.enterIgnored(!now.headers)
+		if !v.skipsIgnored() {
+			v.validateHeaderMapNames(enc.Headers, path, v.specRef("#encoding-object"), result)
+			v.validateHeaderMapSchemas(enc.Headers, path, result)
+		}
+		v.leaveIgnored(outer)
 	}
-	v.leaveIgnored(outer)
 
 	if !encodingNests(enc) {
 		return
 	}
 	if visited == nil {
-		visited = make(map[*parser.Encoding]encodingUse)
+		visited = make(map[*parser.Encoding]encodingVisit)
 	}
-	visited[enc] = use
+	visited[enc] = encodingVisit{headers: before.headers || now.headers, nested: max(before.nested, now.nested)}
 
-	nested := v.nestedEncodingUse(enc, path, use)
+	nested := now.nested
 	byPosition := v.positionalUse(nested)
 
 	for _, name := range maputil.SortedKeys(enc.Encoding) {
