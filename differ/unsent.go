@@ -44,6 +44,12 @@ type requiredEntry struct {
 	what   annotation
 }
 
+// requiredName is a name in the required list of a schema.
+type requiredName struct {
+	schema *parser.Schema
+	name   string
+}
+
 // unsentEntries holds the required entries of a document whose property is, or may be,
 // readOnly, or writeOnly: what says which.
 type unsentEntries struct {
@@ -93,6 +99,12 @@ func (u *unsentEntries) both(schema *parser.Schema, name string) bool {
 // takes it out of effect: the other annotation is known, so the property would be both.
 func (u *unsentEntries) holdsEitherWay(schema *parser.Schema, name string) bool {
 	return u.readPairs(maxAppliedPairs).found[requiredEntry{u.uses.doc.asWritten(schema), name, u.what.other()}] == isUnsent
+}
+
+// definedBeside reports whether another schema applied together with the given one defines the
+// property that a required entry of it names.
+func (u *unsentEntries) definedBeside(schema *parser.Schema, name string) bool {
+	return u.readPairs(maxAppliedPairs).defined[requiredName{u.uses.doc.asWritten(schema), name}]
 }
 
 // readPairs returns what the schemas applied together say, which is read once a name is
@@ -695,7 +707,7 @@ func (u *unsentEntries) readNames(doc *refDoc) {
 // depends on the order of the walk.
 func readApplied(uses *useWalk, maxPairs int) *appliedWalk {
 	w := &appliedWalk{doc: uses.doc, maxPairs: maxPairs, direct: directExtensions(uses.beside.heldBy), extensions: make(map[string][]string),
-		seen: make(map[appliedPair]bool), found: make(map[requiredEntry]unsentness), beside: make(map[*parser.Schema]bool)}
+		seen: make(map[appliedPair]bool), found: make(map[requiredEntry]unsentness), defined: make(map[requiredName]bool), beside: make(map[*parser.Schema]bool)}
 	for schema, instance := range uses.outermost {
 		w.itself(applied{schema, instance})
 	}
@@ -807,6 +819,9 @@ type appliedWalk struct {
 	pending            []appliedPair
 
 	found map[requiredEntry]unsentness
+	// defined holds the required entries whose property another schema defines, in a document
+	// where a readOnly takes them out of effect.
+	defined map[requiredName]bool
 	// beside holds the schemas applied together with a reference that is not followed,
 	// which may say of any property that it is readOnly or writeOnly.
 	beside map[*parser.Schema]bool
@@ -903,6 +918,9 @@ func (w *appliedWalk) says(schema, other *parser.Schema) {
 		property := other.Properties[name]
 		if property == nil {
 			continue
+		}
+		if schema != other && w.doc.readOnlyUnsent {
+			w.defined[requiredName{schema, name}] = true
 		}
 		for what := range annotations {
 			if says := w.doc.annotated(property, what).unsentness(); says != isSent {

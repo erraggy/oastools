@@ -450,9 +450,8 @@ func (d *Differ) requiredInEffectUnified(source, target *parser.Schema, name str
 // sent, because the property it names is readOnly and the version of the document says
 // such a property is not sent. The schema can say so, and so can another that applies to
 // the same object: see [refDoc.unsentRequired]. One of another document may lead back to
-// the component d.at is in, so what is written beside a reference to it counts where the
-// schema does not define the property, nor does the one named by a $ref that the entry is
-// ignored beside.
+// the component d.at is in, so what is written beside a reference to it counts where neither
+// the schema nor one that the component applies together with it defines the property.
 func (d *Differ) requiredUnsent(s side, schema *parser.Schema, name string) unsentness {
 	doc := d.refsOf(s)
 	known := doc.unsentRequired().of(schema, name, maxAppliedPairs)
@@ -462,7 +461,7 @@ func (d *Differ) requiredUnsent(s side, schema *parser.Schema, name string) unse
 	if !doc.unsentRequired().namedLoose(d.documentUses()[s].beside.loose)[name] {
 		return isSent
 	}
-	if doc.onlyRef(schema) && doc.anyWritten(schema, func(part *parser.Schema) bool {
+	if doc.unsentRequired().definedBeside(schema, name) && doc.anyWritten(d.at.whole[s], func(part *parser.Schema) bool {
 		_, defined := part.Properties[name]
 		return defined
 	}, make(map[*parser.Schema]bool)) {

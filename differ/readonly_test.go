@@ -743,6 +743,7 @@ func TestDiffMessageOfChangesBesideRefByVersion(t *testing.T) {
 		{`{$ref: "REF/V", maxLength: 3, title: a, description: a, x-k: 1, deprecated: true}`, `{$ref: "REF/V", maxLength: 3, title: b, description: b, x-k: 2}`, "maxLength"},
 		{`{$ref: "REF/V", maxLength: 3, x-k: 1}`, `{$ref: "REF/V", maxLength: 3, x-l: 1}`, "maxLength"},
 		{`{$ref: "REF/V", maxLength: 3}`, `{$ref: "other.yaml#/V", maxLength: 3}`, "maxLength"},
+		{`{$ref: "REF/V", maxLength: 3}`, `{$ref: "REF/V", maxLength: 3, nullable: true}`, "maxLength"},
 		{`{$ref: "REF/V", required: [a], title: a}`, `{$ref: "REF/V", required: [a], title: b}`, "required[a]"},
 		{`{$ref: "REF/W", maxLength: 3, writeOnly: true}`, `{$ref: "REF/W", maxLength: 3}`, "maxLength"},
 		{`{$ref: "REF/V", maxLength: 3}`, `{$ref: "REF/V", maxLength: 3, readOnly: true}`, "maxLength"},
@@ -1089,6 +1090,37 @@ func TestDiffRepeatedRequiredWhereAnotherDocumentMayAnnotate(t *testing.T) {
 		}
 		assert.Equal(t, []string{"error modified S.properties.p.required[a]"},
 			inSchemaS(schemaChanges(t, older, "3.1.0", schema, schema, `V: {type: object, required: [a]}`+loose, "sent")), older)
+	}
+}
+
+// Nor is it asked where another schema that the component applies to the same object defines the
+// property. One of another entry of an anyOf is not applied with the entry, and what another
+// component adds says nothing of the entry where that component is not used.
+func TestDiffRequiredOfPropertyDefinedBesideWhereAnotherDocumentMayAnnotate(t *testing.T) {
+	const more = `V: {type: object, properties: {id: {type: string}}}
+Audit: {type: object, properties: {id: {type: string, readOnly: true}}, allOf: [{$ref: "other.yaml#/X"}]}`
+	for _, tt := range []struct{ schema, more, at string }{
+		{schema: `{allOf: [{$ref: "REF/V"}, {type: object, required: [id]}]}`},
+		{schema: `{type: object, allOf: [{$ref: "REF/V"}], required: [id]}`},
+		{schema: `{type: object, properties: {id: {type: string}}, allOf: [{required: [id]}]}`},
+		{schema: `{properties: {p: {allOf: [{$ref: "REF/V"}, {required: [id]}]}}}`},
+		{schema: `{anyOf: [{type: string}, {allOf: [{$ref: "REF/V"}, {required: [id]}]}]}`},
+		{`{anyOf: [{$ref: "REF/V"}, {type: object, required: [id]}]}`, "", "anyOf[1].required[id]"},
+		{`{type: object, required: [id], properties: {o: {$ref: "REF/V"}}}`, "", "required[id]"},
+		{`{type: object, required: [id]}`, "\n" + `User: {allOf: [{$ref: "REF/S"}, {$ref: "REF/V"}]}`, "required[id]"},
+	} {
+		for _, older := range []string{"2.0", "3.0.3"} {
+			if older == "2.0" && strings.Contains(tt.schema, "Of: [") && !strings.Contains(tt.schema, "allOf: [") {
+				continue // OAS 2.0 has neither anyOf nor oneOf
+			}
+			var raised, lowered []string
+			if tt.at != "" {
+				raised, lowered = []string{"error modified S." + tt.at}, []string{"info modified S." + tt.at}
+			}
+			assert.ElementsMatch(t, raised, inSchemaS(schemaChanges(t, older, "3.1.0", tt.schema, tt.schema, more+tt.more, "sent")), "%s: %s", older, tt.schema)
+			assert.ElementsMatch(t, lowered, inSchemaS(schemaChanges(t, "3.1.0", older, tt.schema, tt.schema, more+tt.more, "sent")), "%s: %s", older, tt.schema)
+			assert.Empty(t, inSchemaS(schemaChanges(t, older, "3.1.0", tt.schema, tt.schema, more+tt.more, "received")), "%s: %s", older, tt.schema)
+		}
 	}
 }
 
