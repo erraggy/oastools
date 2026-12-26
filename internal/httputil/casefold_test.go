@@ -1,6 +1,7 @@
 package httputil
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -74,6 +75,33 @@ func TestIsMultipart(t *testing.T) {
 		"":                                  false,
 	} {
 		assert.Equal(t, want, IsMultipart(mediaType), "%q", mediaType)
+	}
+}
+
+func TestSplitMediaTypes(t *testing.T) {
+	for _, tt := range []struct {
+		name, list string
+		want       []string
+	}{
+		{"empty", ``, nil},
+		{"one", `image/png`, []string{`image/png`}},
+		{"plain list", `image/png,image/*,text/plain`, []string{`image/png`, `image/*`, `text/plain`}},
+		{"spaces", "  image/png ,\ttext/plain; charset=utf-8  ", []string{`image/png`, `text/plain; charset=utf-8`}},
+		{"empty entries", `,image/png,, ,text/plain,`, []string{`image/png`, `text/plain`}},
+		{"quoted comma", `a/b; p="x,y", c/d`, []string{`a/b; p="x,y"`, `c/d`}},
+		{"two quoted strings", `a/b; p="x,y"; q="z,", c/d`, []string{`a/b; p="x,y"; q="z,"`, `c/d`}},
+		{"escaped quote", `a/b; p="x\",y", c/d`, []string{`a/b; p="x\",y"`, `c/d`}},
+		{"escaped backslash", `a/b; p="x\\",c/d`, []string{`a/b; p="x\\"`, `c/d`}},
+		{"backslash outside quotes", `a/b\,c/d`, []string{`a/b\`, `c/d`}},
+		{"backslash before a quote outside quotes", `a/b\"x,y",c/d`, []string{`a/b\"x,y"`, `c/d`}},
+		{"unterminated quote", `a/b, c/d; p="x,y`, []string{`a/b`, `c/d; p="x,y`}},
+		{"trailing backslash in a quote", `a/b; p="x,\`, []string{`a/b; p="x,\`}},
+	} {
+		assert.Equal(t, tt.want, slices.Collect(SplitMediaTypes(tt.list)), tt.name)
+	}
+	for first := range SplitMediaTypes(`a/b,c/d`) {
+		assert.Equal(t, `a/b`, first)
+		break
 	}
 }
 

@@ -526,6 +526,50 @@ responses:
 `))
 }
 
+// TestHeadersBesideARefInTheRootResponses checks the headers of an entry of the
+// OAS 2.0 root responses that has a $ref. The entry is a Response Object, where an
+// operation's response with a $ref is a Reference Object.
+func TestHeadersBesideARefInTheRootResponses(t *testing.T) {
+	const headers = `{$ref: '#/responses/T', description: ok, headers: {
+        NoItems: {type: array},
+        NoType: {description: d},
+        BadType: {type: strang},
+        BadItems: {type: array, items: {}},
+        Fine: {type: string},
+        Ref: {$ref: '#/responses/T', type: array}}}`
+	spec := func(operation, root string) string {
+		return `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200": ` + operation + `
+responses:
+  T: {description: ok}
+  R: ` + root + `
+`
+	}
+	at := func(document string) map[string]string {
+		found := map[string]string{}
+		for path, message := range errorsAt(t, document) {
+			if strings.Contains(path, ".headers.") {
+				found[path] = message
+			}
+		}
+		return found
+	}
+
+	assert.Equal(t, map[string]string{
+		"responses.R.headers.NoItems":        `Header with type "array" must have 'items' defined`,
+		"responses.R.headers.NoType":         "Header must have a type",
+		"responses.R.headers.BadType.type":   notOAS2Item,
+		"responses.R.headers.BadItems.items": "Items must have a type",
+	}, at(spec(`{$ref: '#/responses/R'}`, headers)))
+	assert.Empty(t, at(spec(headers, `{description: ok}`)))
+}
+
 // TestWrongTypeIsNotAlsoMissing checks that a field the parser reports for the
 // type of its value is not reported as missing too.
 func TestWrongTypeIsNotAlsoMissing(t *testing.T) {

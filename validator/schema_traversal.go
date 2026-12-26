@@ -230,7 +230,7 @@ func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, u
 	if most, seen := visited[enc]; seen && use <= most {
 		return
 	}
-	outer := v.enterIgnored(use != encodingApplies)
+	outer := v.enterIgnored(use < encodingInFormData)
 	if !v.skipsIgnored() {
 		v.validateHeaderMapNames(enc.Headers, path, v.specRef("#encoding-object"), result)
 		v.validateHeaderMapSchemas(enc.Headers, path, result)
@@ -245,7 +245,7 @@ func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, u
 	}
 	visited[enc] = use
 
-	nested := v.nestedEncodingUse(enc, use)
+	nested := v.nestedEncodingUse(enc, path, use)
 	byPosition := v.positionalUse(nested)
 
 	for _, name := range maputil.SortedKeys(enc.Encoding) {

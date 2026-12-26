@@ -227,10 +227,11 @@ func (v *Validator) validateOAS2Responses(doc *parser.OAS2Document, result *Vali
 
 		// A Responses Definitions Object holds Response Objects alone, where an
 		// operation's responses may be Reference Objects, so a $ref does not stand
-		// in for the description.
+		// in for the description or the headers.
 		path := "responses." + name
 		if response.Ref != "" {
 			v.validateResponseStructure(response, path, result)
+			v.validateOAS2ResponseHeaders(response, path, result, baseURL)
 			continue
 		}
 		v.validateOAS2Response(response, path, result, baseURL)

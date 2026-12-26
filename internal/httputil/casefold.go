@@ -1,6 +1,7 @@
 package httputil
 
 import (
+	"iter"
 	"mime"
 	"net/http"
 	"strings"
@@ -79,6 +80,39 @@ func MediaTypeEssence(mediaType string) string {
 func IsMultipart(mediaType string) bool {
 	typ, _, hasSubtype := strings.Cut(strings.TrimSpace(mediaType), "/")
 	return hasSubtype && strings.EqualFold(typ, "multipart")
+}
+
+// SplitMediaTypes yields each entry of a comma-separated list of media types,
+// without the space around it. An empty entry is left out. A comma in a quoted
+// parameter value is part of the value, and a quoted string that is not closed
+// runs to the end of the list.
+func SplitMediaTypes(list string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for rest, more := list, true; more; {
+			var entry string
+			entry, rest, more = cutListEntry(rest)
+			if entry = strings.TrimSpace(entry); entry != "" && !yield(entry) {
+				return
+			}
+		}
+	}
+}
+
+// cutListEntry cuts list at its first comma outside a quoted string (RFC 9110,
+// section 5.6.4), where a backslash takes the character after it literally.
+func cutListEntry(list string) (entry, rest string, more bool) {
+	quoted := false
+	for i := 0; i < len(list); i++ {
+		switch c := list[i]; {
+		case c == '"':
+			quoted = !quoted
+		case c == '\\' && quoted:
+			i++
+		case c == ',' && !quoted:
+			return list[:i], list[i+1:], true
+		}
+	}
+	return list, "", false
 }
 
 // Specificity of a content key against a media type, lowest first. The

@@ -70,10 +70,11 @@ func TestSiblingsOfAReferenceAreNotHeldToTheRules(t *testing.T) {
 		})
 	}
 	t.Run("2.0", func(t *testing.T) {
-		// The root responses take no Reference Object, and what stands beside a
-		// $ref there is not read either.
+		// The root responses take no Reference Object, so the headers beside a
+		// $ref there are read. The schema is not.
 		assert.Equal(t, map[string]string{
-			"responses.Alias": "Response must have a description",
+			"responses.Alias":                "Response must have a description",
+			"responses.Alias.headers.X.type": notOAS2Item,
 		}, errorsAt(t, `swagger: "2.0"
 info: {title: t, version: "1"}
 paths:

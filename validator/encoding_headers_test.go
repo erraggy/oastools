@@ -116,6 +116,11 @@ func TestHeadersOfANestedEncoding(t *testing.T) {
 		{"a multipart in a form", "application/x-www-form-urlencoded",
 			`encoding: {a: {contentType: multipart/mixed, headers: {X: {}}, encoding: {b: {headers: {X: {}}}}}}`,
 			[]string{".encoding.a.encoding.b.headers.X"}},
+		{"a comma in a quoted parameter", "multipart/mixed",
+			`encoding: {a: {contentType: 'application/json; profile="x,multipart/mixed"', encoding: {b: {headers: {X: {}}}}}}`, nil},
+		{"after a comma in a quoted parameter", "multipart/mixed",
+			`encoding: {a: {contentType: 'application/json; profile="x,y", multipart/mixed', encoding: {b: {headers: {X: {}}}}}}`,
+			[]string{".encoding.a.encoding.b.headers.X"}},
 		{"by position in a form", "application/x-www-form-urlencoded",
 			`itemEncoding: {contentType: multipart/mixed, encoding: {b: {headers: {X: {}}}}}`, nil},
 		{"in an encoding that does not apply", "application/json",
@@ -132,6 +137,100 @@ paths:
   /a: {get: {summary: s, responses: {"200": {content: {`+tt.mediaType+`: {`+tt.encoding+`}}}}}}
 `))
 		})
+	}
+}
+
+// In a form, an encoding that writes style, explode or allowReserved has its
+// contentType ignored, and with it the encodings that apply to that media type. In
+// any other multipart it is those three that are ignored.
+func TestHeadersOfAnEncodingNestedInOneWithAStyle(t *testing.T) {
+	const (
+		x      = "{headers: {X: {}}}"
+		nested = "contentType: multipart/mixed, headers: {X: {}}, encoding: {b: " + x + "}"
+		own    = ".encoding.a.headers.X"
+		held   = ".encoding.a.encoding.b.headers.X"
+	)
+	for _, tt := range []struct {
+		name, mediaType, encoding string
+		want                      []string
+	}{
+		{"none", "multipart/form-data", `encoding: {a: {` + nested + `}}`, []string{own, held}},
+		{"style", "multipart/form-data", `encoding: {a: {style: form, ` + nested + `}}`, []string{own}},
+		{"explode", "multipart/form-data", `encoding: {a: {explode: true, ` + nested + `}}`, []string{own}},
+		{"explode: false", "multipart/form-data", `encoding: {a: {explode: false, ` + nested + `}}`, []string{own}},
+		{"allowReserved", "multipart/form-data", `encoding: {a: {allowReserved: true, ` + nested + `}}`, []string{own}},
+		{"allowReserved: false, which reads as absent", "multipart/form-data", `encoding: {a: {allowReserved: false, ` + nested + `}}`, []string{own, held}},
+		{"null is not a value", "multipart/form-data", `encoding: {a: {style: null, explode: null, ` + nested + `}}`, []string{own, held}},
+		{"another case and a parameter", "Multipart/Form-Data; boundary=b", `encoding: {a: {style: form, ` + nested + `}}`, []string{own}},
+		{"by position", "multipart/form-data",
+			`itemEncoding: {style: form, contentType: multipart/mixed, itemEncoding: ` + x + `, prefixEncoding: [` + x + `]}`, nil},
+		{"by position in multipart/mixed", "multipart/mixed",
+			`itemEncoding: {style: form, contentType: multipart/mixed, itemEncoding: ` + x + `, prefixEncoding: [` + x + `]}`,
+			[]string{".itemEncoding.itemEncoding.headers.X", ".itemEncoding.prefixEncoding[0].headers.X"}},
+		{"urlencoded", "application/x-www-form-urlencoded", `encoding: {a: {style: form, ` + nested + `}}`, nil},
+		{"urlencoded without", "application/x-www-form-urlencoded", `encoding: {a: {` + nested + `}}`, []string{held}},
+		{"multipart/mixed", "multipart/mixed", `encoding: {a: {style: form, explode: true, allowReserved: true, ` + nested + `}}`, []string{own, held}},
+		{"multipart/*", "multipart/*", `encoding: {a: {style: form, ` + nested + `}}`, []string{own, held}},
+
+		// What is around the inner encoding is the contentType of the outer one.
+		{"in a form in a multipart", "multipart/mixed",
+			`encoding: {o: {contentType: multipart/form-data, encoding: {a: {style: form, ` + nested + `}}}}`, []string{".encoding.o" + own}},
+		{"in a multipart in a form", "multipart/form-data",
+			`encoding: {o: {contentType: multipart/mixed, encoding: {a: {style: form, ` + nested + `}}}}`, []string{".encoding.o" + own, ".encoding.o" + held}},
+		{"in a form or a multipart", "multipart/mixed",
+			`encoding: {o: {contentType: "multipart/mixed, multipart/form-data", encoding: {a: {style: form, ` + nested + `}}}}`,
+			[]string{".encoding.o" + own, ".encoding.o" + held}},
+		{"by position in a form in a multipart", "multipart/mixed",
+			`itemEncoding: {contentType: multipart/form-data, itemEncoding: {style: form, contentType: multipart/mixed, headers: {X: {}}, itemEncoding: ` + x + `}}`,
+			[]string{".itemEncoding.itemEncoding.headers.X"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			want := map[string]string{}
+			for _, path := range tt.want {
+				want["paths./a.post.requestBody.content."+tt.mediaType+path] = "Header must have either a schema or content"
+			}
+			assert.Equal(t, want, errorsAt(t, `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a: {post: {summary: s, responses: {"200": {description: ok}}, requestBody: {content: {"`+tt.mediaType+`": {`+tt.encoding+`}}}}}
+`))
+		})
+	}
+}
+
+// A value of the wrong type is written all the same. The parser reports it, and
+// nothing is said about the headers of the nested encoding.
+func TestHeadersOfAnEncodingNestedInOneWithAStyleOfTheWrongType(t *testing.T) {
+	for _, field := range []string{"style: 5", `explode: "no"`, `allowReserved: "no"`} {
+		result := validateSpec(t, `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a: {post: {summary: s, responses: {"200": {description: ok}}, requestBody: {content: {multipart/form-data: {
+    encoding: {a: {`+field+`, contentType: multipart/mixed, encoding: {b: {headers: {X: {}}}}}}}}}}}
+`)
+		require.Len(t, result.Errors, 1, "%s: %v", field, issueLines(result.Errors))
+		assert.Contains(t, result.Errors[0].Message, "invalid type at", field)
+	}
+}
+
+// An encoding in a form and in another multipart is held to the rules of the
+// second, where its contentType counts, whichever the walk reaches first.
+func TestSharedEncodingInAFormAndInAMultipart(t *testing.T) {
+	for _, order := range [][2]string{{"multipart/form-data", "multipart/mixed"}, {"multipart/mixed", "multipart/form-data"}} {
+		shared := &parser.Encoding{
+			Style: "form", ContentType: "multipart/mixed",
+			Encoding: map[string]*parser.Encoding{"x": {Headers: map[string]*parser.Header{"X": {}}}},
+		}
+		v, result := New(), &ValidationResult{}
+		v.oasVersion = parser.OASVersion320
+		v.validateMediaTypeSchemas(&parser.MediaType{Encoding: map[string]*parser.Encoding{"p": {
+			ContentType: "multipart/mixed",
+			Encoding: map[string]*parser.Encoding{
+				"a": {ContentType: order[0], Encoding: map[string]*parser.Encoding{"s": shared}},
+				"b": {ContentType: order[1], Encoding: map[string]*parser.Encoding{"s": shared}},
+			},
+		}}}, "M", encodingApplies, result)
+		assert.Len(t, result.Errors, 1, "%v: %v", order, issueLines(result.Errors))
 	}
 }
 

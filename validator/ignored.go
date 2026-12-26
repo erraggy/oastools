@@ -14,8 +14,6 @@
 package validator
 
 import (
-	"strings"
-
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -87,7 +85,11 @@ const (
 	// no place for a header: "This field SHALL be ignored if the media type is not
 	// a multipart".
 	encodingWithoutHeaders
-	// encodingApplies is for a multipart.
+	// encodingInFormData is for multipart/form-data, where an encoding that writes
+	// `style`, `explode` or `allowReserved` has its contentType ignored.
+	encodingInFormData
+	// encodingApplies is for any other multipart, where it is those three that are
+	// ignored.
 	encodingApplies
 )
 
@@ -108,34 +110,53 @@ func (v *Validator) encodingUseIn(mt *parser.MediaType, mediaType string, inRequ
 }
 
 func encodingUseOf(mediaType string) encodingUse {
-	switch {
-	case httputil.IsMultipart(mediaType):
-		return encodingApplies
-	case httputil.MediaTypeEssence(mediaType) == "application/x-www-form-urlencoded":
+	switch httputil.MediaTypeEssence(mediaType) {
+	case "application/x-www-form-urlencoded":
 		return encodingWithoutHeaders
+	case "multipart/form-data":
+		return encodingInFormData
+	}
+	if httputil.IsMultipart(mediaType) {
+		return encodingApplies
 	}
 	return encodingIgnored
 }
 
-// nestedEncodingUse returns how much of the encodings that enc nests applies. The
-// media type they encode is the contentType of enc, a list of which one entry is
-// enough. Where it is not written its default is never a multipart or a form.
-func (v *Validator) nestedEncodingUse(enc *parser.Encoding, use encodingUse) encodingUse {
+// nestedEncodingUse returns how much of the encodings that enc nests applies, where
+// use is how much of enc, at path, does. The media type they encode is the
+// contentType of enc, a list of which one entry is enough. Where it is not written
+// its default is never a multipart or a form, and where it is ignored they are too.
+func (v *Validator) nestedEncodingUse(enc *parser.Encoding, path string, use encodingUse) encodingUse {
 	if use == encodingIgnored || !v.encodesAnyContent() {
 		return encodingIgnored
 	}
+	if use != encodingApplies && v.serializesByStyle(enc, path) {
+		return encodingIgnored
+	}
 	nested := encodingIgnored
-	for mediaType := range strings.SplitSeq(enc.ContentType, ",") {
+	for mediaType := range httputil.SplitMediaTypes(enc.ContentType) {
 		nested = max(nested, encodingUseOf(mediaType))
 	}
 	return nested
 }
 
+// serializesByStyle reports whether enc, at path, writes `style`, `explode` or
+// `allowReserved`, of each of which OAS 3.2 says: "If a value is explicitly defined,
+// then the value of contentType (implicit or explicit) SHALL be ignored." One the
+// parser left out for the type of its value is written.
+//
+// The parser's type does not tell `allowReserved: false` or `style: ""` from a field
+// that is not there, so neither counts.
+func (v *Validator) serializesByStyle(enc *parser.Encoding, path string) bool {
+	return enc.Style != "" || enc.Explode != nil || enc.AllowReserved ||
+		v.typeFaults.Has(path, "style") || v.typeFaults.Has(path, "explode") || v.typeFaults.Has(path, "allowReserved")
+}
+
 // positionalUse returns how much of an itemEncoding or a prefixEncoding applies,
 // which are for a multipart alone, given how much of an encoding there would.
 func (v *Validator) positionalUse(use encodingUse) encodingUse {
-	if use == encodingApplies && v.encodesAnyContent() {
-		return encodingApplies
+	if use >= encodingInFormData && v.encodesAnyContent() {
+		return use
 	}
 	return encodingIgnored
 }
