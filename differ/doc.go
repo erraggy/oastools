@@ -492,8 +492,20 @@ where additionalProperties of such a source called it readOnly already is INFO:
 	  id: {type: string, readOnly: true} # added
 
 The readOnly can stand in any schema applied to the same object, and one that a $ref
-not followed may hold counts too. Under not, a schema that accepts more makes the
-whole accept less, and is graded so. An unevaluatedProperties or unevaluatedItems is read for what the schemas it stands
+not followed may hold counts too. So can a writeOnly, which takes the required entry of a
+property out of effect for a response at every version:
+
+	required: [secret] # ERROR in a response
+	properties:
+	  secret: {type: string}
+	allOf:
+	  - properties:
+	      secret: {type: string, writeOnly: true} # added
+
+An OAS 2.0 tuple and the prefixItems that take its place are compared position by position,
+and additionalItems beside the one with items beside the other.
+
+Under not, a schema that accepts more makes the whole accept less, and is graded so. An unevaluatedProperties or unevaluatedItems is read for what the schemas it stands
 around leave to it, and the entries of oneOf for whether they can share a value.
 The deep dive lists every rule.
 

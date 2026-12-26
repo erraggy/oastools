@@ -350,6 +350,34 @@
       "note": "Nothing is reported for the entry in a response, where it holds before and after."
     },
     {
+      "name": "an allOf entry calls a required property writeOnly",
+      "kind": "spec rule",
+      "draft": "draft4",
+      "old_versions": ["3.0.3"],
+      "old": {"S": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}, "allOf": [{"properties": {}}]}},
+      "new": {"S": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}, "allOf": [{"properties": {"a": {"writeOnly": true}}}]}},
+      "values": [{}],
+      "sentences": {
+        "3.0.4": "If the property is marked as `writeOnly` being `true` and is in the `required` list, the `required` will take effect on the request only."
+      },
+      "grades": {"request": "info", "response": "error", "both": "error"},
+      "note": "OAS 2.0 has no writeOnly."
+    },
+    {
+      "name": "an allOf entry calls a required property writeOnly",
+      "kind": "spec rule",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}, "allOf": [{"properties": {}}]}},
+      "new": {"S": {"type": "object", "required": ["a"], "properties": {"a": {"type": "string"}}, "allOf": [{"properties": {"a": {"writeOnly": true}}}]}},
+      "values": [{}],
+      "sentences": {
+        "3.1.2": "If \"writeOnly\" has a value of boolean true, it indicates that the value is never present when the instance is retrieved from the owning authority.",
+        "3.2.0": "If \"writeOnly\" has a value of boolean true, it indicates that the value is never present when the instance is retrieved from the owning authority."
+      },
+      "grades": {"request": "info", "response": "error", "both": "error"},
+      "note": "The sentence is that of JSON Schema Validation 2020-12, which defines the keyword for OAS 3.1 and 3.2."
+    },
+    {
       "name": "the version of an optional readOnly property is lowered",
       "kind": "spec rule",
       "draft": "2020-12",

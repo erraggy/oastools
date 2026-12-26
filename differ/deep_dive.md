@@ -691,6 +691,20 @@ properties:
       - {type: string, readOnly: true}   # removed
 ```
 
+Another schema applied to the same object can say it as well. This `allOf` entry leaves a client without the `secret` it was promised, so a change to `required[secret]` is reported, an ERROR in a response at every version. Where the entry goes again that change is INFO. In 2.0 and 3.0 an entry that says `readOnly` does the reverse for a request: the one that goes is the ERROR.
+
+```yaml
+type: object
+required: [secret]
+properties:
+  secret: {type: string}
+allOf:
+  - properties:
+      secret: {type: string, writeOnly: true}   # added
+```
+
+A property that is both `readOnly` and `writeOnly`, which 3.0 forbids, counts as neither for its `required` entry, wherever the two are written.
+
 Defining a `readOnly` property in an object that says `additionalProperties: true` is an ERROR in a request at every version, for the same reason as an added `readOnly`: a client was told it could send anything under that name, and can be refused for it now. From 3.1 that holds for a `readOnly` in a new `additionalProperties`, `patternProperties`, `unevaluatedProperties`, `items` or `prefixItems` too; 2.0 and 3.0 give the keyword a meaning in `properties` alone. Removing a `writeOnly` one from such an object is an ERROR in a response, where anything can arrive under a name that was not sent before. Where the object writes nothing for the properties it does not name, both are graded [as any property is](#properties-and-elements-defined-on-one-side-only).
 
 From 3.1 the source can have called such a value `readOnly` by the keyword that governed it. Then a server could refuse it before too, and no client is told anything new. So `id` is an INFO here. It would be an ERROR beside `additionalProperties: true`, and in 3.0:
@@ -803,6 +817,19 @@ components:
       type: array
       prefixItems:
         - {type: integer}
+```
+
+The elements after the positions are compared likewise: `additionalItems` beside a tuple is what `items` is beside `prefixItems`. So lowering this to 2.0 as `items: [{type: string}]` with `additionalItems: false` breaks no client, and what is reported of it stays below ERROR. Without the `additionalItems` it is an ERROR in a response, since `["a", 1]` can arrive then:
+
+```yaml
+openapi: 3.1.0
+components:
+  schemas:
+    Row:
+      type: array
+      prefixItems:
+        - {type: string}
+      items: false
 ```
 
 Where `additionalProperties` or `items` is absent, the `unevaluatedProperties` or `unevaluatedItems` beside it governs the same values. Adding `additionalProperties: {type: string}` beside `unevaluatedProperties: false` therefore lets strings in, and is an ERROR in a response.

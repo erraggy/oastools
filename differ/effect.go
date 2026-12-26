@@ -1,6 +1,7 @@
 package differ
 
 import (
+	"math"
 	"math/big"
 	"slices"
 	"strconv"
@@ -198,6 +199,7 @@ func coversAll(general, other any) bool {
 // other. Two schemas written alike can ask different things of a request where the
 // versions of the documents read readOnly differently, so they are compared there.
 func (d *Differ) covers(s side, general, other any) bool {
+	other = d.respelled(s, general, other)
 	if !coversAll(general, other) {
 		return false
 	}
@@ -214,6 +216,24 @@ func (d *Differ) covers(s side, general, other any) bool {
 		// Two schemas written alike can have other annotations of their own.
 		return change.Severity == SeverityError && change.Path != ".readOnly" && change.Path != ".writeOnly"
 	})
+}
+
+// respelled returns other, a schema-or-bool value of the document that is not on the given
+// side, with its $ref spelled as that of general, where both name one component: OAS 2.0 and
+// 3.x keep the schemas in different places.
+func (d *Differ) respelled(s side, general, other any) any {
+	a, isSchema := general.(*parser.Schema)
+	b, otherIsSchema := other.(*parser.Schema)
+	if !isSchema || !otherIsSchema || refOf(a) == refOf(b) {
+		return other
+	}
+	doc, otherDoc := d.refsOf(s), d.refsOf(s.other())
+	if refName(a, doc.schemas, doc.schemaPrefix) != refName(b, otherDoc.schemas, otherDoc.schemaPrefix) {
+		return other
+	}
+	view := *b
+	view.Ref = a.Ref
+	return &view
 }
 
 // leftover is what a document asks of the properties or elements that nothing
@@ -933,6 +953,50 @@ func (d *Differ) elementsAfter(s side, schema *parser.Schema) func() leftover {
 		}
 		return rest
 	}
+}
+
+// tupleRewritten reports whether one of two schemas defines the positions of an array in an
+// OAS 2.0 tuple, and the other in prefixItems, where items is what additionalItems is
+// beside a tuple.
+func tupleRewritten(a, b *parser.Schema) bool {
+	_, isTuple := schemautil.SchemaTuple(a.Items)
+	_, otherIsTuple := schemautil.SchemaTuple(b.Items)
+	if otherIsTuple {
+		a, b = b, a
+	}
+	return isTuple != otherIsTuple && len(a.PrefixItems) == 0 && len(b.PrefixItems) > 0
+}
+
+// tupleRewrittenSeverity grades the items of two such schemas. The positions that
+// prefixItems holds are graded there, so what is left is the positions of a longer tuple
+// and the elements after both.
+func (d *Differ) tupleRewrittenSeverity(source, target *parser.Schema) Severity {
+	before, after := d.elementsAfter(inSource, source)(), d.elementsAfter(inTarget, target)()
+	severity := d.gradeImpact(d.afterTuple(before, after), SeverityWarning)
+	if held := len(source.PrefixItems); held < len(after.tuple) {
+		severity = graver(severity, d.elementAdded(before, held, after.tuple[held:]...))
+	}
+	if held := len(target.PrefixItems); held < len(before.tuple) {
+		severity = graver(severity, d.elementRemoved(after, held, before.tuple[held:]...))
+	}
+	return severity
+}
+
+// afterTuple returns the impact of a change in what is asked of the elements after the
+// positions of an array.
+func (d *Differ) afterTuple(before, after leftover) impact {
+	if before.rule == nil && after.rule == nil {
+		return impact{}
+	}
+	mayName := mayNameElementAt(math.MaxInt)
+	change := d.leftoverRefuses(before, inSource, after.rule, widened).with(d.leftoverRefuses(after, inTarget, before.rule, narrowed))
+	if !d.takesLeftover(after.rule, before, inSource, mayName) {
+		change.effect |= narrowed
+	}
+	if !d.takesLeftover(before.rule, after, inTarget, mayName) {
+		change.effect |= widened
+	}
+	return change
 }
 
 func tupleLengths(schema *parser.Schema) (prefix, tuple int) {

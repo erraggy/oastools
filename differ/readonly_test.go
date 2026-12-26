@@ -601,6 +601,14 @@ func TestDiffReadOnlyThatTheSourceSaidByAnotherKeyword(t *testing.T) {
 		assert.Contains(t, schemaChanges(t, pair[0], pair[1], byEntry(source), byEntry(target), "", "sent"), "error added S.properties.id", "%s to %s, said by an entry", pair[0], pair[1])
 	}
 
+	// Whether any of several patterns matches the name does not depend on the order they are
+	// read in.
+	const patterns = `additionalProperties: ` + said + `, patternProperties: {"^a": ` + plain + `, "^x": ` + plain + `, "^y": ` + plain + `}`
+	for range 50 {
+		require.Equal(t, []string{"error added S.properties.ab"},
+			schemaChanges(t, "3.1.0", "3.1.0", `{`+patterns+`}`, `{`+patterns+`, properties: {ab: `+said+`}}`, "", "sent"))
+	}
+
 	// Each document says it by its own schema of a name.
 	const holder, defined = `{additionalProperties: {$ref: "REF/Id"}}`, `{additionalProperties: {$ref: "REF/Id"}, properties: {id: {$ref: "REF/Id"}}}`
 	result := diffCaseSpecs(t, versionDoc("3.1.0", holder, "Id: "+plain, "sent"), versionDoc("3.1.0", defined, "Id: "+said, "sent"))
@@ -700,7 +708,7 @@ func TestBesideUnfollowedPastTheBound(t *testing.T) {
 	unsent := doc.unsentRequired()
 	assert.False(t, unsent.besideUnfollowed(doc.schemas["S"]))
 	assert.True(t, unsent.besideUnfollowed(doc.schemas["T"]))
-	unsent.pairs = &appliedWalk{stopped: true}
+	doc.pairs = &appliedWalk{stopped: true}
 	assert.True(t, unsent.besideUnfollowed(doc.schemas["S"]))
 	unsent.unfollowed = false
 	assert.False(t, unsent.besideUnfollowed(doc.schemas["S"]), "every reference is followed")
@@ -1322,6 +1330,10 @@ func TestDiffTupleRewrittenAsPrefixItems(t *testing.T) {
 	const str, integer = `{type: string}`, `{type: integer}`
 	const required = `{type: object, required: [id], properties: {id: {type: string, readOnly: true}}}`
 	const enumAB, enumA = `{type: string, enum: [a, b]}`, `{type: string, enum: [a]}`
+	const named, components = `{$ref: "REF/P"}`, "P: {type: string}\nQ: {type: string}"
+	// after marks a last entry that items holds, for the elements after the positions.
+	const after = "#after"
+	harmless, narrower, wider := [2]string{"warning", "warning"}, [2]string{"error", "warning"}, [2]string{"warning", "error"}
 	for _, place := range []struct{ schema, path string }{
 		{`%s`, ""},
 		{`{properties: {w: %s}}`, ".properties.w"},
@@ -1333,24 +1345,39 @@ func TestDiffTupleRewrittenAsPrefixItems(t *testing.T) {
 			return fmt.Sprintf(place.schema, `{type: array, items: [`+strings.Join(positions, ", ")+`]`+more+`}`)
 		}
 		prefix := func(positions ...string) string {
-			return fmt.Sprintf(place.schema, `{type: array, prefixItems: [`+strings.Join(positions, ", ")+`]}`)
+			more, last := "", len(positions)-1
+			if rest, isAfter := strings.CutSuffix(positions[last], after); isAfter || rest == "false" {
+				more, positions = ", items: "+rest, positions[:last]
+			}
+			return fmt.Sprintf(place.schema, `{type: array, prefixItems: [`+strings.Join(positions, ", ")+`]`+more+`}`)
 		}
 		for _, tt := range []struct {
 			name, older, newer string
 			// The grades of prefixItems where the version is raised in a request and in a
 			// response, and where it is lowered in a response.
 			raised, received, lowered string
+			// The grades of items where the version is raised and where it is lowered, each in a
+			// request and in a response.
+			raisedItems, loweredItems [2]string
 		}{
-			{"alike", tuple("", str), prefix(str), "info", "info", "warning"},
-			{"another type", tuple("", str), prefix(integer), "error", "error", "error"},
-			{"fewer values", tuple("", enumAB), prefix(enumA), "error", "error", "error"},
-			{"a required readOnly property", tuple("", required), prefix(required), "error", "info", "warning"},
-			{"readOnly", tuple("", `{type: string, readOnly: true}`), prefix(`{type: string, readOnly: true}`), "error", "info", "warning"},
-			{"another type in the second position", tuple("", str, str), prefix(str, integer), "error", "error", "error"},
-			{"another type, which additionalItems takes", tuple(`, additionalItems: `+integer, str), prefix(integer), "error", "error", "error"},
-			{"one position fewer", tuple("", str, integer), prefix(str), "info", "info", "warning"},
-			{"a position more, which additionalItems takes", tuple(`, additionalItems: `+integer, str), prefix(str, integer), "info", "info", "warning"},
-			{"a position more, which additionalItems refuses", tuple(`, additionalItems: false`, str), prefix(str, integer), "info", "error", "warning"},
+			{"alike", tuple("", str), prefix(str), "info", "info", "warning", harmless, harmless},
+			{"another type", tuple("", str), prefix(integer), "error", "error", "error", harmless, harmless},
+			{"fewer values", tuple("", enumAB), prefix(enumA), "error", "error", "error", harmless, harmless},
+			{"a required readOnly property", tuple("", required), prefix(required), "error", "info", "warning", harmless, harmless},
+			{"readOnly", tuple("", `{type: string, readOnly: true}`), prefix(`{type: string, readOnly: true}`), "error", "info", "warning", harmless, harmless},
+			{"another type in the second position", tuple("", str, str), prefix(str, integer), "error", "error", "error", harmless, harmless},
+			{"another type, which additionalItems takes", tuple(`, additionalItems: `+integer, str), prefix(integer), "error", "error", "error", wider, narrower},
+			{"one position fewer", tuple("", str, integer), prefix(str), "info", "info", "warning", harmless, harmless},
+			{"a position more, which additionalItems takes", tuple(`, additionalItems: `+integer, str), prefix(str, integer), "info", "info", "warning", wider, narrower},
+			{"a position more, which additionalItems refuses", tuple(`, additionalItems: false`, str), prefix(str, integer), "info", "error", "warning", wider, narrower},
+			{"a $ref to one component", tuple("", named), prefix(named), "info", "info", "warning", harmless, harmless},
+			{"a $ref to another component", tuple("", named), prefix(`{$ref: "REF/Q"}`), "error", "error", "error", harmless, harmless},
+			{"no element after, alike", tuple(`, additionalItems: false`, str), prefix(str, "false"), "info", "info", "warning", harmless, harmless},
+			{"the elements after, alike", tuple(`, additionalItems: `+integer, str), prefix(str, integer+after), "info", "info", "warning", harmless, harmless},
+			{"no element after from now on", tuple("", str), prefix(str, "false"), "info", "info", "warning", narrower, wider},
+			{"the elements after otherwise", tuple(`, additionalItems: `+integer, str), prefix(str, str+after), "info", "info", "warning", [2]string{"error", "error"}, [2]string{"error", "error"}},
+			{"one position fewer, which items refuses", tuple(`, additionalItems: false`, str, integer), prefix(str, "false"), "info", "info", "warning", narrower, wider},
+			{"one position fewer, which items takes", tuple(`, additionalItems: `+integer, str, integer), prefix(str, integer+after), "info", "info", "warning", harmless, harmless},
 		} {
 			for _, version := range []string{"3.1.0", "3.2.0"} {
 				at := " S" + place.path + ".prefixItems"
@@ -1359,13 +1386,56 @@ func TestDiffTupleRewrittenAsPrefixItems(t *testing.T) {
 					if len(uses) == 2 {
 						want = graver(severityNamed(t, tt.raised), severityNamed(t, tt.received)).String()
 					}
-					assert.Contains(t, schemaChanges(t, "2.0", version, tt.older, tt.newer, "", uses...), want+" added"+at, "%s, used %v", tt.name, uses)
+					assert.Contains(t, schemaChanges(t, "2.0", version, tt.older, tt.newer, components, uses...), want+" added"+at, "%s, used %v", tt.name, uses)
 				}
-				assert.Contains(t, schemaChanges(t, "2.0", version, tt.older, tt.newer, "", "received"), tt.received+" added"+at, tt.name)
-				assert.Contains(t, schemaChanges(t, version, "2.0", tt.newer, tt.older, "", "received"), tt.lowered+" removed"+at, "%s, lowered", tt.name)
+				assert.Contains(t, schemaChanges(t, "2.0", version, tt.older, tt.newer, components, "received"), tt.received+" added"+at, tt.name)
+				assert.Contains(t, schemaChanges(t, version, "2.0", tt.newer, tt.older, components, "received"), tt.lowered+" removed"+at, "%s, lowered", tt.name)
+
+				// What becomes of items, and of additionalItems, is graded by what they ask that
+				// the two forms do not say alike.
+				rest := func(from, to, source, target string, uses ...string) string {
+					gravest := SeverityInfo
+					for _, change := range schemaChanges(t, from, to, source, target, components, uses...) {
+						severity, where, _ := strings.Cut(change, " ")
+						if strings.HasSuffix(where, " S"+place.path+".items") || strings.HasSuffix(where, " S"+place.path+".additionalItems") {
+							gravest = graver(gravest, severityNamed(t, severity))
+						}
+					}
+					return gravest.String()
+				}
+				for i, use := range []string{"sent", "received"} {
+					assert.Equal(t, tt.raisedItems[i], rest("2.0", version, tt.older, tt.newer, use), "items, %s, %s", tt.name, use)
+					assert.Equal(t, tt.loweredItems[i], rest(version, "2.0", tt.newer, tt.older, use), "items, %s, %s, lowered", tt.name, use)
+				}
+				for _, grades := range []struct {
+					want             [2]string
+					from, to, before string
+					after            string
+				}{{tt.raisedItems, "2.0", version, tt.older, tt.newer}, {tt.loweredItems, version, "2.0", tt.newer, tt.older}} {
+					want := graver(severityNamed(t, grades.want[0]), severityNamed(t, grades.want[1])).String()
+					assert.Equal(t, want, rest(grades.from, grades.to, grades.before, grades.after, "sent", "received"), "items, %s, used both ways", tt.name)
+				}
 			}
 		}
 	}
+}
+
+// What governs the elements after the positions can be an unevaluatedItems, which does not
+// apply to what a contains matches, or can stand around the schema.
+func TestDiffTupleRewrittenAsPrefixItemsBesideUnevaluatedItems(t *testing.T) {
+	const prefix, tuple = `{contains: {type: integer}, prefixItems: [{type: string}], unevaluatedItems: false}`, `{contains: {type: integer}, items: [{type: string}], additionalItems: false}`
+	assert.Contains(t, schemaChanges(t, "3.1.0", "2.0", prefix, tuple, "", "sent"), "error added S.additionalItems")
+	assert.Contains(t, schemaChanges(t, "2.0", "3.1.0", tuple, prefix, "", "received"), "error removed S.additionalItems")
+
+	const closed, row = `{allOf: [{$ref: "REF/R"}], unevaluatedItems: false}`, `R: {prefixItems: [{type: string}]}`
+	lowered := func(more string) []string {
+		return gradedSummaries(diffCaseSpecs(t, versionDoc("3.1.0", closed, row, "received"), versionDoc("2.0", closed, more, "received")))
+	}
+	assert.Contains(t, lowered(`R: {items: [{type: string}], additionalItems: {type: integer}}`), "error added document.components.schemas.R.additionalItems")
+	assert.Contains(t, lowered(`R: {items: [{type: string}]}`), "warning added document.components.schemas.R.items")
+
+	// A schema that holds both forms defines its positions in prefixItems, as the other does.
+	assert.Contains(t, schemaChanges(t, "3.1.0", "3.1.0", `{prefixItems: [{type: string}], items: [{type: integer}]}`, `{prefixItems: [{type: string}]}`, "", "received"), "error removed S.items")
 }
 
 // A malformed document can hold a tuple from OAS 3.1 too, where what it asks of a position
@@ -1408,6 +1478,9 @@ Chain: {$ref: "REF/H/properties/x"}`
 		{`{type: string, allOf: [{type: string, %s: true}]}`, true},
 		{`{allOf: [{allOf: [{$ref: "REF/H/properties/x"}]}]}`, true},
 		{`{allOf: [{readOnly: true}, {writeOnly: true}]}`, false},
+		{`{readOnly: true, allOf: [{writeOnly: true}]}`, false},
+		{`{writeOnly: true, allOf: [{readOnly: true}]}`, false},
+		{`{$ref: "REF/Both"}`, false},
 		{`{type: string, allOf: [{type: string}]}`, false},
 		{`{$ref: "REF/Loop"}`, false},
 	} {
@@ -1420,13 +1493,16 @@ Chain: {$ref: "REF/H/properties/x"}`
 			if unused {
 				want = "info"
 			}
-			beside := fmt.Sprintf(more, "readOnly") + "\nLoop: {allOf: [{$ref: \"REF/Loop\"}]}"
+			const others = `
+Loop: {allOf: [{$ref: "REF/Loop"}]}
+Both: {readOnly: true, allOf: [{writeOnly: true}]}`
+			beside := fmt.Sprintf(more, "readOnly") + others
 			without, with := in(plain, "readOnly"), in(needs, "readOnly")
 			assert.Equal(t, []string{want + " added S.required[id]"}, schemaChanges(t, version, version, without, with, beside, "sent"), "%s at %s", tt.id, version)
 			assert.Equal(t, []string{"info added S.required[id]"}, schemaChanges(t, version, version, without, with, beside, "received"), "%s at %s in a response", tt.id, version)
 			assert.Equal(t, []string{want + " added S.required[id]"}, schemaChanges(t, version, version, without, with, beside, "sent", "received"), "%s at %s, used both ways", tt.id, version)
 
-			beside = fmt.Sprintf(more, "writeOnly") + "\nLoop: {allOf: [{$ref: \"REF/Loop\"}]}"
+			beside = fmt.Sprintf(more, "writeOnly") + others
 			without, with = in(plain, "writeOnly"), in(needs, "writeOnly")
 			want = "error"
 			if tt.all {
@@ -1438,6 +1514,149 @@ Chain: {$ref: "REF/H/properties/x"}`
 	}
 	for _, id := range []string{`{anyOf: [{type: string, readOnly: true}, {type: integer}]}`, `{allOf: [{readOnly: true}, {$ref: "other.yaml#/X"}]}`} {
 		assert.Contains(t, schemaChanges(t, "3.0.3", "3.0.3", fmt.Sprintf(plain, id), fmt.Sprintf(needs, id), "", "sent"), "error added S.required[id]", id)
+	}
+}
+
+// The answer for the schema of a property is kept, so the required entries of many
+// properties that name one schema cost what the document's size does.
+func TestRequiredUnusedCostGrowsWithTheDocument(t *testing.T) {
+	cost := func(count int) float64 {
+		schemas := make(map[string]*parser.Schema, count+1)
+		for i := range count {
+			schemas[fmt.Sprintf("C%d", i)] = &parser.Schema{AllOf: []*parser.Schema{{Ref: fmt.Sprintf("#/components/schemas/C%d", i+1)}}}
+		}
+		schemas[fmt.Sprintf("C%d", count)] = &parser.Schema{ReadOnly: true}
+		doc := &refDoc{schemas: schemas, schemaPrefix: "#/components/schemas/", readOnlyUnsent: true}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		for range count {
+			require.Equal(t, sent|sentNegated, doc.requiredUnused(&parser.Schema{Ref: "#/components/schemas/C0"}))
+		}
+		runtime.ReadMemStats(&after)
+		return float64(after.TotalAlloc - before.TotalAlloc)
+	}
+	assert.Less(t, cost(1600)/cost(400), 8.0)
+}
+
+// The required entry of a writeOnly property holds for nothing received, at every version,
+// whichever schema applied to the object says so. So a client can miss what it was promised
+// where another schema starts to say it.
+func TestDiffRequiredOfPropertyThatAnotherSchemaCallsWriteOnly(t *testing.T) {
+	const writeOnly = `{type: string, writeOnly: true}`
+	every, newer := []string{"2.0", "3.0.3", "3.1.0", "3.2.0"}, []string{"3.1.0", "3.2.0"}
+	for _, tt := range []struct {
+		name, without, with, more string
+		versions                  []string
+		path                      string
+	}{
+		{"an allOf entry", `{required: [a], properties: {a: {type: string}}}`,
+			`{required: [a], properties: {a: {type: string}}, allOf: [{properties: {a: ` + writeOnly + `}}]}`, "", every, ""},
+		{"a property of an allOf entry", `{required: [a], allOf: [{properties: {b: {}}}]}`,
+			`{required: [a], allOf: [{properties: {b: {}, a: ` + writeOnly + `}}]}`, "", every, ""},
+		{"a component", `{required: [a], allOf: [{$ref: "REF/B"}]}`, `{required: [a], allOf: [{$ref: "REF/B"}, {$ref: "REF/W"}]}`,
+			"B: {type: object}\nW: {properties: {a: {allOf: [" + writeOnly + "]}}}", every, ""},
+		{"the elements of a tuple", `{items: [{}, {required: [a]}]}`, `{items: [{}, {required: [a]}], allOf: [{items: [{}, {properties: {a: ` + writeOnly + `}}]}]}`,
+			"", []string{"2.0"}, ".items[1]"},
+		{"the elements of prefixItems", `{prefixItems: [{}, {required: [a]}]}`, `{prefixItems: [{}, {required: [a]}], allOf: [{prefixItems: [{}, {properties: {a: ` + writeOnly + `}}]}]}`,
+			"", newer, ".prefixItems[1]"},
+		{"an allOf entry beside a $ref", `{required: [a], $ref: "REF/B"}`, `{required: [a], $ref: "REF/B", allOf: [{properties: {a: ` + writeOnly + `}}]}`,
+			"B: {type: object}", newer, ""},
+		{"a property beside the $ref of an allOf entry", `{required: [a], allOf: [{$ref: "REF/B"}]}`, `{required: [a], allOf: [{$ref: "REF/B", properties: {a: ` + writeOnly + `}}]}`,
+			"B: {type: object}", newer, ""},
+		{"a property beside a $ref, whose value another entry names", `{properties: {o: {required: [a]}}, allOf: [{$ref: "REF/B"}]}`,
+			`{properties: {o: {required: [a]}}, allOf: [{$ref: "REF/B", properties: {o: {properties: {a: ` + writeOnly + `}}}}]}`, "B: {type: object}", newer, ".properties.o"},
+	} {
+		for _, from := range tt.versions {
+			for _, to := range tt.versions {
+				at, name := " modified S"+tt.path+".required[a]", fmt.Sprintf("%s, %s to %s", tt.name, from, to)
+				for _, uses := range [][]string{{"received"}, {"sent", "received"}} {
+					assert.Contains(t, schemaChanges(t, from, to, tt.without, tt.with, tt.more, uses...), "error"+at, "%s, used %v", name, uses)
+					assert.Contains(t, schemaChanges(t, from, to, tt.with, tt.without, tt.more, uses...), "info"+at, "%s, used %v", name, uses)
+				}
+				for _, change := range append(schemaChanges(t, from, to, tt.without, tt.with, tt.more, "sent"), schemaChanges(t, from, to, tt.with, tt.without, tt.more, "sent")...) {
+					assert.NotContains(t, change, ".required[a]", name)
+				}
+			}
+		}
+	}
+}
+
+// A reference that is not followed may say either of a property. So a readOnly that goes from
+// beside one may put the entry into effect for a request, and a writeOnly that comes there may
+// take it out of effect for a response.
+func TestDiffRequiredBesideUnfollowedRefThatStays(t *testing.T) {
+	for _, tt := range []struct{ with, without string }{
+		{`{required: [a], allOf: [{$ref: "other.yaml#/X"}, {properties: {b: {}, a: {%s: true}}}]}`, `{required: [a], allOf: [{$ref: "other.yaml#/X"}, {properties: {b: {}}}]}`},
+		{`{required: [a], allOf: [{$ref: "other.yaml#/X"}, {properties: {a: {%s: true}}}]}`, `{required: [a], allOf: [{$ref: "other.yaml#/X"}]}`},
+	} {
+		for _, version := range []string{"2.0", "3.0.3"} {
+			readOnly := fmt.Sprintf(tt.with, "readOnly")
+			for _, uses := range [][]string{{"sent"}, {"sent", "received"}} {
+				assert.Contains(t, schemaChanges(t, version, version, readOnly, tt.without, "", uses...), "error modified S.required[a]", version)
+			}
+			assert.NotContains(t, strings.Join(schemaChanges(t, version, version, readOnly, tt.without, "", "received"), "\n"), ".required[a]", version)
+			assert.NotContains(t, strings.Join(schemaChanges(t, version, version, tt.without, readOnly, "", "sent"), "\n"), ".required[a]", version)
+		}
+		for _, version := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
+			writeOnly := fmt.Sprintf(tt.with, "writeOnly")
+			for _, uses := range [][]string{{"received"}, {"sent", "received"}} {
+				assert.Contains(t, schemaChanges(t, version, version, tt.without, writeOnly, "", uses...), "error modified S.required[a]", version)
+			}
+			assert.NotContains(t, strings.Join(schemaChanges(t, version, version, tt.without, writeOnly, "", "sent"), "\n"), ".required[a]", version)
+			assert.NotContains(t, strings.Join(schemaChanges(t, version, version, writeOnly, tt.without, "", "received"), "\n"), ".required[a]", version)
+		}
+	}
+	// From OAS 3.1 a $dynamicRef is one that is not followed.
+	const dynamic = `{required: [a], allOf: [{$dynamicRef: "#x"}, {properties: {a: {writeOnly: true}}}]}`
+	assert.NotContains(t, strings.Join(schemaChanges(t, "3.1.0", "3.1.0", dynamic, `{required: [a], allOf: [{$dynamicRef: "#x"}]}`, "", "received"), "\n"), ".required[a]")
+	assert.NotContains(t, strings.Join(schemaChanges(t, "3.1.0", "3.1.0", dynamic, `{required: [a], allOf: [{$ref: "other.yaml#/X"}, {properties: {a: {}}}]}`, "", "received"), "\n"), ".required[a]")
+}
+
+// A writeOnly beside a $ref is ignored before OAS 3.1 and applies from there, which is
+// written nowhere, so it is reported at the required entry.
+func TestDiffRequiredOfPropertyWriteOnlyBesideRefByVersion(t *testing.T) {
+	const schema, more = `{required: [a], properties: {a: {$ref: "REF/B", writeOnly: true}}}`, `B: {type: string}`
+	for _, older := range []string{"2.0", "3.0.3"} {
+		for _, newer := range []string{"3.1.0", "3.2.0"} {
+			for _, uses := range [][]string{{"received"}, {"sent", "received"}} {
+				assert.Equal(t, []string{"error modified S.required[a]"}, schemaChanges(t, older, newer, schema, schema, more, uses...), "%s to %s", older, newer)
+				assert.Equal(t, []string{"info modified S.required[a]"}, schemaChanges(t, newer, older, schema, schema, more, uses...), "%s to %s", newer, older)
+			}
+			assert.Empty(t, schemaChanges(t, older, newer, schema, schema, more, "sent"), "%s to %s", older, newer)
+		}
+	}
+}
+
+// Where the schema that holds the entry says itself that the property is writeOnly, or
+// where a reference that is not followed may, the change is graded there alone.
+func TestDiffWriteOnlyIsReportedOnce(t *testing.T) {
+	const writeOnly = `{type: string, writeOnly: true}`
+	for _, tt := range []struct {
+		source, target, more string
+		want                 []string
+	}{
+		{`{required: [a], properties: {a: {type: string}}}`, `{required: [a], properties: {a: ` + writeOnly + `}}`, "", []string{"error modified S.properties.a.writeOnly"}},
+		{`{required: [a], properties: {a: ` + writeOnly + `}}`, `{required: [a], properties: {b: {}}}`, "", []string{"info added S.properties.b", "error removed S.properties.a"}},
+		{`{required: [a], properties: {b: {}}}`, `{required: [a], properties: {b: {}, a: ` + writeOnly + `}}`, "", []string{"error added S.properties.a"}},
+		{`{required: [a], properties: {a: ` + writeOnly + `}}`, `{required: [a], properties: {a: {type: string}}, allOf: [{properties: {a: ` + writeOnly + `}}]}`, "",
+			[]string{"info added S.allOf[0]", "error modified S.properties.a.writeOnly"}},
+		{`{required: [a], properties: {b: ` + writeOnly + `}}`, `{required: [a], properties: {b: ` + writeOnly + `}, allOf: [{$ref: "other.yaml#/X"}]}`, `C: {properties: {a: ` + writeOnly + `}}`,
+			[]string{"info added S.allOf[0]"}},
+		{`{required: [a], allOf: [{$ref: "other.yaml#/X"}]}`, `{required: [a]}`, `C: {properties: {a: ` + writeOnly + `}}`, []string{"error removed S.allOf[0]"}},
+	} {
+		for _, pair := range [][2]string{{"3.0.3", "3.0.3"}, {"3.1.0", "3.1.0"}, {"3.0.3", "3.1.0"}, {"3.2.0", "3.0.3"}} {
+			assert.ElementsMatch(t, tt.want, schemaChanges(t, pair[0], pair[1], tt.source, tt.target, tt.more, "received"), "%s, %s to %s", tt.target, pair[0], pair[1])
+		}
+	}
+
+	// A property that is both counts as neither, so another schema decides.
+	const without, both = `{required: [a], allOf: [{properties: {%s}}]}`, `{required: [a], properties: {a: {readOnly: true, writeOnly: true}}, allOf: [{properties: {%s}}]}`
+	for _, version := range []string{"3.0.3", "3.1.0"} {
+		assert.Contains(t, schemaChanges(t, version, version, fmt.Sprintf(without, ""), fmt.Sprintf(both, "a: "+writeOnly), "", "received"), "error modified S.required[a]", version)
+		result := diffCaseSpecs(t, versionDoc(version, fmt.Sprintf(without, "a: "+writeOnly), "", "received"), versionDoc(version, fmt.Sprintf(both, ""), "", "received"))
+		assert.True(t, slices.ContainsFunc(result.Changes, func(change Change) bool {
+			return change.Message == `required field "a" holds for a response now: the property is readOnly too`
+		}), version)
 	}
 }
 
@@ -1585,7 +1804,7 @@ func TestAnnotatedInGraphs(t *testing.T) {
 	}
 }
 
-// Reading a document for its readOnly properties costs what its size does, however its
+// Reading a document for its readOnly and writeOnly properties costs what its size does, however its
 // schemas lead to each other: four times the schemas do not take sixteen times the memory.
 func TestUnsentRequiredCostGrowsWithTheDocument(t *testing.T) {
 	ref := func(name string, i int) string { return fmt.Sprintf(`{$ref: "REF/%s%d"}`, name, i) }
@@ -1626,16 +1845,19 @@ func TestUnsentRequiredCostGrowsWithTheDocument(t *testing.T) {
 			}), "\n")
 		},
 	} {
-		cost := func(count int) float64 {
+		cost := func(version string, count int) float64 {
 			schema, more := shape(count)
-			doc := newRefDoc(parseCase(t, versionDoc("3.0.3", schema, more, "sent")))
+			doc := newRefDoc(parseCase(t, versionDoc(version, schema, more, "sent")))
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			doc.unsentRequired()
+			doc.unreceivedRequired()
 			runtime.ReadMemStats(&after)
 			return float64(after.TotalAlloc - before.TotalAlloc)
 		}
-		assert.Less(t, cost(1600)/cost(400), 8.0, name)
+		for _, version := range []string{"3.0.3", "3.1.0"} {
+			assert.Less(t, cost(version, 1600)/cost(version, 400), 8.0, "%s at %s", name, version)
+		}
 	}
 }
 

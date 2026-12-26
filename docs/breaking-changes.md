@@ -45,7 +45,7 @@ Changes classified as **Error** severity have a high likelihood of breaking cons
 - Changed `const` or an existing `pattern`, or a `format` to one that does not take every value of the other
 - Added a `format` in a request, or removed one in a response
 - Added `readOnly` in a request, or removed it there from an OAS 2.0 or 3.0 document
-- Changed `writeOnly` in a response
+- Changed `writeOnly` in a response, or added a schema to one that calls a `required` property `writeOnly` (such as an `allOf` entry)
 - Lowered the version from 3.1 or later to 3.0 or 2.0 where a request holds a `readOnly` property, or raised it where that property is `required`, or where a `readOnly` schema is that of a whole body, parameter or header or stands in `items`, `additionalItems` or `additionalProperties`
 - Added or removed a `oneOf` alternative that can match a value another one matches
 - Changed `$id`, `$dynamicAnchor`, `$dynamicRef` or an existing `$anchor`

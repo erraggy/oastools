@@ -60,8 +60,15 @@ type refDoc struct {
 	marks map[*parser.Schema]direction
 	// roots holds the name of each component schema, by its address.
 	roots map[*parser.Schema]string
-	// unsent holds what [refDoc.unsentRequired] found.
-	unsent *unsentEntries
+	// unsent holds what [refDoc.unsentRequired] found, and unreceived what
+	// [refDoc.unreceivedRequired] did.
+	unsent, unreceived *unsentEntries
+	// everything is what [walkEverything] found, once either was asked for, and pairs the
+	// pairs of schemas that apply to one value there.
+	everything *useWalk
+	pairs      *appliedWalk
+	// requiredBy holds what [refDoc.requiredUnused] worked out.
+	requiredBy map[*parser.Schema]bothWays
 	// annotatedBy holds, for each annotation, what [refDoc.annotated] worked out.
 	annotatedBy [annotations]map[*parser.Schema]answer
 	// newer is what [refDoc.readAsNewer] returns.

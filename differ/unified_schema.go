@@ -288,7 +288,7 @@ func (d *Differ) diffSchemaObjectConstraintsUnified(source, target *parser.Schem
 // diffSchemaRequiredFieldsUnified compares required field lists. The entry of a
 // writeOnly property takes effect only on what is sent, and in OAS 2.0 and 3.0 that
 // of a readOnly one only on what is received (see [refDoc.requiredUnused]). So an entry
-// both documents have can hold for a request in one of them alone.
+// both documents have can hold for a request, or for a response, in one of them alone.
 func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	sourceRequired := make(map[string]bool)
 	for _, req := range source.Required {
@@ -321,19 +321,11 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	}
 	d.at = at
 
-	if d.Mode != ModeBreaking || !d.sourceRefs.readOnlyUnsent && !d.targetRefs.readOnlyUnsent {
+	if d.Mode != ModeBreaking {
 		return
 	}
-	for req := range sourceRequired {
-		if !targetRequired[req] {
-			continue
-		}
-		message, required, changed := d.requiredInEffectUnified(source, target, req)
-		if !changed {
-			continue
-		}
-		ways := d.direction() & readOnlyBreaks
-		if ways == 0 {
+	report := func(req, message string, required bool, ways direction) {
+		if ways &= d.direction(); ways == 0 {
 			return
 		}
 		severity := SeverityInfo
@@ -342,6 +334,51 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 		}
 		d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeModified, CategorySchema, severity, req, req, message)
 	}
+	for req := range sourceRequired {
+		if !targetRequired[req] {
+			continue
+		}
+		if d.sourceRefs.readOnlyUnsent || d.targetRefs.readOnlyUnsent {
+			if message, required, changed := d.requiredInEffectUnified(source, target, req); changed {
+				report(req, message, required, readOnlyBreaks)
+			}
+		}
+		if message, required, changed := d.requiredReceivedUnified(source, target, req); changed {
+			report(req, message, required, writeOnlyBreaks)
+		}
+	}
+}
+
+// requiredReceivedUnified is [Differ.requiredInEffectUnified] for what is received, where the
+// entry of a writeOnly property holds for nothing at every version.
+func (d *Differ) requiredReceivedUnified(source, target *parser.Schema, name string) (message string, required, changed bool) {
+	from, to := d.sourceRefs.unreceivedRequired(), d.targetRefs.unreceivedRequired()
+	if !from.names[name] && !to.names[name] {
+		return "", false, false
+	}
+	was, is := from.of(source, name, maxAppliedPairs), to.of(target, name, maxAppliedPairs)
+	if was == is || is == mayBeUnsent || was == mayBeUnsent && is == isSent {
+		return "", false, false // graded with the reference that comes or goes, where one may say so
+	}
+	before, inSourceProperties := source.Properties[name]
+	after, inTargetProperties := target.Properties[name]
+	_, sourceWriteOnly := d.sourceRefs.readOrWriteOnly(before)
+	_, targetWriteOnly := d.targetRefs.readOrWriteOnly(after)
+	// What is written beside a $ref can start or stop to apply, and is reported nowhere else.
+	readAlike := d.sourceRefs.besideSchemaRef == d.targetRefs.besideSchemaRef || refOf(before) == "" && refOf(after) == ""
+	switch {
+	case !inTargetProperties && d.sourceRefs.unusedInPart(before)&received != 0, !inSourceProperties && d.targetRefs.unusedInPart(after)&received != 0:
+		return "", false, false // graded with the property, which one side alone defines
+	case inSourceProperties && inTargetProperties && readAlike && sourceWriteOnly != targetWriteOnly:
+		return "", false, false // graded as a changed writeOnly, in the property or in the schema its $ref names
+	case was == mayBeUnsent:
+		return fmt.Sprintf("required field %q may no longer hold for a response: the property is writeOnly now, and whether it was before is not worked out", name), false, true
+	case is == isUnsent:
+		return fmt.Sprintf("required field %q no longer holds for a response: the property is writeOnly now", name), false, true
+	case targetWriteOnly:
+		return fmt.Sprintf("required field %q holds for a response now: the property is readOnly too", name), true, true
+	}
+	return fmt.Sprintf("required field %q holds for a response now: the property is no longer writeOnly", name), true, true
 }
 
 // requiredInEffectUnified compares what a required entry both schemas have asks of what is
@@ -349,22 +386,26 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 // the target, and what to say of it.
 func (d *Differ) requiredInEffectUnified(source, target *parser.Schema, name string) (message string, required, changed bool) {
 	was, is := d.requiredUnsent(inSource, source, name), d.requiredUnsent(inTarget, target, name)
-	if (was == isSent) == (is == isSent) {
+	oneVersion := d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent
+	mayHold := was == isUnsent && is == mayBeUnsent
+	if (was == isSent) == (is == isSent) && !mayHold {
 		return "", false, false
 	}
 	before, inSourceProperties := source.Properties[name]
 	after, inTargetProperties := target.Properties[name]
 	sourceReadOnly, _ := d.sourceRefs.readOrWriteOnly(before)
 	targetReadOnly, _ := d.targetRefs.readOrWriteOnly(after)
-	switch oneVersion := d.sourceRefs.readOnlyUnsent == d.targetRefs.readOnlyUnsent; {
+	switch {
 	case !inTargetProperties && d.sourceRefs.unusedWays(before)&sent != 0, !inSourceProperties && d.targetRefs.unusedWays(after)&sent != 0:
 		return "", false, false // graded with the property, which one side alone defines
-	case oneVersion && max(was, is) == mayBeUnsent:
+	case oneVersion && !mayHold && max(was, is) == mayBeUnsent:
 		return "", false, false // graded with the reference that comes or goes
 	case oneVersion && inSourceProperties && inTargetProperties && sourceReadOnly != targetReadOnly:
 		return "", false, false // graded as a changed readOnly, in the property or in the schema its $ref names
 	case is == isSent && inTargetProperties && sourceReadOnly && !targetReadOnly && refOf(before) == "" && refOf(after) == "":
 		return "", false, false // graded as a changed readOnly in the property
+	case mayHold:
+		return fmt.Sprintf("required field %q may hold for a request now: the property is no longer known to be readOnly", name), true, true
 	case oneVersion && is == isSent && targetReadOnly:
 		return fmt.Sprintf("required field %q holds for a request now: the property is writeOnly too", name), true, true
 	case oneVersion && is == isSent:
@@ -631,7 +672,12 @@ func shapeChangeMessage(fieldName string, sourceKind, targetKind schemaOrBoolKin
 // diffSchemaItemsUnified compares schema Items field
 func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	source, target := sourceSchema.Items, targetSchema.Items
-	change := func() impact { return d.takeover(items, source, target) }
+	grade := func() Severity {
+		if tupleRewritten(sourceSchema, targetSchema) {
+			return d.tupleRewrittenSeverity(sourceSchema, targetSchema)
+		}
+		return d.gradeImpact(d.takeover(items, source, target), SeverityWarning)
+	}
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
 	itemsPath := path + ".items"
@@ -659,14 +705,14 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	// Items added
 	if sourceType == schemaOrBoolNil && targetType != schemaOrBoolNil {
 		d.addChange(result, itemsPath, ChangeTypeAdded, CategorySchema,
-			d.readOnlyRuleGrade(d.gradeImpact(change(), SeverityWarning), d.ruleReplaced(items, sourceSchema), target), nil, target, "items schema added")
+			d.readOnlyRuleGrade(grade(), d.ruleReplaced(items, sourceSchema), target), nil, target, "items schema added")
 		return
 	}
 
 	// Items removed
 	if sourceType != schemaOrBoolNil && targetType == schemaOrBoolNil {
 		d.addChange(result, itemsPath, ChangeTypeRemoved, CategorySchema,
-			d.gradeImpact(change(), SeverityWarning), source, nil, "items schema removed")
+			grade(), source, nil, "items schema removed")
 		return
 	}
 
@@ -676,7 +722,7 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 			return
 		}
 		d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-			d.readOnlyRuleGrade(d.gradeImpact(change(), SeverityWarning), source, target), source, target, shapeChangeMessage("items", sourceType, targetType))
+			d.readOnlyRuleGrade(grade(), source, target), source, target, shapeChangeMessage("items", sourceType, targetType))
 		return
 	}
 
@@ -692,7 +738,7 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 		targetBool := target.(bool)
 		if sourceBool != targetBool {
 			d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
-				d.gradeImpact(change(), SeverityWarning), sourceBool, targetBool, fmt.Sprintf("items changed from %v to %v", sourceBool, targetBool))
+				grade(), sourceBool, targetBool, fmt.Sprintf("items changed from %v to %v", sourceBool, targetBool))
 		}
 	case schemaOrBoolNil, schemaOrBoolUnknown:
 		// Already handled above before the switch
@@ -701,23 +747,30 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 
 // diffSchemaAdditionalPropertiesUnified compares additionalProperties field
 func (d *Differ) diffSchemaAdditionalPropertiesUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	d.diffSchemaAdditionalUnified(source, source.AdditionalProperties, target.AdditionalProperties, properties, path, "additionalProperties", visited, result)
+	change := func() impact { return d.takeover(properties, source.AdditionalProperties, target.AdditionalProperties) }
+	d.diffSchemaAdditionalUnified(source, source.AdditionalProperties, target.AdditionalProperties, properties, change, path, "additionalProperties", visited, result)
 }
 
 // diffSchemaAdditionalItemsUnified compares the additionalItems field, which
 // carries the same severity policy as additionalProperties.
 func (d *Differ) diffSchemaAdditionalItemsUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
-	d.diffSchemaAdditionalUnified(source, source.AdditionalItems, target.AdditionalItems, items, path, "additionalItems", visited, result)
+	change := func() impact {
+		if tupleRewritten(source, target) {
+			return d.afterTuple(d.elementsAfter(inSource, source)(), d.elementsAfter(inTarget, target)())
+		}
+		return d.takeover(items, source.AdditionalItems, target.AdditionalItems)
+	}
+	d.diffSchemaAdditionalUnified(source, source.AdditionalItems, target.AdditionalItems, items, change, path, "additionalItems", visited, result)
 }
 
 // diffSchemaAdditionalUnified compares an additionalProperties or
 // additionalItems field, named by fieldName, which governs leftovers of the given
-// kind. sourceSchema is the schema of the source that may hold it.
-func (d *Differ) diffSchemaAdditionalUnified(sourceSchema *parser.Schema, source, target any, kind leftoverKind, path, fieldName string, visited *schemaVisited, result *DiffResult) {
+// kind. sourceSchema is the schema of the source that may hold it, and change returns what
+// the change does.
+func (d *Differ) diffSchemaAdditionalUnified(sourceSchema *parser.Schema, source, target any, kind leftoverKind, change func() impact, path, fieldName string, visited *schemaVisited, result *DiffResult) {
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
 	addPropsPath := path + "." + fieldName
-	change := func() impact { return d.takeover(kind, source, target) }
 
 	// Handle unknown types
 	if sourceType == schemaOrBoolUnknown && targetType == schemaOrBoolUnknown {

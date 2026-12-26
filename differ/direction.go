@@ -1559,36 +1559,45 @@ func (r *refDoc) unusedInPart(property *parser.Schema) direction {
 	return 0
 }
 
+// bothWays says which of readOnly and writeOnly the schema of a property says.
+type bothWays uint8
+
+const (
+	isReadOnly bothWays = 1 << iota
+	isWriteOnly
+)
+
 // requiredUnused returns the ways the required entry of a property holds for nothing: those
 // of [refDoc.unusedWays], where an entry of the property's allOf, or a schema inside a
-// component that a $ref names, says readOnly or writeOnly too.
+// component that a $ref names, says readOnly or writeOnly too. One that says both is asked
+// for either way.
 func (r *refDoc) requiredUnused(property *parser.Schema) direction {
-	ways := r.unusedWays(property)
-	if ways != 0 || property == nil || property.Ref == "" && len(property.AllOf) == 0 {
-		return ways
+	if property == nil || property.Ref == "" && len(property.AllOf) == 0 {
+		return r.unusedWays(property)
 	}
-	readOnly, writeOnly := false, false
-	seen := make(map[*parser.Schema]bool)
-	var read func(schema *parser.Schema)
-	read = func(schema *parser.Schema) {
-		if schema == nil || seen[schema] {
-			return
-		}
-		seen[schema] = true
+	if r.requiredBy == nil {
+		r.requiredBy = make(map[*parser.Schema]bothWays)
+	}
+	says := gather(r.requiredBy, property, func(schema *parser.Schema, lead func(*parser.Schema)) (says bothWays) {
 		if schema.Ref != "" {
 			target, _ := r.schemaAt(schema.Ref)
-			read(target)
+			lead(target)
 			if !r.besideSchemaRef {
-				return
+				return 0
 			}
 		}
-		readOnly, writeOnly = readOnly || schema.ReadOnly, writeOnly || schema.WriteOnly
-		for _, entry := range schema.AllOf {
-			read(entry)
+		if schema.ReadOnly {
+			says |= isReadOnly
 		}
-	}
-	read(property)
-	return r.unusedWays(&parser.Schema{ReadOnly: readOnly, WriteOnly: writeOnly})
+		if schema.WriteOnly {
+			says |= isWriteOnly
+		}
+		for _, entry := range schema.AllOf {
+			lead(entry)
+		}
+		return says
+	})
+	return r.unusedWays(&parser.Schema{ReadOnly: says&isReadOnly != 0, WriteOnly: says&isWriteOnly != 0})
 }
 
 // readOrWriteOnly reports whether a schema is readOnly and whether it is writeOnly.
