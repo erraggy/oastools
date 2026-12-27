@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -177,28 +176,52 @@ func TestTheSizeOfAnIssueIsItsText(t *testing.T) {
 	assert.Equal(t, issueOverhead+5, issueSize(ValidationError{Path: "abc", Message: "de"}))
 }
 
-func TestTheDefaultLimitsAreTheSharedOnes(t *testing.T) {
-	const more = 50
+// TestTheDefaultLimits holds a caller that sets no limit to 10,000 errors and
+// 16 MiB of text, by either way in.
+func TestTheDefaultLimits(t *testing.T) {
+	const maxErrors, maxBytes, more = 10_000, 16 << 20, 50
 	v := costValidator(t, bodySpec("{type: array, items: {type: integer}}"))
-	body := "[" + strings.Repeat(`"x",`, issuecap.DefaultMax+more-1) + `"x"]`
+	body := "[" + strings.Repeat(`"x",`, maxErrors+more-1) + `"x"]`
 
 	result, err := v.ValidateRequest(jsonPost(body))
 	require.NoError(t, err)
 	assert.False(t, result.Valid)
-	assert.Len(t, result.Errors, issuecap.DefaultMax)
+	assert.Len(t, result.Errors, maxErrors)
 	assert.Equal(t, more, result.OmittedErrors)
 
-	data := make([]any, issuecap.DefaultMax+more)
+	data := make([]any, maxErrors+more)
 	schema := &parser.Schema{Items: &parser.Schema{Type: "integer"}}
 	errors, omitted := NewSchemaValidator().ValidateCounted(data, schema, "")
-	assert.Len(t, errors, issuecap.DefaultMax)
+	assert.Len(t, errors, maxErrors)
 	assert.Equal(t, more, omitted)
 
-	// By size too: each path holds a name of 100 KB.
-	schema = &parser.Schema{Properties: map[string]*parser.Schema{strings.Repeat("n", 100_000): schema}}
-	errors, omitted = NewSchemaValidator().ValidateCounted(map[string]any{strings.Repeat("n", 100_000): data}, schema, "")
-	assert.Len(t, errors, issuecap.DefaultMaxBytes/issueSize(errors[0])+1)
+	// By size too: each path begins with 100 KB.
+	data = data[:maxBytes/100_000+more]
+	errors, omitted = NewSchemaValidator().ValidateCounted(data, schema, strings.Repeat("n", 100_000))
+	assert.Len(t, errors, maxBytes/issueSize(errors[0])+1)
 	assert.Equal(t, len(data), len(errors)+omitted)
+}
+
+// TestWhatAResultHoldsAtTheDefaultLimits covers a request that comes near both
+// default limits at once: 10,000 errors, each at a path of about 1,600 bytes.
+func TestWhatAResultHoldsAtTheDefaultLimits(t *testing.T) {
+	name := strings.Repeat("n", 1_550)
+	v := costValidator(t, bodySpec("{properties: {"+name+": {items: {type: integer}}}}"))
+	req := jsonPost(`{"` + name + `":` + arrayOf(`"x"`, 100_000) + `}`)
+	_, retained, held := costs(func() any {
+		result, err := v.ValidateRequest(req)
+		require.NoError(t, err)
+		return result
+	})
+	result := held.(*RequestValidationResult)
+	size := 0
+	for _, issue := range result.Errors {
+		size += issueSize(issue)
+	}
+	t.Logf("%.1f MB retained, %d errors listed, %.1f MB of text", float64(retained)/(1<<20), len(result.Errors), float64(size)/(1<<20))
+	assert.Len(t, result.Errors, 10_000)
+	assert.Greater(t, size, 15<<20)
+	assert.Less(t, retained, uint64(24<<20))
 }
 
 // TestAResultLetsGoOfItsLimits keeps what a run needed out of its result, so two

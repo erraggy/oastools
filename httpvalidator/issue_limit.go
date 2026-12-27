@@ -2,6 +2,16 @@ package httpvalidator
 
 import "github.com/erraggy/oastools/internal/issuecap"
 
+// The limits of a result whose caller set none. They are lower than those of the
+// tools that read a document (issuecap.DefaultMax and DefaultMaxBytes) on
+// purpose. A large real document can have tens of thousands of issues. A request
+// sent in good faith has nowhere near as many errors, a remote party chooses it
+// while a server runs, and many can be in flight at once.
+const (
+	defaultMaxIssues     = 10_000
+	defaultMaxIssueBytes = 16 << 20
+)
+
 // issueOverhead stands for what an issue holds beside its text, so that issues
 // with next to no text are limited by size as well.
 const issueOverhead = 64
@@ -25,8 +35,8 @@ type keptIssues struct {
 // newKeptIssues reads the limits a caller set (see Validator.MaxIssues).
 func newKeptIssues(maxIssues, maxIssueBytes int) keptIssues {
 	return keptIssues{
-		max:      issuecap.Limit(maxIssues, issuecap.DefaultMax),
-		maxBytes: issuecap.Limit(maxIssueBytes, issuecap.DefaultMaxBytes),
+		max:      issuecap.Limit(maxIssues, defaultMaxIssues),
+		maxBytes: issuecap.Limit(maxIssueBytes, defaultMaxIssueBytes),
 	}
 }
 

@@ -65,13 +65,15 @@ type Validator struct {
 	// every error is as large as the sender likes. A run finds every error and
 	// keeps the first ones in the order of the result, and counts the rest
 	// (OmittedErrors and OmittedWarnings of the result). Zero is the default,
-	// issuecap.DefaultMax (10,000), and a negative number is no limit.
+	// 10,000, and a negative number is no limit. The default is lower than that
+	// of the packages that read a document, since a remote party chooses a
+	// request.
 	MaxIssues int
 
 	// MaxIssueBytes is about how much text the errors, and the warnings, a result
 	// keeps may hold: the path and the message of each, and 64 bytes for the
 	// issue itself. The issue that reaches it is the last one kept, so a result
-	// always keeps one. Zero is the default, issuecap.DefaultMaxBytes (16 MiB),
+	// always keeps one. Zero is the default, 16 MiB, lower for the same reason,
 	// and a negative number is no limit.
 	MaxIssueBytes int
 

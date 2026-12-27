@@ -83,11 +83,15 @@ func requiring(count int) string {
 	return b.String() + "z]}"
 }
 
-// TestWhatARequestCostsIsBounded holds requests of 25 KB to 100 KB, each
+// TestWhatARequestCostsIsBounded holds requests of 10 KB and 40 KB, each
 // against a document of a few KB unless it says otherwise, to a cost in memory
-// that does not grow with how many errors they have or how long each one is.
+// that does not grow with how many errors they have or how long each one is. The
+// limits are small so that the test is fast: TestTheDefaultLimits covers the
+// default ones.
 func TestWhatARequestCostsIsBounded(t *testing.T) {
 	const mb = 1 << 20
+	// The most a request may hold, and allocate in all.
+	const maxRetained, maxAllocated = uint64(2 * mb), uint64(8 * mb)
 	badString := `{type: string, minLength: 9, pattern: "^[0-9]+$", format: email, enum: [a]}`
 	paramSpec := func(path, in, schema string) string {
 		return `openapi: 3.1.0
@@ -105,45 +109,37 @@ paths:
 		spec    string
 		strict  bool
 		request func(size int) *http.Request
-		// retained and allocated are the most a request may hold and allocate.
-		retained, allocated uint64
-		valid               bool
+		valid   bool
 	}{
 		{
-			name:     "items that each fail several keywords",
-			spec:     bodySpec("{type: array, items: " + badString + "}"),
-			request:  func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
-			retained: 16 * mb, allocated: 32 * mb,
+			name:    "items that each fail several keywords",
+			spec:    bodySpec("{type: array, items: " + badString + "}"),
+			request: func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
 		},
 		{
-			name:     "items that each lack many properties",
-			spec:     bodySpec("{type: array, items: " + requiring(20) + "}"),
-			request:  func(size int) *http.Request { return jsonPost(arrayOf(`{}`, size)) },
-			retained: 16 * mb, allocated: 64 * mb,
+			name:    "items that each lack many properties",
+			spec:    bodySpec("{type: array, items: " + requiring(20) + "}"),
+			request: func(size int) *http.Request { return jsonPost(arrayOf(`{}`, size)) },
 		},
 		{
-			name:     "nested allOf around the items",
-			spec:     bodySpec(nested("allOf", 2, 3, "{type: array, items: "+badString+"}")),
-			request:  func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
-			retained: 16 * mb, allocated: 64 * mb,
+			name:    "nested allOf around the items",
+			spec:    bodySpec(nested("allOf", 2, 3, "{type: array, items: "+badString+"}")),
+			request: func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
 		},
 		{
-			name:     "nested anyOf around the items",
-			spec:     bodySpec(nested("anyOf", 3, 3, "{type: array, items: "+badString+"}")),
-			request:  func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
-			retained: 4 * mb, allocated: 16 * mb,
+			name:    "nested anyOf around the items",
+			spec:    bodySpec(nested("anyOf", 3, 3, "{type: array, items: "+badString+"}")),
+			request: func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
 		},
 		{
-			name:     "nested oneOf around the items",
-			spec:     bodySpec(nested("oneOf", 3, 3, "{type: array, items: "+badString+"}")),
-			request:  func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
-			retained: 4 * mb, allocated: 16 * mb,
+			name:    "nested oneOf around the items",
+			spec:    bodySpec(nested("oneOf", 3, 3, "{type: array, items: "+badString+"}")),
+			request: func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
 		},
 		{
-			name:     "nested anyOf of each item",
-			spec:     bodySpec("{type: array, items: " + nested("anyOf", 3, 5, "{type: integer}") + "}"),
-			request:  func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
-			retained: 16 * mb, allocated: 32 * mb,
+			name:    "nested anyOf of each item",
+			spec:    bodySpec("{type: array, items: " + nested("anyOf", 3, 5, "{type: integer}") + "}"),
+			request: func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
 		},
 		{
 			name: "branches that fail before one that passes",
@@ -151,8 +147,7 @@ paths:
 			request: func(size int) *http.Request {
 				return jsonPost(arrayOf(`"x"`, size))
 			},
-			valid:    true,
-			retained: 4 * mb, allocated: 16 * mb,
+			valid: true,
 		},
 		{
 			name: "a long string quoted in many messages",
@@ -160,7 +155,6 @@ paths:
 			request: func(size int) *http.Request {
 				return jsonPost(`"` + strings.Repeat("x", size) + `"`)
 			},
-			retained: 1 * mb, allocated: 4 * mb,
 		},
 		{
 			name: "a large array and a large object quoted in many messages",
@@ -172,7 +166,6 @@ paths:
 				}
 				return jsonPost("[" + arrayOf("1", size/2) + ",{" + strings.TrimSuffix(b.String(), ",") + "}]")
 			},
-			retained: 4 * mb, allocated: 16 * mb,
 		},
 		{
 			name:   "unknown query parameters",
@@ -185,7 +178,6 @@ paths:
 				}
 				return httptest.NewRequest(http.MethodGet, "/items?"+b.String(), nil)
 			},
-			retained: 16 * mb, allocated: 32 * mb,
 		},
 		{
 			name:   "unknown headers",
@@ -198,7 +190,6 @@ paths:
 				}
 				return req
 			},
-			retained: 16 * mb, allocated: 32 * mb,
 		},
 		{
 			name: "a long path value quoted in many messages",
@@ -206,7 +197,6 @@ paths:
 			request: func(size int) *http.Request {
 				return httptest.NewRequest(http.MethodGet, "/items/"+strings.Repeat("x", size), nil)
 			},
-			retained: 1 * mb, allocated: 8 * mb,
 		},
 		{
 			name: "a header of many values",
@@ -216,7 +206,6 @@ paths:
 				req.Header.Set("Q", strings.Repeat("x,", size/2))
 				return req
 			},
-			retained: 24 * mb, allocated: 64 * mb,
 		},
 		{
 			name: "items under a property with a name of 20 KB",
@@ -224,7 +213,6 @@ paths:
 			request: func(size int) *http.Request {
 				return jsonPost(`{"` + strings.Repeat("n", 20_000) + `":` + arrayOf(`"x"`, size) + `}`)
 			},
-			retained: 24 * mb, allocated: 80 * mb,
 		},
 		{
 			name: "valid items under a property with a name of 20 KB",
@@ -232,21 +220,20 @@ paths:
 			request: func(size int) *http.Request {
 				return jsonPost(`{"` + strings.Repeat("n", 20_000) + `":` + arrayOf(`1`, size) + `}`)
 			},
-			valid:    true,
-			retained: 4 * mb, allocated: 12 * mb,
+			valid: true,
 		},
 		{
-			name:     "a pattern Go cannot compile",
-			spec:     bodySpec(`{type: array, items: {type: string, pattern: "^(?!` + strings.Repeat("a", 1000) + `)"}}`),
-			request:  func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
-			retained: 16 * mb, allocated: 40 * mb,
+			name:    "a pattern Go cannot compile",
+			spec:    bodySpec(`{type: array, items: {type: string, pattern: "^(?!` + strings.Repeat("a", 1000) + `)"}}`),
+			request: func(size int) *http.Request { return jsonPost(arrayOf(`"x"`, size)) },
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			v := costValidator(t, tt.spec)
 			v.StrictMode = tt.strict
-			for _, size := range []int{25_000, 50_000, 100_000} {
+			v.MaxIssues, v.MaxIssueBytes = 500, mb/2
+			for _, size := range []int{10_000, 40_000} {
 				req := tt.request(size)
 				allocated, retained, held := costs(func() any {
 					result, err := v.ValidateRequest(req)
@@ -257,8 +244,8 @@ paths:
 				assert.Equal(t, tt.valid, result.Valid)
 				t.Logf("%3d KB: %7.1f MB allocated, %7.1f MB retained, %d errors listed",
 					size/1000, float64(allocated)/mb, float64(retained)/mb, len(result.Errors))
-				assert.LessOrEqual(t, retained, tt.retained, "%d KB request retains %d MB", size/1000, retained/mb)
-				assert.LessOrEqual(t, allocated, tt.allocated, "%d KB request allocates %d MB", size/1000, allocated/mb)
+				assert.LessOrEqual(t, retained, maxRetained, "%d KB request retains %d MB", size/1000, retained/mb)
+				assert.LessOrEqual(t, allocated, maxAllocated, "%d KB request allocates %d MB", size/1000, allocated/mb)
 				runtime.KeepAlive(held)
 			}
 		})

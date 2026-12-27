@@ -1129,6 +1129,10 @@ fmt.Println(len(result.Errors))   // at most 10,000
 fmt.Println(result.OmittedErrors) // errors found and not listed
 ```
 
+These defaults are lower than those of the packages that read a document (100,000
+and 64 MiB in `validator`), because a remote party chooses the request while your
+server runs, and no request sent in good faith has this many errors.
+
 `Valid` speaks of every error found, and `len(result.Errors)+result.OmittedErrors`
 is how many there are. `MaxIssues` and `MaxIssueBytes`, or `WithMaxIssues` and
 `WithMaxIssueBytes`, set other limits. Zero is the default and a negative number

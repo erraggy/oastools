@@ -26,15 +26,13 @@ import (
 type SchemaValidator struct {
 	// MaxIssues is the most errors Validate returns. It finds every error and
 	// returns the first ones in its order: ValidateCounted counts the rest. Zero
-	// is the default, issuecap.DefaultMax (10,000), and a negative number is no
-	// limit.
+	// is the default, 10,000, and a negative number is no limit.
 	MaxIssues int
 
 	// MaxIssueBytes is about how much text the errors Validate returns may hold:
 	// the path and the message of each, and 64 bytes for the error itself. The
 	// error that reaches it is the last one returned, so there is always one.
-	// Zero is the default, issuecap.DefaultMaxBytes (16 MiB), and a negative
-	// number is no limit.
+	// Zero is the default, 16 MiB, and a negative number is no limit.
 	MaxIssueBytes int
 
 	// patternCache caches compiled regex patterns (sync.Map[string, *compiledPattern])
