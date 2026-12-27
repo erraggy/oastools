@@ -3,7 +3,6 @@ package generator
 import (
 	"bytes"
 	"fmt"
-	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
@@ -33,7 +32,15 @@ type OperationSecurityRequirements map[string][]parser.SecurityRequirement
 func (g *SecurityEnforceGenerator) writeSecurityRequirement(buf *bytes.Buffer, schemeName string, scopes []string, indent string) {
 	_, _ = fmt.Fprintf(buf, "%s{Scheme: %q", indent, schemeName)
 	if len(scopes) > 0 {
-		_, _ = fmt.Fprintf(buf, ", Scopes: []string{%s}", quotedStrings(scopes))
+		buf.WriteString(", Scopes: []string{")
+		for i, scope := range scopes {
+			if i > 0 {
+				buf.WriteString(", ")
+			}
+			_, _ = fmt.Fprintf(buf, "%q", scope)
+			g.limit.hold(buf.Len())
+		}
+		buf.WriteString("}")
 	}
 	buf.WriteString("},\n")
 	g.limit.hold(buf.Len())
@@ -302,15 +309,6 @@ func formatRequirements(reqs []SecurityRequirement) string {
 	return fmt.Sprintf("[%s]", strings.Join(parts, ", "))
 }
 `
-}
-
-// quotedStrings returns a comma-separated list of quoted strings.
-func quotedStrings(strs []string) string {
-	quoted := make([]string, len(strs))
-	for i, s := range strs {
-		quoted[i] = fmt.Sprintf("%q", s)
-	}
-	return strings.Join(quoted, ", ")
 }
 
 // ExtractOperationSecurityOAS3 extracts security requirements from an OAS 3.x document.

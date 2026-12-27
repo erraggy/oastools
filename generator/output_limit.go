@@ -74,6 +74,26 @@ func (l *outputLimit) build(size int) {
 	l.hold(int(l.built))
 }
 
+// holdValue is hold for size bytes and the text of an enum value, which it does
+// not make: a list can name one long text thousands of times. It returns the two
+// together.
+func (l *outputLimit) holdValue(size int, value any) int {
+	switch v := value.(type) {
+	case string:
+		size += len(v)
+	case []any:
+		for _, item := range v {
+			size = l.holdValue(size, item)
+		}
+	case map[string]any:
+		for name, item := range v {
+			size = l.holdValue(size+len(name), item)
+		}
+	}
+	l.hold(size)
+	return size
+}
+
 // add counts size bytes as part of the result.
 func (l *outputLimit) add(size int) {
 	if l == nil {

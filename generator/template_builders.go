@@ -243,7 +243,7 @@ func (cg *oas3CodeGenerator) buildEnumTypeDefinition(typeName string, schema *pa
 	}
 
 	// Build enum values
-	for _, enumVal := range enumTexts(schema.Enum) {
+	for _, enumVal := range enumTexts(schema.Enum, cg.result.limit) {
 		enumName := typeName + toFieldName(enumVal)
 		cg.result.limit.build(len(enumName) + len(enumVal))
 		enumData.Values = append(enumData.Values, EnumValueData{
@@ -269,6 +269,7 @@ func (cg *oas3CodeGenerator) buildAliasTypeDefinition(typeName string, schema *p
 		Comment:    fmt.Sprintf("is an alias for %s.", refType),
 		IsDefined:  false,
 	}
+	cg.result.limit.build(2 * len(refType))
 
 	return TypeDefinition{
 		Kind:  kindAlias,
@@ -496,15 +497,21 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 
 // enumTexts returns the text of each member of an enum, once each and in the
 // order written. The number 1000000 and the string "1000000" have one text, and
-// a constant can be declared once.
-func enumTexts(enum []any) []string {
+// a constant can be declared once. The texts are held to limit together.
+func enumTexts(enum []any, limit *outputLimit) []string {
 	texts := make([]string, 0, len(enum))
 	seen := make(map[string]struct{}, len(enum))
+	size := 0
 	for _, member := range enum {
-		text := equalutil.Text(member)
+		text, isText := member.(string)
+		if !isText {
+			limit.holdValue(size, member)
+			text = equalutil.Text(member)
+		}
 		if _, repeated := seen[text]; repeated {
 			continue
 		}
+		size += len(text)
 		seen[text] = struct{}{}
 		texts = append(texts, text)
 	}

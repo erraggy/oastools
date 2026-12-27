@@ -3,6 +3,7 @@ package generator
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
@@ -304,7 +305,7 @@ func (cg *oas3CodeGenerator) buildValidateTag(schema *parser.Schema, required bo
 
 	// Enum constraint
 	if len(schema.Enum) > 0 {
-		parts = append(parts, "oneof="+strings.Join(enumTexts(schema.Enum), " "))
+		parts = append(parts, "oneof="+strings.Join(enumTexts(schema.Enum, cg.result.limit), " "))
 	}
 
 	return strings.Join(parts, ",")
@@ -497,6 +498,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(methodName, path, method strin
 	var pathParams []pathParam
 	var queryParams []*parser.Parameter
 	argNames := map[string]bool{}
+	arguments := 0
 	for _, param := range op.Parameters {
 		if param == nil {
 			continue
@@ -506,6 +508,8 @@ func (cg *oas3CodeGenerator) generateClientMethod(methodName, path, method strin
 			goType := cg.paramToGoType(param)
 			paramName := uniqueName(toParamName(param.Name), "Param", argNames, clientMethodNames())
 			params = append(params, fmt.Sprintf("%s %s", paramName, goType))
+			arguments += len(paramName) + len(goType)
+			cg.result.limit.hold(arguments)
 			pathParams = append(pathParams, pathParam{name: param.Name, varName: paramName})
 		case parser.ParamInQuery:
 			queryParams = append(queryParams, param)
@@ -718,32 +722,10 @@ func (cg *oas3CodeGenerator) generateRequestType(methodName string, op *parser.O
 
 	fields := requestFieldNames(op)
 
-	// Path parameters
-	for _, param := range pathParams {
-		goType := cg.paramToGoType(param)
-		fieldName := fields[param]
-		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
-	}
-
-	// Query parameters - paramToGoType already handles pointer for optional params
-	for _, param := range queryParams {
-		goType := cg.paramToGoType(param)
-		fieldName := fields[param]
-		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
-	}
-
-	// Header parameters - paramToGoType already handles pointer for optional params
-	for _, param := range headerParams {
-		goType := cg.paramToGoType(param)
-		fieldName := fields[param]
-		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
-	}
-
-	// Cookie parameters - paramToGoType already handles pointer for optional params
-	for _, param := range cookieParams {
-		goType := cg.paramToGoType(param)
-		fieldName := fields[param]
-		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
+	// paramToGoType already handles pointer for optional params
+	for _, param := range slices.Concat(pathParams, queryParams, headerParams, cookieParams) {
+		fmt.Fprintf(&buf, "\t%s %s\n", fields[param], cg.paramToGoType(param))
+		cg.result.limit.hold(buf.Len())
 	}
 
 	// Request body

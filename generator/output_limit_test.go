@@ -65,10 +65,34 @@ func repeatedTexts(text string) map[string]string {
 		return b.String()
 	}
 
+	manyAgain := strings.Repeat(", *x", 20*repeats)
+	const reference = "&x {$ref: '#/components/schemas/"
+	parameters := func(in, more string) string {
+		return oas3 + "paths:\n  /a:\n    get:\n      responses: {}\n      parameters:\n" +
+			"      - {name: p, in: " + in + more + ", schema: " + reference + text + "'}}\n" +
+			many("      - {name: p%d, in: "+in+more+", schema: *x}\n")
+	}
+
 	return map[string]string{
-		"path of many issues":           oas3 + "paths:\n  /" + text + ": {get: {responses: {" + repeated("k%d: {}, ") + "}}}\n",
-		"type of many query parameters": oas3 + "x-shared: &x {$ref: '#/components/schemas/" + text + "'}\npaths: {/a: {get: {responses: {}, parameters: [" + many("{name: p%d, in: query, schema: *x}, ") + "]}}}\n",
-		"2.0 type of many enum values":  oas2 + "definitions:\n  " + text + ": {type: string, enum: [" + many("e%d, ") + "]}\n",
+		"type of many path parameters":   parameters("path", ", required: true"),
+		"type of many header parameters": parameters("header", ""),
+		"type of many cookie parameters": parameters("cookie", ""),
+		"scheme of many requirements":    oas3 + "paths: {/a: {get: {responses: {}, security: [&x {" + text + ": []}" + manyAgain + "]}}}\n",
+		"many scopes":                    oas3 + "paths: {/a: {get: {responses: {}, security: [{o: [&x " + text + manyAgain + "]}]}}}\n",
+		"many scopes of the document":    oas3 + "security: [{o: [&x " + text + manyAgain + "]}]\npaths: {/a: {get: {responses: {}}}}\n",
+		"2.0 many scopes":                strings.TrimSuffix(oas2, "paths: {}\n") + "security: [{o: [&x " + text + manyAgain + "]}]\npaths: {/a: {get: {responses: {}}}}\n",
+		"alias of many schemas":          schemas("{$ref: '#/components/schemas/"+text+"'}", many("    U%d: *x\n")),
+		"list in an enum":                schemas("t", "    U: {type: string, enum: [[&t "+text+strings.Repeat(", *t", 20*repeats)+"]]}\n"),
+		"many lists in an enum":          schemas("t", "    U: {type: string, enum: [[&t "+text+"]"+many(", [*t, %d]")+"]}\n"),
+		"object names in an enum":        schemas("t", "    U: {type: string, enum: [[{&t "+text+" : 1}"+strings.Repeat(", {*t : 1}", 20*repeats)+"]]}\n"),
+		"object in an enum":              schemas("t", "    U: {type: string, enum: [{k: &t "+text+many(", k%d: *t")+"}]}\n"),
+		"2.0 list in an enum":            oas2 + "definitions:\n  U: {type: string, enum: [[&t " + text + strings.Repeat(", *t", 20*repeats) + "]]}\n",
+		// Two schemas of one type name make the generator look for a type that
+		// holds itself, through each reference.
+		"reference beside a skipped schema": schemas("{$ref: '#/components/schemas/"+text+"'}", "    a_b: {type: string}\n    a-b: {type: string}\n    U: {allOf: [*x"+manyAgain+"]}\n"),
+		"path of many issues":               oas3 + "paths:\n  /" + text + ": {get: {responses: {" + repeated("k%d: {}, ") + "}}}\n",
+		"type of many query parameters":     oas3 + "x-shared: &x {$ref: '#/components/schemas/" + text + "'}\npaths: {/a: {get: {responses: {}, parameters: [" + many("{name: p%d, in: query, schema: *x}, ") + "]}}}\n",
+		"2.0 type of many enum values":      oas2 + "definitions:\n  " + text + ": {type: string, enum: [" + many("e%d, ") + "]}\n",
 		"2.0 query parameter": "swagger: '2.0'\ninfo: {title: t, version: '1'}\nparameters: {P: {name: " + text + ", in: query, type: string}}\npaths:\n" +
 			repeated("  /p%d: {get: {responses: {}, parameters: [{$ref: '#/parameters/P'}]}}\n"),
 
@@ -233,6 +257,48 @@ func TestAServerAloneStopsAtTheLimit(t *testing.T) {
 			}
 			assert.Less(t, allocated, copies+16*smallLimit, "allocated %d MB", allocated>>20)
 		})
+	}
+}
+
+// Each side of the output has to stop by itself, whatever another one writes
+// before it.
+func TestEachSideStopsAtTheLimit(t *testing.T) {
+	docs := repeatedTexts(strings.Repeat("a", textLength))
+	short := repeatedTexts("a")
+	client := []Option{WithClient(true), WithSecurity(true), WithSecurityEnforce(true)}
+	server := []Option{WithServerAll()}
+	for _, tt := range []struct {
+		doc  string
+		side string
+		with []Option
+	}{
+		{"type of many path parameters", "client", client},
+		{"type of many path parameters", "server", server},
+		{"type of many header parameters", "server", server},
+		{"type of many cookie parameters", "server", server},
+		{"type of many query parameters", "client", client},
+		{"type of many query parameters", "server", server},
+		{"many scopes", "client", client},
+		{"many scopes of the document", "client", client},
+		{"2.0 many scopes", "client", client},
+	} {
+		for _, split := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/%s/split %v", tt.doc, tt.side, split), func(t *testing.T) {
+				run := func(doc string) (allocated uint64, err error) {
+					options := append([]Option{WithParsed(parseLenient(t, doc)), WithMaxOutputBytes(smallLimit), WithMaxLinesPerFile(0)}, tt.with...)
+					if split {
+						options = append(options, WithMaxLinesPerFile(1))
+					}
+					allocated = allocatedBy(func() { _, err = GenerateWithOptions(options...) })
+					return allocated, err
+				}
+				ordinary, err := run(short[tt.doc])
+				require.NoError(t, err)
+				allocated, err := run(docs[tt.doc])
+				require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+				assert.Less(t, allocated, ordinary+16*smallLimit, "allocated %d MB, and %d MB with a short text", allocated>>20, ordinary>>20)
+			})
+		}
 	}
 }
 

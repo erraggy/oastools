@@ -15,6 +15,7 @@ type baseCodeGenerator struct {
 	g              *Generator
 	result         *GenerateResult
 	schemaNames    map[string]string // maps schema references to generated type names
+	refNames       map[string]string // maps every other reference seen to its type name
 	generatedTypes map[string]bool   // tracks which type names have been generated
 	splitPlan      *SplitPlan        // file splitting plan for large APIs
 
@@ -39,6 +40,7 @@ func (b *baseCodeGenerator) initBase(g *Generator, result *GenerateResult) {
 	b.g = g
 	b.result = result
 	b.schemaNames = make(map[string]string)
+	b.refNames = make(map[string]string)
 	b.generatedTypes = make(map[string]bool)
 }
 
@@ -82,12 +84,13 @@ func (b *baseCodeGenerator) resolveRef(ref string) string {
 	if typeName, ok := b.schemaNames[ref]; ok {
 		return typeName
 	}
-	// Extract name from ref path
-	parts := strings.Split(ref, "/")
-	if len(parts) > 0 {
-		return toTypeName(parts[len(parts)-1])
+	// Thousands of schemas can hold one long reference, so its name is made once.
+	typeName, ok := b.refNames[ref]
+	if !ok {
+		typeName = toTypeName(ref[strings.LastIndexByte(ref, '/')+1:])
+		b.refNames[ref] = typeName
 	}
-	return "any"
+	return typeName
 }
 
 // addIssue adds a generation issue

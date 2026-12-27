@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -67,19 +68,16 @@ func TestSecurityEnforceGenerator_EmptySecurity(t *testing.T) {
 	assert.NotContains(t, result, "var GlobalSecurity", "did not expect GlobalSecurity for empty security")
 }
 
-func TestQuotedStrings(t *testing.T) {
-	tests := []struct {
-		input []string
-		want  string
-	}{
-		{[]string{"a", "b", "c"}, `"a", "b", "c"`},
-		{[]string{"single"}, `"single"`},
-		{[]string{}, ""},
-	}
-
-	for _, tt := range tests {
-		got := quotedStrings(tt.input)
-		assert.Equal(t, tt.want, got, "quotedStrings(%v)", tt.input)
+func TestWriteSecurityRequirement(t *testing.T) {
+	g := NewSecurityEnforceGenerator("api")
+	for want, scopes := range map[string][]string{
+		"\t{Scheme: \"o\", Scopes: []string{\"a\", \"b\\\"\", \"c\"}},\n": {"a", `b"`, "c"},
+		"\t{Scheme: \"o\", Scopes: []string{\"single\"}},\n":              {"single"},
+		"\t{Scheme: \"o\"},\n": {},
+	} {
+		var buf bytes.Buffer
+		g.writeSecurityRequirement(&buf, "o", scopes, "\t")
+		assert.Equal(t, want, buf.String())
 	}
 }
 

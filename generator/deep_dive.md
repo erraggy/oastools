@@ -472,6 +472,10 @@ A text a document writes once can be in the generated code thousands of times: a
 
 The names cannot be shortened without changing the API, so the generator stops at a limit and returns an error that matches `oaserrors.ErrResourceLimit`, with no files. `MaxOutputBytes` (`WithMaxOutputBytes`) is the most bytes the generated files, alignment included, and the text of the issues may come to together. By default it is 64 MiB, or 32 times the size of the source when that is more. A parse result with no `SourceSize`, such as one built in Go, is allowed 512 MiB. A negative number is no limit. With every option on, the code of the public API documents of over 1 MB that oastools is tested with is one to four times their size, so none of them comes near it.
 
+The size of the source is that of the document itself. Files that its `$ref`s name are not counted, so a small document resolved (`parser.WithResolveRefs(true)`) from tens of megabytes of files can be refused at 64 MiB although the same content in one file is not. Set `WithMaxOutputBytes` for such a document.
+
+The limit is on the output and not on memory. Generating takes several times the size of the output while a file is formatted: about 5 times where the size is long names, and 20 times or more for ordinary code, so output just under 64 MiB can take over 1 GB. The `generate` command and the MCP server's `generate` tool use the default and have no setting to lower it. Where memory is scarcer than that, call the package with a lower limit, or run them under a memory limit of the operating system.
+
 A program that generates code from documents it does not trust can set a lower limit:
 
 ```go
