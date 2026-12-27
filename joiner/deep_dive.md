@@ -1975,7 +1975,7 @@ func main() {
 }
 ```
 
-An action that is skipped, because its target matched no node or it failed, is reported in `result.StructuredWarnings` under `WarnOverlayAction`, naming the overlay, the document and the action. A pre-join overlay is named by its position in the order they are applied (`pre-join overlay[0]`): the ones given as values first, then the ones given as files. A post-join overlay sees the joined document as it is written, so this action matches nothing when no source wrote `components`:
+An action that is skipped, because its target matched no node or it failed, is reported in `result.StructuredWarnings` under `WarnOverlayAction`, naming the overlay, the document and the action. So is a null in an update (a key written with no value) that left an object or a list as it was. A pre-join overlay is named by its position in the order they are applied (`pre-join overlay[0]`): the ones given as values first, then the ones given as files. A post-join overlay sees the joined document as it is written, so this action matches nothing when no source wrote `components`:
 
 ```yaml
 actions:

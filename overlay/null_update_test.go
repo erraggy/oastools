@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,6 +44,8 @@ func applyNullUpdate(t *testing.T, overlayText string) (map[string]any, *ApplyRe
 	require.NoError(t, err)
 	result, err := NewApplier().ApplyParsed(parseNullUpdateSpec(t), o)
 	require.NoError(t, err)
+	assert.Equal(t, len(o.Actions), result.ActionsApplied, "an action that keeps a value is still applied")
+	assert.Zero(t, result.ActionsSkipped)
 	doc, ok := result.Document.(map[string]any)
 	require.True(t, ok, "the result is %T", result.Document)
 	return doc, result
@@ -248,8 +251,6 @@ actions:
 				assert.Equal(t, WarnNullKeepsTarget, w.Category)
 				assert.NoError(t, w.Cause)
 			}
-			assert.Equal(t, len(result.Changes), result.ActionsApplied, "an action that keeps a value is still applied")
-			assert.Zero(t, result.ActionsSkipped)
 		})
 	}
 }
@@ -342,7 +343,7 @@ func TestNilMapOrListInUpdateIsANull(t *testing.T) {
 	}
 }
 
-// A dry run reports the nulls an apply would, and changes nothing.
+// A dry run reports the nulls an apply would.
 func TestDryRunReportsNullInUpdate(t *testing.T) {
 	o, err := ParseOverlay([]byte(`
 overlay: 1.0.0
@@ -356,8 +357,7 @@ actions:
       tags:
 `))
 	require.NoError(t, err)
-	spec := parseNullUpdateSpec(t)
-	result, err := NewApplier().DryRun(spec, o)
+	result, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
 	require.NoError(t, err)
 	want := []string{
 		`action[0] target "$": update['components'] is null where the target holds an object, so the target's value is kept`,
@@ -368,10 +368,6 @@ actions:
 	assert.Equal(t, want, result.StructuredWarnings.Strings())
 	assert.Equal(t, 1, result.WouldApply)
 	assert.Zero(t, result.WouldSkip)
-
-	doc, ok := spec.Document.(*parser.OAS3Document)
-	require.True(t, ok)
-	assert.NotContains(t, doc.Info.Extra, "x-new")
 }
 
 // Strict targets make a failed or unmatched action an error; a kept value is
@@ -501,4 +497,163 @@ func TestUpdateReplacesANilMapItsTargetSelects(t *testing.T) {
 	assert.Empty(t, dry.Warnings)
 	require.Len(t, dry.Changes, 1)
 	assert.Equal(t, "replace", dry.Changes[0].Operation)
+}
+
+// A dry run previews each action against the document as it is, so finding
+// what one action would keep leaves nothing behind for the next to match,
+// with a recursive descent in the target and without one.
+func TestDryRunOfANullInUpdateLeavesTheDocumentForTheNextAction(t *testing.T) {
+	tests := []struct {
+		name    string
+		overlay string
+		want    []string
+	}{
+		{
+			name: "no recursive descent",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $
+    update: {x-added: {a: 1}, components: }
+  - target: $.x-added
+    update: {b: 2}
+`,
+			want: []string{
+				`action[0] target "$": update['components'] is null where the target holds an object, so the target's value is kept`,
+				`action[1] target "$.x-added": target would match no nodes`,
+			},
+		},
+		{
+			name: "a recursive descent",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $..get
+    update: {x-added: {a: 1}, responses: }
+  - target: $.paths['/pets'].get.x-added
+    update: {b: 2}
+`,
+			want: []string{
+				`action[0] target "$..get": update['responses'] is null where the target holds an object, so the target's value is kept`,
+				`action[1] target "$.paths['/pets'].get.x-added": target would match no nodes`,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o, err := ParseOverlay([]byte(tt.overlay))
+			require.NoError(t, err)
+			result, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, result.Warnings)
+			assert.Equal(t, 1, result.WouldApply)
+			assert.Equal(t, 1, result.WouldSkip)
+		})
+	}
+}
+
+// A nil map or a nil list in the target is a null, not an object or a list, so
+// a null in the update replaces it like any other value and nothing is reported.
+func TestNullInUpdateMeetingANilMapOrListIsNotReported(t *testing.T) {
+	spec := parser.ParseResult{Document: map[string]any{
+		"object": map[string]any(nil),
+		"list":   []any(nil),
+	}}
+	o := &Overlay{
+		Version: "1.0.0",
+		Info:    Info{Title: "t", Version: "1"},
+		Actions: []Action{{Target: "$", Update: map[string]any{"object": nil, "list": nil}}},
+	}
+	result, err := NewApplier().ApplyParsed(&spec, o)
+	require.NoError(t, err)
+	assert.Empty(t, result.Warnings)
+	assert.Equal(t, map[string]any{"object": nil, "list": nil}, result.Document)
+}
+
+// A read-only merge reports what a merge would keep and changes nothing, at
+// any depth.
+func TestReadOnlyMergeChangesNothing(t *testing.T) {
+	newTarget := func() map[string]any {
+		return map[string]any{
+			"kept":   map[string]any{"x": 1},
+			"scalar": "old",
+			"nested": map[string]any{"list": []any{1}, "scalar": "old"},
+		}
+	}
+	source := map[string]any{
+		"kept":   nil,
+		"scalar": "new",
+		"added":  map[string]any{"y": 2},
+		"nested": map[string]any{"list": nil, "scalar": "new", "added": 3},
+	}
+	target := newTarget()
+	m := merger{reports: true, readOnly: true}
+	m.merge(target, source)
+	assert.Equal(t, newTarget(), target)
+	assert.Equal(t, []string{
+		`action[0] target "$": update['kept'] is null where the target holds an object, so the target's value is kept`,
+		`action[0] target "$": update['nested']['list'] is null where the target holds a list, so the target's value is kept`,
+	}, ApplyWarnings(m.warnings(0, "$")).Strings())
+}
+
+// nullCostDocument is a document with n path items, for the cost tests.
+func nullCostDocument(n int) *parser.ParseResult {
+	paths := make(map[string]any, n)
+	for i := range n {
+		paths[fmt.Sprintf("/p%d", i)] = map[string]any{
+			"get": map[string]any{"responses": map[string]any{"200": map[string]any{"description": "ok"}}},
+		}
+	}
+	return &parser.ParseResult{Document: map[string]any{
+		"openapi": "3.0.3",
+		"info":    map[string]any{"title": "t", "version": "1", "contact": map[string]any{"name": "n"}},
+		"paths":   paths,
+	}}
+}
+
+// nullCostOverlay holds n actions on target, each with the same update.
+func nullCostOverlay(n int, target string, update map[string]any) *Overlay {
+	o := &Overlay{Version: "1.0.0", Info: Info{Title: "t", Version: "1"}}
+	for range n {
+		o.Actions = append(o.Actions, Action{Target: target, Update: update})
+	}
+	return o
+}
+
+// A dry run of an action whose target has no recursive descent does not copy
+// the document to find the nulls it would keep: 50 more such actions cost far
+// less than one copy of the document's 500 path items.
+func TestDryRunOfANullInUpdateDoesNotCopyTheDocument(t *testing.T) {
+	spec := nullCostDocument(500)
+	update := map[string]any{"contact": nil, "title": nil}
+	dryRun := func(actions int) float64 {
+		o := nullCostOverlay(actions, "$.info", update)
+		return testing.AllocsPerRun(5, func() {
+			result, err := NewApplier().DryRun(spec, o)
+			if err != nil || len(result.Warnings) != actions {
+				panic(fmt.Sprintf("dry run: %v, %d warnings", err, len(result.Warnings)))
+			}
+		})
+	}
+	one, many := dryRun(1), dryRun(51)
+	assert.Less(t, many-one, 50*40.0, "50 more actions: %v allocations against %v", many, one)
+}
+
+// A null kept in every one of an action's matches is spelled once: the cost of
+// reporting it does not grow with the matches.
+func TestNullKeptInManyMatchesIsSpelledOnce(t *testing.T) {
+	apply := func(update map[string]any) float64 {
+		spec := nullCostDocument(500)
+		o := nullCostOverlay(1, "$.paths.*", update)
+		return testing.AllocsPerRun(5, func() {
+			if _, err := NewApplier().ApplyParsed(spec, o); err != nil {
+				panic(err)
+			}
+		})
+	}
+	without := apply(map[string]any{"x-absent": map[string]any{"a": 1}})
+	with := apply(map[string]any{"x-absent": map[string]any{"a": 1}, "get": nil})
+	assert.Less(t, with-without, 100.0, "a null kept in 500 matches: %v allocations against %v", with, without)
 }

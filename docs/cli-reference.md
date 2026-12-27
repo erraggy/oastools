@@ -998,7 +998,7 @@ pointer` a folded name also reads `-> kept as reference`, since the joined docum
 - Warning is displayed if output file already exists (will be overwritten). An output path that is one of the input files is refused
 - Semantic deduplication identifies structurally identical schemas and consolidates them, reducing document size
 - Operation-aware renaming traces schemas back to their originating operations for semantic naming
-- Pre-overlays are applied to each input document before merging; post-overlays are applied to the final result. An overlay action that matches nothing or fails is reported as a warning
+- Pre-overlays are applied to each input document before merging; post-overlays are applied to the final result. An overlay action that matches nothing or fails is reported as a warning, and so is a null in an update that left an object or a list as it was
 - For detailed template function documentation, see the [joiner deep dive](packages/joiner.md#template-functions-reference)
 
 ---

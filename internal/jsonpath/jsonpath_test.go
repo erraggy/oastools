@@ -1157,3 +1157,30 @@ func TestCollectAllDescendantsDepthLimit(t *testing.T) {
 	assert.LessOrEqual(t, len(results), 501)
 	assert.Greater(t, len(results), 0, "expected some results before hitting depth cap")
 }
+
+// Recursive is true only for a path with a recursive descent segment, at any
+// position.
+func TestPathRecursive(t *testing.T) {
+	tests := []struct {
+		expr string
+		want bool
+	}{
+		{"$", false},
+		{"$.info", false},
+		{"$.paths.*", false},
+		{"$.paths.*.get.parameters[0]", false},
+		{"$.paths[?@.x-internal==true]", false},
+		{"$['a..b']", false},
+		{"$..*", true},
+		{"$..description", true},
+		{"$.paths..parameters", true},
+		{"$..parameters[0].schema", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.expr, func(t *testing.T) {
+			p, err := Parse(tt.expr)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, p.Recursive())
+		})
+	}
+}
