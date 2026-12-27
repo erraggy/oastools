@@ -142,6 +142,7 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 					{Type: "array", Items: ref},
 					{Type: "array", Items: component, Schema: "https://a.example/unknown"},
 					{Type: "array", Items: component, Schema: "https://a.example/another"},
+					{Type: "array", Items: component, Schema: "https://json-schema.org/draft/2020-12/schema"},
 					{Type: "array", PrefixItems: []*parser.Schema{{Type: "string"}, component, ref}},
 					{Type: "array", Items: []*parser.Schema{component, ref}, Schema: "http://json-schema.org/draft-07/schema#"},
 				} {
