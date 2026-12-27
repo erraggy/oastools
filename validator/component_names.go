@@ -92,13 +92,13 @@ func checkComponentNames[V any](
 
 		case componentNameWhitespace:
 			v.addError(result, prefix+"."+name,
-				fmt.Sprintf("Component name cannot be whitespace-only: %q", name),
+				fmt.Sprintf("Component name cannot be whitespace-only: %q", cutText(name)),
 				specRef, withField("name"), withValue(name),
 			)
 
 		case componentNameCharset:
 			v.addError(result, prefix+"."+name,
-				fmt.Sprintf("Component name %q must match %s", name, naming.ComponentNamePattern),
+				fmt.Sprintf("Component name %q must match %s", cutText(name), naming.ComponentNamePattern),
 				specRef, withField("name"), withValue(name),
 			)
 		}

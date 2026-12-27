@@ -95,6 +95,10 @@
 //   - Errors and Warnings are each sorted by path, then message, with list
 //     entries in index order (parameters[2] before parameters[10])
 //   - ErrorCount, WarningCount: Issue counts
+//   - OmittedErrors, OmittedWarnings: Issues counted and not kept. A result keeps
+//     the first 10,000 errors and the first 10,000 warnings in its order, and at
+//     most about 16 MiB of text for each, since the author of a document chooses
+//     how many issues it has (see WithMaxIssues and WithMaxIssueBytes)
 //   - Document: The validated document for chaining with other packages
 //
 // Each ValidationError includes an OperationContext field that identifies the affected

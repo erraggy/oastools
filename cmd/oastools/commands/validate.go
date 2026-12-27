@@ -186,6 +186,9 @@ func HandleValidate(args []string) error {
 					Writef(os.Stderr, "  %s\n", e.String())
 				}
 			}
+			if result.OmittedErrors > 0 {
+				Writef(os.Stderr, "  ... and %d more errors, which are not listed\n", result.OmittedErrors)
+			}
 			Writef(os.Stderr, "\n")
 		}
 
@@ -199,6 +202,9 @@ func HandleValidate(args []string) error {
 				} else {
 					Writef(os.Stderr, "  %s\n", warning.String())
 				}
+			}
+			if result.OmittedWarnings > 0 {
+				Writef(os.Stderr, "  ... and %d more warnings, which are not listed\n", result.OmittedWarnings)
 			}
 			Writef(os.Stderr, "\n")
 		}

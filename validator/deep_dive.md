@@ -1059,6 +1059,31 @@ type Validator struct {
 | `WithValidateStructure(bool)` | Enable/disable parser structure validation (default: true) |
 | `WithUserAgent(string)` | Custom User-Agent for HTTP requests |
 | `WithSourceMap(sm *parser.SourceMap)` | Source map for line/column info in errors |
+| `WithMaxIssues(int)` | The most errors, and the most warnings, the result keeps (default: 10,000; negative for no limit) |
+| `WithMaxIssueBytes(int)` | About how much text the kept errors, and the kept warnings, may hold (default: 16 MiB; negative for no limit) |
+
+### Limits on what a result keeps
+
+The author of a document chooses how many issues it has and how long each is to
+write: every issue under a path holds that path, so a path of 200 KB with a
+thousand faults below it is 200 MB of issues from a document a quarter of a
+megabyte long. A result therefore keeps the first 10,000 errors and the first
+10,000 warnings in its order (by path, then message), and at most about 16 MiB
+of paths and messages for each, and counts the rest:
+
+```go
+result, _ := validator.ValidateWithOptions(validator.WithParsed(*parsed))
+fmt.Println(result.ErrorCount)    // every error found
+fmt.Println(len(result.Errors))   // those kept
+fmt.Println(result.OmittedErrors) // the difference
+```
+
+`Errors` is the list a run with no limit returns, cut short, so the same
+document gives the same list on every run. `ErrorCount`, `WarningCount` and
+`Valid` speak of every issue found. `WithMaxIssues(-1)` and
+`WithMaxIssueBytes(-1)` lift the limits for a document you trust. A message
+quotes a long name or value from the document in part, with `...` where it
+was cut.
 
 [↑ Back to top](#top)
 

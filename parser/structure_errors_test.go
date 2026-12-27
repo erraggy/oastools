@@ -1,0 +1,153 @@
+package parser
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/erraggy/oastools/internal/issuecap"
+	"github.com/erraggy/oastools/internal/stringutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func structureErrorsOf(t *testing.T, doc string) []error {
+	t.Helper()
+	result, err := ParseWithOptions(WithBytes([]byte(doc)))
+	require.NoError(t, err)
+	return result.Errors
+}
+
+func textOf(errs []error) int {
+	total := 0
+	for _, err := range errs {
+		total += len(err.Error())
+	}
+	return total
+}
+
+func TestAStructureMessageQuotesALongValueInPart(t *testing.T) {
+	long := strings.Repeat("a", 100_000)
+	tests := []struct {
+		name string
+		doc  string
+		// errors is how many structure errors the document has.
+		errors int
+	}{
+		{
+			name: "a parameter location, written once and used by alias",
+			doc: "openapi: 3.0.3\ninfo: {title: t, version: '1'}\nx-n: &n " + long +
+				"\npaths:\n  /p:\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+				strings.TrimSuffix(strings.Repeat("{name: q, in: *n},", 500), ",") + "]\n",
+			errors: 500,
+		},
+		{
+			name: "a status code",
+			doc: "openapi: 3.0.3\ninfo: {title: t, version: '1'}\nx-n: &n " + long + "\npaths:\n" +
+				manyPaths(500, "{get: {responses: {*n : {description: d}}}}"),
+			errors: 500,
+		},
+		{
+			name: "the first place of a repeated operationId",
+			doc: "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + long + ": {get: {operationId: x, responses: {'200': {description: d}}}}\n" +
+				manyPaths(500, "{get: {operationId: x, responses: {'200': {description: d}}}}"),
+			errors: 500,
+		},
+		{
+			name: "a repeated operationId itself",
+			doc: "openapi: 3.0.3\ninfo: {title: t, version: '1'}\nx-n: &n " + long + "\npaths:\n" +
+				manyPaths(501, "{get: {operationId: *n, responses: {'200': {description: d}}}}"),
+			errors: 500,
+		},
+		{
+			name: "an OAS 2.0 status code",
+			doc: "swagger: '2.0'\ninfo: {title: t, version: '1'}\nx-n: &n " + long + "\npaths:\n" +
+				manyPaths(500, "{get: {responses: {*n : {description: d}}}}"),
+			errors: 500,
+		},
+		{
+			name: "a version",
+			doc: "openapi: 3.0.3-" + long + "\ninfo: {title: t, version: '1'}\npaths:\n" +
+				manyPaths(500, "{get: {}}"),
+			errors: 500,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			errs := structureErrorsOf(t, tt.doc)
+			require.Len(t, errs, tt.errors)
+			// Each message is a sentence and at most three quoted paths.
+			for _, err := range errs {
+				require.Less(t, len(err.Error()), 3*stringutil.MaxQuotedPath+600, "%.300s", err.Error())
+			}
+			assert.Contains(t, errs[0].Error(), "aaaaaaaa...")
+		})
+	}
+}
+
+func manyPaths(count int, item string) string {
+	var b strings.Builder
+	for i := range count {
+		fmt.Fprintf(&b, "  /b%d: %s\n", i, item)
+	}
+	return b.String()
+}
+
+func TestAStructureMessageKeepsBothEndsOfALongPath(t *testing.T) {
+	long := strings.Repeat("a", 2000)
+	errs := structureErrorsOf(t, "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /"+long+"/tail: {get: {}}\n")
+	require.Len(t, errs, 1)
+	message := errs[0].Error()
+	assert.Contains(t, message, "'paths./aaaa")
+	assert.Contains(t, message, "aaaa/tail.get.responses'")
+	assert.Less(t, len(message), 1000)
+
+	// The path the error is matched by is whole.
+	var field *fieldError
+	require.ErrorAs(t, errs[0], &field)
+	assert.Equal(t, "paths./"+long+"/tail.get.responses", field.field)
+}
+
+func TestStructureErrorsPastTheLimitAreCounted(t *testing.T) {
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n" + manyPaths(issuecap.DefaultMax+50, "{get: {}}")
+	errs := structureErrorsOf(t, doc)
+	require.Len(t, errs, issuecap.DefaultMax+1)
+	assert.EqualError(t, errs[len(errs)-1], "parser: 50 more structure errors are not listed")
+	// The check visits paths in order, so the first are the ones listed.
+	assert.Contains(t, errs[0].Error(), "'paths./b0.get.responses'")
+	assert.Contains(t, errs[1].Error(), "'paths./b1.get.responses'")
+}
+
+func TestStructureErrorsUnderALongPathAreLimitedBySize(t *testing.T) {
+	// 8 operations under each of 400 paths of 20 KB: 3,200 errors that each keep
+	// their whole path to be matched by, 64 MB in all.
+	long := strings.Repeat("a", 20_000)
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
+	for i := range 400 {
+		fmt.Fprintf(&b, "  /%d%s: {get: {}, put: {}, post: {}, delete: {}, options: {}, head: {}, patch: {}, trace: {}}\n", i, long)
+	}
+	errs := structureErrorsOf(t, b.String())
+	require.NotEmpty(t, errs)
+	last := errs[len(errs)-1].Error()
+	require.Contains(t, last, "more structure errors are not listed")
+	var omitted int
+	_, err := fmt.Sscanf(last, "parser: %d more", &omitted)
+	require.NoError(t, err)
+	assert.Equal(t, 3200, len(errs)-1+omitted)
+
+	held := 0
+	for _, e := range errs {
+		held += structureErrorSize(e)
+	}
+	// The error that reaches the size is kept, so the list is over by one at most.
+	assert.Less(t, held, issuecap.DefaultMaxBytes+25_000)
+	assert.Greater(t, held, issuecap.DefaultMaxBytes/2)
+	assert.Less(t, textOf(errs), 3200*2000)
+}
+
+func TestADocumentWithoutStructureErrorsHasAnEmptyList(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\n")))
+	require.NoError(t, err)
+	assert.Empty(t, result.Errors)
+}

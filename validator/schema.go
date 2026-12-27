@@ -24,7 +24,7 @@ func (v *Validator) validateSchemaName(name, pathPrefix string, result *Validati
 	}
 	if strings.TrimSpace(name) == "" {
 		v.addError(result, pathPrefix+"."+name,
-			fmt.Sprintf("schema name cannot be whitespace-only: %q", name),
+			fmt.Sprintf("schema name cannot be whitespace-only: %q", cutText(name)),
 			withField("name"),
 			withValue(name),
 		)

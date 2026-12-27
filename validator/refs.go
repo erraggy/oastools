@@ -22,7 +22,7 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 	// pointer to a member whose name is empty ends in a slash too, and resolves.
 	if strings.HasSuffix(ref, "/") && (!pathutil.IsLocalPointerRef(ref) || !validRefs.resolves(ref)) {
 		v.addError(result, path,
-			fmt.Sprintf("$ref %q references an empty schema name", ref),
+			fmt.Sprintf("$ref %q references an empty schema name", cutPath(ref)),
 			withSpecRef(baseURL),
 			withField("$ref"),
 			withValue(ref),
@@ -39,7 +39,7 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 
 	if !validRefs.resolves(ref) {
 		v.addError(result, path,
-			fmt.Sprintf("$ref '%s' does not resolve to a location in the document", ref),
+			fmt.Sprintf("$ref '%s' does not resolve to a location in the document", cutPath(ref)),
 			withSpecRef(baseURL),
 			withField("$ref"),
 			withValue(ref),

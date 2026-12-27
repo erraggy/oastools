@@ -144,7 +144,7 @@ func (v *Validator) reportUndeclared(found []runtimeexpr.Expression, value, path
 			continue
 		}
 		v.addError(result, path,
-			fmt.Sprintf("Runtime expression names the %s parameter %q, which the operation does not declare (request parameters MUST be declared in the parameters of the parent operation)", expr.Source, expr.Name),
+			fmt.Sprintf("Runtime expression names the %s parameter %q, which the operation does not declare (request parameters MUST be declared in the parameters of the parent operation)", expr.Source, cutText(expr.Name)),
 			withSpecRef(v.specRef("#runtime-expressions")),
 			withValue(value),
 		)
