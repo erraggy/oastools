@@ -3,12 +3,10 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -194,26 +192,25 @@ paths:
 // TestValidateTool_PagingEnds pages through a document with more errors and
 // warnings than a validation keeps, by the counts a client is given.
 func TestValidateTool_PagingEnds(t *testing.T) {
-	const operations = 10_100
-	var b strings.Builder
-	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
-	for i := range operations {
-		fmt.Fprintf(&b, "  /p%d: {get: {responses: {}}}\n", i)
-	}
-	spec := specInput{Content: b.String()}
+	// Each issue holds the long path, so 300 of a kind are over the size limit:
+	// a security scheme nobody declared and an enum member of the wrong type.
+	const errorCount, pageSize = 300, 50
+	spec := specInput{Content: "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 500_000) +
+		":\n    get:\n      responses: {'200': {description: d}}\n      security: [" + strings.Repeat("{none: []},", errorCount) +
+		"]\n      parameters: [{name: q, in: query, schema: {type: integer, enum: [" + strings.Repeat("a,", 300) + "1]}}]\n"}
 	page := func(offset int) validateOutput {
-		_, output, err := handleValidate(context.Background(), &mcp.CallToolRequest{}, validateInput{Spec: spec, Offset: offset, Limit: 1000})
+		_, output, err := handleValidate(context.Background(), &mcp.CallToolRequest{}, validateInput{Spec: spec, Offset: offset, Limit: pageSize})
 		require.NoError(t, err)
 		return output
 	}
 	first := page(0)
-	assert.Equal(t, operations, first.ErrorCount)
-	assert.Equal(t, operations-issuecap.DefaultMax, first.OmittedErrors)
+	assert.Equal(t, errorCount, first.ErrorCount)
+	require.Positive(t, first.OmittedErrors)
 	require.Positive(t, first.OmittedWarnings)
 
 	last := max(first.ErrorCount-first.OmittedErrors, first.WarningCount-first.OmittedWarnings)
 	errs, warnings := 0, 0
-	for offset := 0; offset < last; offset += 1000 {
+	for offset := 0; offset < last; offset += pageSize {
 		got := page(offset)
 		require.Positive(t, got.Returned, "an empty page at %d", offset)
 		errs += len(got.Errors)

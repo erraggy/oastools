@@ -12,10 +12,10 @@ import "slices"
 const (
 	// DefaultMax is how many issues of one kind a run keeps when its caller set
 	// no limit.
-	DefaultMax = 10_000
+	DefaultMax = 100_000
 	// DefaultMaxBytes is about how much text the kept issues of one kind may
 	// hold when the caller set no limit.
-	DefaultMaxBytes = 16 << 20
+	DefaultMaxBytes = 64 << 20
 )
 
 // Limit reads a limit a caller set: zero is the default and a negative number
