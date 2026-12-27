@@ -21,7 +21,8 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 
 	// Check for refs that reference empty schema names (end with /). A local
 	// pointer to a member whose name is empty ends in a slash too, and resolves.
-	if strings.HasSuffix(ref, "/") && (!pathutil.IsLocalPointerRef(ref) || !validRefs.resolves(ref)) {
+	// One that could not be looked for is reported below as unconfirmed.
+	if strings.HasSuffix(ref, "/") && (!pathutil.IsLocalPointerRef(ref) || !validRefs.resolves(ref) && !validRefs.unconfirmed()) {
 		v.addError(result, path,
 			fmt.Sprintf("$ref %q references an empty schema name", stringutil.QuotedPath(ref)),
 			withSpecRef(baseURL),
@@ -39,8 +40,16 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 	}
 
 	if !validRefs.resolves(ref) {
+		message := fmt.Sprintf("$ref '%s' does not resolve to a location in the document", stringutil.QuotedPath(ref))
+		if validRefs.unconfirmed() {
+			// Nothing looked for it, so it is not known to be dangling. It is
+			// still an error: a pointer that cannot be confirmed is not accepted.
+			message = fmt.Sprintf("$ref '%s' cannot be confirmed: it names no component, and the document could not be written out and searched for it: "+
+				"it is too large or too deeply nested (the limit is %d MiB written), or it holds a value that has no written form",
+				stringutil.QuotedPath(ref), maxWrittenBytes>>20)
+		}
 		v.addError(result, path,
-			fmt.Sprintf("$ref '%s' does not resolve to a location in the document", stringutil.QuotedPath(ref)),
+			message,
 			withSpecRef(baseURL),
 			withField("$ref"),
 			withValue(ref),

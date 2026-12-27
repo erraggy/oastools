@@ -598,6 +598,7 @@ by some other check:
 | Reference | Reported as |
 |-----------|-------------|
 | Local, target missing | `$ref '...' does not resolve to a location in the document` |
+| Local, names no component, document not written out | `$ref '...' cannot be confirmed: it names no component, and the document could not be written out and searched for it: it is too large or too deeply nested (the limit is 64 MiB written), or it holds a value that has no written form` |
 | Local, target exists but is not a parameter | `$ref '...' resolves to a component that is not a parameter definition` |
 | Chain that revisits a reference | `$ref '...' leads to a reference cycle between parameter definitions` |
 | Chain longer than 10 hops without repeating | `$ref '...' leads to a parameter reference chain too long to follow` |
@@ -611,6 +612,36 @@ separators (`#%2Fcomponents%2Fschemas%2FPet`), and a pointer that leads nowhere
 is an error in every spelling. A fragment that is not a pointer (`#anchor`) is
 left alone. The parser reads the same references through the same function, so
 the two cannot disagree about a document.
+
+A reference that names a component, spelled as the document spells it, is
+answered from the set of components. Any other is looked for in the document as
+it is written, and the text of a document does not bound what writing it costs:
+a YAML alias is written out at each use, and a value under many nested schemas
+is copied once for each of them. So the validator counts the cost first, without
+writing anything, and does not write a document that
+
+- comes to more than 64 MiB as JSON,
+- copies its own JSON more than 32 times over in being written (any document
+  may copy 32 MiB, and none more than 256 MiB), or
+- holds a value JSON cannot carry, such as a NaN, and costs more than 256 KiB
+  to write as YAML instead, counting the indentation of each line and the
+  copying, since writing and reading back YAML takes several times what JSON
+  does.
+
+Each reference it would have looked for there is reported as one that cannot be
+confirmed, which is an error like a dangling one but does not say the target is
+missing. References to components are checked as before. The documents of the
+corpus stay inside these limits as they are written: the largest comes to
+37 MiB and copies itself 3 times over. With every reference resolved before
+validation (`parser.WithResolveRefs`) six of them pass a limit, two by their
+size and four by what they copy, so a pointer left in such a document that names
+no component is reported this way.
+
+A document built in Go that holds itself, or holds a value no encoder can
+write or whose own `MarshalJSON` panics, has no written form, and a reference
+into it that names no component is reported the same way: why a document was
+not written is one answer, since a count that stops at its limit has not seen
+what lies past it.
 
 External references are the only case that stays silent, and only because
 nothing in the document can settle them.
