@@ -419,46 +419,86 @@ func TestObjectInUpdateReplacesANilMapInTheTarget(t *testing.T) {
 	assert.Equal(t, 1, dry.WouldApply)
 }
 
-// A read-only merge reports what a merge would keep and changes nothing, at
-// any depth.
-func TestReadOnlyMergeChangesNothing(t *testing.T) {
-	newTarget := func() map[string]any {
-		return map[string]any{
-			"kept":   map[string]any{"x": 1},
-			"scalar": "old",
-			"nested": map[string]any{"list": []any{1}, "scalar": "old"},
-		}
+// One match can hold another, and an apply merges into the inner one first, so
+// the outer merge meets what the same action wrote. A dry run of the action
+// reports what the apply reports.
+func TestDryRunAndApplyAgreeWhenOneMatchHoldsAnother(t *testing.T) {
+	tests := []struct {
+		name   string
+		doc    map[string]any
+		update map[string]any
+		want   []string
+		after  map[string]any
+	}{
+		{
+			name:   "the inner merge writes the object the null then meets",
+			doc:    map[string]any{"p": map[string]any{"a": map[string]any{}}},
+			update: map[string]any{"a": map[string]any{"b": nil}, "b": map[string]any{"x": 1}},
+			want: []string{
+				`action[0] target "$..*": update['a']['b'] is null where the target holds an object, so the target's value is kept`,
+			},
+			after: map[string]any{"p": map[string]any{
+				"a": map[string]any{"a": map[string]any{"b": nil}, "b": map[string]any{"x": 1}},
+				"b": map[string]any{"x": 1},
+			}},
+		},
+		{
+			name:   "the inner merge replaces the object before the null meets it",
+			doc:    map[string]any{"p": map[string]any{"a": map[string]any{"b": map[string]any{"y": 1}}}},
+			update: map[string]any{"a": map[string]any{"b": nil}, "b": 5},
+			after: map[string]any{"p": map[string]any{
+				"a": map[string]any{"a": map[string]any{"b": nil}, "b": nil},
+				"b": 5,
+			}},
+		},
 	}
-	source := map[string]any{
-		"kept":   nil,
-		"scalar": "new",
-		"added":  map[string]any{"y": 2},
-		"nested": map[string]any{"list": nil, "scalar": "new", "added": 3},
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := parser.ParseResult{Document: tt.doc}
+			o := &Overlay{
+				Version: "1.0.0",
+				Info:    Info{Title: "t", Version: "1"},
+				Actions: []Action{{Target: "$..*", Update: tt.update}},
+			}
+			before := deepCopyValue(tt.doc)
+			for range 50 {
+				dry, err := NewApplier().DryRun(&spec, o)
+				require.NoError(t, err)
+				applied, err := NewApplier().ApplyParsed(&spec, o)
+				require.NoError(t, err)
+				if tt.want == nil {
+					require.Empty(t, applied.Warnings)
+					require.Empty(t, dry.Warnings)
+				} else {
+					require.Equal(t, tt.want, applied.Warnings)
+					require.Equal(t, tt.want, dry.Warnings)
+				}
+				require.Equal(t, tt.after, applied.Document)
+				require.Equal(t, before, tt.doc, "the caller's document is not changed")
+			}
+		})
 	}
-	target := newTarget()
-	m := merger{reports: true, readOnly: true}
-	m.merge(target, source)
-	assert.Equal(t, newTarget(), target)
-	assert.Equal(t, []string{
-		`action[0] target "$": update['kept'] is null where the target holds an object, so the target's value is kept`,
-		`action[0] target "$": update['nested']['list'] is null where the target holds a list, so the target's value is kept`,
-	}, ApplyWarnings(m.warnings(0, "$")).Strings())
 }
 
-// A nil map or a nil list in the target is a null, not an object or a list, so
-// a null in the update replaces it like any other value and nothing is reported.
-func TestNullInUpdateMeetingANilMapOrListIsNotReported(t *testing.T) {
-	spec := parser.ParseResult{Document: map[string]any{
-		"object": map[string]any(nil),
-		"list":   []any(nil),
-	}}
+// A target can select a nil map in a document built in Go. The update replaces
+// it, as it replaces any other null.
+func TestUpdateReplacesANilMapItsTargetSelects(t *testing.T) {
+	spec := parser.ParseResult{Document: map[string]any{"c": map[string]any(nil)}}
 	o := &Overlay{
 		Version: "1.0.0",
 		Info:    Info{Title: "t", Version: "1"},
-		Actions: []Action{{Target: "$", Update: map[string]any{"object": nil, "list": nil}}},
+		Actions: []Action{{Target: "$.c", Update: map[string]any{"x": 1, "y": nil}}},
 	}
 	result, err := NewApplier().ApplyParsed(&spec, o)
 	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"c": map[string]any{"x": 1, "y": nil}}, result.Document)
 	assert.Empty(t, result.Warnings)
-	assert.Equal(t, map[string]any{"object": nil, "list": nil}, result.Document)
+	require.Len(t, result.Changes, 1)
+	assert.Equal(t, "replace", result.Changes[0].Operation)
+
+	dry, err := NewApplier().DryRun(&spec, o)
+	require.NoError(t, err)
+	assert.Empty(t, dry.Warnings)
+	require.Len(t, dry.Changes, 1)
+	assert.Equal(t, "replace", dry.Changes[0].Operation)
 }

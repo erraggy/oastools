@@ -177,8 +177,9 @@ func refuseInvalidTypes(spec *parser.ParseResult) error {
 	return nil
 }
 
-// previewAction previews what a single action would do, and returns a warning
-// for each null in its update that would leave the target's value as it is.
+// previewAction previews what a single action would do to the document as it
+// is, and returns a warning for each null in its update that would leave the
+// target's value as it is.
 func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedChange, []*ApplyWarning, error) {
 	path, err := jsonpath.Parse(action.Target)
 	if err != nil {
@@ -200,30 +201,29 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	change.MatchCount = len(matches)
 
 	// Determine operation type
-	var m merger
+	var kept []*ApplyWarning
 	if action.Remove {
 		change.Operation = "remove"
 	} else if action.Update != nil {
-		if update, ok := action.Update.(map[string]any); ok && holdsNull(update) {
-			m.reports, m.readOnly = true, true
-			for _, match := range matches {
-				if target, ok := match.(map[string]any); ok {
-					m.merge(target, update)
-				}
+		// One match can hold another, and what the merge into the outer one
+		// meets depends on the merge into the inner one, so what an apply
+		// would keep is found by applying the action to a copy.
+		if update, ok := action.Update.(map[string]any); ok && len(matches) > 0 && holdsNull(update) {
+			if _, warnings, err := a.applyAction(deepCopyValue(doc), action, index); err == nil {
+				kept = warnings
 			}
 		}
 		// Peek at first match to determine operation type
 		if len(matches) > 0 {
 			switch target := matches[0].(type) {
 			case map[string]any:
-				if _, ok := action.Update.(map[string]any); ok {
+				if _, ok := action.Update.(map[string]any); ok && target != nil {
 					change.Operation = "update"
 				} else {
 					change.Operation = "replace"
 				}
 			case []any:
 				change.Operation = "append"
-				_ = target // use variable
 			default:
 				change.Operation = "replace"
 			}
@@ -232,7 +232,7 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 		}
 	}
 
-	return change, m.warnings(index, action.Target), nil
+	return change, kept, nil
 }
 
 // DryRunWithOptions previews overlay application using functional options.
@@ -315,7 +315,8 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 			err := path.Modify(doc, func(elem any) any {
 				switch target := elem.(type) {
 				case map[string]any:
-					if update, ok := value.(map[string]any); ok {
+					// A nil map is a null, which has no members to merge into.
+					if update, ok := value.(map[string]any); ok && target != nil {
 						record.Operation = "update"
 						m.merge(target, update)
 						return target
@@ -353,8 +354,6 @@ type merger struct {
 	// reports is set when the update holds a null, the one value that can be
 	// reported. Only then are the keys above the value being merged tracked.
 	reports bool
-	// readOnly makes merge report what it would keep and change nothing.
-	readOnly bool
 	// keys are the update's keys above the value being merged.
 	keys []string
 	// kept holds each null that left a target's value as it is.
@@ -397,9 +396,6 @@ func (m *merger) merge(target, source map[string]any) {
 				}
 				continue
 			}
-		}
-		if m.readOnly {
-			continue
 		}
 		// Copy, so the document never holds the overlay's own value: a later
 		// action matching that value would otherwise edit the overlay, and an
@@ -478,7 +474,8 @@ func writeNameSelector(b *strings.Builder, name string) {
 }
 
 // isNull reports whether an update value is a null: the value a key written
-// with no value decodes to, or a nil map or list, which is written as one.
+// with no value decodes to, or a nil map[string]any or []any, which is written
+// as one. A nil value of another Go type is not read as a null.
 func isNull(v any) bool {
 	switch val := v.(type) {
 	case nil:
@@ -492,7 +489,8 @@ func isNull(v any) bool {
 }
 
 // containerKind names what a target value holds when it is an object or a
-// list, and returns "" for anything else, a nil map or list included.
+// list, as decoding a document gives them (a map[string]any or a []any), and
+// returns "" for anything else, a nil map or list included.
 func containerKind(v any) string {
 	switch val := v.(type) {
 	case map[string]any:
