@@ -37,6 +37,10 @@ func costlyYAML() map[string]struct{ doc, refusal string } {
 			head + "x-l: &l " + long + "\nx-m: &m [" + strings.Repeat("*l,", 500) + "]\nx-k: {*m : 1}\n",
 			"line 7, column 7: a list or an object is used as a key",
 		},
+		"a long number by alias": {
+			head + "x-l: &l 0." + strings.Repeat("1", 100_000) + "\nx-k: [" + strings.Repeat("*l,", 500) + "]\n",
+			"line 5, column 6: a number or a date that an alias can name is 100002 bytes long",
+		},
 		"a tag prefix":           {tagged, "a %TAG directive declares a prefix of 100004 bytes"},
 		"a tag prefix in UTF-16": {string(inUTF16), "a %TAG directive declares a prefix of 100004 bytes"},
 	}
@@ -137,6 +141,18 @@ x-merged: {<<: *base, *t : 2}
 			assert.Equal(t, map[string]any{"a": 1, "title": 2}, result.Document.(*OAS3Document).Extra["x-merged"])
 		})
 	}
+}
+
+// A long number that no alias can name is read, also where its text is wanted.
+func TestALongNumberIsRead(t *testing.T) {
+	long := "0." + strings.Repeat("1", 5000)
+	result, err := ParseWithOptions(WithSourceMap(true), WithPreserveOrder(true), WithBytes([]byte(
+		"openapi: 3.0.3\ninfo: {title: t, version: "+long+"}\npaths: {}\nx-n: "+long+"\n")))
+	require.NoError(t, err)
+	require.Empty(t, result.Errors)
+	doc := result.Document.(*OAS3Document)
+	assert.Equal(t, long, doc.Info.Version)
+	assert.InDelta(t, 0.1111, doc.Extra["x-n"], 0.001)
 }
 
 // A `!!binary` value is decoded once however many aliases name it, and what the

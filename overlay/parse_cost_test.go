@@ -25,6 +25,10 @@ func TestCostlyOverlayIsRefused(t *testing.T) {
 			head + "x-l: &l " + long + "\nactions:\n  - target: $\n    update:\n      ? [" + strings.Repeat("*l,", 500) + "]\n      : 1\n",
 			"line 7, column 9: a list or an object is used as a key",
 		},
+		"a long number by alias": {
+			head + "actions:\n  - target: $\n    update: {a: &l 0." + strings.Repeat("1", 100_000) + ", b: [" + strings.Repeat("*l,", 500) + "]}\n",
+			"line 5, column 17: a number or a date that an alias can name is 100002 bytes long",
+		},
 		"a tag prefix": {
 			"%TAG !e! " + long + "\n---\n" + head + "actions:\n  - target: $\n    update: [" + strings.Repeat("!e!a 1,", 500) + "]\n",
 			"a %TAG directive declares a prefix of 100000 bytes",

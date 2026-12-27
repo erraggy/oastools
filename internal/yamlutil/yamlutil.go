@@ -5,9 +5,10 @@
 // an indentation that a reader mistakes.
 //
 // ReadNode reads text into a node tree, and refuses the documents that cost the
-// library memory by the product of two of their parts: a list used as a key, a
-// long tag prefix and a long tag. ShareBinary does the same for a `!!binary` value
-// many aliases name, which is read and not refused.
+// library memory or time by the product of two of their parts: a list used as a
+// key, a long tag prefix, a long tag and a long number an alias can name.
+// ShareBinary does the same for a `!!binary` value many aliases name, which is
+// read and not refused.
 //
 // The YAML library compares every pair of keys in a mapping and builds an error
 // for each pair that matches, so the cost of a mapping grows with the square of

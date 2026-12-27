@@ -24,6 +24,13 @@ const maxTagLength = 128
 // library compares each with those before it, and each tag with all of them.
 const maxTagDirectives = 64
 
+// maxNumberLength is the longest number or date a document may hold where an
+// alias can name it. The library reads its text again at each alias, so the cost
+// is its length times their number: 63 KB cost 690 MB. At this length 1.8 MB of
+// aliases cost 1.5 GB, within what the costliest list of that size costs. No
+// float64 written in digits needs more than 350 to be read back as it was.
+const maxNumberLength = 1024
+
 // tagDirectiveLine finds a line that is a %TAG directive if it is written above
 // the document. It knows the line breaks the library reads. A byte order mark
 // may be written before the first line, but nothing else before the "%".
@@ -39,7 +46,10 @@ var tagDirectiveLine = regexp.MustCompile(`(?:\A\x{FEFF}?|[\r\n\x{85}\x{2028}\x{
 //   - a list or an object used as a key, or an alias of one. The library prints
 //     the key, with every alias in it written out, to say that it is no key;
 //   - a tag of more than maxTagLength bytes. The library puts it into the error
-//     for each alias of its value that does not fit the type it is read into.
+//     for each alias of its value that does not fit the type it is read into;
+//   - a number or a date of more than maxNumberLength bytes that an alias can
+//     name, itself or as part of a list or an object. The library works out its
+//     value again at each alias.
 //
 // The tree may still hold a key more than once, which UniqueKeys refuses.
 func ReadNode(data []byte, root *yaml.Node) error {
@@ -49,7 +59,7 @@ func ReadNode(data []byte, root *yaml.Node) error {
 	if err := yaml.Unmarshal(data, root); err != nil {
 		return err
 	}
-	return checkNodes(root)
+	return checkNodes(root, false)
 }
 
 // checkTagDirectives refuses the %TAG directives above the first document when
@@ -63,6 +73,10 @@ func ReadNode(data []byte, root *yaml.Node) error {
 // mark is at the start of its buffer). It is asked only about text with a line
 // that may be a directive: a document that has none is read as far as the end of
 // its first line, which for one written on a single line is all of it.
+//
+// The cost is bounded by the length of the text: the library reads it here at
+// most twice, once cut short and, where that cannot be read, once as it is, and
+// ReadNode reads it a third time.
 func checkTagDirectives(data []byte) error {
 	text, order := decodedUTF16(data)
 	if !bytes.Contains(text, []byte("%TAG")) {
@@ -151,13 +165,28 @@ func decodedUTF16(data []byte) ([]byte, binary.ByteOrder) {
 	return decoded, order
 }
 
-// checkNodes refuses a key under n that is no scalar and a tag that is too long,
-// naming the first it meets. An alias is not followed, as what it names is under
-// the root as well.
-func checkNodes(n *yaml.Node) error {
+// checkNodes refuses a key under n that is no scalar, a tag that is too long and
+// a number or date that is too long where an alias can name it, naming the first
+// it meets. An alias is not followed, as what it names is under the root as well.
+// aliased is set when n is part of a node with an anchor, which an alias of that
+// node repeats. A number under no anchor is read once, at a cost no greater than
+// that of other text of its length, so it has no limit.
+//
+// A node's tag says what the library will do with its text: it tried the text of
+// a plain scalar when it built the node, and gave what is no number the tag of a
+// string, which it does not try again however the text begins.
+func checkNodes(n *yaml.Node, aliased bool) error {
 	if len(n.Tag) > maxTagLength {
 		return fmt.Errorf("yaml: line %d, column %d: a tag is %d bytes long, and may have at most %d",
 			n.Line, n.Column, len(n.Tag), maxTagLength)
+	}
+	aliased = aliased || n.Anchor != ""
+	if aliased && len(n.Value) > maxNumberLength {
+		switch n.Tag {
+		case "!!int", "!!float", "!!timestamp":
+			return fmt.Errorf("yaml: line %d, column %d: a number or a date that an alias can name is %d bytes long, and may have at most %d",
+				n.Line, n.Column, len(n.Value), maxNumberLength)
+		}
 	}
 	if n.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -169,7 +198,7 @@ func checkNodes(n *yaml.Node) error {
 		}
 	}
 	for _, c := range n.Content {
-		if err := checkNodes(c); err != nil {
+		if err := checkNodes(c, aliased); err != nil {
 			return err
 		}
 	}

@@ -406,6 +406,88 @@ func TestUnmarshalRefusesALongTag(t *testing.T) {
 	assert.NoError(t, Unmarshal([]byte("a: !<"+long+"> 1\n"), &out))
 }
 
+// The library reads a number or a date again at each alias that leads to it, so
+// one that an alias can name is refused by its length, whatever the library
+// would spend on it: digits cost it memory, and underscores time alone.
+func TestUnmarshalRefusesALongNumberAnAliasMayName(t *testing.T) {
+	const length = maxNumberLength + 1
+	fraction := "0." + strings.Repeat("1", length-2)
+	for name, tt := range map[string]struct {
+		doc          string
+		line, column int
+	}{
+		"a fraction":                 {"a: &a " + fraction, 1, 4},
+		"a fraction with no integer": {"a: &a ." + strings.Repeat("1", length-1), 1, 4},
+		"a negative number":          {"a: &a -" + fraction[:length-1], 1, 4},
+		"zeros before a digit":       {"a: &a " + strings.Repeat("0", length-1) + "9", 1, 4},
+		"an octal integer":           {"a: &a " + strings.Repeat("0", length-1) + "7", 1, 4},
+		"a hexadecimal integer":      {"a: &a 0x" + strings.Repeat("0", length-3) + "1", 1, 4},
+		"underscores":                {"a: &a 1" + strings.Repeat("_", length-1), 1, 4},
+		"a time":                     {"a: &a 2020-01-01T00:00:00." + strings.Repeat("1", length-21) + "Z", 1, 4},
+		"tagged and in quotes":       {`a: &a !!float "` + fraction + `"`, 1, 4},
+		"tagged in full":             {`a: &a !<tag:yaml.org,2002:float> "` + fraction + `"`, 1, 4},
+		"a tagged time":              {`a: &a !!timestamp "2020-01-01T00:00:00.` + strings.Repeat("1", length-21) + `Z"`, 1, 4},
+		"a key":                      {"? &a " + fraction + "\n: 1", 1, 3},
+		"in an object with an anchor": {`
+a: &a
+  b: [1, ` + fraction + `]
+`, 3, 10},
+		"below an anchor in an object": {`
+a: {b: &a [{c: ` + fraction + `}]}
+`, 2, 16},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out map[string]any
+			assert.EqualError(t, Unmarshal([]byte(tt.doc), &out),
+				fmt.Sprintf("yaml: line %d, column %d: a number or a date that an alias can name is 1025 bytes long, and may have at most 1024",
+					tt.line, tt.column))
+			assert.Nil(t, out)
+		})
+	}
+}
+
+// Text is read once however it begins, and so is a number no alias can name.
+// Neither has a limit, and both are read as the library reads them.
+func TestUnmarshalReadsLongTextAndNumbers(t *testing.T) {
+	const length = 4 * maxNumberLength
+	digits := strings.Repeat("1", length)
+	for name, value := range map[string]string{
+		"a word":                     strings.Repeat("a", length),
+		"a sentence":                 "12 " + strings.Repeat("words and ", length/10) + "more",
+		"base64":                     strings.Repeat("0aB+", length/4) + "==",
+		"digits in quotes":           `"` + digits + `"`,
+		"a fraction in quotes":       `'0.` + digits + `'`,
+		"a fraction as a block":      "|-\n  0." + digits + "\n",
+		"a fraction tagged as text":  "!!str 0." + digits,
+		"a fraction with a tag":      "!x 0." + digits,
+		"digits no number is as big": digits,
+		"digits and a letter":        digits + "x",
+		"a hexadecimal text":         "0x" + strings.Repeat("f", length),
+		"an exponent out of range":   "1e" + digits,
+		"a sign":                     "-" + strings.Repeat("a", length),
+		"a date and more":            "2020-01-01" + digits,
+		"like infinity":              ".inf" + strings.Repeat("f", length),
+		"like null":                  "~" + strings.Repeat("~", length),
+		"like a boolean":             "true" + strings.Repeat("e", length),
+		"a number of the limit":      "0." + digits[:maxNumberLength-2],
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := []byte("a: &a " + value + "\nb: [*a, {c: *a}]\n")
+			var got, want map[string]any
+			require.NoError(t, yaml.Unmarshal(data, &want))
+			require.NoError(t, Unmarshal(data, &got))
+			assert.Equal(t, want, got)
+			assert.Equal(t, got["a"], got["b"].([]any)[0])
+		})
+	}
+	data := []byte("a: &a [1]\nb: 0." + digits + "\nc: [*a, {d: 1" + strings.Repeat("_", length) + "}]\n")
+	var got, want map[string]any
+	require.NoError(t, yaml.Unmarshal(data, &want))
+	require.NoError(t, Unmarshal(data, &got))
+	assert.Equal(t, want, got)
+	assert.InDelta(t, 0.1111, got["b"], 0.001)
+}
+
 // hostileDocuments are small to send, and cost the library memory by the
 // product of two of their parts.
 func hostileDocuments() map[string]string {
@@ -415,7 +497,10 @@ func hostileDocuments() map[string]string {
 		"a tag prefix":    "%TAG !e! " + long + "\n---\na: [" + strings.Repeat("!e!a 1,", 500) + "]\n",
 		"a tag prefix in UTF-16": asUTF16("%TAG !e! "+long+"\n---\na: ["+strings.Repeat("!e!a 1,", 500)+"]\n",
 			binary.LittleEndian),
-		"a tag by alias": "l: &l !<" + long + "> 1\nk: [" + strings.Repeat("*l,", 500) + "]\n",
+		"a tag by alias":    "l: &l !<" + long + "> 1\nk: [" + strings.Repeat("*l,", 500) + "]\n",
+		"a number by alias": "l: &l 0." + strings.Repeat("1", 100_000) + "\nk: [" + strings.Repeat("*l,", 500) + "]\n",
+		"a number in an aliased object": "l: &l {n: 0." + strings.Repeat("1", 100_000) + "}\nk: [" +
+			strings.Repeat("*l,", 500) + "]\n",
 	}
 }
 
