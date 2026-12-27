@@ -14,8 +14,8 @@ errors 6  warnings 1
   error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
   error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
   error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
-  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found date) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 a1fe0269555ab128ff7809bfbda01dcfcb417cd0de24b9e02e1286b73e650029
 
 == fix (default fix types)
 fixes 0
@@ -28,8 +28,8 @@ output validate (not strict): errors 6  warnings 1
   error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
   error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
   error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
-  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found date) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 a1fe0269555ab128ff7809bfbda01dcfcb417cd0de24b9e02e1286b73e650029
 
 == fix (all fix types)
 fixes 340
@@ -45,8 +45,8 @@ output validate (not strict): errors 6  warnings 1
   error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
   error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
   error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
-  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 3fa2d63f87fe677984bc6eb8a692339306e79e0348855ffdde8c512c9636398f
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found date) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 a1fe0269555ab128ff7809bfbda01dcfcb417cd0de24b9e02e1286b73e650029
 
 == convert 2.0
 issues: critical 169  warning 242  info 1772
@@ -98,9 +98,9 @@ output validate (not strict): errors 172  warnings 1
   165 x error paths: Security requirement references undefined security scheme: AdminApiKeyAuth
   6 x error paths: Invalid path template: path contains reserved character '_'
   1 x error security[]: Security requirement references undefined security scheme: ApiKeyAuth
-  1 x warning definitions: Enum value must be a string (found time.Time)
-  sha256 of all 173 lines be91eecd367083833fa313d84e7534c4855a58de08a01451ee7009d6b6f8ccab
-order sha256 be91eecd367083833fa313d84e7534c4855a58de08a01451ee7009d6b6f8ccab
+  1 x warning definitions: Enum value must be a string (found date)
+  sha256 of all 173 lines 6ea22334924b4b6738fb63d01cb5497e81072ec35e482834105d0bd672b40626
+order sha256 6ea22334924b4b6738fb63d01cb5497e81072ec35e482834105d0bd672b40626
 
 == convert 3.0.3
 issues: critical 0  warning 3  info 1755
@@ -144,8 +144,8 @@ output validate (not strict): errors 7  warnings 1
   error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
   error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
   error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.0.3.html#paths-object]
-  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 82e20946deb127c27408e22eadd80faa2d1a62956bec57a933c452692793a25c
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found date) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 0106cabfe25dad0224d9d633c366519a57937d240326a6b336d61d5d8df91089
 
 == convert 3.2.0
 issues: critical 0  warning 0  info 1
@@ -159,8 +159,8 @@ output validate (not strict): errors 6  warnings 1
   error paths./responses/{response_id}/input_items?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}/input_items?beta=true"] [op path: /responses/{response_id}/input_items?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
   error paths./responses/{response_id}?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/{response_id}?beta=true"] [op path: /responses/{response_id}?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
   error paths./responses?beta=true: Invalid path template: path contains reserved character '?' [value "/responses?beta=true"] [op path: /responses?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
-  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found time.Time) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 79b5182cd3137e4e7e31e66a0fc0536e7efc3429d7b54c4a81c48fbc0794d0fc
+  warning components.schemas.CreateVoicePromptRequest.properties.model.anyOf[1].enum[1]: Enum value must be a string (found date) [field enum] [value 2026-10-08 00:00:00 +0000 UTC] [op operationId: createVoice] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 2ac9e889630d064eae410bc8f14057d2449aaf032820fe2ad92ecd64b0bd1c72
 
 == generate (client, server, types)
 files 124  types 2583  operations 425
