@@ -471,8 +471,9 @@ func (c *writtenCount) list(v reflect.Value) {
 		c.add(writtenNull)
 		return
 	}
-	if v.Type().Elem().Kind() == reflect.Uint8 {
-		// encoding/json writes bytes as base64 text.
+	if v.Kind() == reflect.Slice && v.Type().Elem().Kind() == reflect.Uint8 {
+		// encoding/json writes a slice of bytes as base64 text, and an array
+		// of them as the list of numbers it is.
 		c.add(len(`""`) + (v.Len()+2)/3*4)
 		return
 	}
@@ -517,17 +518,27 @@ func (c *writtenCount) writesItself(v reflect.Value) bool {
 
 // fields counts the struct v as an object of its written fields.
 func (c *writtenCount) fields(v reflect.Value) {
+	// A parser type writes itself through its own method where the encoder
+	// can call it, which for most of them takes the value's address. One held
+	// by value in a map or an interface is written by its tags like any other
+	// struct, and nothing is copied for it.
+	t := c.writtenType(v.Type())
+	byMethod := t.writesItself || t.pointerWritesItself && v.CanAddr()
 	c.add(len("{}"))
 	c.depth++
-	c.levels++
+	if byMethod {
+		c.levels++
+	}
 	first := true
-	for _, field := range c.writtenType(v.Type()).fields {
+	for _, field := range t.fields {
 		value := v.Field(field.index)
-		if value.IsZero() {
+		if field.inObject {
+			if byMethod {
+				first = c.entries(value, first)
+			}
 			continue
 		}
-		if field.inObject {
-			first = c.entries(value, first)
+		if field.leftOut(value) {
 			continue
 		}
 		c.add(field.name)
@@ -538,8 +549,32 @@ func (c *writtenCount) fields(v reflect.Value) {
 		c.line(1)
 		c.value(value)
 	}
-	c.levels--
+	if byMethod {
+		c.levels--
+	}
 	c.depth--
+}
+
+// leftOut reports whether the field is not written for value, which its tag
+// decides: an empty one under omitempty, which a struct or an array with
+// elements never is, and a zero one under omitzero. A parser type's own method
+// writes the same keys for its fields, and leaves out a few more, so the count
+// of one is never below what is written.
+func (f writtenField) leftOut(value reflect.Value) bool {
+	if f.omitZero && value.IsZero() {
+		return true
+	}
+	if !f.omitEmpty {
+		return false
+	}
+	switch value.Kind() {
+	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
+		return value.Len() == 0
+	case reflect.Struct:
+		return false
+	default:
+		return value.IsZero()
+	}
 }
 
 // writtenByItself is the size of what v's own MarshalJSON or MarshalText
@@ -551,12 +586,34 @@ func writtenByItself(v reflect.Value) (size int) {
 	switch own := v.Interface().(type) {
 	case json.Marshaler:
 		data, _ := own.MarshalJSON()
-		return len(data)
+		return writtenJSONSize(data)
 	case encoding.TextMarshaler:
 		text, _ := own.MarshalText()
 		return writtenTextSize(string(text))
 	}
 	return 0
+}
+
+// writtenJSONSize is the length of the JSON a MarshalJSON returned once the
+// encoder has copied it in, which escapes the characters a browser could read
+// as markup, as it does in a text.
+func writtenJSONSize(data []byte) int {
+	size := len(data)
+	for i := 0; i < len(data); {
+		if b := data[i]; b < utf8.RuneSelf {
+			if b == '<' || b == '>' || b == '&' {
+				size += len(`\u003c`) - 1
+			}
+			i++
+			continue
+		}
+		r, width := utf8.DecodeRune(data[i:])
+		if r == '\u2028' || r == '\u2029' {
+			size += len(`\u2028`) - width
+		}
+		i += width
+	}
+	return size
 }
 
 // writtenType is what the count needs to know of a named type.
@@ -581,6 +638,10 @@ type writtenField struct {
 
 	// inObject marks a map whose entries are written into the object itself.
 	inObject bool
+
+	// omitEmpty and omitZero are the tag's options for leaving the field out.
+	omitEmpty bool
+	omitZero  bool
 }
 
 // writtenType reads what is written of the type t, once for each type.
@@ -598,8 +659,8 @@ func (c *writtenCount) writtenType(t reflect.Type) *writtenType {
 		if !field.IsExported() {
 			continue
 		}
-		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
-		if name == "-" {
+		name, options, withOptions := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "-" && !withOptions {
 			// Written by a parser type's own MarshalJSON, into the object itself
 			// when it is a map. A flag that only records how a value was spelled
 			// is not written, and nor is such a field of any other type.
@@ -611,13 +672,30 @@ func (c *writtenCount) writtenType(t reflect.Type) *writtenType {
 		if name == "" {
 			name = field.Name
 		}
-		read.fields = append(read.fields, writtenField{index: i, name: len(`"":`) + len(name)})
+		read.fields = append(read.fields, writtenField{
+			index:     i,
+			name:      len(`"":`) + len(name),
+			omitEmpty: hasTagOption(options, "omitempty"),
+			omitZero:  hasTagOption(options, "omitzero"),
+		})
 	}
 	if c.types == nil {
 		c.types = make(map[reflect.Type]*writtenType)
 	}
 	c.types[t] = read
 	return read
+}
+
+// hasTagOption reports whether a json tag's comma-separated options hold option.
+func hasTagOption(options, option string) bool {
+	for options != "" {
+		var one string
+		one, options, _ = strings.Cut(options, ",")
+		if one == option {
+			return true
+		}
+	}
+	return false
 }
 
 // writtenFloatSize is the length of a number as encoding/json writes it: in

@@ -744,17 +744,78 @@ func TestRefIndexStillAsksJSONForASmallDocument(t *testing.T) {
 	x := newRefIndex(map[string]any{"a": 1, "n": math.NaN()}, 0)
 	assert.True(t, x.resolves("#/a"), "written as YAML")
 
-	// A schema held by value is written by the encoder's own rules, which
-	// leave out the keys it has no field for. The count reads them, and the
-	// NaN among them, and JSON writes the document all the same.
-	x = newRefIndex(map[string]any{"a": 1, "s": parser.Schema{Type: "string", Extra: map[string]any{"x-n": math.NaN()}}}, 0)
+	// A key a Responses has no field for is not written when a status code
+	// has its name. The count reads it, and the NaN it holds, and JSON writes
+	// the document all the same.
+	// The key under "j" is one only the JSON form has.
+	x = newRefIndex(map[string]any{
+		"j": selfJSON{},
+		"r": &parser.Responses{
+			Codes: map[string]*parser.Response{"200": {Description: "d"}},
+			Extra: map[string]any{"200": math.NaN()},
+		},
+	}, 0)
 	require.True(t, counted(t, x.doc, math.MaxInt).notJSON)
-	assert.True(t, x.resolves("#/s/type"))
-	assert.False(t, x.resolves("#/s/x-n"), "the JSON form has no such key, and it is the one read back")
+	assert.True(t, x.resolves("#/j/self"))
 
 	tree, err := writtenTree(map[string]any{"a": 1}, true, false)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"a": 1.0}, tree)
 	_, err = writtenTree(map[string]any{"a": 1}, false, false)
 	assert.Error(t, err)
+}
+
+// A type of a caller's own is written by encoding/json's rules, which the
+// count follows: a field at its zero value is left out only where its tag says
+// so, an array of bytes is a list of numbers and only a slice of them is
+// base64, what a MarshalJSON returns has its angle brackets and ampersands
+// escaped, and a parser type held by value, whose own method the encoder cannot
+// call, is written without the keys it has no field for.
+func TestWrittenSizeFollowsEncodingJSONForACallersType(t *testing.T) {
+	type plain struct {
+		Values    [64]bool
+		Text      string
+		Kept      *int
+		List      []int
+		Skipped   string          `json:",omitempty"`
+		Zero      [2]int          `json:"zero,omitzero"`
+		EmptyList []int           `json:"l,omitempty"`
+		EmptyMap  map[string]int  `json:"m,omitempty"`
+		Off       bool            `json:"off,omitempty"`
+		None      float64         `json:"none,omitempty"`
+		Count     uint            `json:"count,omitempty"`
+		Whole     int             `json:"whole,omitempty"`
+		Held      any             `json:"held,omitempty"`
+		Inner     struct{ A int } `json:"inner,omitempty"`
+		Dash      int             `json:"-,omitempty"` //nolint:staticcheck // a field named "-" is the case
+		Hidden    int             `json:"-"`
+		Second    []int           `json:"second,omitzero,omitempty"`
+	}
+	extra := map[string]any{"x-n": 1}
+	extra["self"] = extra
+	doc := []any{
+		&plain{}, plain{}, &plain{EmptyList: []int{}, EmptyMap: map[string]int{}, Zero: [2]int{0, 1}, Second: []int{}, Hidden: 7, Dash: 1},
+		&plain{Skipped: "s", EmptyList: []int{0}, EmptyMap: map[string]int{"a": 0}, Off: true, None: 1.5, Count: 2, Whole: -3, Held: 0},
+		[4]byte{255, 255, 255, 255}, &[3]uint8{1, 2, 3}, []byte{255, 255, 255, 255},
+		json.RawMessage("\"<<<&&&>>> \u2028\u2029 \u00e9\""),
+		map[string]any{"s": parser.Schema{Type: "string", Extra: extra}},
+		[]parser.ServerVariable{{Default: "d", Extra: map[string]any{"x-v": 1}}},
+		map[string]any{"v": parser.ServerVariable{Default: "d", Extra: map[string]any{"x-v": 1}}},
+	}
+	data, err := json.Marshal(doc)
+	require.NoError(t, err)
+	count := counted(t, doc, math.MaxInt)
+	assert.Equal(t, len(data), count.written, "%s", data)
+	assert.False(t, count.noWrittenForm, "the map that holds itself is not written")
+
+	// A parser type's own method writes a field its tag does not let it leave
+	// out, and the count has it too.
+	for _, own := range []any{
+		&parser.Server{}, &parser.Info{}, &parser.ServerVariable{}, &parser.OAS3Document{},
+		&parser.Tag{Extra: map[string]any{"x-a": 1}}, &parser.OAS2Document{Extra: map[string]any{"x-a": 1}},
+	} {
+		data, err := json.Marshal(own)
+		require.NoError(t, err)
+		assert.Equal(t, len(data), counted(t, own, math.MaxInt).written, "%s", data)
+	}
 }
