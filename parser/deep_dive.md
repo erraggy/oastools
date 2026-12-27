@@ -535,11 +535,26 @@ operations under `paths` and `webhooks`; the `validator` package also covers
 callbacks and component path items). Treating a
 nil `err` as "this document is valid" misses every structural fault.
 
-A structure error that names the object it concerns is a `*parser.StructureError`,
-which carries a `Kind`, the dot-joined `Path` and the `Message` (use
-`errors.As`). The empty Responses Object has one, as does an operation's parameter
-with no `name`, with no `in` or one its version does not define, or (in an OAS 3.x
-document) in `path` without `required: true`. The rest are plain errors.
+A structure error about something under `paths` or `webhooks` is a
+`*parser.StructureError`, which carries a `Kind`, the dot-joined `Path` and the
+`Message` (use `errors.As`). `Path` is whole, while a message quotes a long path
+or value in part, so two errors can have one message and still differ in `Path`.
+The rest, about the document as a whole, are plain errors.
+
+The first 10,000 structure errors are listed, and at most about 16 MiB of them,
+since the author of a document chooses how many it has. When there are more, the
+last entry is a `*parser.OmittedStructureErrors`, which holds how many are not
+listed (`Total`) and how many of those are of each kind (`Kinds`):
+
+```go
+var omitted *parser.OmittedStructureErrors
+if n := len(result.Errors); n > 0 && errors.As(result.Errors[n-1], &omitted) {
+    fmt.Printf("%d errors listed, %d more\n", n-1, omitted.Total)
+}
+```
+
+The limit is fixed: no option changes it. An error that a value of the wrong type
+explains is neither listed nor counted.
 
 A value of the wrong type for its field is also reported in `result.Errors`, and
 the document is returned **without** the value. Check

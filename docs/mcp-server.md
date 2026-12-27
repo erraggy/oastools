@@ -211,11 +211,18 @@ Validate an OpenAPI spec against its declared version schema.
 |-------|------|-------------|
 | `valid` | boolean | Whether the spec is valid |
 | `version` | string | Detected OAS version |
-| `error_count` | number | Number of validation errors |
-| `warning_count` | number | Number of warnings |
+| `error_count` | number | Number of validation errors, those in `omitted_errors` included |
+| `warning_count` | number | Number of warnings, those in `omitted_warnings` included |
+| `omitted_errors` | number | Errors that were counted and not kept, so no page holds them (absent when there are none) |
+| `omitted_warnings` | number | The same for warnings |
 | `returned` | number | Number of errors and warnings in this page |
 | `errors` | array | Error details (path, message, field) |
 | `warnings` | array | Warning details |
+
+A validation keeps its first 10,000 errors and its first 10,000 warnings, and
+about 16 MiB of text for each. To read every error it kept, raise `offset` by
+`limit` while `offset` is below `error_count` minus `omitted_errors`; likewise
+for warnings.
 
 **Example:**
 

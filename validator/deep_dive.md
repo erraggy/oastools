@@ -1059,8 +1059,8 @@ type Validator struct {
 | `WithValidateStructure(bool)` | Enable/disable parser structure validation (default: true) |
 | `WithUserAgent(string)` | Custom User-Agent for HTTP requests |
 | `WithSourceMap(sm *parser.SourceMap)` | Source map for line/column info in errors |
-| `WithMaxIssues(int)` | The most errors, and the most warnings, the result keeps (default: 10,000; negative for no limit) |
-| `WithMaxIssueBytes(int)` | About how much text the kept errors, and the kept warnings, may hold (default: 16 MiB; negative for no limit) |
+| `WithMaxIssues(int)` | The most errors, and the most warnings, the result keeps (default: 10,000; negative for no limit; the parser's own limit stays) |
+| `WithMaxIssueBytes(int)` | About how much text the kept errors, and the kept warnings, may hold (default: 16 MiB; negative for no limit; the parser's own limit stays) |
 
 ### Limits on what a result keeps
 
@@ -1084,6 +1084,13 @@ document gives the same list on every run. `ErrorCount`, `WarningCount` and
 `WithMaxIssueBytes(-1)` lift the limits for a document you trust. A message
 quotes a long name or value from the document in part, with `...` where it
 was cut.
+
+**Limitation:** the parser has a limit of its own on the structure errors it
+lists, the first 10,000 and about 16 MiB of them, which is fixed.
+`WithMaxIssues(-1)` does not lift it. The result counts the errors past it that
+the validator does not report itself in `ErrorCount` and `OmittedErrors`, and
+`Errors` does not hold them whatever the validator's limits are. See
+`parser.OmittedStructureErrors`.
 
 [↑ Back to top](#top)
 
@@ -1134,7 +1141,7 @@ if valResult.Valid {
 }
 ```
 
-Note: Validation errors and warnings are converted to string warnings in the resulting ParseResult, preserving severity information in the format `[severity] message`.
+Note: Validation errors and warnings are converted to string warnings in the resulting ParseResult, preserving severity information in the format `[severity] message`. Where the result left issues out, one more warning for each severity says how many.
 
 [↑ Back to top](#top)
 
