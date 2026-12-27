@@ -813,6 +813,8 @@ func TestWrittenSizeFollowsEncodingJSONForACallersType(t *testing.T) {
 	for _, own := range []any{
 		&parser.Server{}, &parser.Info{}, &parser.ServerVariable{}, &parser.OAS3Document{},
 		&parser.Tag{Extra: map[string]any{"x-a": 1}}, &parser.OAS2Document{Extra: map[string]any{"x-a": 1}},
+		&parser.Schema{Enum: []any{}, Properties: map[string]*parser.Schema{}, Extra: map[string]any{"x-a": 1}},
+		&parser.Discriminator{PropertyName: "p", Mapping: map[string]string{}, Extra: map[string]any{"x-a": 1}},
 	} {
 		data, err := json.Marshal(own)
 		require.NoError(t, err)

@@ -538,7 +538,7 @@ func (c *writtenCount) fields(v reflect.Value) {
 			}
 			continue
 		}
-		if field.leftOut(value) {
+		if field.leftOut(value, byMethod) {
 			continue
 		}
 		c.add(field.name)
@@ -558,14 +558,18 @@ func (c *writtenCount) fields(v reflect.Value) {
 // leftOut reports whether the field is not written for value, which its tag
 // decides: an empty one under omitempty, which a struct or an array with
 // elements never is, and a zero one under omitzero. A parser type's own method
-// writes the same keys for its fields, and leaves out a few more, so the count
-// of one is never below what is written.
-func (f writtenField) leftOut(value reflect.Value) bool {
+// writes a list or a map that is empty and not nil, so there only a nil one
+// is left out. For its other fields the method writes the keys the tags do
+// and leaves out a few more, so the count of one is not below what is written.
+func (f writtenField) leftOut(value reflect.Value, byMethod bool) bool {
 	if f.omitZero && value.IsZero() {
 		return true
 	}
 	if !f.omitEmpty {
 		return false
+	}
+	if kind := value.Kind(); byMethod && (kind == reflect.Map || kind == reflect.Slice) {
+		return value.IsNil()
 	}
 	switch value.Kind() {
 	case reflect.Array, reflect.Map, reflect.Slice, reflect.String:
