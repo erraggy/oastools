@@ -1096,7 +1096,8 @@ Errors and warnings are sorted by path (an array index by its number), then mess
 - Security requirements are not checked: a request missing the credentials an operation requires passes.
 - A body larger than the limit (10 MiB by default, `WithMaxBodySize`) is an error.
 - Compiled `pattern` regular expressions are cached, up to 1,000; past that the cache is cleared and refilled. Patterns are compiled with Go's `regexp`, which refuses some ECMA-262 patterns OpenAPI allows.
-- Header and cookie values are left out of error messages. The request path, `Content-Type` and read or parse errors are cut to 200 bytes; a query or body value in a schema error is printed as sent.
+- A result keeps the first 10,000 errors and about 16 MiB of them, and as many warnings, and counts the rest in `OmittedErrors` and `OmittedWarnings` (`WithMaxIssues`, `WithMaxIssueBytes`); `Valid` speaks of every error found.
+- Header and cookie values are left out of error messages. The request path, `Content-Type` and read or parse errors are cut to 200 bytes; a query or body value, and any name, is quoted up to 128 bytes.
 - A schema written as a `$ref` is checked only when the document was parsed with `parser.WithResolveRefs(true)`. A recursive reference stays unchecked below the cycle, and a Path Item that is a `$ref` is not followed.
 
 ### 13.4 Strict Mode
@@ -1122,7 +1123,7 @@ for _, e := range result.Errors {
 limit := result.QueryParams["limit"] // deserialized and coerced
 ```
 
-For a single call, `ValidateRequestWithOptions(req, opts...)` and `ValidateResponseWithOptions` take `WithFilePath` or `WithParsed`, `WithStrictMode`, `WithMaxBodySize`, `WithIncludeWarnings` and `WithSkipBodyValidation`, `WithSkipQueryValidation`, `WithSkipHeaderValidation`, `WithSkipCookieValidation`. `ValidateResponseData(req, status, headers, body)` checks a response a middleware has already captured.
+For a single call, `ValidateRequestWithOptions(req, opts...)` and `ValidateResponseWithOptions` take `WithFilePath` or `WithParsed`, `WithStrictMode`, `WithMaxBodySize`, `WithMaxIssues`, `WithMaxIssueBytes`, `WithIncludeWarnings` and `WithSkipBodyValidation`, `WithSkipQueryValidation`, `WithSkipHeaderValidation`, `WithSkipCookieValidation`. `ValidateResponseData(req, status, headers, body)` checks a response a middleware has already captured.
 
 ---
 

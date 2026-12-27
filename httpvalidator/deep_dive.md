@@ -1041,12 +1041,20 @@ type RequestValidationResult struct {
     // Valid is true if the request passes all validation checks.
     Valid bool
 
-    // Errors contains all validation errors found, ordered by path
-    // (an array index by its number), then message.
+    // Errors contains the validation errors found, ordered by path
+    // (an array index by its number), then message. It holds the first
+    // of them, within the limits of the run. Valid speaks of every error.
     Errors []ValidationError
 
-    // Warnings contains best-practice warnings (if IncludeWarnings is enabled).
+    // Warnings contains best-practice warnings (if IncludeWarnings is enabled),
+    // in the same order and within the same limits.
     Warnings []ValidationError
+
+    // OmittedErrors is how many errors were found and not kept in Errors.
+    OmittedErrors int
+
+    // OmittedWarnings is the same for Warnings.
+    OmittedWarnings int
 
     // MatchedPath is the OpenAPI path template that matched the request
     // (e.g., "/pets/{petId}"). Empty if no path matched.
@@ -1079,12 +1087,20 @@ type ResponseValidationResult struct {
     // Valid is true if the response passes all validation checks.
     Valid bool
 
-    // Errors contains all validation errors found, ordered by path
-    // (an array index by its number), then message.
+    // Errors contains the validation errors found, ordered by path
+    // (an array index by its number), then message. It holds the first
+    // of them, within the limits of the run. Valid speaks of every error.
     Errors []ValidationError
 
-    // Warnings contains best-practice warnings (if IncludeWarnings is enabled).
+    // Warnings contains best-practice warnings (if IncludeWarnings is enabled),
+    // in the same order and within the same limits.
     Warnings []ValidationError
+
+    // OmittedErrors is how many errors were found and not kept in Errors.
+    OmittedErrors int
+
+    // OmittedWarnings is the same for Warnings.
+    OmittedWarnings int
 
     // StatusCode is the HTTP status code of the response.
     StatusCode int
@@ -1099,6 +1115,36 @@ type ResponseValidationResult struct {
     MatchedMethod string
 }
 ```
+
+### Limits on Issues
+
+Whoever sends a request chooses how many values in it are wrong, so a result
+keeps the first 10,000 errors, and the first 10,000 warnings, in its order, or
+about 16 MiB of text of each, and counts the rest:
+
+```go
+result, _ := v.ValidateRequest(req)
+
+fmt.Println(len(result.Errors))   // at most 10,000
+fmt.Println(result.OmittedErrors) // errors found and not listed
+```
+
+`Valid` speaks of every error found, and `len(result.Errors)+result.OmittedErrors`
+is how many there are. `MaxIssues` and `MaxIssueBytes`, or `WithMaxIssues` and
+`WithMaxIssueBytes`, set other limits. Zero is the default and a negative number
+is no limit, for requests you trust. A server that answers with the errors may
+want far fewer: `v.MaxIssues = 20`.
+
+The size of an issue is its path, its message and 64 bytes. The issue that
+reaches `MaxIssueBytes` is the last one kept, so a result with errors always
+lists one.
+
+A message quotes at most the first 128 bytes of a value or a name, followed by
+`...`. The `Path` of an error is always whole, so it can hold a long property
+name in full.
+
+A `SchemaValidator` has the same two fields. `Validate` returns the errors kept,
+and `ValidateCounted` also returns how many more there were.
 
 ### ValidationError
 
@@ -1150,6 +1196,15 @@ type Validator struct {
     // - Rejects responses with undocumented status codes
     // Default is false.
     StrictMode bool
+
+    // MaxIssues is the most errors, and the most warnings, a result keeps.
+    // Zero is the default (10,000) and a negative number is no limit.
+    MaxIssues int
+
+    // MaxIssueBytes is about how much text the errors, and the warnings,
+    // a result keeps may hold. Zero is the default (16 MiB) and a negative
+    // number is no limit.
+    MaxIssueBytes int
 }
 ```
 
@@ -1166,6 +1221,8 @@ type Validator struct {
 | `WithSkipHeaderValidation(bool)` | Skip header parameter validation |
 | `WithSkipCookieValidation(bool)` | Skip cookie parameter validation |
 | `WithMaxBodySize(int64)` | Maximum body size to validate (in bytes) |
+| `WithMaxIssues(int)` | The most errors, and the most warnings, the result keeps (default: 10,000; negative for no limit) |
+| `WithMaxIssueBytes(int)` | About how much text the kept errors, and the kept warnings, may hold (default: 16 MiB; negative for no limit) |
 
 ### Usage Examples
 
