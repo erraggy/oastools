@@ -78,9 +78,13 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	// Before the tuple rewrite, so paths name what was written, and the keywords
 	// beside a $ref first, since an x-nullable rewrite can move the $ref.
 	c.dropIgnoredRefSiblings(converted, held, result, path, c.whyOAS2RefSiblingsApply(held, result))
+	// Found before the extensions, since an x-nullable moves schemas, and written
+	// after them, since one becomes part of the type or the pair.
+	types := c.typesForOAS30(converted, held, result, path)
+	pairs := readAndWriteOnlySchemas(converted, held, path)
 	c.keywordsFromOAS2Extensions(converted, held, result, path)
-	// After both, which can drop a readOnly or write a writeOnly.
-	c.reportReadOnlyAndWriteOnly(converted, held, result, path)
+	c.reportReadOnlyAndWriteOnly(pairs, result)
+	c.spellTypesForOAS30(types, held, nil, result)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)
 
@@ -89,7 +93,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 		fixSchemaExclusiveMinMaxForOAS31(c, converted, result, path)
 		tupleToPrefixItems(c, converted, result, path)
 	} else {
-		tupleForOAS30(c, converted, result, path, draft4Tuple)
+		tupleForOAS30(c, converted, nil, result, path, draft4Tuple)
 	}
 
 	return converted
@@ -215,7 +219,7 @@ var (
 	}
 )
 
-func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult, path string, src tupleSource) {
+func tupleForOAS30(c *Converter, schema *parser.Schema, holders unevaluatedHolders, result *ConversionResult, path string, src tupleSource) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		tuple, ok := s.Items.([]*parser.Schema)
 		if !ok {
@@ -271,19 +275,24 @@ func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult
 			c.addIssueWithContext(result, path,
 				fmt.Sprintf("Schema uses '%s' to constrain the elements past a tuple, which OAS 3.0 cannot express; dropped along with the tuple it qualified", src.trailing),
 				src.trailingAdvice)
+		} else {
+			c.reportEveryItem(s, len(tuple), holders, result)
 		}
 
-		// The empty schema, not a missing one: OAS 3.0 says "items MUST be
-		// present if type is 'array'", so removing the keyword would trade a
-		// forbidden tuple for a missing required field. An empty schema accepts
-		// everything, which is what is left once the positions are gone.
-		s.Items = &parser.Schema{}
+		// Not a missing one, which would trade a forbidden tuple for a missing
+		// required field.
+		s.Items = anyItems()
 		s.AdditionalItems = nil
 		c.addIssueWithContext(result, path,
 			fmt.Sprintf("Schema uses a %d element tuple in '%s', which OAS 3.0 forbids; positional element schemas dropped", len(tuple), src.tuple),
 			src.tupleAdvice)
 	})
 }
+
+// anyItems returns the items of an OAS 3.0 array whose elements nothing
+// constrains: the empty schema, which accepts everything. OAS 3.0 says "items
+// MUST be present if type is 'array'".
+func anyItems() *parser.Schema { return &parser.Schema{} }
 
 // uniformTupleElement reports the single schema a tuple is equivalent to, when
 // it has one. A tuple whose positions all carry the same schema says no more

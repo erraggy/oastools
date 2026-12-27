@@ -823,7 +823,7 @@ appears, so the same checks apply in each place.
 
 **Checked Items:**
 
-- Valid `type` values when present
+- In OAS 3.0, `type` is one name: a list (`type: [string, "null"]`) is an error at the schema's `type`, and `type: "null"` an error at the schema, but neither where the specification says content SHALL be ignored (beside a `$ref` and below what stands there, and the other places listed above). OAS 2.0, whose `type` follows JSON Schema draft 4, and OAS 3.1 and later accept both
 - Correct `format` for the specified `type`
 - `$ref` targets must resolve to existing schemas
 - Nested schema structures (`allOf`, `oneOf`, `anyOf`, `not`, `properties`, `items`, `additionalProperties`), and from OAS 3.1 those under `prefixItems`, `contains`, `patternProperties`, `propertyNames`, `dependentSchemas`, `if`, `then`, `else`, `contentSchema`, `$defs`, `unevaluatedItems` and `unevaluatedProperties`
@@ -851,12 +851,22 @@ components:
 | Object | Names | List |
 |--------|-------|------|
 | Schema Object, OAS 3.1 and later | `array`, `boolean`, `integer`, `null`, `number`, `object`, `string` | One or more names, each at most once |
-| Schema Object, OAS 3.0 | The same without `null` | Not covered by this rule |
+| Schema Object, OAS 3.0 | The same without `null` | Error, at the `type` |
 | Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema`, outside a list | One or more names, each at most once |
 | OAS 2.0 Parameter (not `in: body`), Header and Items Object | `array`, `boolean`, `integer`, `number`, `string`, and `file` for a parameter with `in: formData` | Error |
 
 - OAS 2.0 takes `type` from JSON Schema draft 4, which has `"null"` and lists. OAS 3.0 is the first version to refuse them
 - Before OAS 3.1 a `type` beside a `$ref`, or anywhere below what stands beside one, is ignored
+- A schema in an ignored place stays unchecked when another `$ref` points into that place, unless the document was parsed with `parser.WithResolveRefs(true)`, which puts a copy at each `$ref`:
+
+```yaml
+openapi: 3.0.3
+components:
+  schemas:
+    A: {$ref: '#/components/schemas/B', properties: {p: {type: "null"}}}   # ignored: no error
+    B: {$ref: '#/components/schemas/A/properties/p'}                       # resolves, and p is still not checked
+```
+
 - At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords. In the schema of a response or a body parameter no other schema rule looks there either, except the check that a `$ref` resolves
 - The names are the same whatever dialect a schema declares, as the other schema rules read no `$schema` either. A dialect with type names of its own gets an error:
 

@@ -5,7 +5,6 @@
 package converter
 
 import (
-	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -22,9 +21,15 @@ type schemaSurvey struct {
 	// beside it is one, since wrapRefsBesideKeywords moves the $ref away from
 	// keywords that say nothing here until then.
 	oas3Keyword bool
-	// readAndWriteOnly is set, in a conversion to OAS 3.0, for a schema holding
-	// readOnly as true with writeOnly, or the x-write-only that can become it.
+	// readAndWriteOnly is set, in a conversion to OAS 3.0, for a schema that
+	// holdsReadAndWriteOnly names.
 	readAndWriteOnly bool
+	// typeForOAS30 is set, in a conversion to OAS 3.0, for a schema that
+	// spellTypesForOAS30 has to change or report.
+	typeForOAS30 bool
+	// unevaluatedItems is set, in a conversion from OAS 3.1 or later to OAS 3.0,
+	// for a schema that unevaluatedItemsApply names.
+	unevaluatedItems bool
 	// dialects holds the dialect of each schema that a `$schema` names, its own
 	// or the nearest above it, and is nil where none is written.
 	dialects map[*parser.Schema]string
@@ -39,9 +44,12 @@ type schemaSurvey struct {
 // $ref of a schema, and holdsOAS3KeywordToWrite reads a null in a type list or
 // in an anyOf only where there is no $ref. Each schema it does that to is a $ref
 // with a keyword beside it, which sets oas3Keyword as well, so no pass that has
-// something to do is skipped.
+// something to do is skipped. A schema that becomes its one member gains the
+// keywords of the member, but becomeMember writes no readOnly beside a writeOnly
+// that neither held.
 func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*parser.Schema)) schemaSurvey {
 	fromOAS2 := result.SourceOASVersion < parser.OASVersion300
+	fromOAS31 := result.SourceOASVersion >= parser.OASVersion310
 	toOAS2 := result.TargetOASVersion < parser.OASVersion300
 	toOAS30 := !toOAS2 && result.TargetOASVersion < parser.OASVersion310
 	var held schemaSurvey
@@ -54,7 +62,9 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 		sibling := holdsRefWithSibling(s)
 		held.refSibling = held.refSibling || sibling
 		if toOAS30 {
-			held.readAndWriteOnly = held.readAndWriteOnly || s.ReadOnly && (s.WriteOnly || s.Extra[schemautil.ExtensionWriteOnly] == true)
+			held.readAndWriteOnly = held.readAndWriteOnly || holdsReadAndWriteOnly(s)
+			held.typeForOAS30 = held.typeForOAS30 || holdsTypeForOAS30(s, result.SourceOASVersion)
+			held.unevaluatedItems = held.unevaluatedItems || fromOAS31 && unevaluatedItemsApply(s)
 		}
 		if fromOAS2 {
 			held.oas2Extension = held.oas2Extension || holdsOAS2KeywordExtension(s)
