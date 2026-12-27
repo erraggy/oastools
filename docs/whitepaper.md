@@ -194,7 +194,7 @@ The parser's types (`OAS2Document`, `OAS3Document`, `Schema`, `Operation` and th
 | `internal/serverurl` | Expanding a Server Object's URL with its variable defaults, and splitting it into scheme, host and path. |
 | `internal/uriref` | Reading a URI reference by the RFC 3986 grammar. |
 | `internal/pathutil` | Reading a local `$ref` as a JSON Pointer. |
-| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key before the YAML library's own costly check runs, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
+| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
 
 ### 3.3 Package Chaining
 
@@ -1565,7 +1565,7 @@ When resolution would pass `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocume
 
 ### 21.2 YAML
 
-The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse builds its map with the library's own pairwise check switched off. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
+The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse and a `$ref` file build their maps with the library's own pairwise check switched off. The library also prints a list or an object used as a key in full, with every alias written out, and writes the prefix a `%TAG` directive declares into every value tagged with it, so `yamlutil.ReadNode` refuses such a key, a tag or tag prefix of more than 128 bytes, and more than 64 `%TAG` directives. The library works out a number or a date again at each alias that leads to it, so `ReadNode` also refuses one of more than 1,024 bytes that has an anchor or is part of a list or an object that has one. It decodes a `!!binary` value again for each alias of it, so `yamlutil.ShareBinary` decodes each one once and every alias reads the same text. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
 
 ### 21.3 Generated Code
 

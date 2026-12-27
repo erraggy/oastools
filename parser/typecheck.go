@@ -390,7 +390,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 		// value stays what the decoder made it.
 		retagTimestampsAsText(root, dates)
 		var again map[string]any
-		if yamlutil.DecodeTextKeys(root, &again) == nil {
+		if yamlutil.DecodeMap(root, &again) == nil {
 			data = again
 			f = faults{segs: f.segs[:0], datesRead: true}
 			readInfoVersionAsText(data, root, raw)
@@ -481,7 +481,7 @@ func exactInteger(holder map[string]any, key string, written any) bool {
 // document, for checkDocumentTypes to read dates from.
 func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	if err := yamlutil.ReadNode(data, &root); err != nil {
 		return nil, nil, err
 	}
 	if root.Kind == 0 {
@@ -494,7 +494,7 @@ func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 		return nil, nil, err
 	}
 	var out map[string]any
-	if err := yamlutil.DecodeTextKeys(&root, &out); err != nil {
+	if err := yamlutil.DecodeMap(&root, &out); err != nil {
 		return nil, nil, err
 	}
 	return out, &root, nil

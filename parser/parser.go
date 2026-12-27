@@ -17,6 +17,7 @@ import (
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // Parser handles OpenAPI specification parsing
@@ -464,7 +465,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// Build source map and/or preserve order if enabled (both require parsing to yaml.Node first)
 	if p.BuildSourceMap || p.PreserveOrder {
 		var rootNode yaml.Node
-		if err := yaml.Unmarshal(data, &rootNode); err != nil {
+		if err := yamlutil.ReadNode(data, &rootNode); err != nil {
 			// Don't fail parsing, just add a warning
 			result.Warnings = append(result.Warnings, fmt.Sprintf("yaml node parsing: failed to parse YAML nodes: %v", err))
 		} else {
