@@ -71,6 +71,19 @@ actions:
       404: {description: Not found}   # the same as "404"
 ```
 
+A key written with no value is a null. Where it meets an object or a list in the target, that value is left as it is and a `WarnNullKeepsTarget` warning names the key, once for each key however many nodes the target matched. The Structured Overlay example of the Overlay 1.0.0 text ends this way, so it applies to a document that has `components` and `tags` without removing either:
+
+```yaml
+actions:
+  - target: $
+    update:
+      info: {x-overlay-applied: structured-overlay}
+      components:   # kept: update['components'] is null where the target holds an object
+      tags:         # kept: update['tags'] is null where the target holds a list
+```
+
+A null that meets any other value replaces it, and a null for a key the target lacks is added. The action counts as applied, with or without strict targets, and a dry run reports the same warnings.
+
 An update holding a null key with no spelling (`!!null "": value`), or a `!!binary` key that is not UTF-8 text, is refused when the file is parsed.
 
 An integer the overlay does not change keeps every digit the parser read:

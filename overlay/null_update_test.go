@@ -1,0 +1,416 @@
+package overlay
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
+)
+
+// nullUpdateSpec holds an object, a list and a primitive for a null to meet.
+const nullUpdateSpec = `
+openapi: 3.0.3
+info: {title: Pets, version: "1"}
+tags:
+  - name: pets
+paths:
+  /pets:
+    get:
+      tags: [pets]
+      responses:
+        "200": {description: ok}
+  /owners:
+    get:
+      responses:
+        "200": {description: ok}
+components:
+  schemas:
+    Pet: {type: object}
+`
+
+func parseNullUpdateSpec(t *testing.T) *parser.ParseResult {
+	t.Helper()
+	spec, err := parser.ParseWithOptions(parser.WithBytes([]byte(nullUpdateSpec)))
+	require.NoError(t, err)
+	return spec
+}
+
+func applyNullUpdate(t *testing.T, overlayText string) (map[string]any, *ApplyResult) {
+	t.Helper()
+	o, err := ParseOverlay([]byte(overlayText))
+	require.NoError(t, err)
+	result, err := NewApplier().ApplyParsed(parseNullUpdateSpec(t), o)
+	require.NoError(t, err)
+	doc, ok := result.Document.(map[string]any)
+	require.True(t, ok, "the result is %T", result.Document)
+	return doc, result
+}
+
+// A null in an update that meets an object or a list leaves it as it is and is
+// reported (#929). The first case is the Structured Overlay example of the
+// Overlay 1.0.0 text, with the paths this document has.
+func TestNullInUpdateKeepsAnObjectOrAList(t *testing.T) {
+	tests := []struct {
+		name     string
+		overlay  string
+		check    func(t *testing.T, doc map[string]any)
+		warnings []string
+	}{
+		{
+			name: "the specification's structured overlay example",
+			overlay: `
+overlay: 1.0.0
+info:
+  title: Structured Overlay
+  version: 1.0.0
+actions:
+  - target: '$'
+    update:
+      info:
+        x-overlay-applied: structured-overlay
+      paths:
+        '/pets':
+          get:
+            summary: 'Retrieve a list of pets'
+            x-rate-limit: 100
+      components:
+      tags:
+`,
+			check: func(t *testing.T, doc map[string]any) {
+				assert.Equal(t, map[string]any{"schemas": map[string]any{"Pet": map[string]any{"type": "object"}}}, doc["components"])
+				assert.Equal(t, []any{map[string]any{"name": "pets"}}, doc["tags"])
+				assert.Equal(t, "structured-overlay", doc["info"].(map[string]any)["x-overlay-applied"])
+				get := doc["paths"].(map[string]any)["/pets"].(map[string]any)["get"].(map[string]any)
+				assert.Equal(t, "Retrieve a list of pets", get["summary"])
+				assert.Equal(t, 100, get["x-rate-limit"])
+			},
+			warnings: []string{
+				`action[0] target "$": update['components'] is null where the target holds an object, so the target's value is kept`,
+				`action[0] target "$": update['tags'] is null where the target holds a list, so the target's value is kept`,
+			},
+		},
+		{
+			name: "written as null and as a tilde, below other keys",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $
+    update:
+      paths:
+        /pets:
+          get:
+            responses: null
+            tags: ~
+            summary: s
+`,
+			check: func(t *testing.T, doc map[string]any) {
+				get := doc["paths"].(map[string]any)["/pets"].(map[string]any)["get"].(map[string]any)
+				assert.Equal(t, map[string]any{"200": map[string]any{"description": "ok"}}, get["responses"])
+				assert.Equal(t, []any{"pets"}, get["tags"])
+				assert.Equal(t, "s", get["summary"])
+			},
+			warnings: []string{
+				`action[0] target "$": update['paths']['/pets']['get']['responses'] is null where the target holds an object, so the target's value is kept`,
+				`action[0] target "$": update['paths']['/pets']['get']['tags'] is null where the target holds a list, so the target's value is kept`,
+			},
+		},
+		{
+			name: "a JSON overlay",
+			overlay: `{
+  "overlay": "1.0.0",
+  "info": {"title": "t", "version": "1"},
+  "actions": [{"target": "$", "update": {"components": null}}]
+}`,
+			check: func(t *testing.T, doc map[string]any) {
+				assert.Contains(t, doc["components"], "schemas")
+			},
+			warnings: []string{
+				`action[0] target "$": update['components'] is null where the target holds an object, so the target's value is kept`,
+			},
+		},
+		{
+			name: "several matches are reported once for each key and kind",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $.info
+    update: {description: d}
+  - target: $.paths.*
+    update: {get: }
+`,
+			check: func(t *testing.T, doc map[string]any) {
+				paths := doc["paths"].(map[string]any)
+				assert.Contains(t, paths["/pets"].(map[string]any)["get"], "responses")
+				assert.Contains(t, paths["/owners"].(map[string]any)["get"], "responses")
+			},
+			warnings: []string{
+				`action[1] target "$.paths.*": update['get'] is null where the target holds an object, so the target's value is kept`,
+			},
+		},
+		{
+			name: "a key holding a quote and a backslash",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $.info
+    update: {"x-it's\\": {a: 1}}
+  - target: $.info
+    update: {"x-it's\\": }
+`,
+			check: func(t *testing.T, doc map[string]any) {
+				assert.Equal(t, map[string]any{"a": 1}, doc["info"].(map[string]any)[`x-it's\`])
+			},
+			warnings: []string{
+				`action[1] target "$.info": update['x-it\'s\\'] is null where the target holds an object, so the target's value is kept`,
+			},
+		},
+		{
+			name: "a key holding control characters",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $.info
+    update: {"x-a\tb\nc\u001f\b\f\r": [1]}
+  - target: $.info
+    update: {"x-a\tb\nc\u001f\b\f\r": }
+`,
+			check: func(t *testing.T, doc map[string]any) {
+				assert.Equal(t, []any{1}, doc["info"].(map[string]any)["x-a\tb\nc\x1f\b\f\r"])
+			},
+			warnings: []string{
+				`action[1] target "$.info": update['x-a\tb\nc\u001f\b\f\r'] is null where the target holds a list, so the target's value is kept`,
+			},
+		},
+		{
+			name: "a null that meets a primitive replaces it",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $.info
+    update: {title: }
+`,
+			check: func(t *testing.T, doc map[string]any) {
+				info := doc["info"].(map[string]any)
+				assert.Contains(t, info, "title")
+				assert.Nil(t, info["title"])
+			},
+		},
+		{
+			name: "a null for a key the target lacks is added",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $.info
+    update: {x-none: , x-deep: {x-none: }}
+`,
+			check: func(t *testing.T, doc map[string]any) {
+				info := doc["info"].(map[string]any)
+				assert.Contains(t, info, "x-none")
+				assert.Nil(t, info["x-none"])
+				assert.Equal(t, map[string]any{"x-none": nil}, info["x-deep"])
+			},
+		},
+		{
+			name: "an empty object and an empty list are not null",
+			overlay: `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $
+    update: {tags: {}, components: []}
+`,
+			check: func(t *testing.T, doc map[string]any) {
+				assert.Equal(t, map[string]any{}, doc["tags"])
+				assert.Equal(t, []any{}, doc["components"])
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc, result := applyNullUpdate(t, tt.overlay)
+			tt.check(t, doc)
+			if tt.warnings == nil {
+				assert.Empty(t, result.Warnings)
+				assert.Empty(t, result.StructuredWarnings)
+			} else {
+				assert.Equal(t, tt.warnings, result.Warnings)
+				assert.Equal(t, tt.warnings, result.StructuredWarnings.Strings())
+			}
+			for _, w := range result.StructuredWarnings {
+				assert.Equal(t, WarnNullKeepsTarget, w.Category)
+				assert.NoError(t, w.Cause)
+			}
+			assert.Equal(t, len(result.Changes), result.ActionsApplied, "an action that keeps a value is still applied")
+			assert.Zero(t, result.ActionsSkipped)
+		})
+	}
+}
+
+// The warnings come in the order of the keys, whatever order the update's map
+// is ranged in.
+func TestNullInUpdateIsReportedInKeyOrder(t *testing.T) {
+	const overlayText = `
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $
+    update:
+      tags:
+      paths: {/pets: {get: {tags: , responses: }}, /owners: {get: }}
+      info:
+      components: {schemas: {Pet: }}
+`
+	want := []string{
+		`action[0] target "$": update['components']['schemas']['Pet'] is null where the target holds an object, so the target's value is kept`,
+		`action[0] target "$": update['info'] is null where the target holds an object, so the target's value is kept`,
+		`action[0] target "$": update['paths']['/owners']['get'] is null where the target holds an object, so the target's value is kept`,
+		`action[0] target "$": update['paths']['/pets']['get']['responses'] is null where the target holds an object, so the target's value is kept`,
+		`action[0] target "$": update['paths']['/pets']['get']['tags'] is null where the target holds a list, so the target's value is kept`,
+		`action[0] target "$": update['tags'] is null where the target holds a list, so the target's value is kept`,
+	}
+	for range 50 {
+		_, result := applyNullUpdate(t, overlayText)
+		require.Equal(t, want, result.Warnings)
+	}
+}
+
+// One key can meet an object in one match and a list in another.
+func TestNullInUpdateNamesEachKindItMeets(t *testing.T) {
+	spec := parser.ParseResult{Document: map[string]any{
+		"a": map[string]any{"k": map[string]any{"x": 1}},
+		"b": map[string]any{"k": []any{1}},
+		"c": map[string]any{"k": "text"},
+	}}
+	o := &Overlay{
+		Version: "1.0.0",
+		Info:    Info{Title: "t", Version: "1"},
+		Actions: []Action{{Target: "$.*", Update: map[string]any{"k": nil}}},
+	}
+	want := []string{
+		`action[0] target "$.*": update['k'] is null where the target holds a list, so the target's value is kept`,
+		`action[0] target "$.*": update['k'] is null where the target holds an object, so the target's value is kept`,
+	}
+	for range 50 {
+		result, err := NewApplier().ApplyParsed(&spec, o)
+		require.NoError(t, err)
+		require.Equal(t, want, result.Warnings)
+		assert.Equal(t, map[string]any{
+			"a": map[string]any{"k": map[string]any{"x": 1}},
+			"b": map[string]any{"k": []any{1}},
+			"c": map[string]any{"k": nil},
+		}, result.Document)
+	}
+}
+
+// A nil map and a nil list in an update built in Go are written as null, so
+// they are read as one.
+func TestNilMapOrListInUpdateIsANull(t *testing.T) {
+	spec := parser.ParseResult{Document: map[string]any{
+		"object": map[string]any{"x": 1},
+		"list":   []any{1},
+	}}
+	tests := []struct {
+		name   string
+		update map[string]any
+	}{
+		{"a nil map", map[string]any{"object": map[string]any(nil), "list": map[string]any(nil)}},
+		{"a nil list", map[string]any{"object": []any(nil), "list": []any(nil)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			o := &Overlay{
+				Version: "1.0.0",
+				Info:    Info{Title: "t", Version: "1"},
+				Actions: []Action{{Target: "$", Update: tt.update}},
+			}
+			result, err := NewApplier().ApplyParsed(&spec, o)
+			require.NoError(t, err)
+			assert.Equal(t, map[string]any{"object": map[string]any{"x": 1}, "list": []any{1}}, result.Document)
+			assert.Equal(t, []string{
+				`action[0] target "$": update['list'] is null where the target holds a list, so the target's value is kept`,
+				`action[0] target "$": update['object'] is null where the target holds an object, so the target's value is kept`,
+			}, result.Warnings)
+		})
+	}
+}
+
+// A dry run reports the nulls an apply would, and changes nothing.
+func TestDryRunReportsNullInUpdate(t *testing.T) {
+	o, err := ParseOverlay([]byte(`
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $
+    update:
+      info: {x-new: 1}
+      components:
+      tags:
+`))
+	require.NoError(t, err)
+	spec := parseNullUpdateSpec(t)
+	result, err := NewApplier().DryRun(spec, o)
+	require.NoError(t, err)
+	want := []string{
+		`action[0] target "$": update['components'] is null where the target holds an object, so the target's value is kept`,
+		`action[0] target "$": update['tags'] is null where the target holds a list, so the target's value is kept`,
+	}
+	assert.Equal(t, want, result.Warnings)
+	assert.Equal(t, want, result.StructuredWarnings.Strings())
+	assert.Equal(t, 1, result.WouldApply)
+	assert.Zero(t, result.WouldSkip)
+
+	doc, ok := spec.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	assert.NotContains(t, doc.Info.Extra, "x-new")
+}
+
+// Strict targets make a failed or unmatched action an error; a kept value is
+// neither, so it stays a warning.
+func TestNullInUpdateIsAWarningUnderStrictTargets(t *testing.T) {
+	o, err := ParseOverlay([]byte(`
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $
+    update: {components: }
+`))
+	require.NoError(t, err)
+	result, err := (&Applier{StrictTargets: true}).ApplyParsed(parseNullUpdateSpec(t), o)
+	require.NoError(t, err)
+	assert.Len(t, result.Warnings, 1)
+	assert.Contains(t, result.Document.(map[string]any)["components"], "schemas")
+}
+
+// A read-only merge reports what a merge would keep and changes nothing, at
+// any depth.
+func TestReadOnlyMergeChangesNothing(t *testing.T) {
+	newTarget := func() map[string]any {
+		return map[string]any{
+			"kept":   map[string]any{"x": 1},
+			"scalar": "old",
+			"nested": map[string]any{"list": []any{1}, "scalar": "old"},
+		}
+	}
+	source := map[string]any{
+		"kept":   nil,
+		"scalar": "new",
+		"added":  map[string]any{"y": 2},
+		"nested": map[string]any{"list": nil, "scalar": "new", "added": 3},
+	}
+	target := newTarget()
+	m := merger{reports: true, readOnly: true}
+	m.merge(target, source)
+	assert.Equal(t, newTarget(), target)
+	assert.Equal(t, []string{
+		`action[0] target "$": update['kept'] is null where the target holds an object, so the target's value is kept`,
+		`action[0] target "$": update['nested']['list'] is null where the target holds a list, so the target's value is kept`,
+	}, ApplyWarnings(m.warnings(0, "$")).Strings())
+}

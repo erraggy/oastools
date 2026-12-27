@@ -1,7 +1,10 @@
 package overlay
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/jsonpath"
 	"github.com/erraggy/oastools/internal/yamlutil"
@@ -68,7 +71,7 @@ func (a *Applier) ApplyParsed(spec *parser.ParseResult, o *Overlay) (*ApplyResul
 
 	// Apply each action sequentially
 	for i, action := range o.Actions {
-		change, err := a.applyAction(doc, action, i)
+		change, kept, err := a.applyAction(doc, action, i)
 		if err != nil {
 			if a.StrictTargets {
 				return nil, err
@@ -98,6 +101,9 @@ func (a *Applier) ApplyParsed(spec *parser.ParseResult, o *Overlay) (*ApplyResul
 			continue
 		}
 
+		for _, w := range kept {
+			result.AddWarning(w)
+		}
 		result.Changes = append(result.Changes, *change)
 		result.ActionsApplied++
 	}
@@ -128,7 +134,7 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 	result := &DryRunResult{}
 
 	for i, action := range o.Actions {
-		change, err := a.previewAction(doc, action, i)
+		change, kept, err := a.previewAction(doc, action, i)
 		if err != nil {
 			result.AddWarning(&ApplyWarning{
 				Category:    WarnActionError,
@@ -152,6 +158,9 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 			continue
 		}
 
+		for _, w := range kept {
+			result.AddWarning(w)
+		}
 		result.Changes = append(result.Changes, *change)
 		result.WouldApply++
 	}
@@ -168,11 +177,12 @@ func refuseInvalidTypes(spec *parser.ParseResult) error {
 	return nil
 }
 
-// previewAction previews what a single action would do.
-func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedChange, error) {
+// previewAction previews what a single action would do, and returns a warning
+// for each null in its update that would leave the target's value as it is.
+func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedChange, []*ApplyWarning, error) {
 	path, err := jsonpath.Parse(action.Target)
 	if err != nil {
-		return nil, &ApplyError{
+		return nil, nil, &ApplyError{
 			ActionIndex: index,
 			Target:      action.Target,
 			Cause:       fmt.Errorf("invalid JSONPath: %w", err),
@@ -190,9 +200,18 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	change.MatchCount = len(matches)
 
 	// Determine operation type
+	var m merger
 	if action.Remove {
 		change.Operation = "remove"
 	} else if action.Update != nil {
+		if update, ok := action.Update.(map[string]any); ok && holdsNull(update) {
+			m.reports, m.readOnly = true, true
+			for _, match := range matches {
+				if target, ok := match.(map[string]any); ok {
+					m.merge(target, update)
+				}
+			}
+		}
 		// Peek at first match to determine operation type
 		if len(matches) > 0 {
 			switch target := matches[0].(type) {
@@ -213,7 +232,7 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 		}
 	}
 
-	return change, nil
+	return change, m.warnings(index, action.Target), nil
 }
 
 // DryRunWithOptions previews overlay application using functional options.
@@ -242,11 +261,12 @@ func DryRunWithOptions(opts ...Option) (*DryRunResult, error) {
 	return a.DryRun(spec, o)
 }
 
-// applyAction applies a single action to the document.
-func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord, error) {
+// applyAction applies a single action to the document, and returns a warning
+// for each null in its update that left the target's value as it is.
+func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord, []*ApplyWarning, error) {
 	path, err := jsonpath.Parse(action.Target)
 	if err != nil {
-		return nil, &ApplyError{
+		return nil, nil, &ApplyError{
 			ActionIndex: index,
 			Target:      action.Target,
 			Cause:       fmt.Errorf("invalid JSONPath: %w", err),
@@ -266,14 +286,14 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 
 		if len(matches) > 0 {
 			if _, err := path.Remove(doc); err != nil {
-				return nil, &ApplyError{
+				return nil, nil, &ApplyError{
 					ActionIndex: index,
 					Target:      action.Target,
 					Cause:       err,
 				}
 			}
 		}
-		return record, nil
+		return record, nil, nil
 	}
 
 	// Update operation
@@ -288,12 +308,17 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 			if holdsTypedDocument(value) {
 				value = writeTypedDocuments(value)
 			}
+			var m merger
+			if update, ok := value.(map[string]any); ok {
+				m.reports = holdsNull(update)
+			}
 			err := path.Modify(doc, func(elem any) any {
 				switch target := elem.(type) {
 				case map[string]any:
 					if update, ok := value.(map[string]any); ok {
 						record.Operation = "update"
-						return mergeDeep(target, update)
+						m.merge(target, update)
+						return target
 					}
 					// If update is not a map, replace the value
 					record.Operation = "replace"
@@ -309,41 +334,189 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 			})
 
 			if err != nil {
-				return nil, &ApplyError{
+				return nil, nil, &ApplyError{
 					ActionIndex: index,
 					Target:      action.Target,
 					Cause:       err,
 				}
 			}
+			return record, m.warnings(index, action.Target), nil
 		}
-		return record, nil
+		return record, nil, nil
 	}
 
-	return record, nil
+	return record, nil, nil
 }
 
-// mergeDeep performs a deep merge of source into target.
+// merger merges an update into the objects an action's target matches.
+type merger struct {
+	// reports is set when the update holds a null, the one value that can be
+	// reported. Only then are the keys above the value being merged tracked.
+	reports bool
+	// readOnly makes merge report what it would keep and change nothing.
+	readOnly bool
+	// keys are the update's keys above the value being merged.
+	keys []string
+	// kept holds each null that left a target's value as it is.
+	kept map[keptNull]struct{}
+}
+
+// keptNull is a null in an update that met an object or a list.
+type keptNull struct {
+	// path is where the null is in the update, as a JSONPath below "update".
+	path string
+	// kind is what the target held there: "an object" or "a list".
+	kind string
+}
+
+// merge performs a deep merge of source into target.
 //
 // Properties from source are recursively merged into target:
 //   - Same-name properties are replaced
 //   - New properties are added
 //   - Nested objects are merged recursively
-func mergeDeep(target, source map[string]any) map[string]any {
+//   - A null leaves an object or a list as it is, and is reported (#929)
+func (m *merger) merge(target, source map[string]any) {
 	for key, srcVal := range source {
 		if targetVal, exists := target[key]; exists {
+			if kind := containerKind(targetVal); kind != "" && isNull(srcVal) {
+				m.keep(key, kind)
+				continue
+			}
 			targetMap, targetIsMap := targetVal.(map[string]any)
 			srcMap, srcIsMap := srcVal.(map[string]any)
 			if targetIsMap && srcIsMap {
-				mergeDeep(targetMap, srcMap)
+				if m.reports {
+					m.keys = append(m.keys, key)
+				}
+				m.merge(targetMap, srcMap)
+				if m.reports {
+					m.keys = m.keys[:len(m.keys)-1]
+				}
 				continue
 			}
+		}
+		if m.readOnly {
+			continue
 		}
 		// Copy, so the document never holds the overlay's own value: a later
 		// action matching that value would otherwise edit the overlay, and an
 		// update applied to its own descendant builds a cycle.
 		target[key] = deepCopyValue(srcVal)
 	}
-	return target
+}
+
+// keep records that the null at key, below the keys being merged, met a target
+// value of the given kind.
+func (m *merger) keep(key, kind string) {
+	var path strings.Builder
+	path.WriteString("update")
+	for _, k := range m.keys {
+		writeNameSelector(&path, k)
+	}
+	writeNameSelector(&path, key)
+	if m.kept == nil {
+		m.kept = make(map[keptNull]struct{})
+	}
+	m.kept[keptNull{path: path.String(), kind: kind}] = struct{}{}
+}
+
+// warnings returns one warning for each key and kind kept, however many of the
+// action's matches it was kept in, ordered by path and then kind.
+func (m *merger) warnings(index int, target string) []*ApplyWarning {
+	if len(m.kept) == 0 {
+		return nil
+	}
+	kept := make([]keptNull, 0, len(m.kept))
+	for k := range m.kept {
+		kept = append(kept, k)
+	}
+	slices.SortFunc(kept, func(a, b keptNull) int {
+		return cmp.Or(strings.Compare(a.path, b.path), strings.Compare(a.kind, b.kind))
+	})
+	warnings := make([]*ApplyWarning, len(kept))
+	for i, k := range kept {
+		warnings[i] = &ApplyWarning{
+			Category:    WarnNullKeepsTarget,
+			ActionIndex: index,
+			Target:      target,
+			Message:     k.path + " is null where the target holds " + k.kind + ", so the target's value is kept",
+		}
+	}
+	return warnings
+}
+
+// writeNameSelector writes the name selector of a key as RFC 9535 spells it in
+// a normalized path: ['name'], with a quote, a backslash and each control
+// character escaped.
+func writeNameSelector(b *strings.Builder, name string) {
+	b.WriteString("['")
+	for _, r := range name {
+		switch {
+		case r == '\'' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\b':
+			b.WriteString(`\b`)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\f':
+			b.WriteString(`\f`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r < 0x20:
+			fmt.Fprintf(b, `\u%04x`, r)
+		default:
+			b.WriteRune(r)
+		}
+	}
+	b.WriteString("']")
+}
+
+// isNull reports whether an update value is a null: the value a key written
+// with no value decodes to, or a nil map or list, which is written as one.
+func isNull(v any) bool {
+	switch val := v.(type) {
+	case nil:
+		return true
+	case map[string]any:
+		return val == nil
+	case []any:
+		return val == nil
+	}
+	return false
+}
+
+// containerKind names what a target value holds when it is an object or a
+// list, and returns "" for anything else, a nil map or list included.
+func containerKind(v any) string {
+	switch val := v.(type) {
+	case map[string]any:
+		if val != nil {
+			return "an object"
+		}
+	case []any:
+		if val != nil {
+			return "a list"
+		}
+	}
+	return ""
+}
+
+// holdsNull reports whether an update's object holds a null where merge can
+// meet a value of the target: as a member, at any depth of its objects.
+func holdsNull(update map[string]any) bool {
+	for _, v := range update {
+		if isNull(v) {
+			return true
+		}
+		if member, ok := v.(map[string]any); ok && holdsNull(member) {
+			return true
+		}
+	}
+	return false
 }
 
 // deepCopy returns the copy of a document that the actions are applied to, so

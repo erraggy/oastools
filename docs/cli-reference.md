@@ -1549,6 +1549,13 @@ Changes:
 ✓ Overlay applied with 1 skipped action(s)
 ```
 
+A key written with no value in an update is a null. Where it meets an object or a list, that value is kept and the key is reported; the action is still applied, with or without `--strict`:
+
+```text
+Warnings:
+  - action[0] target "$": update['components'] is null where the target holds an object, so the target's value is kept
+```
+
 #### Dry-Run Output
 
 When using `--dry-run` / `-n`, no changes are made and no document is written.

@@ -115,8 +115,8 @@ func (p *Path) Remove(doc any) (any, error) {
 //
 // The function receives each matched value and should return the new value.
 // The document is modified in place. For the root path ("$"), the document
-// must be a map[string]any; fn is expected to mutate it in place (e.g.
-// mergeDeep). Root replacement via fn's return value is not supported since
+// must be a map[string]any; fn is expected to mutate it in place (as the
+// overlay package's merge does). Root replacement via fn's return value is not supported since
 // the caller's variable cannot be reassigned.
 //
 // Documents are expected to be trees, as decoding YAML or JSON produces. A

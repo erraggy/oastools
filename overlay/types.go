@@ -237,6 +237,9 @@ const (
 	WarnNoMatch OverlayWarningCategory = "no_match"
 	// WarnActionError indicates an error executing an action.
 	WarnActionError OverlayWarningCategory = "action_error"
+	// WarnNullKeepsTarget indicates a null in an update met an object or a
+	// list, which was left as it is.
+	WarnNullKeepsTarget OverlayWarningCategory = "null_keeps_target"
 )
 
 // ApplyWarning represents a structured warning from overlay application.
