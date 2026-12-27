@@ -1,10 +1,14 @@
 package commands
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -109,4 +113,33 @@ definitions:
 			}
 		})
 	}
+}
+
+// TestHandleConvert_SaysHowManyIssuesAreNotListed checks the count of every
+// issue in the heading and the line after the listed ones.
+func TestHandleConvert_SaysHowManyIssuesAreNotListed(t *testing.T) {
+	var doc strings.Builder
+	doc.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
+	for i := range issuecap.DefaultMax + 5 {
+		fmt.Fprintf(&doc, "  /p%d: {summary: s}\n", i)
+	}
+	dir := t.TempDir()
+	in := filepath.Join(dir, "in.yaml")
+	require.NoError(t, os.WriteFile(in, []byte(doc.String()), 0o600))
+	log, err := os.Create(filepath.Join(dir, "stderr"))
+	require.NoError(t, err)
+	saved := os.Stderr
+	os.Stderr = log
+	t.Cleanup(func() {
+		os.Stderr = saved
+		_ = log.Close()
+	})
+	require.NoError(t, HandleConvert([]string{"-t", "2.0", "-o", filepath.Join(dir, "out.yaml"), in}))
+	_, err = log.Seek(0, io.SeekStart)
+	require.NoError(t, err)
+	text, err := io.ReadAll(log)
+	require.NoError(t, err)
+	assert.Contains(t, string(text), "Conversion Issues (10005):\n")
+	assert.Contains(t, string(text), "  ... and 5 more issues, which are not listed\n")
+	assert.Contains(t, string(text), "Conversion successful (10005 info, 0 warnings)")
 }

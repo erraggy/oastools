@@ -492,7 +492,7 @@ func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *pa
 				}
 			default:
 				c.addIssueWithContext(result, path,
-					fmt.Sprintf("Unknown OAuth2 flow type: %s", secDef.Flow),
+					fmt.Sprintf("Unknown OAuth2 flow type: %s", quoted(secDef.Flow)),
 					"This may not convert correctly to OAS 3.x")
 			}
 		}

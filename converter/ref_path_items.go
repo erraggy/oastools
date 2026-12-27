@@ -22,7 +22,7 @@ func (c *Converter) reportExternalPathItemRef(ref string, result *ConversionResu
 		return
 	}
 	c.addIssueWithContext(result, path,
-		fmt.Sprintf("Path item $ref %q is external; what it names is not converted", ref),
+		fmt.Sprintf("Path item $ref %q is external; what it names is not converted", quotedRef(ref)),
 		"Convert the referenced document too, or bundle it before converting")
 }
 
@@ -74,11 +74,11 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 		switch {
 		case i < 0:
 			c.addIssue(result, path,
-				fmt.Sprintf("Path item $ref %q names no object in the converted document; dropped", item.Ref), SeverityCritical)
+				fmt.Sprintf("Path item $ref %q names no object in the converted document; dropped", quotedRef(item.Ref)), SeverityCritical)
 			item.Ref = ""
 		case !items[pointerKey(spellings[i])]:
 			c.addIssueWithContext(result, path,
-				fmt.Sprintf("Path item $ref %q names no converted path item", item.Ref),
+				fmt.Sprintf("Path item $ref %q names no converted path item", quotedRef(item.Ref)),
 				"What it names, such as the content of an extension, is not converted as a path item")
 		}
 	}
@@ -104,7 +104,7 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 		}
 		if target == nil || followed[target] {
 			c.addIssue(result, path,
-				fmt.Sprintf("Path item $ref %q reaches no path item; dropped", item.Ref), SeverityCritical)
+				fmt.Sprintf("Path item $ref %q reaches no path item; dropped", quotedRef(item.Ref)), SeverityCritical)
 			item.Ref = ""
 			break
 		}
@@ -118,7 +118,7 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 			}
 			if written[original] {
 				c.addIssueWithContext(result, fmt.Sprintf("%s.%s.operationId", path, method.name),
-					fmt.Sprintf("operationId %q is dropped: another path already holds a copy of this operation", original.OperationID),
+					fmt.Sprintf("operationId %q is dropped: another path already holds a copy of this operation", quoted(original.OperationID)),
 					"OAS 2.0 has no reusable path items, so each reference is written out in full")
 				method.getter(from).OperationID = ""
 			}

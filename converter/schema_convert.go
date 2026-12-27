@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -37,7 +36,7 @@ func (c *Converter) fileToBinaryString(schema *parser.Schema, result *Conversion
 	}
 	if schema.Format != "" && schema.Format != formatBinary {
 		c.addInfoWithContext(result, path,
-			fmt.Sprintf("'format: %s' replaced by 'format: %s'", schema.Format, formatBinary),
+			fmt.Sprintf("'format: %s' replaced by 'format: %s'", quoted(schema.Format), formatBinary),
 			fmt.Sprintf("OAS %s has no type 'file': it is written as 'type: string' with 'format: %s'", result.TargetVersion, formatBinary))
 	}
 	schema.Type = "string"
@@ -375,14 +374,14 @@ func discriminatorToStringForm(c *Converter, schema *parser.Schema, result *Conv
 		// #397 is about.
 		if d.DefaultMapping != "" {
 			c.addIssueWithContext(result, path,
-				fmt.Sprintf("Schema discriminator uses 'defaultMapping' (%s) which has no OAS 2.0 equivalent; defaultMapping dropped", d.DefaultMapping),
+				fmt.Sprintf("Schema discriminator uses 'defaultMapping' (%s) which has no OAS 2.0 equivalent; defaultMapping dropped", quotedRef(d.DefaultMapping)),
 				"OAS 2.0 has no fallback for a missing or unmapped discriminator value; describe the fallback schema explicitly in the enclosing definition")
 			d.DefaultMapping = ""
 		}
 		if len(d.Extra) > 0 {
 			c.addIssueWithContext(result, path,
 				fmt.Sprintf("Schema discriminator carries extensions (%s) which have no OAS 2.0 equivalent; extensions dropped",
-					strings.Join(slices.Sorted(maps.Keys(d.Extra)), ", ")),
+					quotedList(slices.Sorted(maps.Keys(d.Extra)), ", ")),
 				"OAS 2.0 spells the discriminator as a bare string, so it has no object to hold extensions; move them onto the enclosing Schema Object, which does accept them")
 			d.Extra = nil
 		}

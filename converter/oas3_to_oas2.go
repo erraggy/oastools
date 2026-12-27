@@ -69,7 +69,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 		Extra:      parser.DeepCopyExtensions(src.Extra),
 	}
 	c.leaveOutTargetFields(dst.Extra, parser.Declares[parser.OAS2Document], result, "",
-		fmt.Sprintf("an OAS %s document", result.SourceVersion), "the OAS 2.0 document")
+		fmt.Sprintf("an OAS %s document", quoted(result.SourceVersion)), "the OAS 2.0 document")
 	c.dropOAS31InfoFields(dst.Info, parser.OASVersion20, result)
 
 	// Convert servers to host/basePath/schemes
@@ -187,7 +187,7 @@ func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.
 	// AdditionalOperations (custom HTTP methods) are OAS 3.2+ only
 	for method := range src.AdditionalOperations {
 		c.addIssue(result, fmt.Sprintf("%s.additionalOperations.%s", pathPrefix, method),
-			fmt.Sprintf("Custom HTTP method %s is OAS 3.2+ only and cannot be converted to OAS 2.0", method), SeverityCritical)
+			fmt.Sprintf("Custom HTTP method %s is OAS 3.2+ only and cannot be converted to OAS 2.0", quoted(method)), SeverityCritical)
 	}
 
 	return dst
@@ -422,12 +422,12 @@ func (c *Converter) convertSecurityRequirementsToOAS2(requirements []parser.Secu
 			switch {
 			case ref == naming.SchemeElsewhere:
 				c.addIssue(result, at,
-					fmt.Sprintf("Security requirement name is a URI outside the declared schemes, which OAS 2.0 cannot refer to: %s; the requirement is kept as written", name),
+					fmt.Sprintf("Security requirement name is a URI outside the declared schemes, which OAS 2.0 cannot refer to: %s; the requirement is kept as written", quotedRef(name)),
 					SeverityCritical)
 			case ref == naming.SchemeDeclared && c.securityDefinitions[key] != nil:
 				scopes := dst[i][name]
 				delete(dst[i], name)
-				message := fmt.Sprintf("Security scheme URI %s written as its name %s", name, key)
+				message := fmt.Sprintf("Security scheme URI %s written as its name %s", quotedRef(name), quoted(key))
 				if held, named := dst[i][key]; named {
 					// A requirement naming one scheme more than once asks for a
 					// token holding every list, so the name gets the scopes it
@@ -460,7 +460,7 @@ func (c *Converter) convertSecurityRequirementsToOAS2(requirements []parser.Secu
 					"OAS 2.0 names a security scheme only by its securityDefinitions key")
 			default:
 				c.addIssue(result, at,
-					fmt.Sprintf("Security requirement names a security scheme the OAS 2.0 output does not define: %s; the requirement is kept as written", name),
+					fmt.Sprintf("Security requirement names a security scheme the OAS 2.0 output does not define: %s; the requirement is kept as written", quotedRef(name)),
 					SeverityCritical)
 			}
 		}
@@ -521,7 +521,7 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 		if scheme.Type == securityTypeHTTP {
 			if !httputil.EqualScheme(scheme.Scheme, "basic") {
 				c.addIssue(result, path,
-					fmt.Sprintf("HTTP scheme '%s' cannot be converted to OAS 2.0, which defines only 'basic'", scheme.Scheme),
+					fmt.Sprintf("HTTP scheme '%s' cannot be converted to OAS 2.0, which defines only 'basic'", quoted(scheme.Scheme)),
 					SeverityCritical)
 				continue
 			}
@@ -585,7 +585,7 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 
 		if alias {
 			c.addInfoWithContext(result, path,
-				fmt.Sprintf("Security scheme $ref %s written as a copy of the scheme it names", src.Components.SecuritySchemes[name].Ref),
+				fmt.Sprintf("Security scheme $ref %s written as a copy of the scheme it names", quotedRef(src.Components.SecuritySchemes[name].Ref)),
 				"An OAS 2.0 security definition cannot be a reference")
 		}
 		dst.SecurityDefinitions[name] = secDef
@@ -609,11 +609,11 @@ func (c *Converter) followSecuritySchemeRef(scheme *parser.SecurityScheme, schem
 		if _, declared := pathutil.CutRefPrefix(end.unfollowed, pathutil.RefPrefixSecuritySchemes); !declared {
 			message = "Security scheme $ref %s names something outside the document's security schemes, which is not followed, so the scheme is not written"
 		}
-		c.addIssue(result, path, fmt.Sprintf(message, end.unfollowed), SeverityCritical)
+		c.addIssue(result, path, fmt.Sprintf(message, quotedRef(end.unfollowed)), SeverityCritical)
 		return nil
 	case end.target == nil:
 		c.addIssue(result, path,
-			fmt.Sprintf("Security scheme $ref %s leads into a loop of references, so the scheme is not written", scheme.Ref),
+			fmt.Sprintf("Security scheme $ref %s leads into a loop of references, so the scheme is not written", quotedRef(scheme.Ref)),
 			SeverityCritical)
 		return nil
 	}

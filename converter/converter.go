@@ -1,14 +1,11 @@
 package converter
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
-	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/options"
 	"github.com/erraggy/oastools/internal/paramutil"
@@ -85,16 +82,21 @@ type ConversionResult struct {
 	TargetVersion string
 	// TargetOASVersion is the enumerated target OAS version
 	TargetOASVersion parser.OASVersion
-	// Issues contains all conversion issues, sorted by path and then message,
-	// with list entries in index order
+	// Issues contains the conversion issues, sorted by path and then message,
+	// with list entries in index order. It holds the first ones in that order
+	// within the run's limits (see Converter.MaxIssues)
 	Issues []ConversionIssue
-	// InfoCount is the total number of info messages
+	// OmittedIssues is how many issues were found and not kept in Issues, since
+	// the run's limits were reached. The counts below include them
+	OmittedIssues int `json:",omitempty" yaml:",omitempty"`
+	// InfoCount is the total number of info messages found, listed or not
 	InfoCount int
-	// WarningCount is the total number of warnings
+	// WarningCount is the total number of warnings found, listed or not
 	WarningCount int
-	// CriticalCount is the total number of critical issues
+	// CriticalCount is the total number of critical issues found, listed or not
 	CriticalCount int
-	// Success is true if conversion completed without critical issues
+	// Success is true if conversion completed without critical issues, listed or
+	// not
 	Success bool
 	// LoadTime is the time taken to load the source data
 	LoadTime time.Duration
@@ -121,12 +123,17 @@ func (r *ConversionResult) HasWarnings() bool {
 // (consumers use Document, not Data).
 // Conversion issues are formatted with severity prefix for filtering:
 // "[critical] ✗ path: message", "[warning] ⚠ path: message", etc.
+// Issues that were counted and not kept (see OmittedIssues) are described by one
+// more warning after them, prefixed with the highest severity among them.
 func (r *ConversionResult) ToParseResult() *parser.ParseResult {
 	// Convert issues to warnings with severity prefix for filtering
-	warnings := make([]string, 0, len(r.Issues))
+	warnings := make([]string, 0, len(r.Issues)+min(r.OmittedIssues, 1))
 	for _, issue := range r.Issues {
 		// Prepend severity label for programmatic filtering (e.g., grep for "[critical]")
 		warnings = append(warnings, "["+issue.Severity.String()+"] "+issue.String())
+	}
+	if r.OmittedIssues > 0 {
+		warnings = append(warnings, r.omittedSummary())
 	}
 
 	return &parser.ParseResult{
@@ -166,6 +173,26 @@ type Converter struct {
 	// the setting changes nothing. The form the builder writes,
 	// `allOf: [{$ref}]` beside the extension, converts either way.
 	ApplyExtensionsBesideRef bool
+	// MaxIssues is the most issues a result keeps. The author of a document
+	// chooses how many issues it has, so a result keeps the first ones in its
+	// order and counts the rest (ConversionResult.OmittedIssues). Zero is the
+	// default, issuecap.DefaultMax (10,000), and a negative number is no limit.
+	MaxIssues int
+	// MaxIssueBytes is about how much text (paths, messages and contexts) the
+	// issues of a result may hold, since the document's author also chooses how
+	// long a path is. The issue that reaches it is the last one kept, whatever
+	// MaxIssues. Zero is the default, issuecap.DefaultMaxBytes (16 MiB), and a
+	// negative number is no limit.
+	MaxIssueBytes int
+
+	// issues keeps the issues of the conversion in progress within its limits.
+	issues issuecap.Keeper[ConversionIssue]
+	// leaveOutInfo is whether an info message of the conversion in progress is
+	// neither kept nor counted.
+	leaveOutInfo bool
+	// unreported holds, while the schema of an inline declaration is walked, the
+	// reports of a keyword it loses that no issue has made yet, nil otherwise.
+	unreported map[inlineReport]bool
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
@@ -251,6 +278,8 @@ type convertConfig struct {
 	includeInfo              bool
 	userAgent                string
 	applyExtensionsBesideRef bool
+	maxIssues                int
+	maxIssueBytes            int
 
 	// Source map for line/column tracking
 	sourceMap *parser.SourceMap
@@ -293,6 +322,9 @@ func ConvertWithOptions(opts ...Option) (*ConversionResult, error) {
 		SourceMap:   cfg.sourceMap,
 
 		ApplyExtensionsBesideRef: cfg.applyExtensionsBesideRef,
+
+		MaxIssues:     cfg.maxIssues,
+		MaxIssueBytes: cfg.maxIssueBytes,
 	}
 
 	// Check if any overlays are configured
@@ -466,6 +498,26 @@ func WithApplyExtensionsBesideRef(enabled bool) Option {
 	}
 }
 
+// WithMaxIssues sets the most issues the result keeps (see
+// [Converter.MaxIssues]). The rest are counted in the result's OmittedIssues.
+// Default: 0, which is 10,000. A negative number is no limit.
+func WithMaxIssues(count int) Option {
+	return func(cfg *convertConfig) error {
+		cfg.maxIssues = count
+		return nil
+	}
+}
+
+// WithMaxIssueBytes sets about how much text the issues the result keeps may
+// hold (see [Converter.MaxIssueBytes]).
+// Default: 0, which is 16 MiB. A negative number is no limit.
+func WithMaxIssueBytes(bytes int) Option {
+	return func(cfg *convertConfig) error {
+		cfg.maxIssueBytes = bytes
+		return nil
+	}
+}
+
 // WithUserAgent sets the User-Agent string for HTTP requests
 // Default: "" (uses parser default)
 func WithUserAgent(ua string) Option {
@@ -533,15 +585,22 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 		Stats:            parseResult.Stats,
 	}
 
+	c.issues = c.newKeeper()
+	defer func() { c.issues, c.leaveOutInfo = issuecap.Keeper[ConversionIssue]{}, false }()
+
 	// Check if conversion is needed
 	if parseResult.OASVersion == targetVersion {
 		// No conversion needed, just copy the document
 		result.Document = parseResult.Document
 		result.Success = true
 		c.addIssue(result, "document", fmt.Sprintf("Source and target versions are the same (%s), no conversion needed", targetVersionStr), SeverityInfo)
-		c.updateCounts(result)
+		c.finishIssues(result)
 		return result, nil
 	}
+
+	// A failed strict conversion returns its info messages whatever IncludeInfo
+	// says, so in strict mode they are left out once it has passed.
+	c.leaveOutInfo = !c.IncludeInfo && !c.StrictMode
 
 	moved, endless := markDeepRefs(&parseResult, targetVersion)
 	if endless {
@@ -583,10 +642,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	if sourceIsOAS2 != targetIsOAS2 {
 		c.checkLocalPathItemRefs(result)
 	}
-	sortIssues(result.Issues)
-
-	// Update counts and success status
-	c.updateCounts(result)
+	c.finishIssues(result)
 	result.Success = result.CriticalCount == 0
 
 	// In strict mode, fail on any issues
@@ -595,37 +651,12 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 			result.CriticalCount, result.WarningCount)
 	}
 
-	// Filter info messages if not included
-	if !c.IncludeInfo {
-		filtered := make([]ConversionIssue, 0, len(result.Issues))
-		for _, issue := range result.Issues {
-			if issue.Severity != SeverityInfo {
-				filtered = append(filtered, issue)
-			}
-		}
-		result.Issues = filtered
-		result.InfoCount = 0
+	if c.StrictMode && !c.IncludeInfo {
+		// Info messages are all a strict conversion that passed has.
+		result.Issues, result.OmittedIssues, result.InfoCount = make([]ConversionIssue, 0), 0, 0
 	}
 
 	return result, nil
-}
-
-// updateCounts updates the issue counts in the result
-func (c *Converter) updateCounts(result *ConversionResult) {
-	result.InfoCount = 0
-	result.WarningCount = 0
-	result.CriticalCount = 0
-
-	for _, issue := range result.Issues {
-		switch issue.Severity {
-		case SeverityInfo:
-			result.InfoCount++
-		case SeverityWarning:
-			result.WarningCount++
-		case SeverityCritical:
-			result.CriticalCount++
-		}
-	}
 }
 
 // convertOAS3ToOAS3 handles version updates within OAS 3.x (e.g., 3.0.3 → 3.1.0)
@@ -646,7 +677,7 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 	result.Document = converted
 
 	// Add informational message about version update
-	c.addInfoWithContext(result, "openapi", fmt.Sprintf("Updated version from %s to %s", parseResult.Version, result.TargetVersion), "OAS 3.x versions are generally compatible, but verify features are supported")
+	c.addInfoWithContext(result, "openapi", fmt.Sprintf("Updated version from %s to %s", quoted(parseResult.Version), result.TargetVersion), "OAS 3.x versions are generally compatible, but verify features are supported")
 
 	c.dropOAS31InfoFields(converted.Info, targetVersion, result)
 
@@ -704,81 +735,8 @@ func (c *Converter) isOAS31OrLater(v parser.OASVersion) bool {
 	return v >= parser.OASVersion310
 }
 
-// addIssue is a helper to add a conversion issue to the result
-func (c *Converter) addIssue(result *ConversionResult, path, message string, severity Severity) {
-	issue := ConversionIssue{
-		Path:     path,
-		Message:  message,
-		Severity: severity,
-	}
-	c.populateIssueLocation(&issue, path)
-	result.Issues = append(result.Issues, issue)
-}
-
-// addIssueWithContext is a helper to add a conversion issue with context
-func (c *Converter) addIssueWithContext(result *ConversionResult, path, message, context string) {
-	issue := ConversionIssue{
-		Path:     path,
-		Message:  message,
-		Severity: SeverityWarning,
-		Context:  context,
-	}
-	c.populateIssueLocation(&issue, path)
-	result.Issues = append(result.Issues, issue)
-}
-
-// addInfoWithContext is a helper to add an informational conversion issue with context
-func (c *Converter) addInfoWithContext(result *ConversionResult, path, message, context string) {
-	issue := ConversionIssue{
-		Path:     path,
-		Message:  message,
-		Severity: SeverityInfo,
-		Context:  context,
-	}
-	c.populateIssueLocation(&issue, path)
-	result.Issues = append(result.Issues, issue)
-}
-
-// populateIssueLocation fills in Line/Column/File from the SourceMap if available.
-// The path parameter is the JSON path in the source document.
-func (c *Converter) populateIssueLocation(issue *ConversionIssue, path string) {
-	if c.SourceMap == nil {
-		return
-	}
-	loc := c.SourceMap.GetPath(path)
-	if loc.IsKnown() {
-		issue.Line = loc.Line
-		issue.Column = loc.Column
-		issue.File = loc.File
-	}
-}
-
 // reportedMediaAt is a media type object and the path it is reported at.
 type reportedMediaAt struct {
 	media *parser.MediaType
 	path  string
-}
-
-// sortIssues puts a conversion's issues in the order ConvertParsed returns
-// them: by path, then message, severity, context and source location. Paths
-// and messages compare through docpath.Compare, so list entries come in index
-// order: parameters[2] before parameters[10]. A path is compared as text, not
-// key by key, so a key is ordered by what follows it too: with paths /pets
-// (get and post), /pets-x and /pets.json, the issues under paths./pets-x come
-// before those under paths./pets.get, and paths./pets.json.get falls between
-// paths./pets.get and paths./pets.post. The passes range maps, so the
-// order they append in varies from run to run. The fields compared are every
-// field the converter sets, so only equal issues tie.
-func sortIssues(issues []ConversionIssue) {
-	slices.SortFunc(issues, func(a, b ConversionIssue) int {
-		return cmp.Or(
-			docpath.Compare(a.Path, b.Path),
-			docpath.Compare(a.Message, b.Message),
-			cmp.Compare(a.Severity, b.Severity),
-			strings.Compare(a.Context, b.Context),
-			strings.Compare(a.File, b.File),
-			cmp.Compare(a.Line, b.Line),
-			cmp.Compare(a.Column, b.Column),
-		)
-	})
 }

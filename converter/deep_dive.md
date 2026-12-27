@@ -1457,6 +1457,8 @@ actions:
 | `WithStrictMode(bool)` | Return an error on any critical issue or warning |
 | `WithIncludeInfo(bool)` | Include info-level issues |
 | `WithApplyExtensionsBesideRef(bool)` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
+| `WithMaxIssues(int)` | The most issues the result keeps (default: 10,000; negative for no limit); see [Limits on What a Result Keeps](#limits-on-what-a-result-keeps) |
+| `WithMaxIssueBytes(int)` | About how much text the kept issues may hold (default: 16 MiB; negative for no limit) |
 | `WithPreConversionOverlayFile(path)` | Overlay to apply before conversion |
 | `WithPostConversionOverlayFile(path)` | Overlay to apply after conversion |
 
@@ -1467,6 +1469,8 @@ actions:
 | `StrictMode` | `bool` | `false` | Return an error on any critical issue or warning |
 | `IncludeInfo` | `bool` | `true` | Include info-level issues in result |
 | `ApplyExtensionsBesideRef` | `bool` | `false` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying |
+| `MaxIssues` | `int` | `0` (10,000) | The most issues the result keeps; negative for no limit |
+| `MaxIssueBytes` | `int` | `0` (16 MiB) | About how much text the kept issues may hold; negative for no limit |
 
 ### ConversionResult Fields
 
@@ -1474,12 +1478,43 @@ actions:
 |-------|------|-------------|
 | `Document` | `any` | Converted document (`OAS2Document` or `OAS3Document`) |
 | `TargetVersion` | `string` | Target OAS version string |
-| `Issues` | `[]ConversionIssue` | All conversion issues, sorted by path, then message (`parameters[2]` before `parameters[10]`) |
-| `CriticalCount` | `int` | Number of critical issues |
-| `WarningCount` | `int` | Number of warnings |
-| `InfoCount` | `int` | Number of info items |
+| `Issues` | `[]ConversionIssue` | The conversion issues, sorted by path, then message (`parameters[2]` before `parameters[10]`), up to the [limits](#limits-on-what-a-result-keeps) |
+| `OmittedIssues` | `int` | Number of issues found and not kept in `Issues` |
+| `CriticalCount` | `int` | Number of critical issues found |
+| `WarningCount` | `int` | Number of warnings found |
+| `InfoCount` | `int` | Number of info items found |
 | `SourceFormat` | `SourceFormat` | Original format (JSON/YAML) |
 | `ToParseResult()` | `*parser.ParseResult` | Converts result for package chaining |
+
+### Limits on What a Result Keeps
+
+The author of a document chooses how many issues its conversion has and how long
+each is to write: every issue holds its path, so a path of 200 KB with a
+thousand features below it that the target lacks is 200 MB of issues from a
+document a quarter of a megabyte long. A result therefore keeps the first
+10,000 issues in its order (by path, then message), and at most about 16 MiB of
+paths, messages and contexts, and counts the rest:
+
+```go
+result, _ := converter.ConvertWithOptions(
+    converter.WithFilePath("api.yaml"),
+    converter.WithTargetVersion("2.0"),
+)
+found := result.CriticalCount + result.WarningCount + result.InfoCount
+fmt.Println(found)                // every issue found
+fmt.Println(len(result.Issues))   // those kept
+fmt.Println(result.OmittedIssues) // the difference
+```
+
+`Issues` is the list a run with no limit returns, cut short, so the same
+document gives the same list on every run. The three counts and `Success` speak
+of every issue found: a critical issue that is not listed still fails the
+conversion. The order is by path and not by severity, so read `CriticalCount`
+to know whether there is one. `ToParseResult()` adds one warning describing the
+issues not listed. `WithMaxIssues(-1)` and `WithMaxIssueBytes(-1)` lift the
+limits for a document you trust. A message quotes a long name, value or `$ref`
+from the document in part, with `...` where it was cut; the few that say what an
+Info Object field held, once for a document, quote it whole.
 
 ### ConversionIssue Fields
 

@@ -3,6 +3,7 @@ package converter
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2699,8 +2700,8 @@ func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
 					want, wantResult := build()
 					c.wrapRefsBesideKeywords(want, schemaSurvey{refSibling: true}, wantResult, "S")
 					c.writeAsExtensions(schemasHolding(want, "S", func(*parser.Schema) bool { return true }), schemaSurvey{}, wantResult)
-					sortIssues(gotResult.Issues)
-					sortIssues(wantResult.Issues)
+					slices.SortFunc(gotResult.Issues, compareIssues)
+					slices.SortFunc(wantResult.Issues, compareIssues)
 					name := fmt.Sprintf("OAS %s, %s: %s, %s", source, parentName, firstName, secondName)
 					assert.Equal(t, want, got, name)
 					assert.Equal(t, wantResult.Issues, gotResult.Issues, name)

@@ -146,18 +146,18 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 	header, ok := c.sourceHeaders[name]
 	if !ok {
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Unresolved header ref: %s", ref),
+			fmt.Sprintf("Unresolved header ref: %s", quotedRef(ref)),
 			"Header not found in components.headers")
 		return nil
 	}
 	if header == nil {
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Unresolved header ref: %s", ref),
+			fmt.Sprintf("Unresolved header ref: %s", quotedRef(ref)),
 			"The header is written blank in components.headers, so there is nothing to inline")
 		return nil
 	}
 	c.addIssue(result, path,
-		fmt.Sprintf("Inlined component header ref %s", ref), SeverityInfo)
+		fmt.Sprintf("Inlined component header ref %s", quotedRef(ref)), SeverityInfo)
 	inlined := header.DeepCopy()
 	inlined.Ref = ""
 	return inlined
@@ -347,6 +347,6 @@ func multipleMediaTypeIssue(subject string, count int, selected, listedIn, noneK
 		return fmt.Sprintf("%s has multiple media types (%d) and none carries a schema", subject, count),
 			fmt.Sprintf("No source schema was kept. The media types are listed in '%s', and %s", listedIn, noneKept)
 	}
-	return fmt.Sprintf("%s has multiple media types (%d), keeping the schema from '%s'", subject, count, selected),
+	return fmt.Sprintf("%s has multiple media types (%d), keeping the schema from '%s'", subject, count, quoted(selected)),
 		fmt.Sprintf("An OAS 2.0 %s has a single schema. The other media types are listed in '%s', but only one schema comes across", strings.ToLower(subject), listedIn)
 }

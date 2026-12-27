@@ -171,7 +171,7 @@ func HandleConvert(args []string) error {
 
 		// Print issues
 		if len(result.Issues) > 0 {
-			Writef(os.Stderr, "Conversion Issues (%d):\n", len(result.Issues))
+			Writef(os.Stderr, "Conversion Issues (%d):\n", len(result.Issues)+result.OmittedIssues)
 			for _, issue := range result.Issues {
 				if flags.SourceMap && issue.HasLocation() {
 					// IDE-friendly format: file:line:column: path: message
@@ -179,6 +179,9 @@ func HandleConvert(args []string) error {
 				} else {
 					Writef(os.Stderr, "  %s\n", issue.String())
 				}
+			}
+			if result.OmittedIssues > 0 {
+				Writef(os.Stderr, "  ... and %d more issues, which are not listed\n", result.OmittedIssues)
 			}
 			Writef(os.Stderr, "\n")
 		}

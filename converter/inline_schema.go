@@ -99,9 +99,6 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	if schema == nil {
 		return nil
 	}
-	before := len(result.Issues)
-	walkSchemaFeatures(c, schema, result, path+".schema", true)
-
 	r := inlineReader{
 		schemas: c.sourceSchemas,
 		siblings: func(dialect string) refSiblingReading {
@@ -111,18 +108,20 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 		dialect: c.documentDialect, documentDialect: c.documentDialect,
 	}
 	declared, from := r.read(schema)
+	flags := declaredFlags(nil, declared, from)
+	at := path + ".schema"
+	c.unreported = unreportedFlags(flags, result, at)
+	walkSchemaFeatures(c, schema, result, at, true)
+	c.reportInlineFlags(flags, result, at)
 	for _, u := range r.unread {
-		c.addIssueWithContext(result, path+".schema"+u.path,
-			fmt.Sprintf("Keywords beside a $ref left out: the converter does not know the dialect '%s', so it cannot tell whether they apply", u.dialect),
+		c.addIssueWithContext(result, at+u.path,
+			fmt.Sprintf("Keywords beside a $ref left out: the converter does not know the dialect '%s', so it cannot tell whether they apply", quotedRef(u.dialect)),
 			"An OAS 2.0 inline declaration has no $ref to leave them beside. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not")
-	}
-	if flags := declaredFlags(nil, declared, from); len(flags) > 0 {
-		c.reportInlineFlags(flags, before, result, path+".schema")
 	}
 
 	if r.unfollowed != "" {
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("%s schema $ref %q cannot be followed", subject, r.unfollowed),
+			fmt.Sprintf("%s schema $ref %q cannot be followed", subject, quotedRef(r.unfollowed)),
 			"OAS 2.0 declares this value inline, and only a reference to a component schema is read")
 	}
 	if r.alternatives != "" {
@@ -149,24 +148,39 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	return declared
 }
 
-// reportInlineFlags reports each of flags, met reading the schema at path, that
-// no issue from the one numbered before on already reports: walkSchemaFeatures
-// reports those no $ref led to.
-func (c *Converter) reportInlineFlags(flags []flagAt, before int, result *ConversionResult, path string) {
-	type report struct{ path, message string }
-	reported := make(map[report]bool)
-	for _, issue := range result.Issues[before:] {
-		reported[report{issue.Path, issue.Message}] = true
+// inlineReport is the path and the message of a report of a keyword an inline
+// declaration loses.
+type inlineReport struct{ path, message string }
+
+// unreportedFlags returns the reports flags, met reading the schema at path,
+// call for, or nil for none. They are gathered before the schema is walked,
+// since the walk reports those no $ref led to, and addIssueAt takes each of
+// them out as it does: the issues kept cannot be asked what was reported.
+func unreportedFlags(flags []flagAt, result *ConversionResult, path string) map[inlineReport]bool {
+	if len(flags) == 0 {
+		return nil
 	}
+	reports := make(map[inlineReport]bool)
 	for _, flag := range flags {
 		for _, f := range inlineFlags(flag.schema, result) {
-			r := report{path + flag.path, f.message}
-			if !reported[r] {
-				reported[r] = true
-				c.reportInlineFlag(f, result, r.path)
+			reports[inlineReport{path + flag.path, f.message}] = true
+		}
+	}
+	return reports
+}
+
+// reportInlineFlags reports each of flags, met reading the schema at path, that
+// is still unreported.
+func (c *Converter) reportInlineFlags(flags []flagAt, result *ConversionResult, path string) {
+	for _, flag := range flags {
+		for _, f := range inlineFlags(flag.schema, result) {
+			// Reporting one takes it out, so that it is reported once.
+			if at := path + flag.path; c.unreported[inlineReport{at, f.message}] {
+				c.reportInlineFlag(f, result, at)
 			}
 		}
 	}
+	c.unreported = nil
 }
 
 // inlineFlagContext is the context of a report of a keyword a declaration loses,
