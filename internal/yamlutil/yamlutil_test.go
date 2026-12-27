@@ -261,6 +261,10 @@ true: f
 2001-01-01: g
 !!binary aGk=: h
 !!int "7": i
+null: j
+Null: k
+NULL: l
+~: m
 `), &root))
 	mapping := root.Content[0]
 	var texts []string
@@ -274,7 +278,7 @@ true: f
 		require.IsType(t, "", decoded, key.Value)
 		texts = append(texts, decoded.(string))
 	}
-	assert.Equal(t, []string{"plain", "quoted", "404", "0x1F", "1.10", "true", "2001-01-01", "aGk=", "7"}, texts)
+	assert.Equal(t, []string{"plain", "quoted", "404", "0x1F", "1.10", "true", "2001-01-01", "aGk=", "7", "null", "Null", "NULL", "~"}, texts)
 }
 
 // A scalar an alias may name as a value keeps its own type: the key is a copy.
@@ -305,15 +309,14 @@ code: &code 404
 	assert.Equal(t, 404, decoded)
 }
 
-// A null key has no text, and a key that already decodes as text, a merge key
-// and a key that is no scalar are left as they are.
+// A null key with no spelling, a string key, a merge key and a non-scalar key
+// are left as written.
 func TestTextKeyLeavesOtherKeysAsTheyAre(t *testing.T) {
 	var root yaml.Node
 	require.NoError(t, yaml.Unmarshal([]byte(`
 text: &text name
-nothing: &nothing ~
-~: null key
-null: null key
+nothing: &nothing !!null ""
+!!null "": null key
 *nothing : alias of null
 *text : alias of text
 <<: {merged: 1}
@@ -321,7 +324,7 @@ null: null key
 {a: b}: object key
 `), &root))
 	mapping := root.Content[0]
-	wantNull := []bool{false, false, true, true, true, false, false, false, false}
+	wantNull := []bool{false, false, true, true, false, false, false, false}
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		key := mapping.Content[i]
 		before := *key

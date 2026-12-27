@@ -363,10 +363,35 @@ func TestIntegralFloatFillsAnIntegerFieldInJSON(t *testing.T) {
 	}
 }
 
-// An entry under a null key is dropped by every decoder, as the typed YAML decode
-// drops it, so the properties do not depend on whether a fault sends the document
-// through the map.
-func TestNullKeyAgreesAcrossDecoders(t *testing.T) {
+// A YAML spelling that resolves to null is still the name of a mapping key.
+func TestNullYAMLMappingKeysKeepTheirSpelling(t *testing.T) {
+	const spec = `openapi: 3.1.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+    Null:
+      properties:
+        null: {type: string}
+        NULL: {type: number}
+        ~: {type: boolean}
+        1: {type: integer}
+`
+	for _, resolve := range []bool{false, true} {
+		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
+		require.NoError(t, err)
+		assert.Empty(t, result.Errors, "resolve=%v", resolve)
+		schemas := result.Document.(*OAS3Document).Components.Schemas
+		require.Contains(t, schemas, "Null")
+		props := schemas["Null"].Properties
+		assert.Len(t, props, 4)
+		for _, key := range []string{"null", "NULL", "~", "1"} {
+			assert.Contains(t, props, key)
+		}
+	}
+}
+
+func TestParseRejectsAnEmptyYAMLMappingKey(t *testing.T) {
 	const spec = `openapi: 3.1.0
 info: {title: T, version: "1"}
 paths: {}
@@ -374,18 +399,10 @@ components:
   schemas:
     A:
       properties:
-        null: {type: string}
-        ~: {type: string}
-        1: {type: string}
+        !!null "": {type: string}
 `
-	for _, resolve := range []bool{false, true} {
-		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
-		require.NoError(t, err)
-		assert.Empty(t, result.Errors, "resolve=%v", resolve)
-		props := result.Document.(*OAS3Document).Components.Schemas["A"].Properties
-		assert.Len(t, props, 1, "resolve=%v", resolve)
-		assert.Contains(t, props, "1")
-	}
+	_, err := ParseWithOptions(WithBytes([]byte(spec)))
+	require.ErrorContains(t, err, "empty YAML mapping key at line 8, column 9")
 }
 
 // A date in a field that holds any value keeps the meaning it has always had, with
