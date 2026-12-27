@@ -8,6 +8,7 @@ package converter
 
 import (
 	"maps"
+	"strconv"
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -59,9 +60,8 @@ const (
 )
 
 // spellDeclaration writes s, a copy of a declaration or of part of one, in the
-// OAS 2.0 spelling. It calls before with each pass it is about to make, and
-// returns whether s holds a $ref with a keyword beside it.
-func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult, path string, before func(declaredPass)) bool {
+// OAS 2.0 spelling. It calls before with each pass it is about to make.
+func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult, path string, before func(declaredPass)) {
 	rewrite := c.oas3RefRewriter()
 	held := surveySchemas(s, result, func(s *parser.Schema) { rewriteOwnRefs(s, rewrite) })
 	before(wrapPass)
@@ -71,7 +71,6 @@ func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult,
 	dropArrayValuedSchemaOrBool(c, s, result, path)
 	before(tuplePass)
 	prefixItemsToTuple(c, s, result, path, oas20Spelling)
-	return held.refSibling
 }
 
 // rewriteDeclaredSchema returns what a declaration takes from s in the OAS 2.0
@@ -98,7 +97,7 @@ type declaredCopier struct {
 	// to it, since it holds nothing.
 	left *parser.Schema
 	// reports holds what each part left out has to report, nil for nothing.
-	reports map[declaredPart]*declaredReports
+	reports map[partReading]*declaredReports
 }
 
 // copy returns a copy of s for the passes of spellDeclaration to change. The
@@ -207,26 +206,37 @@ type declaredPart struct {
 	rest   bool
 }
 
+// partReading is a part and what the dialect it stands in says of a keyword
+// beside a $ref, which is all that the passes take from a dialect but its name.
+type partReading struct {
+	declaredPart
+	siblings refSiblingReading
+}
+
 // declaredReports is what the passes of spellDeclaration report on part of a
 // schema, each at a path under where the pass reports.
 type declaredReports struct {
 	issues [declaredPasses][]ConversionIssue
-	// dialect is the one the part was read by, where readsDialect says that it
-	// matters.
-	dialect      string
-	readsDialect bool
+	// naming is the message that names the dialect the part stands in, where that
+	// is not known. It holds another name in its place.
+	naming string
 }
 
-// report reports what the passes have to say about part, which stands at d.at.
-// The answer is remembered, since a component is asked about at each use.
+// report reports what the passes have to say about part, which stands at d.at in
+// a schema of dialect. The answer is remembered, since a component is asked about
+// at each use.
 func (d *declaredCopier) report(part declaredPart, dialect string, tuples bool) {
-	reports, known := d.reports[part]
-	if !known || reports != nil && reports.readsDialect && reports.dialect != dialect {
-		reports = d.c.readDeclaredReports(part, d.result, dialect)
+	if dialect == "" {
+		dialect = d.c.documentDialect
+	}
+	reading := partReading{part, d.c.refSiblingsUnder(d.result.SourceOASVersion, dialect)}
+	reports, known := d.reports[reading]
+	if !known {
+		reports = d.c.readDeclaredReports(reading, d.result, dialect)
 		if d.reports == nil {
-			d.reports = make(map[declaredPart]*declaredReports)
+			d.reports = make(map[partReading]*declaredReports)
 		}
-		d.reports[part] = reports
+		d.reports[reading] = reports
 	}
 	if reports == nil {
 		return
@@ -241,6 +251,9 @@ func (d *declaredCopier) report(part declaredPart, dialect string, tuples bool) 
 		}
 		for _, issue := range issues {
 			issue.Path = path + issue.Path
+			if issue.Message == reports.naming {
+				issue.Message = keptBesideRef(dialect)
+			}
 			d.c.addIssueAt(d.result, issue, true)
 		}
 	}
@@ -249,7 +262,7 @@ func (d *declaredCopier) report(part declaredPart, dialect string, tuples bool) 
 // readDeclaredReports returns what the passes of spellDeclaration report on part,
 // or nil for nothing. It copies the part only where there may be something to
 // report.
-func (c *Converter) readDeclaredReports(part declaredPart, result *ConversionResult, dialect string) *declaredReports {
+func (c *Converter) readDeclaredReports(part partReading, result *ConversionResult, dialect string) *declaredReports {
 	s := part.schema
 	if part.rest {
 		s = onlyUndeclared(s)
@@ -258,11 +271,27 @@ func (c *Converter) readDeclaredReports(part declaredPart, result *ConversionRes
 		return nil
 	}
 	copied := s.DeepCopy()
+	reports := &declaredReports{}
+	if part.siblings == refSiblingsUnknown {
+		dialect = unnamedDialect(s)
+		reports.naming = keptBesideRef(dialect)
+	}
 	copied.Schema = dialect
-	reports := &declaredReports{dialect: dialect}
-	reports.readsDialect = c.spellDeclaration(copied, result, "", func(pass declaredPass) { c.captured = &reports.issues[pass] })
+	c.spellDeclaration(copied, result, "", func(pass declaredPass) { c.captured = &reports.issues[pass] })
 	c.captured = nil
 	return reports
+}
+
+// unnamedDialect returns a dialect that is not known and that no schema in s
+// names.
+func unnamedDialect(s *parser.Schema) string {
+	named := make(map[string]bool)
+	walkSchemas(s, func(sub *parser.Schema) { named[sub.Schema] = true })
+	dialect := "?"
+	for i := 1; named[dialect]; i++ {
+		dialect = "?" + strconv.Itoa(i)
+	}
+	return dialect
 }
 
 // nothingToReport reports whether the passes of spellDeclaration have nothing to

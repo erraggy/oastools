@@ -82,6 +82,12 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 			"components: {schemas: {T: {type: string}, O: " + component + "}}\n"
 	}
 	discriminated := strings.Replace(properties(1000), "properties: {", "properties: {z: {discriminator: {propertyName: k, mapping: {a: b}}}, ", 1)
+	var ownDialects strings.Builder
+	ownDialects.WriteString("paths:\n")
+	for i := range 300 {
+		fmt.Fprintf(&ownDialects, "  /p%d: %s\n", i, strings.ReplaceAll(param, "SCHEMA",
+			fmt.Sprintf("{$schema: 'https://a.example/%d', type: array, items: {$ref: '#/components/schemas/O'}}", i)))
+	}
 	consumes := "consumes: [" + mediaTypeList("a/b", 3000) + "]\n"
 	tests := []struct {
 		name, target, doc string
@@ -111,6 +117,9 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 		{"properties beside one that is reported", "2.0", each(oas30Header, "{type: array, items: "+discriminated+"}"), 24},
 		{"properties beside a $ref that is reported", "2.0", each(oas31Header,
 			"{type: array, items: "+strings.Replace(properties(1000), "properties: {", "properties: {z: {$ref: '#/components/schemas/T', maxLength: 1}, ", 1)+"}"), 24},
+		{"properties read by a dialect of each parameter's own", "2.0", oas31Header + ownDialects.String() +
+			"components: {schemas: {T: {type: string}, O: " +
+			strings.Replace(properties(1000), "properties: {", "properties: {z: {$ref: '#/components/schemas/T', maxLength: 1}, ", 1) + "}}\n", 24},
 		{"properties of a later position", "2.0", each(oas31Header, "{type: array, prefixItems: [{type: string}, "+discriminated+"]}"), 24},
 		{"the elements of what is no array", "2.0", each(oas30Header, "{type: string, items: "+discriminated+"}"), 24},
 		{"the elements past a tuple", "2.0", each(oas31Header, "{type: array, prefixItems: [{type: string}], items: "+discriminated+"}"), 24},

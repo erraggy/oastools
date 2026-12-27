@@ -34,6 +34,8 @@ var reportedParts = []string{
 	"{}", "false", "true", "{type: string, enum: [a], default: a, x-e: 1}",
 	"{$ref: '#/components/schemas/T'}", "{$ref: '#/components/schemas/T', maxLength: 1}",
 	"{$schema: 'http://json-schema.org/draft-07/schema#', $ref: '#/components/schemas/T', maxLength: 1}",
+	"{$schema: '?', $ref: '#/components/schemas/T', maxLength: 1}",
+	"{not: {$ref: '#/components/schemas/T', maxLength: 1}, if: {$schema: '?', $ref: '#/components/schemas/T', maxLength: 1}}",
 	"{discriminator: {propertyName: k}}",
 	"{discriminator: {propertyName: k, mapping: {a: '#/components/schemas/T'}, x-d: 1, defaultMapping: '#/components/schemas/T'}}",
 	"{type: array, prefixItems: [false, {type: string}]}", "{prefixItems: [false]}",
@@ -98,7 +100,10 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 	}
 	const batch = 50
 	reported := 0
+	dialects := []string{"", "http://json-schema.org/draft-07/schema#", "https://a.example/document"}
 	for some := range slices.Chunk(declarations, batch) {
+		// The chunks take the dialects of the document in turn.
+		dialects = append(dialects[1:], dialects[0])
 		for _, version := range []string{"3.0.3", "3.1.0"} {
 			doc := "openapi: " + version + "\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n    T: {type: string}\n    C: " + some[0] + "\n"
 			for i, declaration := range some {
@@ -128,7 +133,7 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 				return copied
 			}
 			kept := newConverter()
-			kept.sourceSchemas = src.Components.Schemas
+			kept.sourceSchemas, kept.documentDialect = src.Components.Schemas, dialects[0]
 			for name, component := range src.Components.Schemas {
 				before := component.DeepCopy()
 				ref := &parser.Schema{Ref: "#/components/schemas/" + name}
@@ -136,12 +141,13 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 					component, ref, ref,
 					{Type: "array", Items: ref},
 					{Type: "array", Items: component, Schema: "https://a.example/unknown"},
+					{Type: "array", Items: component, Schema: "https://a.example/another"},
 					{Type: "array", PrefixItems: []*parser.Schema{{Type: "string"}, component, ref}},
 					{Type: "array", Items: []*parser.Schema{component, ref}, Schema: "http://json-schema.org/draft-07/schema#"},
 				} {
 					path := "p[" + string(rune('0'+use)) + "]"
 					all = newConverter()
-					all.sourceSchemas = src.Components.Schemas
+					all.sourceSchemas, all.documentDialect = src.Components.Schemas, dialects[0]
 					want, wantIssues := convert(all, whole, source, path)
 					got, gotIssues := convert(kept, kept.rewriteDeclaredSchema, source, path)
 					require.Equal(t, want, got, "%s use %d", name, use)
