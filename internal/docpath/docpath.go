@@ -27,6 +27,8 @@ type segment struct {
 // Path is the way to where a walk stands. See the package documentation.
 type Path struct {
 	segs []segment
+	// kept holds, for the segments a Places has kept, from the first, where.
+	kept []int
 }
 
 // Grow makes room for n more segments, so a walk no deeper than that pushes
@@ -79,6 +81,9 @@ func (p *Path) At(field string, i int) {
 func (p *Path) Pop() {
 	if p != nil && len(p.segs) > 0 {
 		p.segs = p.segs[:len(p.segs)-1]
+		if len(p.kept) > len(p.segs) {
+			p.kept = p.kept[:len(p.segs)]
+		}
 	}
 }
 

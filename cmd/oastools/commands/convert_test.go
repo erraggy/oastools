@@ -1,10 +1,14 @@
 package commands
 
 import (
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -109,4 +113,38 @@ definitions:
 			}
 		})
 	}
+}
+
+// TestHandleConvert_SaysHowManyIssuesAreNotListed checks the count of every
+// issue in the heading and the line after the listed ones.
+func TestHandleConvert_SaysHowManyIssuesAreNotListed(t *testing.T) {
+	// Every issue holds the long path, so the parameters pass the size limit.
+	const found = 137
+	long := strings.Repeat("a", 500_000)
+	require.Greater(t, found*len(long), issuecap.DefaultMaxBytes)
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + long + ":\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+		strings.TrimSuffix(strings.Repeat("{name: q, in: query, deprecated: true, schema: {type: string}},", found), ",") + "]\n"
+	dir := t.TempDir()
+	in := filepath.Join(dir, "in.yaml")
+	require.NoError(t, os.WriteFile(in, []byte(doc), 0o600))
+	log, err := os.Create(filepath.Join(dir, "stderr"))
+	require.NoError(t, err)
+	saved := os.Stderr
+	os.Stderr = log
+	t.Cleanup(func() {
+		os.Stderr = saved
+		_ = log.Close()
+	})
+	require.NoError(t, HandleConvert([]string{"-t", "2.0", "-o", filepath.Join(dir, "out.yaml"), in}))
+	_, err = log.Seek(0, io.SeekStart)
+	require.NoError(t, err)
+	written, err := io.ReadAll(log)
+	require.NoError(t, err)
+	text := strings.ReplaceAll(string(written), long, "LONG")
+	listed := strings.Count(text, "paths./LONG.get.parameters[")
+	require.Positive(t, listed)
+	require.Less(t, listed, found)
+	assert.Contains(t, text, fmt.Sprintf("Conversion Issues (%d):\n", found))
+	assert.Contains(t, text, fmt.Sprintf("  ... and %d more issues, which are not listed\n", found-listed))
+	assert.Contains(t, text, fmt.Sprintf("Conversion successful (%d info, 0 warnings)", found))
 }

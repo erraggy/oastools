@@ -85,7 +85,7 @@ func overridingReason(servers []*parser.Server, first int, elsewhere []int) stri
 			}
 		}
 	}
-	return strings.Join(reasons, "; ")
+	return cutList(reasons, "; ")
 }
 
 // readServerURL returns what a server's URL writes, with its variables at their
@@ -111,7 +111,7 @@ func oas2ServerParts(server *parser.Server) (host, basePath, scheme string, lost
 	expanded, missing := serverurl.Expand(server)
 	if len(missing) > 0 {
 		return "", "", "", []serverLoss{{
-			fmt.Sprintf("Server URL names a variable with no default ({%s})", strings.Join(missing, "}, {")),
+			fmt.Sprintf("Server URL names a variable with no default ({%s})", quotedNames(missing, "}, {")),
 			"OAS 2.0 has no server variables, and there is no value to write in its place; " + unwritten,
 		}}
 	}
@@ -160,7 +160,7 @@ func oas2ServerParts(server *parser.Server) (host, basePath, scheme string, lost
 		scheme = strings.ToLower(prefix.Scheme)
 		if !slices.Contains(oas2Schemes, scheme) {
 			lost = append(lost, serverLoss{
-				fmt.Sprintf("Server URL uses the scheme '%s', which OAS 2.0 does not define", prefix.Scheme),
+				fmt.Sprintf("Server URL uses the scheme '%s', which OAS 2.0 does not define", quoted(prefix.Scheme)),
 				"OAS 2.0 schemes are http, https, ws and wss, so the scheme is not written",
 			})
 			scheme = ""
@@ -243,7 +243,7 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 			context = "OAS 2.0 names one host and one basePath, with a list of schemes, and " + firstPath + ", which they are taken from, gives none"
 		}
 		c.addIssueWithContext(result, "servers",
-			fmt.Sprintf("Multiple servers defined; %s cannot be said in OAS 2.0", strings.Join(names, ", ")),
+			fmt.Sprintf("Multiple servers defined; %s cannot be said in OAS 2.0", quotedList(names, ", ")),
 			context+". The whole list is kept under "+extServers)
 	}
 }
@@ -282,15 +282,16 @@ func (c *Converter) reportServerVariables(server *parser.Server, result *Convers
 		if !strings.Contains(server.URL, "{"+name+"}") {
 			continue
 		}
-		message := fmt.Sprintf("Server variable '%s' is replaced by its default", name)
+		message := fmt.Sprintf("Server variable '%s' is replaced by its default", quotedName(name))
 		context := "OAS 2.0 has no server variables, so no other value can be chosen"
 		others := slices.DeleteFunc(slices.Clone(variable.Enum), func(v string) bool { return v == variable.Default })
 		if len(others) > 0 {
 			context = "OAS 2.0 has no server variables, so the other values are no longer offered"
 		}
 		if !prefix.Other {
-			message += " '" + variable.Default + "'"
-			if list := strings.Join(others, ", "); list != "" && !strings.ContainsAny(list, "@?#") {
+			message += " '" + quotedRef(variable.Default) + "'"
+			holdsDelimiter := func(value string) bool { return strings.ContainsAny(value, "@?#") }
+			if list := quotedList(others, ", "); list != "" && !slices.ContainsFunc(others, holdsDelimiter) {
 				context += ": " + list
 			}
 		}
@@ -456,8 +457,9 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 			c.addInfoWithContext(result, extServers, message, "host, basePath and schemes say the same as its first entry")
 		} else {
 			c.addIssueWithContext(result, extServers, message+", which differ from the address host, basePath and schemes give",
-				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the document says host %q, basePath %q and schemes %v, which are not read",
-					addr.host, addr.basePath, addr.schemes, src.Host, src.BasePath, src.Schemes))
+				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the document says host %q, basePath %q and schemes [%s], which are not read",
+					quotedRef(addr.host), quotedRef(addr.basePath), addr.schemes,
+					quotedRef(src.Host), quotedRef(src.BasePath), quotedList(src.Schemes, " ")))
 		}
 		return kept
 	}
@@ -466,7 +468,7 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 	if src.Host == "" {
 		if len(src.Schemes) > 0 {
 			c.addIssueWithContext(result, "servers",
-				fmt.Sprintf("The schemes (%s) cannot be said without a host; dropped", strings.Join(src.Schemes, ", ")),
+				fmt.Sprintf("The schemes (%s) cannot be said without a host; dropped", quotedList(src.Schemes, ", ")),
 				"An OAS 3.x server URL names a scheme only together with a host")
 		}
 		c.addIssue(result, "servers", "No host specified in OAS 2.0 document, using default server", SeverityInfo)
@@ -484,18 +486,33 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 			"OAS 2.0 with no schemes is served under the scheme the document was fetched with")
 		schemes = []string{schemeHTTPS}
 	}
-	return schemeServers(src, schemes)
+	return c.schemeServers(src, schemes)
 }
 
+// serverText is what a server made from a scheme says.
+type serverText struct{ url, description string }
+
 // schemeServers returns one server at the document's host and basePath for each
-// scheme.
-func schemeServers(doc *parser.OAS2Document, schemes []string) []*parser.Server {
+// scheme. The texts of a server are written once for each scheme and shared by
+// every operation that names it, since a host may be long. Each place the output
+// writes one still writes it whole.
+func (c *Converter) schemeServers(doc *parser.OAS2Document, schemes []string) []*parser.Server {
 	servers := make([]*parser.Server, 0, len(schemes))
 	for _, scheme := range schemes {
-		servers = append(servers, &parser.Server{
-			URL:         scheme + "://" + doc.Host + cmp.Or(doc.BasePath, "/"),
-			Description: fmt.Sprintf("Server with %s scheme", scheme),
-		})
+		// The address, and a description naming the scheme.
+		c.output.add(1, int64(objectBytes+2*len(scheme)+len(doc.Host)+len(doc.BasePath)))
+		text, written := c.schemeTexts[scheme]
+		if !written {
+			text = serverText{
+				url:         scheme + "://" + doc.Host + cmp.Or(doc.BasePath, "/"),
+				description: fmt.Sprintf("Server with %s scheme", scheme),
+			}
+			if c.schemeTexts == nil {
+				c.schemeTexts = make(map[string]serverText)
+			}
+			c.schemeTexts[scheme] = text
+		}
+		servers = append(servers, &parser.Server{URL: text.url, Description: text.description})
 	}
 	return servers
 }
@@ -514,8 +531,9 @@ func (c *Converter) convertOperationServers(op *parser.Operation, extra map[stri
 		if !addr.same(oas2Address{host: doc.Host, basePath: doc.BasePath, schemes: op.Schemes}) {
 			c.addIssueWithContext(result, opPath+"."+extServers,
 				"Servers are read from "+extServers+", which differ from the address the operation's schemes give at the document's host and basePath",
-				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the operation says schemes %v at the document's host %q and basePath %q, which are not read",
-					addr.host, addr.basePath, addr.schemes, op.Schemes, doc.Host, doc.BasePath))
+				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the operation says schemes [%s] at the document's host %q and basePath %q, which are not read",
+					quotedRef(addr.host), quotedRef(addr.basePath), addr.schemes, quotedList(op.Schemes, " "),
+					quotedRef(doc.Host), quotedRef(doc.BasePath)))
 		}
 	}
 	return kept
@@ -529,9 +547,9 @@ func (c *Converter) convertOperationSchemes(op *parser.Operation, doc *parser.OA
 	}
 	if doc.Host == "" {
 		c.addIssueWithContext(result, opPath+".schemes",
-			fmt.Sprintf("The operation's schemes (%s) cannot be said without a host; dropped", strings.Join(op.Schemes, ", ")),
+			fmt.Sprintf("The operation's schemes (%s) cannot be said without a host; dropped", quotedList(op.Schemes, ", ")),
 			"An OAS 3.x server URL names a scheme only together with a host")
 		return nil
 	}
-	return schemeServers(doc, op.Schemes)
+	return c.schemeServers(doc, op.Schemes)
 }

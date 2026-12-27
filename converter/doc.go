@@ -39,6 +39,23 @@
 // issues. A document gives the same issues in the same order on every run,
 // though it holds its components, paths and properties in maps.
 //
+// The author of a document chooses how many issues it has, so a result keeps the
+// first 100,000 in its order, and at most about 64 MiB of text, and counts the
+// rest in OmittedIssues (see WithMaxIssues and WithMaxIssueBytes). InfoCount,
+// WarningCount, CriticalCount and Success speak of every issue found.
+//
+// # A Limit on the Converted Document
+//
+// Where the target version has no way to refer to something, a conversion writes
+// it out at each use: OAS 2.0 has no component headers, and OAS 3.x repeats a
+// schema for each media type of an OAS 2.0 produces list. The author of a
+// document chooses how large that something is and how often it is used, so a
+// conversion that comes to too much is refused before it writes that much. The
+// limit is the largest of 64 MiB, 32 times the size of the source, and 8 times
+// the size of the document as it is held, which resolving $refs makes larger than
+// its source. The error matches [oaserrors.ErrResourceLimit]. WithMaxOutputBytes
+// sets another limit, and a negative number is none.
+//
 // # Security Schemes OAS 2.0 Cannot Define
 //
 // Converting to OAS 2.0 drops four kinds of scheme, each reported as critical:

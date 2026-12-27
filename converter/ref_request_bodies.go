@@ -12,7 +12,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -103,9 +102,16 @@ func requestBodyMediaTypes(consumes []string) []string {
 	return consumes
 }
 
-// sameMediaTypes reports whether two lists name the same media types.
-func sameMediaTypes(a, b []string) bool {
-	return slices.Equal(mediaTypeSet(a), mediaTypeSet(b))
+// takesRootMediaTypes reports whether op consumes the media types the document
+// lists.
+func (c *Converter) takesRootMediaTypes(op *parser.Operation, doc *parser.OAS2Document) bool {
+	if len(op.Consumes) == 0 {
+		return true
+	}
+	if c.rootBodyTypes == nil {
+		c.rootBodyTypes = mediaTypeSet(requestBodyMediaTypes(doc.Consumes))
+	}
+	return slices.Equal(mediaTypeSet(op.Consumes), c.rootBodyTypes)
 }
 
 // mediaTypeSet returns the distinct media types a list names, in a form that
@@ -137,10 +143,17 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		reached := def
 		if c.deep.holds(def) {
 			def = c.copyDeepParam(def)
+		} else if def.In == paramInFormData {
+			// Written into the request body of each operation. One in the body has
+			// a component to refer to.
+			c.output.addCopy(def)
 		}
 		beside := param.Extra
 		// An alias the reference names is replaced along with it.
 		if named, ok := c.refs2.params.Target(param.Ref); ok && named.Ref != "" {
+			if len(named.Extra) > 0 {
+				c.output.addCopy(named)
+			}
 			mergeRefExtensions(&beside, named.Extra)
 		}
 		if len(beside) > 0 {
@@ -183,6 +196,7 @@ func mergeRefExtensions(dst *map[string]any, ref map[string]any) {
 // copyDeepParam returns a copy of another operation's parameter, which the
 // marks of deep $refs do not name.
 func (c *Converter) copyDeepParam(param *parser.Parameter) *parser.Parameter {
+	c.output.addCopy(param)
 	clone := param.DeepCopy()
 	c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": clone}})
 	c.refs2.copies[clone] = param
@@ -198,7 +212,7 @@ func (c *Converter) reportUnreadParamRef(param *parser.Parameter, result *Conver
 		return
 	}
 	c.addIssueWithContext(result, path,
-		fmt.Sprintf("Parameter $ref %q cannot be followed; kept as a parameter reference", param.Ref),
+		fmt.Sprintf("Parameter $ref %q cannot be followed; kept as a parameter reference", quotedRef(param.Ref)),
 		"A body or formData parameter belongs in the request body, which a reference that is not a definition of this document cannot be checked for")
 }
 
@@ -217,6 +231,9 @@ func (c *Converter) convertOAS2ParameterDefinitions(src *parser.OAS2Document, ds
 			}
 			// A body component names the root list's media types, so it takes the list.
 			c.rootConsumesUsed = true
+			if param.Ref != "" {
+				c.output.addCopy(def)
+			}
 			body := c.oas2RequestBodyFromParameter(def, requestBodyMediaTypes(src.Consumes), result, path+".schema")
 			if param.Ref != "" {
 				mergeRefExtensions(&body.Extra, param.Extra)
@@ -265,12 +282,13 @@ func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *par
 	mediaTypes := requestBodyMediaTypes(c.getConsumes(src, doc))
 	var body *parser.RequestBody
 	if name, ok := c.refs2.bodies[c.refs2.original(bodyParam)]; ok {
-		if sameMediaTypes(mediaTypes, requestBodyMediaTypes(doc.Consumes)) {
-			body = &parser.RequestBody{Ref: pathutil.RequestBodyRef(name)}
+		if c.takesRootMediaTypes(src, doc) {
+			body = &parser.RequestBody{Ref: c.oneText(pathutil.RequestBodyRef(name))}
 		} else {
 			c.addInfoWithContext(result, opPath+".requestBody",
-				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", name),
+				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", quotedName(name)),
 				"An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation")
+			c.output.addCopy(c.refs2.original(bodyParam))
 		}
 	}
 	if body == nil {
@@ -307,7 +325,7 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 			aliased = def
 			if def == nil {
 				c.addIssueWithContext(result, path,
-					fmt.Sprintf("Parameter definition $ref %q does not lead to a parameter definition; dropped", param.Ref),
+					fmt.Sprintf("Parameter definition $ref %q does not lead to a parameter definition; dropped", quotedRef(param.Ref)),
 					"An OAS 2.0 parameter definition must be a Parameter Object")
 				continue
 			}
@@ -316,6 +334,7 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 				described.Description = end.description
 				def = &described
 			}
+			c.output.addCopy(end.target)
 			param = def
 		}
 		if converted := c.convertOAS3ParameterToOAS2(param, result, path); converted != nil {
@@ -360,26 +379,26 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 		_, intoComponents := pathutil.CutRefPrefix(unfollowed, "#/components/")
 		if unfollowed == "" || intoComponents {
 			c.addIssue(result, path,
-				fmt.Sprintf("Parameter $ref %q never reaches a parameter; dropped", param.Ref), SeverityCritical)
+				fmt.Sprintf("Parameter $ref %q never reaches a parameter; dropped", quotedRef(param.Ref)), SeverityCritical)
 			return nil
 		}
 		if c.moved.standsIn(unfollowed) {
 			return &parser.Parameter{Ref: unfollowed, Extra: parser.DeepCopyExtensions(param.Extra)}
 		}
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Parameter $ref %q cannot be followed; written as %q", param.Ref, unfollowed),
+			fmt.Sprintf("Parameter $ref %q cannot be followed; written as %q", quotedRef(param.Ref), quotedRef(unfollowed)),
 			"The parameter it names is not converted to OAS 2.0. A reference by position in a list may name another entry where the conversion removes one")
 		return &parser.Parameter{Ref: unfollowed, Extra: parser.DeepCopyExtensions(param.Extra)}
 	}
 	if def.In == parser.ParamInCookie {
 		c.addIssue(result, path,
-			fmt.Sprintf("Parameter $ref %q names a cookie parameter, which OAS 2.0 does not support", param.Ref), SeverityCritical)
+			fmt.Sprintf("Parameter $ref %q names a cookie parameter, which OAS 2.0 does not support", quotedRef(param.Ref)), SeverityCritical)
 		return nil
 	}
 	c.reportDroppedRefDescription("parameter", param.Description, result, path)
 	// A reference that resolved names a definition.
 	name, _ := c.params3.Name(param.Ref)
-	return &parser.Parameter{Ref: pathutil.ParameterRef(name, true), Extra: parser.DeepCopyExtensions(param.Extra)}
+	return &parser.Parameter{Ref: c.oneText(pathutil.ParameterRef(name, true)), Extra: parser.DeepCopyExtensions(param.Extra)}
 }
 
 // inlineDroppedParam converts the parameter a reference ends at in the
@@ -387,6 +406,7 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 // the reference's extensions, which a $ref to the reference is followed by.
 func (c *Converter) inlineDroppedParam(ref *parser.Parameter, end chainEnd[parser.Parameter], result *ConversionResult, path string) *parser.Parameter {
 	def := end.target
+	c.output.addCopy(def)
 	if end.description != "" && c.isOAS31OrLater(result.SourceOASVersion) {
 		described := *def
 		described.Description = end.description
@@ -453,7 +473,7 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 				defName = name + "_body_" + strconv.Itoa(n)
 			}
 			c.addInfoWithContext(result, path,
-				fmt.Sprintf("Written as parameter definition %q, since a parameter is named %q", defName, name),
+				fmt.Sprintf("Written as parameter definition %q, since a parameter is named %q", quotedName(defName), quotedName(name)),
 				"OAS 2.0 keeps body and other parameter definitions in one map")
 		}
 		c.bodyDefs[name] = requestBodyDef{name: defName, consumes: consumes}
@@ -494,7 +514,7 @@ func (c *Converter) reportDroppedRefDescription(subject, description string, res
 
 // addOAS3RequestBody gives dst the body parameter and consumes an operation's
 // request body stands for.
-func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, bodyPath string) {
+func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Operation, result *ConversionResult, bodyPath string) {
 	var param *parser.Parameter
 	var consumes []string
 
@@ -535,11 +555,12 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 		}
 		if !found {
 			c.addIssue(result, bodyPath,
-				fmt.Sprintf("Request body $ref %q names no request body that could be converted; the operation has none", src.Ref), SeverityCritical)
+				fmt.Sprintf("Request body $ref %q names no request body that could be converted; the operation has none", quotedRef(src.Ref)), SeverityCritical)
 			return
 		}
 		c.reportDroppedRefDescription("request body", src.Description, result, bodyPath)
-		param, consumes = &parser.Parameter{Ref: pathutil.ParameterRef(def.name, true)}, slices.Clone(def.consumes)
+		c.output.addNames(def.consumes, valueBytes)
+		param, consumes = &parser.Parameter{Ref: c.oneText(pathutil.ParameterRef(def.name, true))}, slices.Clone(def.consumes)
 	}
 
 	if param != nil {
@@ -549,8 +570,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 	}
 	if len(consumes) > 0 {
 		dst.Consumes = consumes
-		// Merge into document-level consumes
-		doc.Consumes = mergeStringArrays(doc.Consumes, consumes)
+		c.rootConsumes.add(consumes)
 	}
 }
 
@@ -565,7 +585,7 @@ func (c *Converter) reportUnusedRequestBodyMediaTypes(doc *parser.OAS2Document, 
 			continue
 		}
 		c.addIssueWithContext(result, "components.requestBodies."+name,
-			fmt.Sprintf("No operation uses this request body, so its media types (%s) are not kept", strings.Join(def.consumes, ", ")),
+			fmt.Sprintf("No operation uses this request body, so its media types (%s) are not kept", quotedList(def.consumes, ", ")),
 			"An OAS 2.0 parameter definition names no media type; each operation using it lists them under 'consumes'")
 	}
 }

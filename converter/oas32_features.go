@@ -65,9 +65,6 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 			continue
 		}
 		at.At("tags", i)
-		// Each field in turn rather than a map literal: report appends to
-		// result.Issues, and Go randomizes map iteration, so a map here would
-		// reorder the output between runs for no reason.
 		if tag.Summary != "" {
 			report(at, "summary")
 		}
@@ -350,7 +347,7 @@ func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, at *docpa
 	}
 	// A request body converted to OAS 2.0 has these reported as dropped already.
 	// The path is written out only when there is something to report.
-	if holdsReportedOnceField(mt) && (c.reportedMedia == nil || !c.reportedMedia[reportedMediaAt{mt, at.String()}]) {
+	if holdsReportedOnceField(mt) && (c.reportedMedia[mt] == nil || !c.wasReported(mt, at.String())) {
 		if mt.ItemSchema != nil {
 			report(at, "itemSchema")
 		}

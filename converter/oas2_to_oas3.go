@@ -16,7 +16,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	if !ok {
 		return fmt.Errorf("source document is not an OAS2Document")
 	}
-	c.rootConsumesUsed = false
+	c.rootConsumesUsed, c.rootBodyTypes, c.rootFormTypes = false, nil, nil
 
 	// Create the OAS 3.x document
 	dst := &parser.OAS3Document{
@@ -58,7 +58,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 			dst.Components.Schemas[renames.schemaName(name)] = c.convertOAS2SchemaToOAS3(schema, targetVersion, result, fmt.Sprintf("components.schemas.%s", renames.schemaName(name)))
 		}
 
-		renames.addDiscriminatorMappings(src, dst)
+		renames.addDiscriminatorMappings(src, dst, &c.output)
 
 		c.convertOAS2ParameterDefinitions(src, dst, result)
 
@@ -220,17 +220,11 @@ func (c *Converter) oas2RequestBodyFromParameter(bodyParam *parser.Parameter, me
 	requestBody := &parser.RequestBody{
 		Description: bodyParam.Description,
 		Required:    bodyParam.Required,
-		Content:     make(map[string]*parser.MediaType),
 		Extra:       parser.DeepCopyExtensions(bodyParam.Extra),
 	}
 
-	// Convert schema once; deep-copy per media type to avoid shared mutation.
 	convertedSchema := c.convertOAS2SchemaToOAS3(bodyParam.Schema, result.TargetOASVersion, result, schemaPath)
-	for _, mediaType := range mediaTypes {
-		requestBody.Content[mediaType] = &parser.MediaType{
-			Schema: convertedSchema.DeepCopy(),
-		}
-	}
+	requestBody.Content = c.contentOf(mediaTypes, convertedSchema)
 
 	return requestBody
 }
@@ -333,18 +327,25 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		schema.Required = required
 	}
 
-	content := make(map[string]*parser.MediaType)
-	for _, contentType := range formContentTypes(c.getConsumes(src, doc), hasFile) {
-		content[contentType] = &parser.MediaType{Schema: schema}
-		// Each media type has a schema of its own.
-		schema = schema.DeepCopy()
-	}
+	content := c.contentOf(c.formContentTypes(src, doc, hasFile), schema)
 	c.writeFormEncoding(formDataParams, content, result, opPath)
 
 	return &parser.RequestBody{
 		Required: len(required) > 0,
 		Content:  content,
 	}
+}
+
+// formContentTypes is formContentTypes for what op consumes. The document's list
+// is read once for all the operations that take it.
+func (c *Converter) formContentTypes(op *parser.Operation, doc *parser.OAS2Document, hasFile bool) []string {
+	if hasFile || len(op.Consumes) > 0 {
+		return formContentTypes(op.Consumes, hasFile)
+	}
+	if c.rootFormTypes == nil {
+		c.rootFormTypes = formContentTypes(doc.Consumes, false)
+	}
+	return c.rootFormTypes
 }
 
 // formContentTypes returns the media types a form request body takes: every form
@@ -492,7 +493,7 @@ func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *pa
 				}
 			default:
 				c.addIssueWithContext(result, path,
-					fmt.Sprintf("Unknown OAuth2 flow type: %s", secDef.Flow),
+					fmt.Sprintf("Unknown OAuth2 flow type: %s", quoted(secDef.Flow)),
 					"This may not convert correctly to OAS 3.x")
 			}
 		}

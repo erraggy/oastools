@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -37,7 +36,7 @@ func (c *Converter) fileToBinaryString(schema *parser.Schema, result *Conversion
 	}
 	if schema.Format != "" && schema.Format != formatBinary {
 		c.addInfoWithContext(result, path,
-			fmt.Sprintf("'format: %s' replaced by 'format: %s'", schema.Format, formatBinary),
+			fmt.Sprintf("'format: %s' replaced by 'format: %s'", quoted(schema.Format), formatBinary),
 			fmt.Sprintf("OAS %s has no type 'file': it is written as 'type: string' with 'format: %s'", result.TargetVersion, formatBinary))
 	}
 	schema.Type = "string"
@@ -375,14 +374,14 @@ func discriminatorToStringForm(c *Converter, schema *parser.Schema, result *Conv
 		// #397 is about.
 		if d.DefaultMapping != "" {
 			c.addIssueWithContext(result, path,
-				fmt.Sprintf("Schema discriminator uses 'defaultMapping' (%s) which has no OAS 2.0 equivalent; defaultMapping dropped", d.DefaultMapping),
+				fmt.Sprintf("Schema discriminator uses 'defaultMapping' (%s) which has no OAS 2.0 equivalent; defaultMapping dropped", quotedRef(d.DefaultMapping)),
 				"OAS 2.0 has no fallback for a missing or unmapped discriminator value; describe the fallback schema explicitly in the enclosing definition")
 			d.DefaultMapping = ""
 		}
 		if len(d.Extra) > 0 {
 			c.addIssueWithContext(result, path,
 				fmt.Sprintf("Schema discriminator carries extensions (%s) which have no OAS 2.0 equivalent; extensions dropped",
-					strings.Join(slices.Sorted(maps.Keys(d.Extra)), ", ")),
+					quotedNames(slices.Sorted(maps.Keys(d.Extra)), ", ")),
 				"OAS 2.0 spells the discriminator as a bare string, so it has no object to hold extensions; move them onto the enclosing Schema Object, which does accept them")
 			d.Extra = nil
 		}
@@ -513,6 +512,10 @@ func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject
 	if declared == nil {
 		return nil
 	}
+	if declared != source {
+		// Read from a component, in part at least.
+		c.output.add(1, c.declaredSize(declared))
+	}
 	return c.rewriteOAS3SchemaToOAS2(declared, result, path+".schema", true)
 }
 
@@ -521,11 +524,17 @@ func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject
 // keeps the extensions it was written with, which are carried to the object
 // declaring it, but its nullable, writeOnly and deprecated become none.
 func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string, inline bool) *parser.Schema {
-	// Deep copy to avoid mutations on the returned schema
-	converted := schema.DeepCopy()
+	// A copy, since the passes below write to it
+	var converted *parser.Schema
+	if inline {
+		converted = c.copyDeclared(schema)
+	} else {
+		converted = schema.DeepCopy()
+	}
+	rewrite := c.oas3RefRewriter()
 
 	// Rewrite all $ref paths from OAS 3.x to OAS 2.0 format on the deep copy
-	held := surveySchemas(converted, result, func(s *parser.Schema) { rewriteOwnRefs(s, rewriteRefOAS3ToOAS2) })
+	held := surveySchemas(converted, result, func(s *parser.Schema) { rewriteOwnRefs(s, rewrite) })
 
 	// Before the extensions are written, so a writeOnly, readOnly or deprecated
 	// beside a $ref is moved with it and becomes an extension OAS 2.0 reads,
