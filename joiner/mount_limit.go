@@ -5,7 +5,6 @@ import (
 	"reflect"
 
 	"github.com/erraggy/oastools/internal/issuecap"
-	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
 )
@@ -39,10 +38,10 @@ const (
 
 // mountSize counts what stating where the paths of each document are served adds
 // to a join, as text, valueBytes for each value and the room of each map, with
-// the copy of each operation that is given schemes. The copies of path items,
-// and of the operations and extension maps an x-servers list is changed on, are
-// not counted. They take a fixed room for each path item and operation, about what
-// the document itself takes for it. A nil mountSize has no limit.
+// the copy of each operation that is given schemes and of each x-servers list
+// given to one. The copies of path items, and of the operations and extension
+// maps an x-servers list is changed on, are not counted. They take a fixed room
+// for each path item and operation, about what the document itself takes for it. A nil mountSize has no limit.
 type mountSize struct {
 	added, max int64
 	// before is what the documents before the one being placed added.
@@ -106,24 +105,21 @@ func (s *mountSize) refusal(sourceFile string) error {
 	})
 }
 
-// schemesAdded returns what withSchemes adds to item: how many operations take
-// the schemes, and the size of what each of them takes, given that of the
-// schemes: the copy of the operation, and the path item's x-servers list with
-// the map that holds it.
-func schemesAdded(item *parser.PathItem, schemesSize int) (count, size int) {
-	if item == nil || schemesSize == 0 {
-		return 0, 0
-	}
+// addSchemes counts what withSchemes adds to item, given the size of the schemes
+// and the same inherited list: a copy of each operation that takes the schemes,
+// and a copy of the list, with the map that holds it, for each that takes it.
+func (s *mountSize) addSchemes(item *parser.PathItem, schemesSize int, inherited any) bool {
+	operations, lists := 0, 0
 	for _, field := range operationFields(item) {
-		if op := *field; op != nil && op.Schemes == nil {
-			count++
+		if op := *field; takesSchemes(op) {
+			operations++
+			if takesServers(op, inherited) {
+				lists++
+			}
 		}
 	}
-	size = schemesSize + int(reflect.TypeFor[parser.Operation]().Size())
-	if inherited, held := item.Extra[serverurl.Extension]; held && count > 0 {
-		size += slotBytes(reflect.TypeFor[map[string]any](), 1) + sizeOf(inherited)
-	}
-	return count, size
+	return s.add(operations, schemesSize+int(reflect.TypeFor[parser.Operation]().Size())) &&
+		s.add(lists, slotBytes(reflect.TypeFor[map[string]any](), 1)+sizeOf(inherited))
 }
 
 // sizeOf returns the size of a value of a document as mountSize counts it. It

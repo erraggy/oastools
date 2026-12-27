@@ -228,10 +228,14 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 				if prefix != "" {
 					placed, unfollowed = withServersFolded(placed, key, prefix, size, unfollowed)
 				}
-				if !size.add(schemesAdded(placed, schemesSize)) {
+				if placed == nil || len(stated) == 0 {
 					return placed, true
 				}
-				schemed := withSchemes(placed, stated)
+				inherited := inheritedServers(placed)
+				if !size.addSchemes(placed, schemesSize, inherited) {
+					return placed, true
+				}
+				schemed := withSchemes(placed, stated, inherited)
 				schemesMoved = schemesMoved || schemed != placed
 				return schemed, true
 			}
@@ -343,32 +347,23 @@ func operationFields(item *parser.PathItem) [9]**parser.Operation {
 	}
 }
 
-// withSchemes returns item with schemes on each operation that names none, as a
-// copy that shares everything else. With no schemes to state it is item itself.
+// withSchemes returns item with schemes on each operation that takes them, as a
+// copy that shares everything else, or item itself when none does. inherited is
+// what inheritedServers returns for item.
 //
 // An operation's schemes are read back into OAS 3.x as its own servers, which
 // would hide the servers its path item keeps under x-servers. So an operation
 // given schemes that has no x-servers of its own is also given a copy of the
-// path item's list, when that is a servers list serverurl.FromExtension reads:
-// it states what the operation inherited, and a conversion back reads an
-// operation's x-servers before its schemes.
-func withSchemes(item *parser.PathItem, schemes []string) *parser.PathItem {
-	if item == nil || len(schemes) == 0 {
-		return item
-	}
-	inherited, held := item.Extra[serversExtension]
-	if held {
-		if _, readable := serverurl.FromExtension(inherited); !readable {
-			held = false
-		}
-	}
+// path item's list: it states what the operation inherited, and a conversion
+// back reads an operation's x-servers before its schemes.
+func withSchemes(item *parser.PathItem, schemes []string, inherited any) *parser.PathItem {
 	stated := *item
 	changed := false
 	for _, field := range operationFields(&stated) {
-		if op := *field; op != nil && op.Schemes == nil {
+		if op := *field; takesSchemes(op) {
 			own := *op
 			own.Schemes = slices.Clone(schemes)
-			if _, ownList := op.Extra[serversExtension]; held && !ownList {
+			if takesServers(op, inherited) {
 				own.Extra = maps.Clone(op.Extra)
 				if own.Extra == nil {
 					own.Extra = make(map[string]any, 1)
@@ -383,6 +378,27 @@ func withSchemes(item *parser.PathItem, schemes []string) *parser.PathItem {
 		return item
 	}
 	return &stated
+}
+
+// inheritedServers returns the x-servers list the operations of item inherit
+// from it, or nil when it has none that serverurl.FromExtension reads.
+func inheritedServers(item *parser.PathItem) any {
+	list := item.Extra[serversExtension]
+	if _, readable := serverurl.FromExtension(list); !readable {
+		return nil
+	}
+	return list
+}
+
+// takesSchemes reports whether op is given its document's schemes, which it is
+// when it names none.
+func takesSchemes(op *parser.Operation) bool { return op != nil && op.Schemes == nil }
+
+// takesServers reports whether op, which takes schemes, is also given a copy of
+// inherited, which it is when there is such a list and it has none of its own.
+func takesServers(op *parser.Operation, inherited any) bool {
+	_, own := op.Extra[serversExtension]
+	return inherited != nil && !own
 }
 
 // serversObject is a path item, or one of its operations, holding an x-servers
