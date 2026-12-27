@@ -74,11 +74,12 @@ func TestALimitOnSizeKeepsTheIssueThatReachesIt(t *testing.T) {
 }
 
 func TestTheDefaultLimitsAreTheSharedOnes(t *testing.T) {
-	// A document with more errors than the default keeps.
+	// A document with more errors than the default keeps, of the parser and of
+	// the validator alike.
 	var b strings.Builder
 	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
 	for i := range issuecap.DefaultMax + 50 {
-		fmt.Fprintf(&b, "  /p%d: {get: {}}\n", i)
+		fmt.Fprintf(&b, "  /p%d: {get: {security: [{none: []}]}}\n", i)
 	}
 	got := validateWith(t, b.String(), WithIncludeWarnings(false))
 	assert.Len(t, got.Errors, issuecap.DefaultMax)
@@ -95,8 +96,10 @@ func TestTheDefaultLimitsAreTheSharedOnes(t *testing.T) {
 	v.MaxIssues, v.MaxIssueBytes = -1, -1
 	unlimited, err := v.ValidateParsed(*parsed)
 	require.NoError(t, err)
-	assert.Len(t, unlimited.Errors, unlimited.ErrorCount)
-	assert.Zero(t, unlimited.OmittedErrors)
+	assert.Greater(t, len(unlimited.Errors), issuecap.DefaultMax)
+	// What the parser did not list stays counted: its limit is its own.
+	assert.Equal(t, 50, unlimited.OmittedErrors)
+	assert.Equal(t, got.ErrorCount, unlimited.ErrorCount)
 }
 
 func TestWarningsLeftOutAreNotCounted(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/options"
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 )
@@ -796,7 +797,7 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	if err := parseResult.InvalidTypeError(); err != nil {
 		return nil, fmt.Errorf("generator: source document has a value of the wrong type: %w", err)
 	}
-	if n := len(parseResult.Errors); n > 0 {
+	if n := parseerrors.Count(parseResult.Errors); n > 0 {
 		return nil, fmt.Errorf("generator: source document has %d parse error(s), cannot generate", n)
 	}
 

@@ -33,11 +33,13 @@ If the spec has errors:
 
 ### Paginating large results
 
-Results are paginated (default limit: 100). When `returned < error_count`, there are more errors:
+Results are paginated (default limit: 100). There are more errors to read while the next `offset` is below `error_count - omitted_errors` (and more warnings while it is below `warning_count - omitted_warnings`):
 
 ```json
 {"spec": {"file": "<path>"}, "offset": 100, "limit": 100}
 ```
+
+Do not compare `returned` with `error_count`: `returned` counts the errors and warnings of one page. `omitted_errors` and `omitted_warnings` are present only for a document with so many issues that not all were kept. Those are counted and no page holds them, so tell the user how many there are, and validate again once the listed ones are fixed.
 
 ⚠️ **Strategy for large error sets:** Analyze the first page for patterns — if errors are repetitive (e.g., hundreds of missing path parameters), summarize the pattern and total count rather than paging through all of them. Only page further when errors appear diverse or the user needs specifics.
 
