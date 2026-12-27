@@ -1308,9 +1308,15 @@ if bearer, ok := collector.ByName["bearerAuth"]; ok {
 ### Example: API Coverage Report
 
 ```go
-func generateCoverageReport(result *parser.ParseResult) {
-    schemas, _ := walker.CollectSchemas(result)
-    ops, _ := walker.CollectOperations(result)
+func generateCoverageReport(result *parser.ParseResult) error {
+    schemas, err := walker.CollectSchemas(result)
+    if err != nil {
+        return err
+    }
+    ops, err := walker.CollectOperations(result)
+    if err != nil {
+        return err
+    }
 
     fmt.Printf("API Coverage Report\n")
     fmt.Printf("==================\n\n")
@@ -1329,6 +1335,7 @@ func generateCoverageReport(result *parser.ParseResult) {
     for tag, tagOps := range ops.ByTag {
         fmt.Printf("  %s: %d\n", tag, len(tagOps))
     }
+    return nil
 }
 ```
 

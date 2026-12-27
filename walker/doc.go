@@ -198,11 +198,17 @@
 // Example:
 //
 //	schemas, err := walker.CollectSchemas(result)
+//	if err != nil {
+//	    return err
+//	}
 //	for name, info := range schemas.ByName {
 //	    fmt.Printf("Schema %s: %d properties\n", name, len(info.Schema.Properties))
 //	}
 //
 //	ops, err := walker.CollectOperations(result)
+//	if err != nil {
+//	    return err
+//	}
 //	for _, info := range ops.All {
 //	    fmt.Printf("%s %s -> %s\n", info.Method, info.PathTemplate, info.Operation.OperationID)
 //	}

@@ -123,11 +123,27 @@ var collectors = map[string]func(*parser.ParseResult, ...CollectOption) ([]strin
 
 func TestEveryCollectorHoldsItsPathsToTheLimit(t *testing.T) {
 	result := parseText(t, collectedDocument)
+
+	// What a walk that writes every path gives each kind of handler.
+	written := map[string][]string{}
+	note := func(items string, wc *WalkContext) Action {
+		written[items] = append(written[items], wc.JSONPath)
+		return Continue
+	}
+	require.NoError(t, Walk(result,
+		WithSchemaHandler(func(wc *WalkContext, _ *parser.Schema) Action { return note("schemas", wc) }),
+		WithOperationHandler(func(wc *WalkContext, _ *parser.Operation) Action { return note("operations", wc) }),
+		WithParameterHandler(func(wc *WalkContext, _ *parser.Parameter) Action { return note("parameters", wc) }),
+		WithResponseHandler(func(wc *WalkContext, _ *parser.Response) Action { return note("responses", wc) }),
+		WithSecuritySchemeHandler(func(wc *WalkContext, _ *parser.SecurityScheme) Action { return note("security schemes", wc) }),
+	))
+
 	for items, collect := range collectors {
 		t.Run(items, func(t *testing.T) {
 			all, err := collect(result)
 			require.NoError(t, err)
 			require.Greater(t, len(all), 1)
+			assert.Equal(t, written[items], all, "the paths are the ones a walk writes")
 			total := 0
 			for _, path := range all {
 				require.NotEmpty(t, path)
