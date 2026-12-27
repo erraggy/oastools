@@ -105,6 +105,27 @@ func TestCompareSkipsWhatTwoPathsShare(t *testing.T) {
 	}
 }
 
+// What a caller knows two paths to share, however much of it, changes no answer.
+func TestCompareFromAKnownBeginning(t *testing.T) {
+	for _, shared := range []string{"", strings.Repeat("p", 63), strings.Repeat("p", 70) + "[1", strings.Repeat("p", 70) + "["} {
+		for _, a := range awkwardPaths {
+			for _, b := range awkwardPaths {
+				a, b := shared+a, shared+b
+				same := 0
+				for same < min(len(a), len(b)) && a[same] == b[same] {
+					same++
+				}
+				for known := range same + 1 {
+					assert.Equal(t, same, Same(a, b, known), "%q against %q from %d", a, b, known)
+				}
+				// Compare reads from the difference, so it is held to the order of
+				// awkwardPaths elsewhere, and here to a reading from the start.
+				assert.Equal(t, cmp.Compare(CompareFrom(a, b, 0), 0), cmp.Compare(CompareFrom(a, b, same), 0), "%q against %q", a, b)
+			}
+		}
+	}
+}
+
 func TestCompareAllocatesNothing(t *testing.T) {
 	long := strings.Repeat("p", 200)
 	buffer := []byte(long + "b")

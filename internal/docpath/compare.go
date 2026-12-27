@@ -15,7 +15,17 @@ import "cmp"
 // path, and Compare allocates nothing. Either may be the bytes of a buffer, so a
 // caller can compare a path it never makes a string of.
 func Compare[A, B text](a A, b B) int {
-	i := samePrefix(a, b)
+	return CompareFrom(a, b, Same(a, b, 0))
+}
+
+// CompareFrom is Compare for two paths known to begin with the same bytes, as Same
+// counts them, which it does not read again.
+func CompareFrom[A, B text](a A, b B, same int) int {
+	i := same
+	// The digits before may be the start of an index that goes on.
+	for i > 0 && isASCIIDigit(a[i-1]) {
+		i--
+	}
 	j := i
 	for i < len(a) && j < len(b) {
 		endA, indexA := element(a, i)
@@ -43,18 +53,17 @@ func Compare[A, B text](a A, b B) int {
 	return cmp.Compare(len(a)-i, len(b)-j)
 }
 
-// samePrefix returns the start of an element that a and b are the same up to.
-// Most paths that are compared share a long beginning, and it is compared a block
-// at a time.
-func samePrefix[A, B text](a A, b B) int {
+// Same returns how many bytes a and b begin with alike, of which the caller knows
+// the first known. Most paths that are compared share a long beginning, and it is
+// compared a block at a time.
+func Same[A, B text](a A, b B, known int) int {
 	const block = 64
-	i := 0
-	for i+block <= min(len(a), len(b)) && string(a[i:i+block]) == string(b[i:i+block]) {
+	i, end := known, min(len(a), len(b))
+	for i+block <= end && string(a[i:i+block]) == string(b[i:i+block]) {
 		i += block
 	}
-	// The digits before may be the start of an index that goes on.
-	for i > 0 && isASCIIDigit(a[i-1]) {
-		i--
+	for i < end && a[i] == b[i] {
+		i++
 	}
 	return i
 }

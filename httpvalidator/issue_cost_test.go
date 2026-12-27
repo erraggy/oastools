@@ -1,7 +1,9 @@
 package httpvalidator
 
 import (
+	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -11,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -250,4 +253,138 @@ paths:
 			}
 		})
 	}
+}
+
+// TestAnUnappliedKeywordPastTheLimitBuildsNoPath holds a keyword that could not
+// be applied to what any other error past the limits costs: no text of its
+// path, however long, and however many values reach it.
+func TestAnUnappliedKeywordPastTheLimitBuildsNoPath(t *testing.T) {
+	const count, nameSize = 5_000, 50_000
+	name := strings.Repeat("n", nameSize)
+	broken := &parser.Schema{ExclusiveMinimum: json.Number("x"), ExclusiveMaximum: json.Number("y")}
+	schema := &parser.Schema{Properties: map[string]*parser.Schema{name: {AllOf: []*parser.Schema{{Items: broken}, {Items: broken}}}}}
+	items := make([]any, count)
+	for i := range items {
+		items[i] = 1.0
+	}
+	data := map[string]any{name: items}
+	sv := NewSchemaValidator()
+	sv.MaxIssues = 10
+	allocated, _, held := costs(func() any {
+		got, omitted := sv.ValidateCounted(data, schema, "body")
+		return limited{errors: got, omittedErrors: omitted}
+	})
+	result := held.(limited)
+	assert.Len(t, result.errors, 10)
+	assert.Equal(t, 2*count-10, result.omittedErrors)
+	t.Logf("%.1f MB allocated", float64(allocated)/(1<<20))
+	// Written once for each value, the paths are 250 MB.
+	assert.Less(t, allocated, uint64(16<<20))
+}
+
+// TestThePathAboveAnErrorIsReadOnce counts the work an error past the limits
+// takes: the path above it, which may be nearly as long as the request, is
+// neither written nor compared again. It is overwritten here once it was read,
+// which a second reading or writing of it would show.
+func TestThePathAboveAnErrorIsReadOnce(t *testing.T) {
+	const base = "body"
+	long := strings.Repeat("n", 1000)
+	var list []ValidationError
+	kept := newKeptIssues(1, -1)
+	run := schemaRun{kept: &kept, list: &list, report: reportAll, paths: &pathWriter{base: base}}
+	root := valuePath{}
+	above := valuePath{parent: &root, depth: 1}
+	item := valuePath{parent: &above, depth: 2, isItem: true}
+	run.paths.toProperty(&above, long)
+	for i := range 3 { // the third is past the first, and says so with a cut
+		run.paths.toItem(&item, i)
+		if run.fails(&item) {
+			run.add(&item, SeverityError, "wrong")
+		}
+	}
+	require.Len(t, list, 1)
+	require.True(t, strings.HasSuffix(list[0].Path, long+"[0]"))
+
+	end := len(base) + 1 + len(long)
+	copy(run.paths.buf, strings.Repeat("!", end)) // which sorts before what was there
+	for i := 3; i < 20; i++ {
+		run.paths.toItem(&item, i)
+		assert.False(t, run.fails(&item), "item %d: the path above it was compared again", i)
+		assert.Equal(t, fmt.Sprintf("%s[%d]", strings.Repeat("!", end), i), string(run.paths.bytes(&item)),
+			"item %d: the path above it was written again", i)
+	}
+
+	// Another value is another path, whatever its depth.
+	run.paths.toProperty(&above, "a")
+	run.paths.toItem(&item, 0)
+	assert.Equal(t, "!!!!.a[0]", string(run.paths.bytes(&item)))
+	assert.Equal(t, "!!!!.a", string(run.paths.bytes(&above)))
+}
+
+// TestAPathIsWrittenAsItsSteps moves over the values of a tree in the ways a
+// validation does, up and down and from one to the next, and holds every path, and
+// what it is compared as, to one built from its steps.
+func TestAPathIsWrittenAsItsSteps(t *testing.T) {
+	names := []string{"a", "b[1", "b", "12", "[2]", "", strings.Repeat("n", 100), strings.Repeat("n", 100) + "1"}
+	r := rand.New(rand.NewPCG(7, 8))
+	checked := 0
+	for range 200 {
+		paths := &pathWriter{base: "body[1"}
+		last := "zzz"
+		check := func(at *valuePath, want string) {
+			for range r.IntN(3) {
+				checked++
+				switch r.IntN(5) {
+				case 0:
+					require.Equal(t, want, string(paths.bytes(at)))
+				case 1:
+					require.Equal(t, want, paths.text(at))
+				case 2:
+					message := strings.Repeat("m", r.IntN(300))
+					require.Equal(t, (&pathWriter{base: want}).hash(&valuePath{}, message), paths.hash(at, message))
+				default:
+					require.Equal(t, docpath.Compare(want, last) > 0, paths.after(at, last), "%q after %q", want, last)
+					if r.IntN(4) == 0 {
+						last = []string{want, want + ".a", want + "[1]", want + "2]", "body[1.a", "body[1[1]"}[r.IntN(6)]
+					}
+				}
+			}
+		}
+		var walk func(at *valuePath, want string)
+		walk = func(at *valuePath, want string) {
+			check(at, want)
+			for range r.IntN(3) { // the members of a composition read one value again
+				if at.depth == 5 {
+					return
+				}
+				step := valuePath{parent: at, depth: at.depth + 1, isItem: r.IntN(2) == 0}
+				for i := range r.IntN(4) {
+					below := want
+					if step.isItem {
+						i *= r.IntN(12)
+						paths.toItem(&step, i)
+						below += fmt.Sprintf("[%d]", i)
+					} else {
+						name := names[r.IntN(len(names))]
+						paths.toProperty(&step, name)
+						below += "." + name
+					}
+					walk(&step, below)
+					check(at, want)
+					check(&step, below)
+				}
+				check(at, want)
+			}
+		}
+		walk(&valuePath{}, paths.base)
+	}
+	require.Greater(t, checked, 5000)
+}
+
+// TestTwoErrorsHaveTwoHashes covers a path and a message that read alike once
+// joined.
+func TestTwoErrorsHaveTwoHashes(t *testing.T) {
+	hash := func(path, message string) [32]byte { return (&pathWriter{base: path}).hash(&valuePath{}, message) }
+	assert.Equal(t, hash("ab", "c"), hash("ab", "c"))
+	assert.NotEqual(t, hash("ab", "c"), hash("a", "bc"))
 }

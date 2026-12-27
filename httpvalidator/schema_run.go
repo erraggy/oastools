@@ -2,6 +2,7 @@ package httpvalidator
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -75,7 +76,7 @@ func (r *schemaRun) pastLast(at *valuePath) bool {
 	if !cut {
 		return false
 	}
-	if docpath.Compare(r.paths.bytes(at), last.Path) <= 0 {
+	if !r.paths.after(at, last.Path) {
 		return false
 	}
 	r.kept.keeper.Omit()
@@ -89,13 +90,18 @@ func (r *schemaRun) add(at *valuePath, severity Severity, message string) {
 
 // addUnapplied writes a keyword that could not be applied. It goes past fails,
 // since it does not say that the value fails.
+//
+// Past the limits it costs time for the length of its path, and a key of 32 bytes
+// in reported, since the count of what is omitted has to be exact: another member
+// of a composition can reach the same path after all the other values, so nothing
+// can be forgotten before the run ends. That is one entry for each value and
+// keyword, of a schema that only Go code can build.
 func (r *schemaRun) addUnapplied(at *valuePath, message string) {
 	r.unapplied = true
 	if r.report == reportNone {
 		return
 	}
-	path := r.paths.text(at)
-	key := sha256.Sum256([]byte(strconv.Itoa(len(path)) + ":" + path + message))
+	key := r.paths.hash(at, message)
 	if _, done := r.reported[key]; done {
 		return
 	}
@@ -103,7 +109,9 @@ func (r *schemaRun) addUnapplied(at *valuePath, message string) {
 		r.reported = make(map[[sha256.Size]byte]struct{})
 	}
 	r.reported[key] = struct{}{}
-	r.kept.offer(r.list, ValidationError{Path: path, Message: message, Severity: SeverityCritical})
+	if !r.pastLast(at) {
+		r.add(at, SeverityCritical, message)
+	}
 }
 
 // branch validates data against one member of a composition, writing no more
@@ -130,20 +138,32 @@ type valuePath struct {
 	name   string
 	index  int
 	isItem bool
+	// end is where the path ends in the buffer of the pathWriter, while that
+	// holds it.
+	end int
 }
 
 // pathWriter writes paths out, the text of one value's path once however many
-// errors the value has.
+// errors the value has, and the path above a value once however many values below
+// it have errors.
 type pathWriter struct {
 	// base is the path the validation starts at.
 	base string
-	// written holds the text of the paths that errors on the way to where the run
-	// stands were written with, by depth. A path that held its own text would be
-	// moved to the heap for the error that keeps it, one for each list and object
-	// read.
-	written []string
-	// buf is what a path is written in.
-	buf []byte
+	// texts holds, by depth, the text of the paths on the way to where the run
+	// stands that an error keeps. A path that held its own text would be moved to
+	// the heap for the error that keeps it, one for each list and object read.
+	texts []string
+
+	// buf holds the path last written, and written is how many steps of the way to
+	// where the run stands, the base among them, it still begins with. Each of those
+	// knows its end in buf.
+	buf     []byte
+	written int
+
+	// last is the path that buf was last compared with, and same how many bytes
+	// the two are known to begin with alike.
+	last string
+	same int
 }
 
 // toItem moves a path on to an item of the list it is a step into.
@@ -160,9 +180,10 @@ func (w *pathWriter) toProperty(step *valuePath, name string) {
 
 // forget drops the text of the path that stood at depth before.
 func (w *pathWriter) forget(depth int) {
-	if depth < len(w.written) {
-		w.written[depth] = ""
+	if depth < len(w.texts) {
+		w.texts[depth] = ""
 	}
+	w.written = min(w.written, depth)
 }
 
 // text returns a path as text.
@@ -170,33 +191,68 @@ func (w *pathWriter) text(at *valuePath) string {
 	if at.depth == 0 {
 		return w.base
 	}
-	for len(w.written) <= at.depth {
-		w.written = append(w.written, "")
+	for len(w.texts) <= at.depth {
+		w.texts = append(w.texts, "")
 	}
-	if w.written[at.depth] == "" {
-		w.written[at.depth] = string(w.bytes(at))
+	if w.texts[at.depth] == "" {
+		w.texts[at.depth] = string(w.bytes(at))
 	}
-	return w.written[at.depth]
+	return w.texts[at.depth]
 }
 
 // bytes returns a path as text that the next call overwrites.
 func (w *pathWriter) bytes(at *valuePath) []byte {
-	w.buf = w.append(w.buf[:0], at)
+	w.write(at)
+	w.written = at.depth + 1
+	w.keep(at.end)
 	return w.buf
 }
 
-func (w *pathWriter) append(buf []byte, at *valuePath) []byte {
-	if at.depth == 0 {
-		return append(buf, w.base...)
+// after reports whether a path sorts after last. What the path above it was found
+// to share with last is not compared again, so an error costs the last step of its
+// path and not all of it.
+func (w *pathWriter) after(at *valuePath, last string) bool {
+	path := w.bytes(at)
+	if last != w.last { // which reads no text while it is the same string
+		w.last, w.same = last, 0
 	}
-	if at.depth < len(w.written) && w.written[at.depth] != "" {
-		return append(buf, w.written[at.depth]...)
+	w.same = docpath.Same(path, last, w.same)
+	return docpath.CompareFrom(path, last, w.same) > 0
+}
+
+// hash identifies an error by its path and message.
+func (w *pathWriter) hash(at *valuePath, message string) [sha256.Size]byte {
+	path := w.bytes(at)
+	// The length of the path says where the message begins.
+	text := binary.BigEndian.AppendUint64(append(path, message...), uint64(len(path)))
+	w.buf = text[:len(path)]
+	return sha256.Sum256(text)
+}
+
+// write leaves buf beginning with a path.
+func (w *pathWriter) write(at *valuePath) {
+	switch {
+	case at.depth < w.written:
+		return
+	case at.depth == 0:
+		w.buf = append(w.buf, w.base...)
+	default:
+		w.write(at.parent)
+		w.keep(at.parent.end)
+		if at.isItem {
+			w.buf = append(strconv.AppendInt(append(w.buf, '['), int64(at.index), 10), ']')
+		} else {
+			w.buf = append(append(w.buf, '.'), at.name...)
+		}
 	}
-	buf = w.append(buf, at.parent)
-	if at.isItem {
-		return append(strconv.AppendInt(append(buf, '['), int64(at.index), 10), ']')
-	}
-	return append(append(buf, '.'), at.name...)
+	at.end = len(w.buf)
+	w.written = at.depth + 1
+}
+
+// keep cuts buf off after its first length bytes.
+func (w *pathWriter) keep(length int) {
+	w.buf = w.buf[:length]
+	w.same = min(w.same, length)
 }
 
 // shown is a value as a message quotes it: what fmt prints for it, in part where
