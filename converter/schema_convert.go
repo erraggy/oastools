@@ -381,7 +381,7 @@ func discriminatorToStringForm(c *Converter, schema *parser.Schema, result *Conv
 		if len(d.Extra) > 0 {
 			c.addIssueWithContext(result, path,
 				fmt.Sprintf("Schema discriminator carries extensions (%s) which have no OAS 2.0 equivalent; extensions dropped",
-					quotedList(slices.Sorted(maps.Keys(d.Extra)), ", ")),
+					quotedNames(slices.Sorted(maps.Keys(d.Extra)), ", ")),
 				"OAS 2.0 spells the discriminator as a bare string, so it has no object to hold extensions; move them onto the enclosing Schema Object, which does accept them")
 			d.Extra = nil
 		}

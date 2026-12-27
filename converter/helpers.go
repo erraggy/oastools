@@ -2,7 +2,7 @@ package converter
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
@@ -16,26 +16,53 @@ func getDefaultMediaType() string {
 	return mediaTypeJSON
 }
 
-// mergeStringArrays merges multiple string arrays, removing duplicates.
-//
-// The result is sorted. Every caller builds a produces or consumes list from
-// content maps reached through a map range, so insertion order carries Go's map
-// randomization into the converted document (#531).
-func mergeStringArrays(arrays ...[]string) []string {
-	seen := make(map[string]bool)
-	result := make([]string, 0)
+// mediaTypeNames gathers a produces or consumes list from the many places that
+// add to it, each name once. The zero value has gathered nothing.
+type mediaTypeNames struct {
+	names []string
+	// seen holds what names does once that is more than maxScannedNames, since
+	// an ordinary list is short and quicker to read through than to index.
+	seen map[string]bool
+}
 
-	for _, arr := range arrays {
-		for _, item := range arr {
-			if !seen[item] {
-				seen[item] = true
-				result = append(result, item)
+const maxScannedNames = 16
+
+// add gathers names, which may be none: the list is then one with nothing in it
+// and no longer nil.
+func (m *mediaTypeNames) add(names []string) {
+	if m.names == nil {
+		m.names = make([]string, 0, len(names))
+	}
+	for _, name := range names {
+		if m.has(name) {
+			continue
+		}
+		m.names = append(m.names, name)
+		switch {
+		case m.seen != nil:
+			m.seen[name] = true
+		case len(m.names) > maxScannedNames:
+			m.seen = make(map[string]bool, 2*len(m.names))
+			for _, held := range m.names {
+				m.seen[held] = true
 			}
 		}
 	}
+}
 
-	sort.Strings(result)
-	return result
+func (m *mediaTypeNames) has(name string) bool {
+	if m.seen != nil {
+		return m.seen[name]
+	}
+	return slices.Contains(m.names, name)
+}
+
+// sorted returns the list gathered, nil where nothing was added. It is sorted,
+// since the names come from content maps reached through a map range, whose order
+// must not reach the converted document (#531).
+func (m *mediaTypeNames) sorted() []string {
+	slices.Sort(m.names)
+	return m.names
 }
 
 // convertOAS2ParameterToOAS3 converts an OAS 2.0 parameter to OAS 3.x format

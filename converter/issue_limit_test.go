@@ -2,12 +2,14 @@ package converter
 
 import (
 	"fmt"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/internal/issuecap"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -228,12 +230,66 @@ func TestStrictModeWithoutInfoMessages(t *testing.T) {
 	all, err := c.ConvertParsed(*parsed, "2.0")
 	require.Error(t, err)
 	require.Positive(t, all.InfoCount)
-	c.MaxIssues = 3
+	require.Equal(t, convertWith(t, parsed, "2.0", WithSourceMap(nil), WithMaxIssues(-1), WithMaxIssueBytes(-1)).Issues, all.Issues, "in the one order")
+
+	// Info messages are not what the caller asked to see, so they are listed only
+	// where every warning and critical issue is.
+	var asked, info []ConversionIssue
+	for _, issue := range all.Issues {
+		if issue.Severity == SeverityInfo {
+			info = append(info, issue)
+		} else {
+			asked = append(asked, issue)
+		}
+	}
+	total := len(all.Issues)
+	require.NotEqual(t, asked, all.Issues[:len(asked)], "an info message sorts among the others")
+	check := func(got *ConversionResult, limit int) {
+		var gotAsked, gotInfo []ConversionIssue
+		for _, issue := range got.Issues {
+			if issue.Severity == SeverityInfo {
+				gotInfo = append(gotInfo, issue)
+			} else {
+				gotAsked = append(gotAsked, issue)
+			}
+		}
+		require.Equal(t, asked[:min(limit, len(asked))], gotAsked, "limit %d", limit)
+		require.Len(t, gotInfo, min(limit, total)-len(gotAsked), "limit %d", limit)
+		if len(gotInfo) > 0 {
+			require.Equal(t, info[:len(gotInfo)], gotInfo, "limit %d", limit)
+		}
+		require.Equal(t, total-min(limit, total), got.OmittedIssues)
+		require.Equal(t, all.InfoCount, got.InfoCount)
+		require.Equal(t, all.WarningCount, got.WarningCount)
+		require.Equal(t, all.CriticalCount, got.CriticalCount)
+	}
+	for _, limit := range []int{1, 3, len(asked) - 1, len(asked), len(asked) + 4, total - 1, total, total + 1} {
+		for range 20 {
+			c.MaxIssues = limit
+			got, err := c.ConvertParsed(*parsed, "2.0")
+			require.Error(t, err)
+			check(got, limit)
+		}
+	}
+	c.MaxIssues = total
 	got, err := c.ConvertParsed(*parsed, "2.0")
 	require.Error(t, err)
-	assert.Equal(t, all.Issues[:3], got.Issues)
-	assert.Equal(t, all.InfoCount, got.InfoCount)
-	assert.Equal(t, len(all.Issues)-3, got.OmittedIssues)
+	assert.Equal(t, all.Issues, got.Issues, "the issues kept are listed in the one order")
+	c.MaxIssues, c.MaxIssueBytes = -1, 0
+	for _, issue := range asked[:3] {
+		c.MaxIssueBytes += issueSize(issue)
+	}
+	got, err = c.ConvertParsed(*parsed, "2.0")
+	require.Error(t, err)
+	check(got, 3)
+	c.MaxIssueBytes = -1
+
+	// With IncludeInfo they count as any other, since the caller asked for them.
+	c.IncludeInfo, c.MaxIssues = true, len(asked)
+	got, err = c.ConvertParsed(*parsed, "2.0")
+	require.Error(t, err)
+	assert.Equal(t, all.Issues[:len(asked)], got.Issues)
+	c.IncludeInfo = false
 
 	clean := parseForLimit(t, `openapi: 3.0.3
 info: {title: t, version: '1'}
@@ -252,7 +308,10 @@ components: {schemas: {A: {type: string, nullable: true}, B: {type: string, null
 
 	// Not converting says so whatever is asked for, and leaves nothing behind
 	// for the next run.
-	c = &Converter{SourceMap: clean.SourceMap}
+	c = &Converter{SourceMap: clean.SourceMap, StrictMode: true}
+	_, err = c.ConvertParsed(*parsed, "2.0")
+	require.Error(t, err)
+	c.StrictMode = false
 	quiet, err := c.ConvertParsed(*clean, "3.1.0")
 	require.NoError(t, err)
 	assert.Empty(t, quiet.Issues)
@@ -340,6 +399,154 @@ func TestALongRefUsedManyTimesIsQuotedInPart(t *testing.T) {
 	assert.Zero(t, result.OmittedIssues)
 	allocated := after.TotalAlloc - before.TotalAlloc
 	assert.Less(t, allocated, uint64(30<<20), "the conversion allocated %d MB", allocated>>20)
+}
+
+// allocatedBy is how much converting doc allocates, and the result.
+func allocatedBy(t *testing.T, doc, target string) (uint64, *ConversionResult) {
+	t.Helper()
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
+	require.NoError(t, err)
+	require.Empty(t, parsed.Errors)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(target))
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	return after.TotalAlloc - before.TotalAlloc, result
+}
+
+// The document's consumes and produces name every media type an operation does,
+// and each was added to a new list holding those before it.
+func TestManyMediaTypesAreGatheredOnce(t *testing.T) {
+	const count = 3000
+	names := func(prefix string) []string {
+		out := make([]string, count)
+		for i := range out {
+			out[i] = fmt.Sprintf("%s/m%04d", prefix, i)
+		}
+		return out
+	}
+	var ops, codes strings.Builder
+	for i := range count {
+		// Backwards, so that the order they are found in is not the one written.
+		n := count - 1 - i
+		fmt.Fprintf(&ops, "  /p%04[1]d: {post: {requestBody: {content: {z/z: {}, a/m%04[2]d: {}}}, responses: {'200': {description: d, content: {b/m%04[2]d: {}}}, default: {description: d, content: {c/c: {}}}}}}\n", i, n)
+	}
+	allocated, result := allocatedBy(t, "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n"+ops.String(), "2.0")
+	doc := result.Document.(*parser.OAS2Document)
+	assert.Equal(t, append(names("a"), "z/z"), doc.Consumes)
+	assert.Equal(t, append(names("b"), "c/c"), doc.Produces)
+	assert.Equal(t, []string{"a/m2999", "z/z"}, doc.Paths["/p0000"].Post.Consumes)
+	assert.Equal(t, []string{"b/m2999", "c/c"}, doc.Paths["/p0000"].Post.Produces)
+	assert.Less(t, allocated, uint64(60<<20), "the operations allocated %d MB", allocated>>20)
+
+	// The same media types under the responses of one operation, and under the
+	// responses of the components.
+	for i := range count {
+		fmt.Fprintf(&codes, "x%[1]d: {description: d, content: {b/m%04[1]d: {}}}, ", count-1-i)
+	}
+	allocated, result = allocatedBy(t, "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents: {responses: {"+codes.String()+"}}\n", "2.0")
+	assert.Equal(t, names("b"), result.Document.(*parser.OAS2Document).Produces)
+	assert.Less(t, allocated, uint64(60<<20), "the components allocated %d MB", allocated>>20)
+
+	responses := &parser.Responses{Codes: make(map[string]*parser.Response, count)}
+	for i, name := range names("b") {
+		responses.Codes[fmt.Sprintf("x%d", i)] = &parser.Response{Description: "d", Content: map[string]*parser.MediaType{name: {}}}
+	}
+	source := &parser.OAS3Document{
+		OpenAPI: "3.0.3", OASVersion: parser.OASVersion303, Info: &parser.Info{Title: "t", Version: "1"},
+		Paths: parser.Paths{"/p": {Get: &parser.Operation{Responses: responses}}},
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	result, err := New().ConvertParsed(parser.ParseResult{Document: source, Version: "3.0.3", OASVersion: parser.OASVersion303}, "2.0")
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	assert.Equal(t, names("b"), result.Document.(*parser.OAS2Document).Paths["/p"].Get.Produces)
+	allocated = after.TotalAlloc - before.TotalAlloc
+	assert.Less(t, allocated, uint64(60<<20), "one operation allocated %d MB", allocated>>20)
+}
+
+func TestMediaTypeNamesHoldsEachOnce(t *testing.T) {
+	var none mediaTypeNames
+	assert.Nil(t, none.sorted())
+	none.add(nil)
+	assert.Equal(t, []string{}, none.sorted(), "a list was added, with nothing in it")
+
+	// Either side of the length at which the names are indexed.
+	want := make([]string, 0, 3*maxScannedNames)
+	for i := range 3 * maxScannedNames {
+		want = append(want, fmt.Sprintf("m%03d", i))
+		var m mediaTypeNames
+		for _, name := range slices.Backward(want) {
+			m.add([]string{name, want[0], name})
+		}
+		m.add(want)
+		assert.Equal(t, want, m.sorted())
+	}
+}
+
+// A second run of one Converter starts with no media types and no servers of the
+// first.
+func TestAConverterCarriesNothingIntoTheNextRun(t *testing.T) {
+	down := `openapi: 3.0.3
+info: {title: t, version: '1'}
+paths: {/p: {post: {requestBody: {content: {TYPE: {}}}, responses: {'200': {description: d, content: {TYPE: {}}}}}}}
+`
+	up := `swagger: '2.0'
+info: {title: t, version: '1'}
+host: HOST
+paths: {/p: {get: {schemes: [https], responses: {'200': {description: d}}}}}
+`
+	c := New()
+	for _, name := range []string{"a/b", "c/d"} {
+		parsed := parseForLimit(t, strings.ReplaceAll(down, "TYPE", name))
+		result, err := c.ConvertParsed(*parsed, "2.0")
+		require.NoError(t, err)
+		doc := result.Document.(*parser.OAS2Document)
+		assert.Equal(t, []string{name}, doc.Consumes)
+		assert.Equal(t, []string{name}, doc.Produces)
+
+		host := strings.ReplaceAll(name, "/", ".")
+		parsed = parseForLimit(t, strings.ReplaceAll(up, "HOST", host))
+		result, err = c.ConvertParsed(*parsed, "3.0.3")
+		require.NoError(t, err)
+		servers := result.Document.(*parser.OAS3Document).Paths["/p"].Get.Servers
+		require.Len(t, servers, 1)
+		assert.Equal(t, "https://"+host+"/", servers[0].URL)
+	}
+}
+
+func TestALongHostIsWrittenOncePerScheme(t *testing.T) {
+	const ops = 1000
+	host := strings.Repeat("h", 50_000)
+	var b strings.Builder
+	b.WriteString("swagger: '2.0'\ninfo: {title: t, version: '1'}\nhost: " + host + "\nbasePath: /b\nschemes: [https]\npaths:\n")
+	for i := range ops {
+		fmt.Fprintf(&b, "  /p%d: {get: {schemes: [https, wss, https], responses: {'200': {description: d}}}}\n", i)
+	}
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(b.String())))
+	require.NoError(t, err)
+	held, kept := heapAfter(func() any {
+		result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"))
+		require.NoError(t, err)
+		return result
+	})
+	doc := kept.(*ConversionResult).Document.(*parser.OAS3Document)
+	https := parser.Server{URL: "https://" + host + "/b", Description: "Server with https scheme"}
+	wss := parser.Server{URL: "wss://" + host + "/b", Description: "Server with wss scheme"}
+	require.Equal(t, []*parser.Server{&https}, doc.Servers)
+	first, last := doc.Paths["/p0"].Get.Servers, doc.Paths["/p999"].Get.Servers
+	for _, servers := range [][]*parser.Server{first, last} {
+		require.Equal(t, []*parser.Server{&https, &wss, &https}, servers)
+	}
+	// Each place has a server of its own, though the texts are shared.
+	first[0].Description = "changed"
+	assert.Equal(t, &https, first[2])
+	assert.Equal(t, &https, last[0])
+	assert.Equal(t, &https, doc.Servers[0])
+	assert.Less(t, held, uint64(10<<20), "the result holds %d MB", held>>20)
+	runtime.KeepAlive(kept)
 }
 
 // Two issues can agree in everything but whether their path is one the source
@@ -541,6 +748,104 @@ func TestAMessageQuotesALongTextInPart(t *testing.T) {
 	}
 }
 
+// A name is quoted from both ends, so that a name the converter wrote by adding
+// to the end of another, and two names of the document that begin alike, still
+// read differently. NAME stands for the name in each document and message.
+func TestAMessageTellsNamesThatBeginAlikeApart(t *testing.T) {
+	const paths = "paths: {}\n"
+	tests := []struct {
+		name, doc, target string
+		// message has each name to be quoted between « and ».
+		message string
+	}{
+		{"request body beside a parameter", `openapi: 3.0.3
+info: {title: t, version: '1'}
+paths: {}
+components:
+  parameters: {NAME: {name: q, in: query, schema: {type: string}}, NAME_body: {name: r, in: query, schema: {type: string}}}
+  requestBodies: {NAME: {content: {application/json: {schema: {type: string}}}}}
+`, "2.0", `Written as parameter definition "«NAME_body_2»", since a parameter is named "«NAME»"`},
+		{"request body written inline", `swagger: '2.0'
+info: {title: t, version: '1'}
+paths: {/p: {post: {consumes: [text/plain], parameters: [{$ref: '#/parameters/NAME'}], responses: {'200': {description: d}}}}}
+parameters: {NAME: {name: b, in: body, schema: {type: string}}}
+`, "3.0.3", `Request body "«NAME»" is written inline: the operation consumes other media types than the component`},
+		{"custom method", `openapi: 3.2.0
+info: {title: t, version: '1'}
+paths: {/p: {additionalOperations: {NAME: {responses: {'200': {description: d}}}}}}
+`, "2.0", `Custom HTTP method «NAME» is OAS 3.2+ only and cannot be converted to OAS 2.0`},
+		{"security scheme named by a URI", `openapi: 3.2.0
+info: {title: t, version: '1'}
+security: [{'#/components/securitySchemes/NAME': []}]
+` + paths + `components: {securitySchemes: {NAME: {type: http, scheme: basic}}}
+`, "2.0", `Security scheme URI «#/components/securitySchemes/NAME» written as its name «NAME»`},
+		{"undefined security scheme", `openapi: 3.0.3
+info: {title: t, version: '1'}
+security: [{NAME: []}]
+` + paths, "2.0", `Security requirement names a security scheme the OAS 2.0 output does not define: «NAME»; the requirement is kept as written`},
+		{"operationId", `openapi: 3.1.0
+info: {title: t, version: '1'}
+paths: {/a: {$ref: '#/components/pathItems/S'}, /b: {$ref: '#/components/pathItems/S'}}
+components: {pathItems: {S: {get: {operationId: 'NAME', responses: {'200': {description: d}}}}}}
+`, "2.0", `operationId "«NAME»" is dropped: another path already holds a copy of this operation`},
+		{"extension of a schema", `openapi: 3.0.3
+info: {title: t, version: '1'}
+paths: {/p: {get: {parameters: [{name: a, in: query, x-NAME: 1, schema: {type: string, x-NAME: 2}}], responses: {'200': {description: d}}}}}
+`, "2.0", `Schema extension '«x-NAME»' left out: the parameter holds another value for it`},
+		{"named example", `openapi: 3.0.3
+info: {title: t, version: '1'}
+paths: {/p: {get: {parameters: [{name: a, in: query, schema: {type: string}, examples: {NAME: {value: 1}}}], responses: {'200': {description: d}}}}}
+`, "2.0", `The one named example '«NAME»' written as 'x-example'`},
+		{"server variable", `openapi: 3.0.3
+info: {title: t, version: '1'}
+servers: [{url: 'https://h/{NAME}', variables: {NAME: {default: v}}}]
+` + paths, "2.0", `Server variable '«NAME»' is replaced by its default 'v'`},
+		{"server variables with no default", `openapi: 3.0.3
+info: {title: t, version: '1'}
+servers: [{url: 'https://h/{NAME1}/{NAME2}'}]
+` + paths, "2.0", `Server URL names a variable with no default ({«NAME1»}, {«NAME2»})`},
+		{"extensions of a discriminator", `openapi: 3.1.0
+info: {title: t, version: '1'}
+` + paths + `components: {schemas: {D: {type: object, required: [k], discriminator: {propertyName: k, x-NAME1: 1, x-NAME2: 2}}}}
+`, "2.0", `Schema discriminator carries extensions («x-NAME1», «x-NAME2») which have no OAS 2.0 equivalent; extensions dropped`},
+		{"renamed component", `swagger: '2.0'
+info: {title: t, version: '1'}
+` + paths + `definitions: {NAME+x: {type: string}, NAME_x: {type: string}}
+`, "3.0.3", `schema name "«NAME+x»" is not a valid OAS 3.x component name; renamed to "«NAME_x_2»"`},
+	}
+	quote := regexp.MustCompile(`«([^»]*)»`)
+	for _, tt := range tests {
+		for _, length := range []int{3, 124, 128, 200, 505, 20_000} {
+			t.Run(fmt.Sprintf("%s of %d", tt.name, length), func(t *testing.T) {
+				name := strings.Repeat("n", length)
+				parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(strings.ReplaceAll(tt.doc, "NAME", name))))
+				require.NoError(t, err)
+				require.Empty(t, parsed.Errors)
+				result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target))
+				require.NoError(t, err)
+
+				seen := map[string]bool{}
+				want := quote.ReplaceAllStringFunc(tt.message, func(quoted string) string {
+					whole := strings.ReplaceAll(strings.Trim(quoted, "«»"), "NAME", name)
+					text := whole
+					if len(whole) > stringutil.MaxQuotedPath {
+						half := stringutil.MaxQuotedPath / 2
+						text = whole[:half] + "..." + whole[len(whole)-half:]
+					}
+					require.False(t, seen[text], "two names of the message read the same")
+					seen[text] = true
+					return text
+				})
+				var messages []string
+				for _, issue := range result.Issues {
+					messages = append(messages, issue.Message)
+				}
+				require.Contains(t, messages, want)
+			})
+		}
+	}
+}
+
 func TestTheSizeOfAnIssueIsAllItsText(t *testing.T) {
 	assert.Equal(t, 7+issueOverhead, issueSize(ConversionIssue{Path: "path", Message: "ms", Context: "c"}))
 	assert.Positive(t, issueOverhead)
@@ -578,6 +883,11 @@ func TestAListIsQuotedUpToASize(t *testing.T) {
 	short := strings.Repeat("n", 128) + "..."
 	assert.Equal(t, "a|"+short+"|b|"+short, quotedList(names, "|"))
 	assert.Equal(t, []string{"a", long, "b", long}, names, "the caller's list is left as it was")
+
+	// A list of names has each by both its ends, and is cut at the same size.
+	assert.Equal(t, "a|"+long+"|b", quotedNames([]string{"a", long, "b"}, "|"))
+	assert.Equal(t, quotedRef(strings.Repeat(long, 2))+"|b", quotedNames([]string{strings.Repeat(long, 2), "b"}, "|"))
+	assert.Equal(t, strings.Repeat(long+", ", 5)+"... (cut from a list of 9)", quotedNames(slices.Repeat([]string{long}, 9), ", "))
 
 	// A list of one is whole however long it is, since cutList cuts no part.
 	assert.Equal(t, strings.Repeat(long, 9), cutList([]string{strings.Repeat(long, 9)}, ", "))

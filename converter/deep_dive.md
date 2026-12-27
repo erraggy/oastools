@@ -1507,7 +1507,10 @@ fmt.Println(result.OmittedIssues) // the difference
 ```
 
 `Issues` is the list a run with no limit returns, cut short, so the same
-document gives the same list on every run. The three counts and `Success` speak
+document gives the same list on every run. There is one exception: a strict
+conversion that fails returns its info messages though `IncludeInfo` is `false`,
+and there they take only the room the warnings and critical issues leave, so an
+info message is listed only where every one of those is. The three counts and `Success` speak
 of every issue found: a critical issue that is not listed still fails the
 conversion. The order is by path and not by severity, so read `CriticalCount`
 to know whether there is one. `ToParseResult()` adds one warning describing the

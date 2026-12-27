@@ -65,9 +65,6 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 			continue
 		}
 		at.At("tags", i)
-		// Each field in turn rather than a map literal: report appends to
-		// result.Issues, and Go randomizes map iteration, so a map here would
-		// reorder the output between runs for no reason.
 		if tag.Summary != "" {
 			report(at, "summary")
 		}

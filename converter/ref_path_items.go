@@ -118,7 +118,7 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 			}
 			if written[original] {
 				c.addIssueWithContext(result, fmt.Sprintf("%s.%s.operationId", path, method.name),
-					fmt.Sprintf("operationId %q is dropped: another path already holds a copy of this operation", quoted(original.OperationID)),
+					fmt.Sprintf("operationId %q is dropped: another path already holds a copy of this operation", quotedName(original.OperationID)),
 					"OAS 2.0 has no reusable path items, so each reference is written out in full")
 				method.getter(from).OperationID = ""
 			}

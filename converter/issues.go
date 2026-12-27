@@ -13,7 +13,8 @@ import (
 
 // issues.go is the one way an issue gets into a result. Each one is written in
 // full, counted, and offered to the run's keeper, which holds the first of them
-// in the order of compareIssues within the run's limits.
+// in the order of compareIssues within the run's limits (see infoLast for the
+// one exception).
 //
 // Two things about an issue are settled out of the order they used to be, so
 // that the keeper can compare it when it is added:
@@ -75,6 +76,9 @@ func (c *Converter) addIssueAt(result *ConversionResult, issue ConversionIssue, 
 // source locations, and counts the others.
 func (c *Converter) finishIssues(result *ConversionResult) {
 	result.OmittedIssues = c.issues.Finish(&result.Issues)
+	if c.infoLast() {
+		slices.SortStableFunc(result.Issues, compareIssues)
+	}
 	for i := range result.Issues {
 		issue := &result.Issues[i]
 		if issue.Line == noSourceLocation {
@@ -131,13 +135,36 @@ func issueSize(issue ConversionIssue) int {
 	return len(issue.Path) + len(issue.Message) + len(issue.Context) + issueOverhead
 }
 
+// infoLast reports whether the info messages of a run are kept only in the room
+// the other issues leave. A failed strict conversion returns them though the
+// caller did not ask for them, and they must not take the place of the issues it
+// failed for.
+func (c *Converter) infoLast() bool { return c.StrictMode && !c.IncludeInfo }
+
+// compareInfoLast is the order issues are kept in where infoLast says so: that
+// of compareIssues, with the info messages after everything else.
+func compareInfoLast(a, b ConversionIssue) int {
+	aInfo, bInfo := a.Severity == SeverityInfo, b.Severity == SeverityInfo
+	switch {
+	case aInfo == bInfo:
+		return compareIssues(a, b)
+	case aInfo:
+		return 1
+	}
+	return -1
+}
+
 // newKeeper returns what keeps the issues of one run within its limits.
 func (c *Converter) newKeeper() issuecap.Keeper[ConversionIssue] {
+	compare := compareIssues
+	if c.infoLast() {
+		compare = compareInfoLast
+	}
 	return issuecap.Keeper[ConversionIssue]{
 		Max:      issuecap.Limit(c.MaxIssues, issuecap.DefaultMax),
 		MaxBytes: issuecap.Limit(c.MaxIssueBytes, issuecap.DefaultMaxBytes),
 		Size:     issueSize,
-		Compare:  compareIssues,
+		Compare:  compare,
 	}
 }
 
@@ -170,8 +197,16 @@ func (r *ConversionResult) omittedSummary() string {
 // messages quote it, so a message quotes a long one in part. An issue's Path is
 // what it is matched by and stays whole.
 
-// quoted is a name or a value from the document as a message quotes it.
+// quoted is a value from the document as a message quotes it, such as a media
+// type, a format or a scheme: its start. A name goes to quotedName.
 func quoted(text string) string { return stringutil.Quoted(text) }
+
+// quotedName is a name as a message quotes it: a long one by both its ends. The
+// message is there to say which thing it speaks of, and a name the converter
+// wrote differs from the one it was made from only at the end. Names over 512
+// bytes that differ only between the ends still read the same; the path of the
+// issue is whole.
+func quotedName(name string) string { return stringutil.QuotedPath(name) }
 
 // quotedRef is a $ref, a URL or a path from the document as a message quotes it.
 func quotedRef(ref string) string { return stringutil.QuotedPath(ref) }
@@ -179,19 +214,28 @@ func quotedRef(ref string) string { return stringutil.QuotedPath(ref) }
 // maxQuotedList is about how much of a list from the document a message quotes.
 const maxQuotedList = 2048
 
-// quotedList joins names from the document with sep as a message quotes them:
+// quotedList joins values from the document with sep as a message quotes them:
 // each as quoted has it, and a long list as cutList does.
-func quotedList(names []string, sep string) string {
-	for i, name := range names {
-		if len(name) > stringutil.MaxQuoted {
-			names = slices.Clone(names)
-			for ; i < len(names); i++ {
-				names[i] = quoted(names[i])
-			}
-			break
-		}
+func quotedList(values []string, sep string) string {
+	return cutList(quoteEach(values, quoted, stringutil.MaxQuoted), sep)
+}
+
+// quotedNames is quotedList for names, each as quotedName has it.
+func quotedNames(names []string, sep string) string {
+	return cutList(quoteEach(names, quotedName, stringutil.MaxQuotedPath), sep)
+}
+
+// quoteEach returns texts with quote applied to each, which changes none of max
+// bytes or less, so a list of those is returned as it is.
+func quoteEach(texts []string, quote func(string) string, max int) []string {
+	if !slices.ContainsFunc(texts, func(text string) bool { return len(text) > max }) {
+		return texts
 	}
-	return cutList(names, sep)
+	out := make([]string, len(texts))
+	for i, text := range texts {
+		out[i] = quote(text)
+	}
+	return out
 }
 
 // cutList joins parts with sep, and stops after the one that brings the text

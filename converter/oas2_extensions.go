@@ -912,7 +912,7 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 				*extra = make(map[string]any, 1)
 			}
 			(*extra)[schemautil.ExtensionExample] = parser.DeepCopyExtensionValue(value)
-			message := fmt.Sprintf("The one named example '%s' written as 'x-example'", quoted(name))
+			message := fmt.Sprintf("The one named example '%s' written as 'x-example'", quotedName(name))
 			if example.Summary != "" || example.Description != "" {
 				message += ", without its summary and description"
 			}

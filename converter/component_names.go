@@ -98,7 +98,7 @@ func planKind[V any](c *Converter, kind componentKind, m map[string]V, result *C
 		renames[name] = newName
 
 		c.addIssueWithContext(result, fmt.Sprintf("%s.%s", kind.oas2Field, name),
-			fmt.Sprintf("%s name %q is not a valid OAS 3.x component name; renamed to %q", kind.label, quotedRef(name), quotedRef(newName)),
+			fmt.Sprintf("%s name %q is not a valid OAS 3.x component name; renamed to %q", kind.label, quotedName(name), quotedName(newName)),
 			"OAS 3.x requires component names to match "+naming.ComponentNamePattern)
 	}
 	return renames

@@ -111,7 +111,7 @@ func oas2ServerParts(server *parser.Server) (host, basePath, scheme string, lost
 	expanded, missing := serverurl.Expand(server)
 	if len(missing) > 0 {
 		return "", "", "", []serverLoss{{
-			fmt.Sprintf("Server URL names a variable with no default ({%s})", quotedList(missing, "}, {")),
+			fmt.Sprintf("Server URL names a variable with no default ({%s})", quotedNames(missing, "}, {")),
 			"OAS 2.0 has no server variables, and there is no value to write in its place; " + unwritten,
 		}}
 	}
@@ -282,7 +282,7 @@ func (c *Converter) reportServerVariables(server *parser.Server, result *Convers
 		if !strings.Contains(server.URL, "{"+name+"}") {
 			continue
 		}
-		message := fmt.Sprintf("Server variable '%s' is replaced by its default", quoted(name))
+		message := fmt.Sprintf("Server variable '%s' is replaced by its default", quotedName(name))
 		context := "OAS 2.0 has no server variables, so no other value can be chosen"
 		others := slices.DeleteFunc(slices.Clone(variable.Enum), func(v string) bool { return v == variable.Default })
 		if len(others) > 0 {
@@ -486,18 +486,31 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 			"OAS 2.0 with no schemes is served under the scheme the document was fetched with")
 		schemes = []string{schemeHTTPS}
 	}
-	return schemeServers(src, schemes)
+	return c.schemeServers(src, schemes)
 }
 
+// serverText is what a server made from a scheme says.
+type serverText struct{ url, description string }
+
 // schemeServers returns one server at the document's host and basePath for each
-// scheme.
-func schemeServers(doc *parser.OAS2Document, schemes []string) []*parser.Server {
+// scheme. The texts of a server are written once for each scheme and shared by
+// every operation that names it, since a host may be long. Each place the output
+// writes one still writes it whole.
+func (c *Converter) schemeServers(doc *parser.OAS2Document, schemes []string) []*parser.Server {
 	servers := make([]*parser.Server, 0, len(schemes))
 	for _, scheme := range schemes {
-		servers = append(servers, &parser.Server{
-			URL:         scheme + "://" + doc.Host + cmp.Or(doc.BasePath, "/"),
-			Description: fmt.Sprintf("Server with %s scheme", scheme),
-		})
+		text, written := c.schemeTexts[scheme]
+		if !written {
+			text = serverText{
+				url:         scheme + "://" + doc.Host + cmp.Or(doc.BasePath, "/"),
+				description: fmt.Sprintf("Server with %s scheme", scheme),
+			}
+			if c.schemeTexts == nil {
+				c.schemeTexts = make(map[string]serverText)
+			}
+			c.schemeTexts[scheme] = text
+		}
+		servers = append(servers, &parser.Server{URL: text.url, Description: text.description})
 	}
 	return servers
 }
@@ -536,5 +549,5 @@ func (c *Converter) convertOperationSchemes(op *parser.Operation, doc *parser.OA
 			"An OAS 3.x server URL names a scheme only together with a host")
 		return nil
 	}
-	return schemeServers(doc, op.Schemes)
+	return c.schemeServers(doc, op.Schemes)
 }

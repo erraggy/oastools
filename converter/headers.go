@@ -432,7 +432,7 @@ func (c *Converter) mergeInlineExtensions(dst *map[string]any, from map[string]a
 		if held, present := (*dst)[key]; present {
 			if !equalutil.JSONEqual(held, from[key]) {
 				c.addIssueWithContext(result, path,
-					fmt.Sprintf("Schema extension '%s' left out: the %s holds another value for it", quoted(key), strings.ToLower(subject)),
+					fmt.Sprintf("Schema extension '%s' left out: the %s holds another value for it", quotedName(key), strings.ToLower(subject)),
 					"OAS 2.0 declares the value on the "+strings.ToLower(subject)+" itself, which can hold the extension once")
 			}
 			continue

@@ -84,7 +84,8 @@ type ConversionResult struct {
 	TargetOASVersion parser.OASVersion
 	// Issues contains the conversion issues, sorted by path and then message,
 	// with list entries in index order. It holds the first ones in that order
-	// within the run's limits (see Converter.MaxIssues)
+	// within the run's limits, except that info messages IncludeInfo did not ask
+	// for give way to the others (see Converter.MaxIssues)
 	Issues []ConversionIssue
 	// OmittedIssues is how many issues were found and not kept in Issues, since
 	// the run's limits were reached. The counts below include them
@@ -177,6 +178,10 @@ type Converter struct {
 	// chooses how many issues it has, so a result keeps the first ones in its
 	// order and counts the rest (ConversionResult.OmittedIssues). Zero is the
 	// default, issuecap.DefaultMax (10,000), and a negative number is no limit.
+	//
+	// A failed strict conversion returns its info messages though IncludeInfo is
+	// false. There they take only the room the warnings and critical issues leave,
+	// so an info message is listed only where every one of those is.
 	MaxIssues int
 	// MaxIssueBytes is about how much text (paths, messages and contexts) the
 	// issues of a result may hold, since the document's author also chooses how
@@ -220,6 +225,12 @@ type Converter struct {
 	// rootConsumesUsed records that an operation of the OAS 2.0 conversion in
 	// progress took the document's consumes list for a request body.
 	rootConsumesUsed bool
+	// schemeTexts holds what schemeServers wrote for each scheme of the OAS 2.0
+	// conversion in progress, which has one host and one basePath.
+	schemeTexts map[string]serverText
+	// rootConsumes and rootProduces gather what the document written by the OAS
+	// 3.x to 2.0 conversion in progress lists as its consumes and produces.
+	rootConsumes, rootProduces mediaTypeNames
 	// moved is the deep $refs of the conversion in progress, nil when it has
 	// none.
 	moved *movedRefs
@@ -586,7 +597,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	}
 
 	c.issues = c.newKeeper()
-	defer func() { c.issues, c.leaveOutInfo = issuecap.Keeper[ConversionIssue]{}, false }()
+	defer func() { c.issues, c.leaveOutInfo, c.schemeTexts = issuecap.Keeper[ConversionIssue]{}, false, nil }()
 
 	// Check if conversion is needed
 	if parseResult.OASVersion == targetVersion {

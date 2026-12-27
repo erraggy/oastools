@@ -268,7 +268,7 @@ func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *par
 			body = &parser.RequestBody{Ref: pathutil.RequestBodyRef(name)}
 		} else {
 			c.addInfoWithContext(result, opPath+".requestBody",
-				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", quoted(name)),
+				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", quotedName(name)),
 				"An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation")
 		}
 	}
@@ -452,7 +452,7 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 				defName = name + "_body_" + strconv.Itoa(n)
 			}
 			c.addInfoWithContext(result, path,
-				fmt.Sprintf("Written as parameter definition %q, since a parameter is named %q", quoted(defName), quoted(name)),
+				fmt.Sprintf("Written as parameter definition %q, since a parameter is named %q", quotedName(defName), quotedName(name)),
 				"OAS 2.0 keeps body and other parameter definitions in one map")
 		}
 		c.bodyDefs[name] = requestBodyDef{name: defName, consumes: consumes}
@@ -493,7 +493,7 @@ func (c *Converter) reportDroppedRefDescription(subject, description string, res
 
 // addOAS3RequestBody gives dst the body parameter and consumes an operation's
 // request body stands for.
-func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, bodyPath string) {
+func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Operation, result *ConversionResult, bodyPath string) {
 	var param *parser.Parameter
 	var consumes []string
 
@@ -548,8 +548,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 	}
 	if len(consumes) > 0 {
 		dst.Consumes = consumes
-		// Merge into document-level consumes
-		doc.Consumes = mergeStringArrays(doc.Consumes, consumes)
+		c.rootConsumes.add(consumes)
 	}
 }
 
