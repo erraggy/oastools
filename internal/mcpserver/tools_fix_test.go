@@ -439,8 +439,9 @@ func TestFixTool_CapsReportedErrors(t *testing.T) {
 
 // TestFixTool_CountsErrorsTheParserDidNotList has more errors than a parse lists.
 func TestFixTool_CountsErrorsTheParserDidNotList(t *testing.T) {
-	const faults = 10_007
-	content := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /a:\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+	// Each error holds the long path twice, so a hundred reach the size limit.
+	const faults = 137
+	content := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 500_000) + ":\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
 		strings.TrimSuffix(strings.Repeat("{in: query},", faults), ",") + "]\n"
 	_, output, err := handleFix(context.Background(), &mcp.CallToolRequest{}, fixInput{Spec: specInput{Content: content}, DryRun: true})
 	require.NoError(t, err)
