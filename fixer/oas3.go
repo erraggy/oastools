@@ -4,7 +4,6 @@ package fixer
 
 import (
 	"fmt"
-	"log/slog"
 
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -264,11 +263,9 @@ func (f *Fixer) pruneUnusedSchemasOAS3(doc *parser.OAS3Document, result *FixResu
 	}
 
 	// Collect all refs in the document
-	collector := NewRefCollector()
+	collector := newPassCollector(doc.OASVersion)
 	collector.CollectOAS3(doc)
-	for _, w := range collector.Warnings {
-		slog.Warn("ref collection warning", "detail", w)
-	}
+	collector.logWarnings()
 
 	// Prune unreferenced schemas
 	f.pruneSchemas(doc.Components.Schemas, collector, doc, result)

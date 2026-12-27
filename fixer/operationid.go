@@ -7,9 +7,11 @@ package fixer
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -104,6 +106,8 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 		}
 	}
 
+	names := f.newOperationIdNamer(assigned)
+
 	// Second pass: find and fix duplicates
 	for _, key := range sortedKeys {
 		pathItem := allPathItems[key]
@@ -127,34 +131,8 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 			opId := op.OperationID
 
 			if loc, exists := seen[opId]; exists {
-				// This is a duplicate - need to rename
-				ctx := OperationContext{
-					OperationId: opId,
-					Method:      strings.ToLower(method),
-					Path:        actualPath,
-					Tags:        op.Tags,
-				}
-
-				newName := f.resolveOperationIdCollision(ctx, assigned)
-
-				if !f.DryRun {
-					op.OperationID = newName
-				}
-
-				fix := Fix{
-					Type: FixTypeDuplicateOperationId,
-					Path: fmt.Sprintf("%s.%s.%s.operationId", pathType, actualPath, parser.OperationPathSegment(pathItem, method, op)),
-					Description: fmt.Sprintf(
-						"renamed duplicate operationId %q to %q (first occurrence at %s %s)",
-						opId, newName, strings.ToUpper(loc.method), loc.path,
-					),
-					Before: opId,
-					After:  newName,
-				}
-				f.populateFixLocation(&fix)
-				result.Fixes = append(result.Fixes, fix)
-
-				assigned[newName] = true
+				f.renameDuplicate(op, names, operationLocation{path: actualPath, method: method}, loc,
+					fmt.Sprintf("%s.%s.%s.operationId", pathType, actualPath, parser.OperationPathSegment(pathItem, method, op)), result)
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -182,6 +160,8 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 	// Initialize tracking maps and get sorted keys for deterministic output
 	seen, assigned, sortedKeys := initOperationIdTracking(pathItems, version)
 
+	names := f.newOperationIdNamer(assigned)
+
 	// Find and fix duplicates
 	for _, key := range sortedKeys {
 		pathItem := pathItems[key]
@@ -201,34 +181,8 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 			opId := op.OperationID
 
 			if loc, exists := seen[opId]; exists {
-				// This is a duplicate - need to rename
-				ctx := OperationContext{
-					OperationId: opId,
-					Method:      strings.ToLower(method), // Normalize to lowercase
-					Path:        key,
-					Tags:        op.Tags,
-				}
-
-				newName := f.resolveOperationIdCollision(ctx, assigned)
-
-				if !f.DryRun {
-					op.OperationID = newName
-				}
-
-				fix := Fix{
-					Type: FixTypeDuplicateOperationId,
-					Path: fmt.Sprintf("%s.%s.%s.operationId", pathType, key, parser.OperationPathSegment(pathItem, method, op)),
-					Description: fmt.Sprintf(
-						"renamed duplicate operationId %q to %q (first occurrence at %s %s)",
-						opId, newName, strings.ToUpper(loc.method), loc.path,
-					),
-					Before: opId,
-					After:  newName,
-				}
-				f.populateFixLocation(&fix)
-				result.Fixes = append(result.Fixes, fix)
-
-				assigned[newName] = true
+				f.renameDuplicate(op, names, operationLocation{path: key, method: method}, loc,
+					fmt.Sprintf("%s.%s.%s.operationId", pathType, key, parser.OperationPathSegment(pathItem, method, op)), result)
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -238,6 +192,34 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 			}
 		}
 	}
+}
+
+// renameDuplicate gives the operation at a location a name of its own, since the
+// one at first has its operationId, and records the fix at fixPath.
+func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, at, first operationLocation, fixPath string, result *FixResult) {
+	opId := op.OperationID
+	newName := names.next(OperationContext{
+		OperationId: opId,
+		Method:      strings.ToLower(at.method), // Normalize to lowercase
+		Path:        at.path,
+		Tags:        op.Tags,
+	})
+
+	if !f.DryRun {
+		op.OperationID = newName
+	}
+
+	f.addFix(result, Fix{
+		Type: FixTypeDuplicateOperationId,
+		Path: fixPath,
+		Description: fmt.Sprintf(
+			"renamed duplicate operationId %q to %q (first occurrence at %s %s)",
+			quotedName(opId), quotedName(newName),
+			stringutil.Quoted(strings.ToUpper(first.method)), stringutil.QuotedPath(first.path),
+		),
+		Before: opId,
+		After:  newName,
+	})
 }
 
 // initOperationIdTracking initializes the tracking maps for duplicate operationId detection.
@@ -277,29 +259,65 @@ func initOperationIdTracking(
 	return seen, assigned, sortedKeys
 }
 
-// resolveOperationIdCollision generates a unique operationId using the template.
-// If the template still produces a collision, appends a numeric suffix.
-// Includes a maximum iteration guard to prevent infinite loops.
-func (f *Fixer) resolveOperationIdCollision(ctx OperationContext, assigned map[string]bool) string {
-	config := f.OperationIdNamingConfig
-	const maxIterations = 10000
+// operationIdNamer finds new names for operations that share an operationId.
+type operationIdNamer struct {
+	config OperationIdNamingConfig
+	// assigned holds every operationId of the document and every name given.
+	assigned map[string]bool
+	// nextNumber holds, for the fixed text of a name whose first form was taken,
+	// the first number not tried yet.
+	nextNumber map[string]int
+}
 
-	// Start with n=2 since the original (n=1) is already taken
-	for n := 2; n <= maxIterations; n++ {
-		candidate := expandOperationIdTemplate(config.Template, ctx, n, config)
-
-		// If template doesn't include {n} and we get a collision, need to force numeric suffix
-		if !strings.Contains(config.Template, "{n}") && n > 2 {
-			candidate = fmt.Sprintf("%s%d", candidate, n)
-		}
-
-		if !assigned[candidate] {
-			return candidate
-		}
+func (f *Fixer) newOperationIdNamer(assigned map[string]bool) *operationIdNamer {
+	return &operationIdNamer{
+		config:     f.OperationIdNamingConfig,
+		assigned:   assigned,
+		nextNumber: make(map[string]int),
 	}
+}
 
-	// Fallback: use operationId + maxIterations to guarantee uniqueness
-	return fmt.Sprintf("%s%d", ctx.OperationId, maxIterations)
+// next returns a name for the operation that no other has, made from the
+// template, and assigns it. The number starts at 2, since the original is the
+// first, and a template without {n} has it appended from 3 on.
+//
+// The search goes on from where the last one with the same fixed text ended: a
+// name that is taken stays taken, and n operations sharing one operationId would
+// otherwise cost n*n/2 attempts. It ends because every number gives another name
+// and only so many are taken.
+func (r *operationIdNamer) next(ctx OperationContext) string {
+	parts := operationIdTemplateParts(ctx, r.config)
+	name := r.candidate(parts, 2)
+	if r.assigned[name] {
+		key := templatePartsKey(parts)
+		n := max(3, r.nextNumber[key])
+		for ; r.assigned[name]; n++ {
+			name = r.candidate(parts, n)
+		}
+		r.nextNumber[key] = n
+	}
+	r.assigned[name] = true
+	return name
+}
+
+// candidate is the name with the number n.
+func (r *operationIdNamer) candidate(parts []string, n int) string {
+	number := strconv.Itoa(n)
+	name := strings.Join(parts, number)
+	if n > 2 && !strings.Contains(r.config.Template, "{n}") {
+		name += number
+	}
+	return name
+}
+
+// templatePartsKey is a text that no other parts of the same template give: the
+// lengths tell apart parts that read the same once joined.
+func templatePartsKey(parts []string) string {
+	key := strings.Join(parts, "")
+	for _, part := range parts {
+		key += "," + strconv.Itoa(len(part))
+	}
+	return key
 }
 
 // getSortedMethods returns the methods from an operations map in a deterministic order.

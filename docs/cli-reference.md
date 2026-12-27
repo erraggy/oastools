@@ -364,7 +364,7 @@ Fixes Applied (3):
 ✓ Applied 3 fix(es)
 ```
 
-With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. A document that needs no fix ends with `✓ No fixes needed - specification is already valid`.
+With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. The list holds the first 10,000 fixes, and at most about 16 MiB of them; a line such as `... and 250 more fixes, which are not listed` counts the rest, which are applied all the same. A document that needs no fix ends with `✓ No fixes needed - specification is already valid`.
 
 When the document has problems no fix covers, they are listed on their own and
 the command exits 1, having still written the fixed document:

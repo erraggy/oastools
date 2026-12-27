@@ -6,10 +6,13 @@ package fixer
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -141,8 +144,24 @@ type RefCollector struct {
 	visited map[*parser.Schema]bool
 
 	// Warnings contains non-fatal issues encountered during collection,
-	// such as depth limit truncation.
+	// such as depth limit truncation, sorted. It holds the first 10,000, and
+	// OmittedWarnings counts the rest.
 	Warnings []string
+
+	// OmittedWarnings is how many warnings were left out of Warnings.
+	OmittedWarnings int
+
+	// warnings keeps Warnings within its limits.
+	warnings issuecap.Keeper[string]
+
+	// poolPrefix is what the location of everything below a reusable schema
+	// starts with, in a collector made by newPassCollector, and empty in any
+	// other. When it is set, Refs stays empty and outsidePool takes its place.
+	poolPrefix string
+
+	// outsidePool holds the references written at least once outside the
+	// reusable schemas.
+	outsidePool map[string]bool
 }
 
 // NewRefCollector creates a new RefCollector instance.
@@ -151,6 +170,34 @@ func NewRefCollector() *RefCollector {
 		Refs:       make(map[string][]string),
 		RefsByType: make(map[RefType]map[string]bool),
 		visited:    make(map[*parser.Schema]bool),
+		warnings: issuecap.Keeper[string]{
+			// Each one is short, so a limit on their number is one on their size.
+			Max: issuecap.DefaultMax,
+			// The collection ranges over maps.
+			Compare: strings.Compare,
+		},
+	}
+}
+
+// newPassCollector returns a collector for the fixer's own passes. They ask
+// which references there are and whether one is written outside the reusable
+// schemas, never where. A list of every location is the number of references
+// times the length of a path, both chosen by the document's author, so this
+// collector leaves Refs empty and keeps only the answer.
+func newPassCollector(version parser.OASVersion) *RefCollector {
+	c := NewRefCollector()
+	c.poolPrefix = schemaPathPrefix(version) + "."
+	c.outsidePool = make(map[string]bool)
+	return c
+}
+
+// logWarnings logs what a pass's collection could not follow.
+func (c *RefCollector) logWarnings() {
+	for _, w := range c.Warnings {
+		slog.Warn("ref collection warning", "detail", w)
+	}
+	if c.OmittedWarnings > 0 {
+		slog.Warn("ref collection warnings not logged", "count", c.OmittedWarnings)
 	}
 }
 
@@ -161,7 +208,11 @@ func (c *RefCollector) addRef(ref, location string, refType RefType) {
 	}
 
 	// Record the location where this ref appears
-	c.Refs[ref] = append(c.Refs[ref], location)
+	if c.poolPrefix == "" {
+		c.Refs[ref] = append(c.Refs[ref], location)
+	} else if !strings.HasPrefix(location, c.poolPrefix) {
+		c.outsidePool[ref] = true
+	}
 
 	// Record by type
 	if c.RefsByType[refType] == nil {
@@ -170,11 +221,17 @@ func (c *RefCollector) addRef(ref, location string, refType RefType) {
 	c.RefsByType[refType][ref] = true
 }
 
+// finishWarnings sorts the warnings and leaves the first ones.
+func (c *RefCollector) finishWarnings() {
+	c.OmittedWarnings = c.warnings.Finish(&c.Warnings)
+}
+
 // CollectOAS2 collects all references from an OAS 2.0 document.
 func (c *RefCollector) CollectOAS2(doc *parser.OAS2Document) {
 	if doc == nil {
 		return
 	}
+	defer c.finishWarnings()
 
 	// Collect from paths
 	for pathKey, pathItem := range doc.Paths {
@@ -209,6 +266,7 @@ func (c *RefCollector) CollectOAS3(doc *parser.OAS3Document) {
 	if doc == nil {
 		return
 	}
+	defer c.finishWarnings()
 
 	// Collect from paths
 	for pathKey, pathItem := range doc.Paths {
@@ -509,10 +567,12 @@ func (c *RefCollector) collectCallbackRefs(callback *parser.Callback, path strin
 
 // collectSchemaOrBoolRefs collects references from a schema-or-bool field, plus the
 // raw map form that [schemautil.SchemaOrBoolSchemas] does not cover.
-func (c *RefCollector) collectSchemaOrBoolRefs(field any, path string) {
+// The path is put together only for a field that is there, since most are not.
+func (c *RefCollector) collectSchemaOrBoolRefs(field any, parent, member string) {
 	if field == nil {
 		return
 	}
+	path := parent + member
 	for i, s := range schemautil.SchemaOrBoolSchemas(field) {
 		c.collectSchemaRefs(s, path+schemautil.IndexSuffix(i))
 	}
@@ -545,11 +605,11 @@ func (c *RefCollector) collectSchemaRefs(schema *parser.Schema, path string) {
 	}
 
 	// Schema-or-bool fields
-	c.collectSchemaOrBoolRefs(schema.AdditionalProperties, fmt.Sprintf("%s.additionalProperties", path))
-	c.collectSchemaOrBoolRefs(schema.Items, fmt.Sprintf("%s.items", path))
-	c.collectSchemaOrBoolRefs(schema.AdditionalItems, fmt.Sprintf("%s.additionalItems", path))
-	c.collectSchemaOrBoolRefs(schema.UnevaluatedProperties, fmt.Sprintf("%s.unevaluatedProperties", path))
-	c.collectSchemaOrBoolRefs(schema.UnevaluatedItems, fmt.Sprintf("%s.unevaluatedItems", path))
+	c.collectSchemaOrBoolRefs(schema.AdditionalProperties, path, ".additionalProperties")
+	c.collectSchemaOrBoolRefs(schema.Items, path, ".items")
+	c.collectSchemaOrBoolRefs(schema.AdditionalItems, path, ".additionalItems")
+	c.collectSchemaOrBoolRefs(schema.UnevaluatedProperties, path, ".unevaluatedProperties")
+	c.collectSchemaOrBoolRefs(schema.UnevaluatedItems, path, ".unevaluatedItems")
 
 	// ContentSchema (JSON Schema Draft 2020-12)
 	if schema.ContentSchema != nil {
@@ -633,7 +693,7 @@ func (c *RefCollector) collectRefsFromMap(m map[string]any, path string) {
 // collectRefsFromMapWithDepth is the internal implementation with depth tracking.
 func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path string, depth int) {
 	if depth > maxRefCollectionDepth {
-		c.Warnings = append(c.Warnings, fmt.Sprintf("ref collection truncated at depth %d (path: %s): possible circular structure", depth, path))
+		c.warnings.Offer(&c.Warnings, fmt.Sprintf("ref collection truncated at depth %d (path: %s): possible circular structure", depth, stringutil.QuotedPath(path)))
 		return
 	}
 

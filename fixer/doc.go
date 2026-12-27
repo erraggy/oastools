@@ -155,6 +155,14 @@
 //
 // Configure using WithStubConfig() or WithStubResponseDescription() options.
 //
+// # Limits
+//
+// The author of a document chooses how many fixes it needs, so a result lists the
+// first 10,000 of them, and at most about 16 MiB, in the order they were made.
+// [FixResult.OmittedFixes] counts the others. The limits are on the list alone: a
+// fix that is not listed is still applied to the document, and
+// [FixResult.FixCount] counts every fix. See [WithMaxFixes] and [WithMaxFixBytes].
+//
 // # Type Inference
 //
 // When InferTypes is enabled (--infer flag in CLI), the fixer uses naming conventions

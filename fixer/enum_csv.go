@@ -7,6 +7,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -378,7 +379,9 @@ func (f *Fixer) fixSchemaCSVEnums(schema *parser.Schema, path string, result *Fi
 		{"else", schema.Else},
 		{"contentSchema", schema.ContentSchema},
 	} {
-		f.fixSchemaCSVEnums(single.schema, path+"."+single.name, result)
+		if single.schema != nil {
+			f.fixSchemaCSVEnums(single.schema, path+"."+single.name, result)
+		}
 	}
 
 	// Keyword maps
@@ -416,7 +419,7 @@ func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path string, res
 	description := fmt.Sprintf("expanded CSV enum string to %d individual values", len(expanded))
 	if len(skippedParts) > 0 {
 		description = fmt.Sprintf("expanded CSV enum string to %d values (skipped %d invalid: %s)",
-			len(expanded), len(skippedParts), strings.Join(skippedParts, ", "))
+			len(expanded), len(skippedParts), quotedList(skippedParts))
 	}
 
 	fix := Fix{
@@ -426,8 +429,24 @@ func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path string, res
 		Before:      before,
 		After:       expanded,
 	}
-	f.populateFixLocation(&fix)
-	result.Fixes = append(result.Fixes, fix)
+	f.addFix(result, fix)
+}
+
+// quotedList joins values as a description quotes them: each one shortened, and
+// no more of them once the list is long. The description gives their number.
+func quotedList(values []string) string {
+	var b strings.Builder
+	for i, value := range values {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if b.Len() >= stringutil.MaxQuotedPath {
+			b.WriteString("...")
+			break
+		}
+		b.WriteString(stringutil.Quoted(value))
+	}
+	return b.String()
 }
 
 // isCSVEnumCandidate returns true if the enum declared under schemaType looks

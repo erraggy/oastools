@@ -6,11 +6,11 @@ package fixer
 
 import (
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -58,11 +58,9 @@ func (f *Fixer) stubMissingRefsOAS2(doc *parser.OAS2Document, result *FixResult)
 	}
 
 	// Collect all refs in the document
-	collector := NewRefCollector()
+	collector := newPassCollector(parser.OASVersion20)
 	collector.CollectOAS2(doc)
-	for _, w := range collector.Warnings {
-		slog.Warn("ref collection warning", "detail", w)
-	}
+	collector.logWarnings()
 
 	// Check schema refs and stub missing ones
 	// Sort refs for deterministic output order
@@ -116,13 +114,11 @@ func (f *Fixer) stubSchemaOAS2(doc *parser.OAS2Document, name string, result *Fi
 	fix := Fix{
 		Type:        FixTypeStubMissingRef,
 		Path:        fmt.Sprintf("definitions.%s", name),
-		Description: "Created stub schema for missing reference " + pathutil.DefinitionRef(name),
+		Description: "Created stub schema for missing reference " + stringutil.QuotedPath(pathutil.DefinitionRef(name)),
 		Before:      nil,
 		After:       stub,
 	}
-	f.populateFixLocation(&fix)
-	result.Fixes = append(result.Fixes, fix)
-	result.FixCount++
+	f.addFix(result, fix)
 }
 
 // stubResponseOAS2 creates a stub response definition in an OAS 2.0 document.
@@ -150,13 +146,11 @@ func (f *Fixer) stubResponseOAS2(doc *parser.OAS2Document, name string, result *
 	fix := Fix{
 		Type:        FixTypeStubMissingRef,
 		Path:        fmt.Sprintf("responses.%s", name),
-		Description: "Created stub response for missing reference " + pathutil.ResponseRef(name, true),
+		Description: "Created stub response for missing reference " + stringutil.QuotedPath(pathutil.ResponseRef(name, true)),
 		Before:      nil,
 		After:       stub,
 	}
-	f.populateFixLocation(&fix)
-	result.Fixes = append(result.Fixes, fix)
-	result.FixCount++
+	f.addFix(result, fix)
 }
 
 // stubMissingRefsOAS3 creates stub definitions for unresolved local references
@@ -167,11 +161,9 @@ func (f *Fixer) stubMissingRefsOAS3(doc *parser.OAS3Document, result *FixResult)
 	}
 
 	// Collect all refs in the document
-	collector := NewRefCollector()
+	collector := newPassCollector(doc.OASVersion)
 	collector.CollectOAS3(doc)
-	for _, w := range collector.Warnings {
-		slog.Warn("ref collection warning", "detail", w)
-	}
+	collector.logWarnings()
 
 	// Check schema refs and stub missing ones
 	// Sort refs for deterministic output order
@@ -230,13 +222,11 @@ func (f *Fixer) stubSchemaOAS3(doc *parser.OAS3Document, name string, result *Fi
 	fix := Fix{
 		Type:        FixTypeStubMissingRef,
 		Path:        fmt.Sprintf("components.schemas.%s", name),
-		Description: "Created stub schema for missing reference " + pathutil.SchemaRef(name),
+		Description: "Created stub schema for missing reference " + stringutil.QuotedPath(pathutil.SchemaRef(name)),
 		Before:      nil,
 		After:       stub,
 	}
-	f.populateFixLocation(&fix)
-	result.Fixes = append(result.Fixes, fix)
-	result.FixCount++
+	f.addFix(result, fix)
 }
 
 // stubResponseOAS3 creates a stub response definition in an OAS 3.x document.
@@ -269,11 +259,9 @@ func (f *Fixer) stubResponseOAS3(doc *parser.OAS3Document, name string, result *
 	fix := Fix{
 		Type:        FixTypeStubMissingRef,
 		Path:        fmt.Sprintf("components.responses.%s", name),
-		Description: "Created stub response for missing reference " + pathutil.ResponseRef(name, false),
+		Description: "Created stub response for missing reference " + stringutil.QuotedPath(pathutil.ResponseRef(name, false)),
 		Before:      nil,
 		After:       stub,
 	}
-	f.populateFixLocation(&fix)
-	result.Fixes = append(result.Fixes, fix)
-	result.FixCount++
+	f.addFix(result, fix)
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -111,8 +112,7 @@ func (f *Fixer) setPathParamRequired(param *parser.Parameter, path string, resul
 		Before:      false,
 		After:       true,
 	}
-	f.populateFixLocation(&fix)
-	result.Fixes = append(result.Fixes, fix)
+	f.addFix(result, fix)
 }
 
 // buildPathParamRequiredDescription describes a required: true fix, naming the
@@ -123,5 +123,5 @@ func buildPathParamRequiredDescription(paramName string) string {
 	if paramName == "" {
 		return "Set required: true on path parameter"
 	}
-	return fmt.Sprintf("Set required: true on path parameter '%s'", paramName)
+	return fmt.Sprintf("Set required: true on path parameter '%s'", stringutil.Quoted(paramName))
 }

@@ -7,10 +7,13 @@ package fixer
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -28,33 +31,18 @@ func collectPolymorphicSchemaRefs(refs *[]string, field any, prefix string, visi
 	}
 }
 
-// refHasEntryPointOrigin returns true when any of the following are true:
-//   - ref is not in poolRefs or its origins are empty
-//   - at least one origin is outside the schema pool
-func refHasEntryPointOrigin(poolPrefix string, poolRefs map[string][]string, ref string) bool {
-	origins, ok := poolRefs[ref]
-	if !ok || len(origins) == 0 {
-		return true
-	}
-	for _, origin := range origins {
-		if !strings.HasPrefix(origin, poolPrefix) {
-			return true
-		}
-	}
-	return false
-}
-
 // buildReferencedSchemaSet builds the transitive closure of referenced schemas.
 // Starting from refs collected by RefCollector, it follows schema-to-schema references
 // to ensure schemas that are indirectly referenced are not pruned.
 //
 // Example: If operation refs A, and A refs B, and B refs C, all three are "referenced".
+//
+// collector comes from [newPassCollector].
 func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parser.Schema, accessor parser.DocumentAccessor) map[string]bool {
 	referenced := make(map[string]bool)
 	queue := make([]string, 0)
 
 	prefix := accessor.SchemaRefPrefix()
-	poolPrefix := schemaPathPrefix(accessor.GetVersion()) + "."
 
 	// 1. Get directly referenced schemas from collector. names is reused across
 	// refs so the candidate spellings cost no allocation after the first ref.
@@ -62,7 +50,7 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 	for ref := range collector.RefsByType[RefTypeSchema] {
 		// exclude refs whose origins are all local to this schema pool
 		// see: Issue #474
-		if !refHasEntryPointOrigin(poolPrefix, collector.Refs, ref) {
+		if !collector.outsidePool[ref] {
 			continue
 		}
 		names = appendSchemaNames(names[:0], ref, prefix)
@@ -323,18 +311,19 @@ func (f *Fixer) pruneEmptyPaths(paths parser.Paths, result *FixResult, version p
 		return
 	}
 
-	for pathKey, pathItem := range paths {
+	// Sorted so that the fixes are recorded in one order.
+	for _, pathKey := range maputil.SortedKeys(paths) {
+		pathItem := paths[pathKey]
 		if isPathItemEmpty(pathItem, version) {
 			delete(paths, pathKey)
 			fix := Fix{
 				Type:        FixTypePrunedEmptyPath,
 				Path:        fmt.Sprintf("paths.%s", pathKey),
-				Description: fmt.Sprintf("removed empty path item '%s' with no operations", pathKey),
+				Description: fmt.Sprintf("removed empty path item '%s' with no operations", stringutil.QuotedPath(pathKey)),
 				Before:      pathItem,
 				After:       nil,
 			}
-			f.populateFixLocation(&fix)
-			result.Fixes = append(result.Fixes, fix)
+			f.addFix(result, fix)
 		}
 	}
 }
@@ -346,11 +335,16 @@ func (f *Fixer) pruneEmptyPaths(paths parser.Paths, result *FixResult, version p
 // claimed carries the names earlier renames already took; the caller adds each
 // resolved name to it. See [isNameAvailable] for why that set is separate from
 // pendingRenames.
+//
+// nextSuffix holds, for a name that was taken, the first suffix not tried yet.
+// A name that is taken stays taken, so the search goes on from there: n schemas
+// that all reduce to one name would otherwise cost n*n/2 attempts.
 func resolveNameCollision(
 	newName string,
 	schemas map[string]*parser.Schema,
 	pendingRenames map[string]string,
 	claimed map[string]bool,
+	nextSuffix map[string]int,
 ) string {
 	// Check if the name is available
 	if isNameAvailable(newName, schemas, pendingRenames, claimed) {
@@ -358,9 +352,10 @@ func resolveNameCollision(
 	}
 
 	// Find a unique name by appending a numeric suffix
-	for i := 2; ; i++ {
-		candidate := fmt.Sprintf("%s%d", newName, i)
+	for i := max(2, nextSuffix[newName]); ; i++ {
+		candidate := newName + strconv.Itoa(i)
 		if isNameAvailable(candidate, schemas, pendingRenames, claimed) {
+			nextSuffix[newName] = i + 1
 			return candidate
 		}
 	}

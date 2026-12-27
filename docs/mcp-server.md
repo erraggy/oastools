@@ -286,6 +286,7 @@ Auto-fix common issues in an OAS document.
 | `fix_count` | number | Number of fixes applied |
 | `fixes` | array | Fix details (type, path, description) |
 | `returned` | number | Number of fixes in `fixes` after pagination |
+| `omitted_fixes` | number | Fixes counted in `fix_count` and applied, but on no page, since only the first 10,000 are listed (left out when zero) |
 | `error_count` | number | Errors in the document that no fix covers (always exact) |
 | `errors` | array | Up to 20 of those error messages |
 | `written_to` | string | File path where the fixed document was written |

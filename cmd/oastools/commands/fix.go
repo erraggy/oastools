@@ -321,6 +321,9 @@ func HandleFix(args []string) error {
 					Writef(os.Stderr, "  - [%s] %s: %s\n", fix.Type, fix.Path, fix.Description)
 				}
 			}
+			if result.OmittedFixes > 0 {
+				Writef(os.Stderr, "  ... and %d more fixes, which are not listed\n", result.OmittedFixes)
+			}
 			Writef(os.Stderr, "\n")
 		}
 

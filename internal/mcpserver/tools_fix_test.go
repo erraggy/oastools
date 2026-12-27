@@ -452,3 +452,26 @@ func TestFixTool_ReturnsDocumentDespiteErrors(t *testing.T) {
 	assert.NotEmpty(t, output.Document, "the fixed document is still returned")
 	assert.Contains(t, output.Document, "operationId: a")
 }
+
+// TestFixTool_CountsFixesNotListed covers a document that needs more fixes than
+// a result lists: the page is cut from the listed ones, so the caller is told
+// how many no offset reaches.
+func TestFixTool_CountsFixesNotListed(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString("openapi: 3.0.0\ninfo: {title: Many, version: '1'}\npaths:\n")
+	for i := range 1001 {
+		fmt.Fprintf(&sb, "  /p%d/{a}/{b}/{c}/{d}/{e}/{f}/{g}/{h}/{i}/{j}: {get: {responses: {'200': {description: d}}}}\n", i)
+	}
+
+	input := fixInput{Spec: specInput{Content: sb.String()}, Limit: 5}
+	_, output, err := handleFix(context.Background(), &mcp.CallToolRequest{}, input)
+	require.NoError(t, err)
+	assert.Equal(t, 10_010, output.FixCount)
+	assert.Equal(t, 10, output.OmittedFixes)
+	assert.Equal(t, 5, output.Returned)
+
+	input.Offset = 9_998
+	_, output, err = handleFix(context.Background(), &mcp.CallToolRequest{}, input)
+	require.NoError(t, err)
+	assert.Equal(t, 2, output.Returned, "the last page of the listed fixes")
+}

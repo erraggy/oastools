@@ -297,6 +297,8 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `WithOperationIdNamingConfig(config OperationIdNamingConfig)` | Configuration for duplicate operationId renaming |
 | `WithStubConfig(config StubConfig)` | Configuration for missing reference stub creation |
 | `WithStubResponseDescription(desc string)` | Default description for stubbed responses |
+| `WithMaxFixes(int)` | The most fixes the result lists; the rest are still applied (default: 10,000; negative for no limit) |
+| `WithMaxFixBytes(int)` | About how much the listed fixes may hold (default: 16 MiB; negative for no limit) |
 
 ### Fixer Fields
 
@@ -311,18 +313,48 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `StubConfig` | `StubConfig` | Configuration for missing reference stub creation |
 | `DryRun` | `bool` | Preview mode |
 | `MutableInput` | `bool` | Skip defensive copy |
+| `MaxFixes` | `int` | The most fixes the result lists (0 = 10,000, negative = no limit) |
+| `MaxFixBytes` | `int` | About how much the listed fixes may hold (0 = 16 MiB, negative = no limit) |
 
 ### FixResult Fields
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `Document` | `any` | Fixed document |
-| `Fixes` | `[]Fix` | Applied fixes with details |
-| `FixCount` | `int` | Total fixes applied |
+| `Fixes` | `[]Fix` | Applied fixes with details, in the order they were made |
+| `FixCount` | `int` | Total fixes applied, listed or not |
+| `OmittedFixes` | `int` | Fixes applied and not listed in `Fixes` |
 | `ParseErrors` | `[]error` | Errors in the source document that no fix covers |
 | `HasParseErrors()` | `bool` | Whether any such errors remain |
 | `SourceFormat` | `SourceFormat` | Preserved format |
 | `ToParseResult()` | `*parser.ParseResult` | Converts result for package chaining, carrying `ParseErrors` through |
+
+### Limits on what a result lists
+
+The author of a document chooses how many fixes it needs and how long each one
+is to write: every fix holds the path it was made at, and a short path template
+with hundreds of variables needs one fix for each of them in every operation. A
+result therefore lists the first 10,000 fixes, and at most about 16 MiB of them,
+and counts the rest:
+
+```go
+result, _ := fixer.FixWithOptions(fixer.WithParsed(*parsed))
+fmt.Println(result.FixCount)     // every fix applied
+fmt.Println(len(result.Fixes))   // those listed
+fmt.Println(result.OmittedFixes) // the difference
+```
+
+**The limits are on the list, not on the fixing.** A fix that is not listed is
+still applied, and `Document` is the same whatever the limits are. A caller that
+undoes or replays fixes from `Fixes` should check that `OmittedFixes` is zero.
+
+`Fixes` is in the order the fixes were made: one type after another, and each
+type in the document's sorted order. The same document gives the same list on
+every run, and a limit cuts that list short. The size counts paths,
+descriptions, new names and expanded enum values. `WithMaxFixes(-1)` and
+`WithMaxFixBytes(-1)` lift the limits for a document you trust. A description
+quotes a long name or value from the document in part, with `...` where it was
+cut; `Path`, `Before` and `After` are whole.
 
 [Back to top](#top)
 
