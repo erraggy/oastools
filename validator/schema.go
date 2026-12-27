@@ -165,6 +165,9 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 //
 // A NaN or an infinity, which only YAML can write, is named as YAML writes it,
 // since it is the one number a number enum warns about.
+//
+// A value of a type no parse yields, which only a document built in Go can
+// hold, is named by its Go type.
 func enumMemberKind(val any) string {
 	switch val.(type) {
 	case nil:

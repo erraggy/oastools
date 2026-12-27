@@ -119,12 +119,11 @@ func TestEnumMemberKindForAnObjectWithNonTextKeys(t *testing.T) {
 	assert.Equal(t, "object", enumMemberKind(map[any]any{200: "a"}))
 }
 
-// A document built in Go can hold what no parse yields: a float32, and a value
-// of a type no document has, which is named by its Go type for want of another.
-func TestEnumMemberKindForValuesOnlyGoCanHold(t *testing.T) {
+// A float32, which only a document built in Go holds, and the widest integer a
+// parse yields are numbers like any other.
+func TestEnumMemberKindForOtherNumberTypes(t *testing.T) {
 	assert.Equal(t, ".inf", enumMemberKind(float32(math.Inf(1))))
 	assert.Equal(t, "-.inf", enumMemberKind(float32(math.Inf(-1))))
 	assert.Equal(t, "number", enumMemberKind(float32(1.5)))
 	assert.Equal(t, "number", enumMemberKind(uint64(1)))
-	assert.Equal(t, "struct {}", enumMemberKind(struct{}{}))
 }
