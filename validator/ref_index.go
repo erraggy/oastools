@@ -50,6 +50,11 @@ type refIndex struct {
 	hasWrite bool
 	tried    bool
 
+	// found remembers where each reference followed through the written
+	// document led, one that led nowhere included. Several rules ask about the
+	// same reference, and a pointer can be as long as the document allows.
+	found map[string]foundTarget
+
 	// limit is the most bytes the document may come to, written out, and still
 	// be written. tooLarge records that it came to more.
 	limit    int
@@ -90,11 +95,25 @@ func (x *refIndex) lookup(ref string) (target any, ok bool) {
 	if !built {
 		// A document that cannot be written out cannot be walked, so a pointer
 		// into it cannot be confirmed, and an unconfirmed pointer is not accepted.
-		// A parsed document is always writable; this is a document built in Go
-		// around a value neither encoder can carry, or one too large to write.
+		// This is a document built in Go around a value neither encoder can
+		// carry, or one that costs too much to write.
 		return nil, false
 	}
-	return pathutil.ResolvePointer(root, ref)
+	if known, asked := x.found[ref]; asked {
+		return known.target, known.ok
+	}
+	target, ok = pathutil.ResolvePointer(root, ref)
+	if x.found == nil {
+		x.found = make(map[string]foundTarget)
+	}
+	x.found[ref] = foundTarget{target: target, ok: ok}
+	return target, ok
+}
+
+// foundTarget is the answer to one lookup.
+type foundTarget struct {
+	target any
+	ok     bool
 }
 
 // root returns the document as a generic tree, the form a reader of the written
@@ -115,7 +134,7 @@ func (x *refIndex) root() (any, bool) {
 		x.tooLarge = true
 		return nil, false
 	}
-	tree, err := writtenTree(x.doc, count.asYAML() <= x.limit/writtenAsYAML)
+	tree, err := writtenTree(x.doc, !count.notJSON, count.asYAML() <= x.limit/writtenAsYAML)
 	if err != nil {
 		x.tooLarge = errors.Is(err, errTooLargeAsYAML)
 		return nil, false
@@ -146,8 +165,9 @@ func isParameter(target any) bool {
 // enum, which the validator warns about rather than refuses) is written by the
 // YAML encoder instead, so such a document is still walked. Writing YAML costs
 // far more than writing JSON, so asYAML says whether the caller counted that
-// form within its own limit.
-func writtenTree(doc any, asYAML bool) (tree any, err error) {
+// form within its own limit, and asJSON is false for a document already known
+// to hold a value JSON refuses, which is then not written to find that out.
+func writtenTree(doc any, asJSON, asYAML bool) (tree any, err error) {
 	// The YAML encoder panics on a value it cannot represent (a channel or a
 	// function held in an interface field), which JSON reports as an error.
 	defer func() {
@@ -155,9 +175,11 @@ func writtenTree(doc any, asYAML bool) (tree any, err error) {
 			tree, err = nil, fmt.Errorf("cannot encode document: %v", r)
 		}
 	}()
-	if data, jsonErr := json.Marshal(doc); jsonErr == nil {
-		err = json.Unmarshal(data, &tree)
-		return tree, err
+	if asJSON {
+		if data, jsonErr := json.Marshal(doc); jsonErr == nil {
+			err = json.Unmarshal(data, &tree)
+			return tree, err
+		}
 	}
 	if !asYAML {
 		return nil, errTooLargeAsYAML
@@ -168,13 +190,6 @@ func writtenTree(doc any, asYAML bool) (tree any, err error) {
 	}
 	err = yaml.Unmarshal(data, &tree)
 	return tree, err
-}
-
-// writtenSize counts about how many bytes doc comes to as JSON, without writing
-// it, and reports whether writing it is within limit. See [countWritten].
-func writtenSize(doc any, limit int) (size int, within bool) {
-	count, _ := countWritten(doc, limit)
-	return count.written, count.within
 }
 
 // countWritten counts what writing doc out would cost, without writing it. It
@@ -229,7 +244,7 @@ const (
 	writtenCopies = 4
 
 	// writtenAsYAML is the share of the limit a document may cost as YAML.
-	// The YAML encoder takes about fifty times what the JSON one does for the
+	// Writing and reading back YAML takes 3 to 12 times what JSON does for the
 	// same value, and a parser type that writes itself as YAML writes and
 	// reads back everything below it.
 	writtenAsYAML = 256
@@ -261,8 +276,10 @@ type writtenCount struct {
 	copied  int
 	within  bool
 
-	// holdsItself records a value met inside itself.
+	// holdsItself records a value met inside itself, and notJSON a number
+	// JSON has no way to write: a NaN or an infinity.
 	holdsItself bool
+	notJSON     bool
 
 	// indent is what YAML adds to the JSON by indenting its lines.
 	indent int
@@ -335,11 +352,16 @@ func (c *writtenCount) enter(v reflect.Value) (openValue, bool) {
 const writtenNull = len("null")
 
 var (
-	schemaPointerType   = reflect.TypeFor[*parser.Schema]()
-	jsonNumberType      = reflect.TypeFor[json.Number]()
-	jsonMarshalerType   = reflect.TypeFor[json.Marshaler]()
-	textMarshalerType   = reflect.TypeFor[encoding.TextMarshaler]()
-	parserTypesPackage  = reflect.TypeFor[parser.Schema]().PkgPath()
+	schemaPointerType  = reflect.TypeFor[*parser.Schema]()
+	jsonNumberType     = reflect.TypeFor[json.Number]()
+	jsonMarshalerType  = reflect.TypeFor[json.Marshaler]()
+	textMarshalerType  = reflect.TypeFor[encoding.TextMarshaler]()
+	parserTypesPackage = reflect.TypeFor[parser.Schema]().PkgPath()
+)
+
+// encoding/json writes a number in full between these and with an exponent
+// outside them.
+const (
 	writtenFloatLowest  = 1e-6
 	writtenFloatHighest = 1e21
 )
@@ -361,7 +383,9 @@ func (c *writtenCount) value(v reflect.Value) {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		c.add(len(strconv.FormatUint(v.Uint(), 10)))
 	case reflect.Float32, reflect.Float64:
-		c.add(writtenFloatSize(v.Float(), v.Type().Bits()))
+		number := v.Float()
+		c.notJSON = c.notJSON || math.IsNaN(number) || math.IsInf(number, 0)
+		c.add(writtenFloatSize(number, v.Type().Bits()))
 	case reflect.String:
 		if v.Type() == jsonNumberType {
 			c.add(v.Len())
@@ -603,7 +627,7 @@ func (c *writtenCount) writtenType(t reflect.Type) *writtenType {
 // full, and with an exponent only below 1e-6 and from 1e21.
 func writtenFloatSize(number float64, bits int) int {
 	size := math.Abs(number)
-	lowest, highest := writtenFloatLowest, writtenFloatHighest
+	lowest, highest := float64(writtenFloatLowest), float64(writtenFloatHighest)
 	if bits == 32 {
 		lowest, highest = float64(float32(lowest)), float64(float32(highest))
 	}

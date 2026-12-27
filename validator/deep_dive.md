@@ -621,20 +621,21 @@ is copied once for each of them. So the validator counts the cost first, without
 writing anything, and does not write a document that
 
 - comes to more than 64 MiB as JSON,
-- copies its own JSON more than 32 times over in being written (1 MiB of JSON
-  may be as deep as it likes, and no document may copy more than 256 MiB), or
+- copies its own JSON more than 32 times over in being written (any document
+  may copy 32 MiB, and none more than 256 MiB), or
 - holds a value JSON cannot carry, such as a NaN, and costs more than 256 KiB
   to write as YAML instead, counting the indentation of each line and the
-  copying, since the YAML encoder takes about fifty times what the JSON one
+  copying, since writing and reading back YAML takes several times what JSON
   does.
 
 Each reference it would have looked for there is reported as one that cannot be
 confirmed, which is an error like a dangling one but does not say the target is
 missing. References to components are checked as before. The documents of the
-corpus stay far inside these limits as they are written: the largest comes to
-39 MiB and copies itself 3 times over. With every reference resolved before
-validation (`parser.WithResolveRefs`) two of them pass 64 MiB, so a pointer left
-in such a document that names no component is reported this way.
+corpus stay inside these limits as they are written: the largest comes to
+37 MiB and copies itself 3 times over. With every reference resolved before
+validation (`parser.WithResolveRefs`) six of them pass a limit, two by their
+size and four by what they copy, so a pointer left in such a document that names
+no component is reported this way.
 
 A document built in Go that holds itself, or holds a value whose own
 `MarshalJSON` panics, has no written form, so a reference into it that names no

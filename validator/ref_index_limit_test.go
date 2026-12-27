@@ -472,6 +472,56 @@ type (
 func (panicsAsJSON) MarshalJSON() ([]byte, error) { panic("boom") }
 func (panicsAsText) MarshalText() ([]byte, error) { panic("boom") }
 
+// writtenSize is about how many bytes doc comes to as JSON, and whether writing
+// it is within limit.
+func writtenSize(doc any, limit int) (size int, within bool) {
+	count, _ := countWritten(doc, limit)
+	return count.written, count.within
+}
+
+// Several rules ask about one reference, and a pointer may be as long as the
+// document allows, so each is followed once: 6,000 parameters naming one
+// 10 KB pointer took 8.7 s.
+func TestRefIndexFollowsAReferenceOnce(t *testing.T) {
+	x := newRefIndex(map[string]any{"a": map[string]any{"b": 1}}, 0)
+	target, ok := x.lookup("#/a")
+	require.True(t, ok)
+	assert.False(t, x.resolves("#/c"))
+
+	// What is asked again is answered from what was found, the miss too.
+	x.written = map[string]any{"c": 1}
+	again, ok := x.lookup("#/a")
+	require.True(t, ok)
+	assert.Equal(t, target, again)
+	assert.False(t, x.resolves("#/c"))
+	assert.False(t, x.resolves("#/a/b"), "a reference not asked before is followed")
+}
+
+// The count meets a NaN before any encoder does, so JSON is not asked to write
+// a document only to refuse it at the end: here eight megabytes that YAML is
+// not given either.
+func TestRefIndexDoesNotWriteJSONItKnowsWillBeRefused(t *testing.T) {
+	text := strings.Repeat("a", 100_000)
+	uses := make([]any, 80)
+	for i := range uses {
+		uses[i] = text
+	}
+	for name, number := range map[string]any{"NaN": math.NaN(), "infinity": math.Inf(-1), "float32": float32(math.Inf(1))} {
+		t.Run(name, func(t *testing.T) {
+			x := newRefIndex(map[string]any{"uses": uses, "z": number}, 0)
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			found := x.resolves("#/uses/0")
+			runtime.ReadMemStats(&after)
+			assert.False(t, found)
+			assert.True(t, x.tooLarge)
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(1<<20))
+		})
+	}
+	assert.False(t, counted(t, []any{1.5, float32(2)}, math.MaxInt).notJSON)
+	assert.True(t, counted(t, []any{math.NaN(), 1.5}, math.MaxInt).notJSON)
+}
+
 // counted is the count of doc, which no value in these tests refuses.
 func counted(t *testing.T, doc any, limit int) *writtenCount {
 	t.Helper()
