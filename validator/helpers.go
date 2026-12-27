@@ -2,6 +2,7 @@ package validator
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/inforules"
@@ -21,6 +22,17 @@ func (v *Validator) validateInfoObject(info *parser.Info, version parser.OASVers
 			opts = append(opts, withValue(p.Value))
 		}
 		v.addError(result, p.Path, p.Message, opts...)
+	}
+}
+
+// validateTags validates the document's Tag Objects. `name` is REQUIRED in the
+// Tag Object of OAS 2.0 and every 3.x version.
+func (v *Validator) validateTags(tags []*parser.Tag, result *ValidationResult) {
+	for i, tag := range tags {
+		if tag == nil || tag.Name != "" {
+			continue // a null entry holds nothing to check
+		}
+		v.addStructureError(result, "tags["+strconv.Itoa(i)+"]", "Tag object must have a name", "#tag-object", "name", nil)
 	}
 }
 
