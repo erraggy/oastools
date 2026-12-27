@@ -360,7 +360,10 @@ undoes or replays fixes from `Fixes` should check that `OmittedFixes` is zero.
 `Fixes` is in the order the fixes were made: one type after another, and each
 type in the document's sorted order. The same document gives the same list on
 every run, and a limit cuts that list short. The size counts paths,
-descriptions, new names and expanded enum values. `WithMaxFixes(-1)` and
+descriptions, and the names and enum values in `Before` and `After`. It does not
+count a path item, a parameter or a stub there: those are part of the document,
+but the serialized form of `Fixes` holds each one in full and can be larger than
+the limit. `WithMaxFixes(-1)` and
 `WithMaxFixBytes(-1)` lift the limits for a document you trust. A description
 quotes a long name or value from the document in part, with `...` where it was
 cut, and says how many skipped enum values it does not name; `Path`, `Before` and

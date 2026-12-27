@@ -510,54 +510,20 @@ func compareIssues(a, b ValidationError) int {
 	return strings.Compare(fmt.Sprint(a.Value), fmt.Sprint(b.Value))
 }
 
-const (
-	// issueOverhead stands for what an issue holds beside its text, so that
-	// issues with next to no text are limited by size as well.
-	issueOverhead = 64
-	// valueOverhead stands for what output writes around one entry of a list or
-	// an object: its line break, its indentation and its punctuation.
-	valueOverhead = 8
-	// maxValueSize is the most a value counts for. It is as much as the default
-	// keeps in all, and it ends the count for a value that holds itself.
-	maxValueSize = issuecap.DefaultMaxBytes
-)
+// issueOverhead stands for what an issue holds beside its text, so that issues
+// with next to no text are limited by size as well.
+const issueOverhead = 64
 
 // issueSize is about how much text output writes for an issue. The value and the
 // operation are the document's own strings, which many issues share and which
 // cost nothing to hold, but String, ToParseResult and the JSON of a result write
 // them again for each issue. The other texts are constants.
 func issueSize(issue ValidationError) int {
-	size := len(issue.Path) + len(issue.Message) + issueOverhead + addValueSize(0, issue.Value, 0)
+	size := len(issue.Path) + len(issue.Message) + issueOverhead + issuecap.ValueSize(issue.Value)
 	if op := issue.OperationContext; op != nil {
 		size += len(op.Method) + len(op.Path) + len(op.OperationID)
 	}
 	return size
-}
-
-// addValueSize adds to size about how much text output writes for a value that
-// is depth lists and objects deep in another. It stops at maxValueSize, which is
-// then the answer whatever order an object was read in. Indentation is counted,
-// since a deep value is mostly that.
-func addValueSize(size int, value any, depth int) int {
-	switch value := value.(type) {
-	case string:
-		size += len(value)
-	case []any:
-		for _, item := range value {
-			if size >= maxValueSize {
-				break
-			}
-			size = addValueSize(size+valueOverhead+2*depth, item, depth+1)
-		}
-	case map[string]any:
-		for key, item := range value {
-			if size >= maxValueSize {
-				break
-			}
-			size = addValueSize(size+valueOverhead+2*depth+len(key), item, depth+1)
-		}
-	}
-	return min(size, maxValueSize)
 }
 
 // newKeeper returns what keeps the errors, or the warnings, of one run within

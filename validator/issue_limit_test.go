@@ -237,11 +237,8 @@ func TestTheSizeOfAnIssueIsWhatOutputWritesOfIt(t *testing.T) {
 	}{
 		{"a string", "12345", nil, 5},
 		{"a number", 7, nil, 0},
-		{"a list", []any{"123", 4}, nil, 3 + 2*valueOverhead},
-		{"an object", map[string]any{"key": "1234", "k": nil}, nil, 3 + 4 + 1 + 2*valueOverhead},
-		// Each level is indented by two more.
-		{"a list in a list", []any{[]any{"1"}}, nil, 1 + 2*valueOverhead + 2},
-		{"objects in an object", map[string]any{"k": map[string]any{"l": map[string]any{"m": "1"}}}, nil, 4 + 3*valueOverhead + 2 + 4},
+		{"a list", []any{"123", 4}, nil, 3 + 2*issuecap.ValueOverhead},
+		{"an object", map[string]any{"key": "1234", "k": nil}, nil, 3 + 4 + 1 + 2*issuecap.ValueOverhead},
 		{"an operation", nil, &issues.OperationContext{Method: "GET", Path: "/abcd", OperationID: "id"}, 3 + 5 + 2},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -249,27 +246,6 @@ func TestTheSizeOfAnIssueIsWhatOutputWritesOfIt(t *testing.T) {
 			issue.Value, issue.OperationContext = tt.value, tt.ctx
 			assert.Equal(t, 5+issueOverhead+tt.more, issueSize(issue))
 		})
-	}
-}
-
-// TestTheSizeOfAValueHasAnEnd covers a document built in Go, where a value can
-// hold itself or share its parts many times over. The size is one number
-// whatever order an object is read in, since it decides which issues are kept.
-func TestTheSizeOfAValueHasAnEnd(t *testing.T) {
-	list := []any{"a", nil}
-	list[1] = list
-	object := map[string]any{}
-	object["again"] = object
-	shared := []any{"a"}
-	for range 60 {
-		shared = []any{shared, shared}
-	}
-	large := strings.Repeat("a", maxValueSize/2)
-	unequal := map[string]any{"a": large, "b": large, "c": large + large, "d": "x", "e": large[:maxValueSize/3]}
-	for _, value := range []any{list, object, shared, unequal} {
-		for range 50 {
-			require.Equal(t, maxValueSize+issueOverhead, issueSize(ValidationError{Value: value}))
-		}
 	}
 }
 

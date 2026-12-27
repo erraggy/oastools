@@ -198,10 +198,16 @@ type Fixer struct {
 	// issuecap.DefaultMax (10,000), and a negative number is no limit.
 	MaxFixes int
 	// MaxFixBytes is about how much the listed fixes may hold: their paths and
-	// descriptions, and the names and enum values they set. The fix that reaches
-	// the size is listed, and the rest are counted as for MaxFixes. Zero is the
-	// default, issuecap.DefaultMaxBytes (16 MiB), and a negative number is no
-	// limit.
+	// descriptions, and the names and enum values in Before and After. The fix
+	// that reaches the size is listed, and the rest are counted as for MaxFixes.
+	// Zero is the default, issuecap.DefaultMaxBytes (16 MiB), and a negative
+	// number is no limit.
+	//
+	// A Before or After of one of the parser's types (a removed path item, an
+	// added parameter, a stub) is not counted. It is part of the document and
+	// costs nothing more to hold, but the serialized form of Fixes holds each one
+	// in full, so that can be larger than this limit. MaxFixes still limits how
+	// many there are.
 	MaxFixBytes int
 }
 
@@ -474,7 +480,7 @@ func WithMaxFixes(n int) Option {
 // WithMaxFixBytes sets about how much the listed fixes may hold. The rest are
 // still applied to the document, and are counted in FixResult.OmittedFixes. Zero
 // is the default (16 MiB) and a negative number is no limit. See
-// Fixer.MaxFixBytes.
+// Fixer.MaxFixBytes, also for what the size leaves out.
 func WithMaxFixBytes(n int) Option {
 	return func(cfg *fixConfig) error {
 		cfg.maxFixBytes = n
@@ -572,23 +578,26 @@ const (
 	// fixOverhead stands for what a fix holds beside its text, so that fixes
 	// with next to no text are limited by size as well.
 	fixOverhead = 64
-	// enumValueSize is about how much memory one value of an expanded enum
-	// takes: its place in the list and the number itself.
-	enumValueSize = 24
+	// enumValueSize is about how much memory one value of an expanded enum takes
+	// beyond the overhead [issuecap.ValueSize] counts for it: the place in the
+	// list and the number itself are 24 bytes.
+	enumValueSize = 24 - issuecap.ValueOverhead
 )
 
-// fixSize is about how much memory a fix holds: its path and its description,
-// and a value made for it. A new name and an expanded enum go into the document
-// as well, except in a dry run, where nothing but the fix holds them. They count
-// in both, so that a dry run lists the fixes the real run does. What else Before
-// and After hold is the document's own, before or after the fix.
+// fixSize is about how much a fix holds, and how much text output writes for it:
+// its path, its description, and the strings, lists and objects of Before and
+// After. Many fixes can share one of those, an aliased enum for one, which JSON
+// writes again for each fix. An expanded enum is made for the fix. It goes into
+// the document as well, except in a dry run, but it counts in both, so that a dry
+// run lists the fixes the real run does.
+//
+// A value of one of the parser's types, such as a removed path item or an added
+// parameter, is not counted: it is the document's own, and how much it writes is
+// known only by writing it.
 func fixSize(fix Fix) int {
-	size := len(fix.Path) + len(fix.Description) + fixOverhead
-	switch after := fix.After.(type) {
-	case string:
-		size += len(after)
-	case []any:
-		size += len(after) * enumValueSize
+	size := len(fix.Path) + len(fix.Description) + fixOverhead + issuecap.ValueSize(fix.Before) + issuecap.ValueSize(fix.After)
+	if expanded, ok := fix.After.([]any); ok {
+		size += len(expanded) * enumValueSize
 	}
 	return size
 }

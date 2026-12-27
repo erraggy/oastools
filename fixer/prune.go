@@ -398,22 +398,40 @@ func (n *schemaNamer) firstAvailable(wanted string) string {
 // every wanted name whose search has passed it. A name ending in several digits
 // can be more than one name with a number: "R12" is "R1" with 2 and "R" with 12.
 func (n *schemaNamer) free(name string) {
-	for i := len(name) - 1; i >= 0 && '0' <= name[i] && name[i] <= '9'; i-- {
-		number, err := strconv.Atoi(name[i:])
-		if err != nil {
-			return // more digits than any search gets to
+	digits := lastDigits(name)
+	for i := len(digits) - 1; i >= 0; i-- {
+		if digits[i] == '0' {
+			continue // no search writes a number with a zero in front
 		}
-		// No search writes a number with a zero in front, or one below 2.
-		if name[i] == '0' || number < 2 || number >= n.nextSuffix[name[:i]] {
+		number, err := strconv.Atoi(digits[i:])
+		if err != nil {
+			return // more than an int holds
+		}
+		wanted := name[:len(name)-len(digits)+i]
+		if number < 2 || number >= n.nextSuffix[wanted] {
 			continue
 		}
-		freed := n.freed[name[:i]]
+		freed := n.freed[wanted]
 		if freed == nil {
 			freed = new(intHeap)
-			n.freed[name[:i]] = freed
+			n.freed[wanted] = freed
 		}
 		heap.Push(freed, number)
 	}
+}
+
+// maxNumberDigits is more digits than any number a search gets to has.
+const maxNumberDigits = 18
+
+// lastDigits returns the digits name ends in, or the last maxNumberDigits of
+// them: the author of a document chooses how many there are, and
+// [schemaNamer.free] reads them again for each one.
+func lastDigits(name string) string {
+	start := len(name)
+	for start > 0 && len(name)-start < maxNumberDigits && '0' <= name[start-1] && name[start-1] <= '9' {
+		start--
+	}
+	return name[start:]
 }
 
 // intHeap is a [heap.Interface] with the lowest number first.

@@ -2,6 +2,7 @@ package fixer
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -298,9 +299,44 @@ func TestALimitOnSizeListsTheFixThatReachesIt(t *testing.T) {
 func TestTheSizeOfAFixCountsWhatIsMadeForIt(t *testing.T) {
 	assert.Equal(t, fixOverhead, fixSize(Fix{}))
 	assert.Equal(t, fixOverhead+3+5, fixSize(Fix{Path: "abc", Description: "abcde"}))
-	assert.Equal(t, fixOverhead+7, fixSize(Fix{Before: "a long name", After: "newName"}))
-	assert.Equal(t, fixOverhead+2*enumValueSize, fixSize(Fix{Before: []any{"1,2"}, After: []any{int64(1), int64(2)}}))
+	assert.Equal(t, fixOverhead+11+7, fixSize(Fix{Before: "a long name", After: "newName"}))
+	// 24 for a number that was made, 8 around a value and 3 of text.
+	assert.Equal(t, fixOverhead+8+3+2*24, fixSize(Fix{Before: []any{"1,2"}, After: []any{int64(1), int64(2)}}))
+	// A value the document's own list held is kept in the new one.
+	assert.Equal(t, fixOverhead+2*(8+8+2+1+4)+16, fixSize(Fix{
+		Before: []any{map[string]any{"k": "text"}}, After: []any{map[string]any{"k": "text"}},
+	}))
 	assert.Equal(t, fixOverhead, fixSize(Fix{Before: &parser.PathItem{}, After: &parser.Schema{}}))
+}
+
+func TestTheTextOfTheListedFixesIsLimited(t *testing.T) {
+	// One text of 200 KB that 500 enums share by an alias. The fixes cost next to
+	// nothing to hold, but JSON writes the text again for each one.
+	const count = 500
+	long := strings.Repeat("a", 200_000)
+	for name, tt := range map[string]struct{ value, enum string }{
+		"a CSV text":           {"'1," + long + "'", "[*v]"},
+		"another text":         {long, "['1,2', *v]"},
+		"a text in an object":  {"{k: [" + long + "]}", "['1,2', *v]"},
+		"a key of an object":   {"{? " + long + " : 1}", "['1,2', *v]"},
+		"a text in both lists": {"[" + long + "]", "['1,2', *v]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var b strings.Builder
+			b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\nx-v: &v " + tt.value + "\ncomponents:\n  schemas:\n")
+			for i := range count {
+				fmt.Fprintf(&b, "    s%d: {type: integer, enum: %s}\n", i, tt.enum)
+			}
+			for _, dryRun := range []bool{false, true} {
+				result := fixWith(t, b.String(), WithEnabledFixes(FixTypeEnumCSVExpanded), WithDryRun(dryRun))
+				require.Equal(t, count, result.FixCount)
+				require.Greater(t, len(result.Fixes), 10)
+				encoded, err := json.Marshal(result.Fixes)
+				require.NoError(t, err)
+				assert.Less(t, len(encoded), 2*issuecap.DefaultMaxBytes, "JSON of %d MB", len(encoded)>>20)
+			}
+		})
+	}
 }
 
 func TestTheDefaultFixLimitsAreTheSharedOnes(t *testing.T) {
