@@ -151,3 +151,101 @@ func TestADocumentWithoutStructureErrorsHasAnEmptyList(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, result.Errors)
 }
+
+// TestNoStructureMessageHoldsALongTextWhole breaks every rule of the structure
+// check that quotes the document, with one long text in each place.
+func TestNoStructureMessageHoldsALongTextWhole(t *testing.T) {
+	long := strings.Repeat("a", 5000)
+	operations := `
+  ` + long + `:
+    get: {operationId: ` + long + `, responses: {}}
+  /` + long + `:
+    get:
+      operationId: ` + long + `
+      parameters: [{in: query}, {name: q}, {name: q, in: ` + long + `}, {name: q, in: path}]
+      requestBody: {}
+      responses: {'` + long + `': {description: d}, 9XX: {description: d}}
+    put: {}
+`
+	for _, tt := range []struct {
+		name, doc string
+		errors    int
+	}{
+		{"3.0", "openapi: 3.0.3-" + long + "\ninfo: {}\nwebhooks: {}\npaths:" + operations, 14},
+		{"3.1", "openapi: 3.1.1-" + long + "\ninfo: {}\npaths: {}\nwebhooks:" + operations, 11},
+		{"no info", "openapi: 3.0.3-" + long + "\n", 2},
+		{"2.0", "swagger: 2.0.0-" + long + "\ninfo: {}\npaths:" + operations, 12},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			errs := structureErrorsOf(t, tt.doc)
+			assert.Equal(t, tt.errors, len(errs))
+			for _, err := range errs {
+				assert.Less(t, len(err.Error()), 3*stringutil.MaxQuotedPath+600, "%.300s", err.Error())
+			}
+		})
+	}
+}
+
+// TestALongPathCanBeToldFromAnother has two paths whose messages are the same,
+// since they differ only in what a message leaves out.
+func TestALongPathCanBeToldFromAnother(t *testing.T) {
+	half := strings.Repeat("a", 1000)
+	one, two := half+"1"+half, half+"2"+half
+	item := func(key string) string {
+		return "\n  /" + key + ": {get: {operationId: x, responses: {'999': {description: d}}}, put: {}, post: {requestBody: {}, responses: {'200': {description: d}}}}" +
+			"\n  " + key + ": {get: {responses: {'200': {description: d}}}}"
+	}
+	for _, version := range []string{"openapi: 3.0.3", "swagger: '2.0'"} {
+		errs := structureErrorsOf(t, version+"\ninfo: {title: t, version: '1'}\npaths:\n  /0: {get: {operationId: x, responses: {'200': {description: d}}}}"+item(one)+item(two)+"\n")
+		require.NotEmpty(t, errs)
+		messages, places := map[string]int{}, map[string]bool{}
+		for _, err := range errs {
+			messages[err.Error()]++
+			var structure *StructureError
+			if assert.ErrorAs(t, err, &structure, "%.80s", err) {
+				places[string(structure.Kind)+structure.Path] = true
+			}
+		}
+		assert.Less(t, len(messages), len(errs), "the messages are meant to be the same")
+		assert.Len(t, places, len(errs))
+	}
+}
+
+func TestTheSizeOfAStructureErrorIsWhatItHolds(t *testing.T) {
+	errs := structureErrorsOf(t, `openapi: 3.0.3
+info: {version: '1'}
+paths:
+  /a:
+    get: {requestBody: {}, parameters: [{in: query}]}
+`)
+	const overhead = 64
+	want := map[string]int{
+		// A plain error, matched by its field.
+		"info.title": len("info.title"),
+		// The path of the error and the field it is matched by are one string.
+		"paths./a.get.responses": len("paths./a.get.responses"),
+		// A field of the object the error names, so two strings.
+		"paths./a.get.parameters[0].name": len("paths./a.get.parameters[0]") + len("paths./a.get.parameters[0].name"),
+		// The object the empty map is in as well.
+		"paths./a.get.requestBody.content": len("paths./a.get.requestBody") + len("paths./a.get.requestBody.content"),
+	}
+	require.Len(t, errs, len(want))
+	for _, err := range errs {
+		var field *fieldError
+		require.ErrorAs(t, err, &field)
+		assert.Equal(t, want[field.field]+len(err.Error())+overhead, structureErrorSize(err), field.field)
+	}
+}
+
+// TestAWrongTypeElsewhereDoesNotHideAnError has a wrong type beside a fault it
+// does not explain, at the place that would explain one about the whole object.
+func TestAWrongTypeElsewhereDoesNotHideAnError(t *testing.T) {
+	errs := structureErrorsOf(t, `openapi: 3.0.3
+info: {title: t, version: '1'}
+paths:
+  zz: {$ref: 5}
+`)
+	require.Len(t, errs, 2)
+	require.ErrorIs(t, errs[0], ErrInvalidType)
+	assert.EqualError(t, errs[1], "oas 3.0.3: invalid path pattern 'paths.zz': path must begin with '/'")
+}

@@ -98,7 +98,10 @@
 //   - OmittedErrors, OmittedWarnings: Issues counted and not kept. A result keeps
 //     the first 10,000 errors and the first 10,000 warnings in its order, and at
 //     most about 16 MiB of text for each, since the author of a document chooses
-//     how many issues it has (see WithMaxIssues and WithMaxIssueBytes)
+//     how many issues it has (see WithMaxIssues and WithMaxIssueBytes). The
+//     parser lists at most its first 10,000 structure errors, and about 16 MiB of
+//     them. That limit is fixed: WithMaxIssues(-1) does not lift it, and the
+//     errors past it are in ErrorCount and OmittedErrors only
 //   - Document: The validated document for chaining with other packages
 //
 // Each ValidationError includes an OperationContext field that identifies the affected

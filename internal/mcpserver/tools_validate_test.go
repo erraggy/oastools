@@ -2,9 +2,13 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -185,4 +189,46 @@ paths:
 		require.NoError(t, err)
 		assert.Greater(t, output.WarningCount, 0, "explicit false should override config true")
 	})
+}
+
+// TestValidateTool_PagingEnds pages through a document with more errors and
+// warnings than a validation keeps, by the counts a client is given.
+func TestValidateTool_PagingEnds(t *testing.T) {
+	const operations = 10_100
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
+	for i := range operations {
+		fmt.Fprintf(&b, "  /p%d: {get: {responses: {}}}\n", i)
+	}
+	spec := specInput{Content: b.String()}
+	page := func(offset int) validateOutput {
+		_, output, err := handleValidate(context.Background(), &mcp.CallToolRequest{}, validateInput{Spec: spec, Offset: offset, Limit: 1000})
+		require.NoError(t, err)
+		return output
+	}
+	first := page(0)
+	assert.Equal(t, operations, first.ErrorCount)
+	assert.Equal(t, operations-issuecap.DefaultMax, first.OmittedErrors)
+	require.Positive(t, first.OmittedWarnings)
+
+	last := max(first.ErrorCount-first.OmittedErrors, first.WarningCount-first.OmittedWarnings)
+	errs, warnings := 0, 0
+	for offset := 0; offset < last; offset += 1000 {
+		got := page(offset)
+		require.Positive(t, got.Returned, "an empty page at %d", offset)
+		errs += len(got.Errors)
+		warnings += len(got.Warnings)
+	}
+	assert.Equal(t, first.ErrorCount-first.OmittedErrors, errs)
+	assert.Equal(t, first.WarningCount-first.OmittedWarnings, warnings)
+	assert.Zero(t, page(last).Returned)
+}
+
+func TestValidateTool_SaysNothingOfOmissionsWhenThereAreNone(t *testing.T) {
+	_, output, err := handleValidate(context.Background(), &mcp.CallToolRequest{}, validateInput{Spec: specInput{Content: "openapi: 3.0.3\ninfo: {}\npaths: {}\n"}})
+	require.NoError(t, err)
+	require.Positive(t, output.ErrorCount)
+	text, err := json.Marshal(output)
+	require.NoError(t, err)
+	assert.NotContains(t, string(text), "omitted")
 }

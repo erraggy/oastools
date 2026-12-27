@@ -3,6 +3,7 @@ package validator
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -110,7 +111,7 @@ func TestSortIssuesReadsAnIndexAsANumber(t *testing.T) {
 		for _, i := range order {
 			got = append(got, want[i])
 		}
-		sortIssues(got)
+		slices.SortStableFunc(got, compareIssues)
 		assert.Equal(t, want, got, "input order %v", order)
 	}
 }

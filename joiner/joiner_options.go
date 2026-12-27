@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/overlay"
 	"github.com/erraggy/oastools/parser"
@@ -161,7 +162,7 @@ func joinWithoutOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			return nil, fmt.Errorf("joiner: failed to parse %s: %w", path, err)
 		}
 		if len(result.Errors) > 0 {
-			return nil, fmt.Errorf("joiner: %s has %d parse error(s)", path, len(result.Errors))
+			return nil, fmt.Errorf("joiner: %s has %d parse error(s)", path, parseerrors.Count(result.Errors))
 		}
 		allDocs = append(allDocs, *result)
 	}
@@ -204,7 +205,7 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			return nil, fmt.Errorf("joiner: failed to parse %s: %w", path, err)
 		}
 		if len(result.Errors) > 0 {
-			return nil, fmt.Errorf("joiner: %s has %d parse error(s)", path, len(result.Errors))
+			return nil, fmt.Errorf("joiner: %s has %d parse error(s)", path, parseerrors.Count(result.Errors))
 		}
 		allDocs = append(allDocs, *result)
 		docIdentifiers = append(docIdentifiers, path)

@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 )
 
 const (
@@ -132,7 +133,7 @@ func Scan(value string) ([]Expression, error) {
 		}
 		expr, err := Parse(rest[:end])
 		if err != nil {
-			return nil, fmt.Errorf("embedded expression %q: %w", rest[:end], err)
+			return nil, fmt.Errorf("embedded expression %q: %w", stringutil.Quoted(rest[:end]), err)
 		}
 		found = append(found, expr)
 		rest = rest[end+1:]

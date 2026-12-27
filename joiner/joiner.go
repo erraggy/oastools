@@ -13,6 +13,7 @@ import (
 	"text/template"
 
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -486,7 +487,7 @@ func (j *Joiner) JoinParsed(parsedDocs []parser.ParseResult) (*JoinResult, error
 			return nil, fmt.Errorf("joiner: parsedDocs[%d].Document is nil", i)
 		}
 		if len(doc.Errors) > 0 {
-			return nil, fmt.Errorf("joiner: parsedDocs[%d].Errors is not empty: %d errors found", i, len(doc.Errors))
+			return nil, fmt.Errorf("joiner: parsedDocs[%d].Errors is not empty: %d errors found", i, parseerrors.Count(doc.Errors))
 		}
 		// Warn about generic source names that make collision reports less useful
 		if IsGenericSourceName(doc.SourcePath) {
@@ -558,7 +559,7 @@ func (j *Joiner) Join(specPaths []string) (*JoinResult, error) {
 		}
 		if len(result.Errors) > 0 {
 			// Show all validation errors for better debugging
-			errMsg := fmt.Sprintf("joiner: validation errors (%d error(s)) in %s (%d of %d):", len(result.Errors), path, i+1, n)
+			errMsg := fmt.Sprintf("joiner: validation errors (%d error(s)) in %s (%d of %d):", parseerrors.Count(result.Errors), path, i+1, n)
 			for idx, e := range result.Errors {
 				errMsg += fmt.Sprintf("\n  %d. %v", idx+1, e)
 			}

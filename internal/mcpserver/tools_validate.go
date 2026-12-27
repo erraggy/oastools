@@ -22,13 +22,17 @@ type validateIssue struct {
 }
 
 type validateOutput struct {
-	Valid        bool            `json:"valid"`
-	Version      string          `json:"version"`
-	ErrorCount   int             `json:"error_count"`
-	WarningCount int             `json:"warning_count"`
-	Returned     int             `json:"returned"`
-	Errors       []validateIssue `json:"errors,omitempty"`
-	Warnings     []validateIssue `json:"warnings,omitempty"`
+	Valid        bool   `json:"valid"`
+	Version      string `json:"version"`
+	ErrorCount   int    `json:"error_count"`
+	WarningCount int    `json:"warning_count"`
+	// OmittedErrors and OmittedWarnings are how many of those counted no page
+	// holds, since a validation keeps only its first ones.
+	OmittedErrors   int             `json:"omitted_errors,omitempty"`
+	OmittedWarnings int             `json:"omitted_warnings,omitempty"`
+	Returned        int             `json:"returned"`
+	Errors          []validateIssue `json:"errors,omitempty"`
+	Warnings        []validateIssue `json:"warnings,omitempty"`
 }
 
 func handleValidate(_ context.Context, _ *mcp.CallToolRequest, input validateInput) (*mcp.CallToolResult, validateOutput, error) {
@@ -61,9 +65,10 @@ func handleValidate(_ context.Context, _ *mcp.CallToolRequest, input validateInp
 	}
 
 	output := validateOutput{
-		Valid:      result.Valid,
-		Version:    result.Version,
-		ErrorCount: result.ErrorCount,
+		Valid:         result.Valid,
+		Version:       result.Version,
+		ErrorCount:    result.ErrorCount,
+		OmittedErrors: result.OmittedErrors,
 	}
 
 	output.Errors = makeSlice[validateIssue](len(result.Errors))
@@ -76,6 +81,7 @@ func handleValidate(_ context.Context, _ *mcp.CallToolRequest, input validateInp
 	}
 	if !noWarnings {
 		output.WarningCount = result.WarningCount
+		output.OmittedWarnings = result.OmittedWarnings
 		output.Warnings = makeSlice[validateIssue](len(result.Warnings))
 		for _, w := range result.Warnings {
 			output.Warnings = append(output.Warnings, validateIssue{

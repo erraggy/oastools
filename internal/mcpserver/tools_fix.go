@@ -6,6 +6,7 @@ import (
 
 	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -66,7 +67,7 @@ func handleFix(_ context.Context, _ *mcp.CallToolRequest, input fixInput) (*mcp.
 		FixCount:     result.FixCount,
 		OmittedFixes: result.OmittedFixes,
 		Version:      result.SourceVersion,
-		ErrorCount:   len(result.ParseErrors),
+		ErrorCount:   parseerrors.Count(result.ParseErrors),
 	}
 
 	for _, parseErr := range result.ParseErrors {
