@@ -1039,4 +1039,18 @@ func TestDryRunCopiesAnUpdateOfUpToTheBound(t *testing.T) {
 	assert.True(t, copies(), "a copy of %d values", len(update)+1)
 	update["x-one-more"] = 1
 	assert.False(t, copies(), "a copy of %d values", len(update)+1)
+
+	// Lists cut from one array are as many lists in a copy, though the
+	// update holds their elements once: 2,000 of them here, of 1 to 2,000
+	// elements.
+	elements := make([]any, 2000)
+	for i := range elements {
+		elements[i] = i
+	}
+	cuts := make([]any, len(elements))
+	for i := range cuts {
+		cuts[i] = elements[:i+1]
+	}
+	update = map[string]any{"schemas": nil, "x-cuts": cuts}
+	assert.False(t, copies())
 }
