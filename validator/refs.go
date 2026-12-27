@@ -9,6 +9,7 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -22,7 +23,7 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 	// pointer to a member whose name is empty ends in a slash too, and resolves.
 	if strings.HasSuffix(ref, "/") && (!pathutil.IsLocalPointerRef(ref) || !validRefs.resolves(ref)) {
 		v.addError(result, path,
-			fmt.Sprintf("$ref %q references an empty schema name", cutPath(ref)),
+			fmt.Sprintf("$ref %q references an empty schema name", stringutil.QuotedPath(ref)),
 			withSpecRef(baseURL),
 			withField("$ref"),
 			withValue(ref),
@@ -39,7 +40,7 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 
 	if !validRefs.resolves(ref) {
 		v.addError(result, path,
-			fmt.Sprintf("$ref '%s' does not resolve to a location in the document", cutPath(ref)),
+			fmt.Sprintf("$ref '%s' does not resolve to a location in the document", stringutil.QuotedPath(ref)),
 			withSpecRef(baseURL),
 			withField("$ref"),
 			withValue(ref),

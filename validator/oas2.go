@@ -7,6 +7,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -176,7 +177,7 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	for i, mediaType := range op.Consumes {
 		if !isValidMediaType(mediaType) {
 			v.addError(result, path+".consumes["+strconv.Itoa(i)+"]",
-				fmt.Sprintf("Invalid media type: %s", cutText(mediaType)),
+				fmt.Sprintf("Invalid media type: %s", stringutil.Quoted(mediaType)),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withValue(mediaType),
 			)
@@ -186,7 +187,7 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	for i, mediaType := range op.Produces {
 		if !isValidMediaType(mediaType) {
 			v.addError(result, path+".produces["+strconv.Itoa(i)+"]",
-				fmt.Sprintf("Invalid media type: %s", cutText(mediaType)),
+				fmt.Sprintf("Invalid media type: %s", stringutil.Quoted(mediaType)),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withValue(mediaType),
 			)
@@ -382,13 +383,13 @@ func (v *Validator) validateOAS2Security(doc *parser.OAS2Document, result *Valid
 			case "implicit", "accessCode":
 				if secDef.AuthorizationURL == "" {
 					v.addError(result, path,
-						fmt.Sprintf("OAuth2 flow '%s' requires authorizationUrl", cutText(secDef.Flow)),
+						fmt.Sprintf("OAuth2 flow '%s' requires authorizationUrl", stringutil.Quoted(secDef.Flow)),
 						withSpecRef(fmt.Sprintf("%s#security-scheme-object", baseURL)),
 						withField("authorizationUrl"),
 					)
 				} else if !isValidURL(secDef.AuthorizationURL) {
 					v.addError(result, path,
-						fmt.Sprintf("Invalid URL format for authorizationUrl: %s", cutPath(secDef.AuthorizationURL)),
+						fmt.Sprintf("Invalid URL format for authorizationUrl: %s", stringutil.QuotedPath(secDef.AuthorizationURL)),
 						withSpecRef(fmt.Sprintf("%s#security-scheme-object", baseURL)),
 						withField("authorizationUrl"),
 						withValue(secDef.AuthorizationURL),
@@ -398,13 +399,13 @@ func (v *Validator) validateOAS2Security(doc *parser.OAS2Document, result *Valid
 			if secDef.Flow == "password" || secDef.Flow == "application" || secDef.Flow == "accessCode" {
 				if secDef.TokenURL == "" {
 					v.addError(result, path,
-						fmt.Sprintf("OAuth2 flow '%s' requires tokenUrl", cutText(secDef.Flow)),
+						fmt.Sprintf("OAuth2 flow '%s' requires tokenUrl", stringutil.Quoted(secDef.Flow)),
 						withSpecRef(fmt.Sprintf("%s#security-scheme-object", baseURL)),
 						withField("tokenUrl"),
 					)
 				} else if !isValidURL(secDef.TokenURL) {
 					v.addError(result, path,
-						fmt.Sprintf("Invalid URL format for tokenUrl: %s", cutPath(secDef.TokenURL)),
+						fmt.Sprintf("Invalid URL format for tokenUrl: %s", stringutil.QuotedPath(secDef.TokenURL)),
 						withSpecRef(fmt.Sprintf("%s#security-scheme-object", baseURL)),
 						withField("tokenUrl"),
 						withValue(secDef.TokenURL),

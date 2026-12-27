@@ -8,6 +8,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/options"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 )
@@ -313,7 +314,7 @@ func DiffWithOptions(opts ...Option) (*DiffResult, error) {
 			return nil, fmt.Errorf("differ: failed to parse source: %w", err)
 		}
 		if len(sourceResult.Errors) > 0 {
-			return nil, fmt.Errorf("differ: source document has %d parse error(s)", len(sourceResult.Errors))
+			return nil, fmt.Errorf("differ: source document has %d parse error(s)", parseerrors.Count(sourceResult.Errors))
 		}
 		source = *sourceResult
 	} else {
@@ -332,7 +333,7 @@ func DiffWithOptions(opts ...Option) (*DiffResult, error) {
 			return nil, fmt.Errorf("differ: failed to parse target: %w", err)
 		}
 		if len(targetResult.Errors) > 0 {
-			return nil, fmt.Errorf("differ: target document has %d parse error(s)", len(targetResult.Errors))
+			return nil, fmt.Errorf("differ: target document has %d parse error(s)", parseerrors.Count(targetResult.Errors))
 		}
 		target = *targetResult
 	} else {
@@ -496,7 +497,7 @@ func (d *Differ) Diff(sourcePath, targetPath string) (*DiffResult, error) {
 		return nil, fmt.Errorf("differ: failed to parse source specification: %w", err)
 	}
 	if len(sourceResult.Errors) > 0 {
-		return nil, fmt.Errorf("differ: source document has %d parse error(s), cannot diff", len(sourceResult.Errors))
+		return nil, fmt.Errorf("differ: source document has %d parse error(s), cannot diff", parseerrors.Count(sourceResult.Errors))
 	}
 
 	// Parse target document
@@ -505,7 +506,7 @@ func (d *Differ) Diff(sourcePath, targetPath string) (*DiffResult, error) {
 		return nil, fmt.Errorf("differ: failed to parse target specification: %w", err)
 	}
 	if len(targetResult.Errors) > 0 {
-		return nil, fmt.Errorf("differ: target document has %d parse error(s), cannot diff", len(targetResult.Errors))
+		return nil, fmt.Errorf("differ: target document has %d parse error(s), cannot diff", parseerrors.Count(targetResult.Errors))
 	}
 
 	return d.DiffParsed(*sourceResult, *targetResult)

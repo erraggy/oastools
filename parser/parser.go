@@ -524,7 +524,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 
 	// Validate structure if enabled
 	if p.ValidateStructure {
-		validationErrors := withoutFaultedFields(p.validateStructure(result), tc.faults)
+		validationErrors := p.validateStructure(result, positionsOf(tc.faults))
 		result.Errors = append(result.Errors, validationErrors...)
 	}
 
@@ -629,7 +629,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 
 	// Validate structure if enabled
 	if p.ValidateStructure {
-		validationErrors := withoutFaultedFields(p.validateStructure(result), tc.faults)
+		validationErrors := p.validateStructure(result, positionsOf(tc.faults))
 		result.Errors = append(result.Errors, validationErrors...)
 	}
 
@@ -690,12 +690,13 @@ func versionInRangeExclusive(v, minVersion, maxVersion string) bool {
 	return ver.lessThan(maxVer)
 }
 
-// validateStructure performs basic structure validation. It returns the first
-// errors it finds, within the limits of structureErrorList, with a last one
-// counting the rest.
-func (p *Parser) validateStructure(result *ParseResult) []error {
-	var errs structureErrorList
-	p.checkStructure(&errs, result)
+// validateStructure performs basic structure validation. faulted says which
+// values had the wrong type, which are reported already: an error one of them
+// explains is left out. It returns the first errors it finds, within the limits
+// of structureErrorList, with an [OmittedStructureErrors] counting the rest.
+func (p *Parser) validateStructure(result *ParseResult, faulted *InvalidTypePositions) []error {
+	errs := newStructureErrorList(faulted)
+	p.checkStructure(errs, result)
 	return errs.listed()
 }
 
@@ -772,7 +773,8 @@ func (p *Parser) validateOAS2Paths(errs *structureErrorList, paths map[string]*P
 
 		// Validate path pattern
 		if pathPattern != "" && pathPattern[0] != '/' {
-			errs.add(atField("paths."+pathPattern, fmt.Errorf("oas 2.0: invalid path pattern 'paths.%s': path must begin with '/'", qp(pathPattern))))
+			path := "paths." + pathPattern
+			errs.add(atField(path, structureErrorAt(StructurePathPattern, path, "oas 2.0: invalid path pattern 'paths.%s': path must begin with '/'", qp(pathPattern))))
 		}
 
 		// Check all operations in this path
@@ -799,7 +801,7 @@ func (p *Parser) validateOAS2Operation(errs *structureErrorList, op *Operation, 
 	// Validate operationId uniqueness
 	if op.OperationID != "" {
 		if existingPath, exists := operationIDs[op.OperationID]; exists {
-			errs.add(fmt.Errorf("oas 2.0: duplicate operationId '%s' at '%s': previously defined at '%s'",
+			errs.add(structureErrorAt(StructureDuplicateOperationID, opPath, "oas 2.0: duplicate operationId '%s' at '%s': previously defined at '%s'",
 				qv(op.OperationID), qp(opPath), qp(existingPath)))
 		} else {
 			operationIDs[op.OperationID] = opPath
@@ -808,7 +810,8 @@ func (p *Parser) validateOAS2Operation(errs *structureErrorList, op *Operation, 
 
 	// Validate responses object exists
 	if op.Responses == nil {
-		errs.add(atField(opPath+".responses", fmt.Errorf("oas 2.0: missing required field '%s.responses': Operation must have a responses object", qp(opPath))))
+		path := opPath + ".responses"
+		errs.add(atField(path, structureErrorAt(StructureMissingResponses, path, "oas 2.0: missing required field '%s.responses': Operation must have a responses object", qp(opPath))))
 	} else {
 		if op.Responses.IsEmpty() {
 			errs.add(&StructureError{
@@ -828,10 +831,10 @@ func (p *Parser) validateOAS2Operation(errs *structureErrorList, op *Operation, 
 				continue
 			}
 			if httputil.IsWildcardStatusCode(code) {
-				errs.add(fmt.Errorf("oas 2.0: invalid status code '%s' in '%s.responses': wildcard ranges were introduced in OAS 3.0, and OAS 2.0 defines one property per HTTP status code (e.g., \"200\", \"404\")", qv(code), qp(opPath)))
+				errs.add(structureErrorAt(StructureStatusCode, opPath+".responses", "oas 2.0: invalid status code '%s' in '%s.responses': wildcard ranges were introduced in OAS 3.0, and OAS 2.0 defines one property per HTTP status code (e.g., \"200\", \"404\")", qv(code), qp(opPath)))
 				continue
 			}
-			errs.add(fmt.Errorf("oas 2.0: invalid status code '%s' in '%s.responses': must be a valid HTTP status code (e.g., \"200\", \"404\")", qv(code), qp(opPath)))
+			errs.add(structureErrorAt(StructureStatusCode, opPath+".responses", "oas 2.0: invalid status code '%s' in '%s.responses': must be a valid HTTP status code (e.g., \"200\", \"404\")", qv(code), qp(opPath)))
 		}
 	}
 
@@ -844,8 +847,8 @@ func (p *Parser) validateOAS2Operation(errs *structureErrorList, op *Operation, 
 	}
 }
 
-// parameterError builds the error for a fault in the Parameter Object at path.
-func parameterError(kind StructureErrorKind, path, format string, args ...any) error {
+// structureErrorAt builds the error for a fault in the object or field at path.
+func structureErrorAt(kind StructureErrorKind, path, format string, args ...any) error {
 	return &StructureError{Kind: kind, Path: path, Message: fmt.Sprintf(format, args...)}
 }
 
@@ -858,10 +861,10 @@ func (p *Parser) validateOAS2Parameter(errs *structureErrorList, param *Paramete
 	}
 
 	if param.Name == "" {
-		errs.add(atField(paramPath+".name", parameterError(StructureParameterName, paramPath, "oas 2.0: missing required field '%s.name': Parameter must have a name", qp(paramPath))))
+		errs.add(atField(paramPath+".name", structureErrorAt(StructureParameterName, paramPath, "oas 2.0: missing required field '%s.name': Parameter must have a name", qp(paramPath))))
 	}
 	if param.In == "" {
-		errs.add(atField(paramPath+".in", parameterError(StructureParameterIn, paramPath, "oas 2.0: missing required field '%s.in': Parameter must specify location (query, header, path, formData, body)", qp(paramPath))))
+		errs.add(atField(paramPath+".in", structureErrorAt(StructureParameterIn, paramPath, "oas 2.0: missing required field '%s.in': Parameter must specify location (query, header, path, formData, body)", qp(paramPath))))
 	} else {
 		validLocations := map[string]bool{
 			ParamInQuery:    true,
@@ -871,7 +874,7 @@ func (p *Parser) validateOAS2Parameter(errs *structureErrorList, param *Paramete
 			ParamInBody:     true,
 		}
 		if !validLocations[param.In] {
-			errs.add(atField(paramPath+".in", parameterError(StructureParameterIn, paramPath, "oas 2.0: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be query, header, path, formData, or body)", qp(paramPath), qv(param.In))))
+			errs.add(atField(paramPath+".in", structureErrorAt(StructureParameterIn, paramPath, "oas 2.0: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be query, header, path, formData, or body)", qp(paramPath), qv(param.In))))
 		}
 	}
 }
@@ -955,7 +958,8 @@ func (p *Parser) validateOAS3Paths(errs *structureErrorList, paths map[string]*P
 
 		// Validate path pattern
 		if pathPattern != "" && pathPattern[0] != '/' {
-			errs.add(atField("paths."+pathPattern, fmt.Errorf("oas %s: invalid path pattern 'paths.%s': path must begin with '/'", qv(version), qp(pathPattern))))
+			path := "paths." + pathPattern
+			errs.add(atField(path, structureErrorAt(StructurePathPattern, path, "oas %s: invalid path pattern 'paths.%s': path must begin with '/'", qv(version), qp(pathPattern))))
 		}
 
 		// Check all operations in this path
@@ -985,7 +989,7 @@ func (p *Parser) validateOAS3Operation(errs *structureErrorList, op *Operation, 
 	// Validate operationId uniqueness
 	if op.OperationID != "" {
 		if existingPath, exists := operationIDs[op.OperationID]; exists {
-			errs.add(fmt.Errorf("oas %s: duplicate operationId '%s' at '%s': previously defined at '%s' (operationIds must be unique across all operations)",
+			errs.add(structureErrorAt(StructureDuplicateOperationID, opPath, "oas %s: duplicate operationId '%s' at '%s': previously defined at '%s' (operationIds must be unique across all operations)",
 				qv(version), qv(op.OperationID), qp(opPath), qp(existingPath)))
 		} else {
 			operationIDs[op.OperationID] = opPath
@@ -998,14 +1002,15 @@ func (p *Parser) validateOAS3Operation(errs *structureErrorList, op *Operation, 
 	// field's row — which, per its own preamble, means OPTIONAL.
 	if op.Responses == nil {
 		if versionInRangeExclusive(version, oas300, oas310) {
-			errs.add(atField(opPath+".responses", fmt.Errorf("oas %s: missing required field '%s.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)", qv(version), qp(opPath))))
+			path := opPath + ".responses"
+			errs.add(atField(path, structureErrorAt(StructureMissingResponses, path, "oas %s: missing required field '%s.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)", qv(version), qp(opPath))))
 		}
 	} else {
 		if op.Responses.IsEmpty() {
 			errs.add(&StructureError{
 				Kind:    StructureEmptyResponses,
 				Path:    opPath + ".responses",
-				Message: fmt.Sprintf("oas %s: invalid '%s.responses': Responses Object must contain at least one response code (a status code, a range such as 2XX, or default)", version, qp(opPath)),
+				Message: fmt.Sprintf("oas %s: invalid '%s.responses': Responses Object must contain at least one response code (a status code, a range such as 2XX, or default)", qv(version), qp(opPath)),
 			})
 		}
 		// Validate status codes in responses. Every decode path keeps a key it
@@ -1014,7 +1019,7 @@ func (p *Parser) validateOAS3Operation(errs *structureErrorList, op *Operation, 
 		// wildcard ranges, so both forms are accepted here.
 		for _, code := range maputil.SortedKeys(op.Responses.Codes) {
 			if !httputil.IsStatusCode(code) {
-				errs.add(fmt.Errorf("oas %s: invalid status code '%s' in '%s.responses': must be a valid HTTP status code (e.g., \"200\", \"404\") or wildcard pattern (e.g., \"2XX\")", qv(version), qv(code), qp(opPath)))
+				errs.add(structureErrorAt(StructureStatusCode, opPath+".responses", "oas %s: invalid status code '%s' in '%s.responses': must be a valid HTTP status code (e.g., \"200\", \"404\") or wildcard pattern (e.g., \"2XX\")", qv(version), qv(code), qp(opPath)))
 			}
 		}
 	}
@@ -1031,7 +1036,8 @@ func (p *Parser) validateOAS3Operation(errs *structureErrorList, op *Operation, 
 	if op.RequestBody != nil && op.RequestBody.Ref == "" {
 		rbPath := fmt.Sprintf("%s.requestBody", opPath)
 		if len(op.RequestBody.Content) == 0 {
-			errs.add(&fieldError{field: rbPath + ".content", emptyIn: rbPath, error: fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", qv(version), qp(rbPath))})
+			path := rbPath + ".content"
+			errs.add(&fieldError{field: path, emptyIn: rbPath, error: structureErrorAt(StructureRequestBodyContent, path, "oas %s: missing required field '%s.content': RequestBody must have at least one media type", qv(version), qp(rbPath))})
 		}
 	}
 }
@@ -1045,10 +1051,10 @@ func (p *Parser) validateOAS3Parameter(errs *structureErrorList, param *Paramete
 	}
 
 	if param.Name == "" {
-		errs.add(atField(paramPath+".name", parameterError(StructureParameterName, paramPath, "oas %s: missing required field '%s.name': Parameter must have a name", qv(version), qp(paramPath))))
+		errs.add(atField(paramPath+".name", structureErrorAt(StructureParameterName, paramPath, "oas %s: missing required field '%s.name': Parameter must have a name", qv(version), qp(paramPath))))
 	}
 	if param.In == "" {
-		errs.add(atField(paramPath+".in", parameterError(StructureParameterIn, paramPath, "oas %s: missing required field '%s.in': Parameter must specify location (query, header, path, cookie)", qv(version), qp(paramPath))))
+		errs.add(atField(paramPath+".in", structureErrorAt(StructureParameterIn, paramPath, "oas %s: missing required field '%s.in': Parameter must specify location (query, header, path, cookie)", qv(version), qp(paramPath))))
 	} else {
 		validLocations := map[string]bool{
 			ParamInQuery:  true,
@@ -1066,13 +1072,13 @@ func (p *Parser) validateOAS3Parameter(errs *structureErrorList, param *Paramete
 			locations = "query, querystring, header, path, or cookie"
 		}
 		if !validLocations[param.In] {
-			errs.add(atField(paramPath+".in", parameterError(StructureParameterIn, paramPath, "oas %s: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be %s)", qv(version), qp(paramPath), qv(param.In), locations)))
+			errs.add(atField(paramPath+".in", structureErrorAt(StructureParameterIn, paramPath, "oas %s: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be %s)", qv(version), qp(paramPath), qv(param.In), locations)))
 		}
 	}
 
 	// Path parameters must be required
 	if param.In == ParamInPath && !param.Required {
-		errs.add(atField(paramPath+".required", parameterError(StructureParameterRequired, paramPath, "oas %s: invalid parameter '%s': path parameters must have 'required: true' per spec", qv(version), qp(paramPath))))
+		errs.add(atField(paramPath+".required", structureErrorAt(StructureParameterRequired, paramPath, "oas %s: invalid parameter '%s': path parameters must have 'required: true' per spec", qv(version), qp(paramPath))))
 	}
 }
 

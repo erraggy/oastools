@@ -12,6 +12,7 @@ import (
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/options"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/overlay"
 	"github.com/erraggy/oastools/parser"
@@ -517,7 +518,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	}
 
 	if len(parseResult.Errors) > 0 {
-		return nil, fmt.Errorf("converter: source document has %d parse error(s), cannot convert", len(parseResult.Errors))
+		return nil, fmt.Errorf("converter: source document has %d parse error(s), cannot convert", parseerrors.Count(parseResult.Errors))
 	}
 
 	// Initialize result

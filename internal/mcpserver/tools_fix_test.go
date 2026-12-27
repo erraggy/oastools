@@ -437,6 +437,16 @@ func TestFixTool_CapsReportedErrors(t *testing.T) {
 	assert.Len(t, output.Errors, maxReportedFixErrors, "the messages must be")
 }
 
+// TestFixTool_CountsErrorsTheParserDidNotList has more errors than a parse lists.
+func TestFixTool_CountsErrorsTheParserDidNotList(t *testing.T) {
+	const faults = 10_007
+	content := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /a:\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+		strings.TrimSuffix(strings.Repeat("{in: query},", faults), ",") + "]\n"
+	_, output, err := handleFix(context.Background(), &mcp.CallToolRequest{}, fixInput{Spec: specInput{Content: content}, DryRun: true})
+	require.NoError(t, err)
+	assert.Equal(t, faults, output.ErrorCount)
+}
+
 // TestFixTool_ReturnsDocumentDespiteErrors keeps the document flowing for a
 // spec with problems no fix covers. ToParseResult now carries those errors, and
 // marshaling must not start refusing because of them.

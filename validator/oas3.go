@@ -9,6 +9,7 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -184,7 +185,7 @@ func (v *Validator) validateOAS3Servers(doc *parser.OAS3Document, result *Valida
 			// If enum is specified, default must be in enum
 			if len(varObj.Enum) > 0 && !slices.Contains(varObj.Enum, varObj.Default) {
 				v.addError(result, varPath,
-					fmt.Sprintf("Server variable default value '%s' must be one of the enum values", cutText(varObj.Default)),
+					fmt.Sprintf("Server variable default value '%s' must be one of the enum values", stringutil.Quoted(varObj.Default)),
 					withSpecRef(fmt.Sprintf("%s#server-variable-object", baseURL)),
 					withField("default"),
 					withValue(varObj.Default),
@@ -314,7 +315,7 @@ func (v *Validator) validateOAS3RequestBody(requestBody *parser.RequestBody, pat
 
 		// Validate media type format
 		if !isValidMediaType(mediaType) {
-			v.addError(result, mediaTypePath, fmt.Sprintf("Invalid media type: %s", cutText(mediaType)),
+			v.addError(result, mediaTypePath, fmt.Sprintf("Invalid media type: %s", stringutil.Quoted(mediaType)),
 				withSpecRef(fmt.Sprintf("%s#request-body-object", baseURL)),
 				withValue(mediaType),
 			)
@@ -437,7 +438,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.Implicit.AuthorizationURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for authorizationUrl: %s", cutPath(flows.Implicit.AuthorizationURL)),
+				fmt.Sprintf("Invalid URL format for authorizationUrl: %s", stringutil.QuotedPath(flows.Implicit.AuthorizationURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("authorizationUrl"),
 				withValue(flows.Implicit.AuthorizationURL),
@@ -455,7 +456,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.Password.TokenURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for tokenUrl: %s", cutPath(flows.Password.TokenURL)),
+				fmt.Sprintf("Invalid URL format for tokenUrl: %s", stringutil.QuotedPath(flows.Password.TokenURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("tokenUrl"),
 				withValue(flows.Password.TokenURL),
@@ -473,7 +474,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.ClientCredentials.TokenURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for tokenUrl: %s", cutPath(flows.ClientCredentials.TokenURL)),
+				fmt.Sprintf("Invalid URL format for tokenUrl: %s", stringutil.QuotedPath(flows.ClientCredentials.TokenURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("tokenUrl"),
 				withValue(flows.ClientCredentials.TokenURL),
@@ -491,7 +492,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.AuthorizationCode.AuthorizationURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for authorizationUrl: %s", cutPath(flows.AuthorizationCode.AuthorizationURL)),
+				fmt.Sprintf("Invalid URL format for authorizationUrl: %s", stringutil.QuotedPath(flows.AuthorizationCode.AuthorizationURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("authorizationUrl"),
 				withValue(flows.AuthorizationCode.AuthorizationURL),
@@ -504,7 +505,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.AuthorizationCode.TokenURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for tokenUrl: %s", cutPath(flows.AuthorizationCode.TokenURL)),
+				fmt.Sprintf("Invalid URL format for tokenUrl: %s", stringutil.QuotedPath(flows.AuthorizationCode.TokenURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("tokenUrl"),
 				withValue(flows.AuthorizationCode.TokenURL),
@@ -693,7 +694,7 @@ func (v *Validator) warnUnusedPathParams(
 	for paramName := range declared {
 		if !pathParams[paramName] {
 			v.addWarning(result, prefix,
-				fmt.Sprintf("Parameter '%s' is declared as path parameter but not used in path template", cutText(paramName)),
+				fmt.Sprintf("Parameter '%s' is declared as path parameter but not used in path template", stringutil.Quoted(paramName)),
 				withSpecRef(fmt.Sprintf("%s#path-item-object", baseURL)),
 				withValue(paramName),
 			)
@@ -741,7 +742,7 @@ func (v *Validator) validateSecurityRequirements(requirements []parser.SecurityR
 		for name := range requirement {
 			if !v.securitySchemeDefined(name) {
 				v.addError(result, prefix+"["+strconv.Itoa(i)+"]."+name,
-					fmt.Sprintf("Security requirement references undefined security scheme: %s", cutText(name)),
+					fmt.Sprintf("Security requirement references undefined security scheme: %s", stringutil.Quoted(name)),
 					withSpecRef(v.specRef("#security-requirement-object")),
 					withValue(name),
 				)

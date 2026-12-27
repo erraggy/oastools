@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -24,7 +25,7 @@ func (v *Validator) validateSchemaName(name, pathPrefix string, result *Validati
 	}
 	if strings.TrimSpace(name) == "" {
 		v.addError(result, pathPrefix+"."+name,
-			fmt.Sprintf("schema name cannot be whitespace-only: %q", cutText(name)),
+			fmt.Sprintf("schema name cannot be whitespace-only: %q", stringutil.Quoted(name)),
 			withField("name"),
 			withValue(name),
 		)

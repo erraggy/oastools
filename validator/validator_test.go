@@ -3,6 +3,7 @@ package validator
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -1574,7 +1575,7 @@ func TestSortIssuesBreaksTiesOnTheRemainingFields(t *testing.T) {
 		for _, i := range order {
 			got = append(got, want[i])
 		}
-		sortIssues(got)
+		slices.SortStableFunc(got, compareIssues)
 		assert.Equal(t, want, got, "input order %v", order)
 	}
 }

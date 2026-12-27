@@ -11,6 +11,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -36,7 +37,7 @@ func (v *Validator) reportIgnoredHeaderParam(name, path string, result *Validati
 		return
 	}
 	v.addWarning(result, path,
-		fmt.Sprintf("Header parameter %q SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case)", cutText(name)),
+		fmt.Sprintf("Header parameter %q SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case)", stringutil.Quoted(name)),
 		withSpecRef(v.specRef("#parameter-object")),
 		withField("name"),
 		withValue(name),
@@ -65,7 +66,7 @@ func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, pa
 		headerPath := path + ".headers." + name
 		if httputil.IsIgnoredHeaderField(name) {
 			v.addWarning(result, headerPath,
-				fmt.Sprintf("Header %q SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case)", cutText(name)),
+				fmt.Sprintf("Header %q SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case)", stringutil.Quoted(name)),
 				withSpecRef(specRef),
 				withField("headers"),
 				withValue(name),
@@ -77,7 +78,7 @@ func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, pa
 		key := httputil.HeaderKey(name)
 		if earlier, dup := first[key]; dup {
 			v.addWarning(result, headerPath,
-				fmt.Sprintf("Header %q is the same header as %q: header names are case-insensitive, so one definition replaces the other", cutText(name), cutText(earlier)),
+				fmt.Sprintf("Header %q is the same header as %q: header names are case-insensitive, so one definition replaces the other", stringutil.Quoted(name), stringutil.Quoted(earlier)),
 				withSpecRef(specRef),
 				withField("headers"),
 				withValue(name),
