@@ -541,7 +541,7 @@ A structure error about something under `paths` or `webhooks` is a
 or value in part, so two errors can have one message and still differ in `Path`.
 The rest, about the document as a whole, are plain errors.
 
-The first 10,000 structure errors are listed, and at most about 16 MiB of them,
+The first 100,000 structure errors are listed, and at most about 64 MiB of them,
 since the author of a document chooses how many it has. When there are more, the
 last entry is a `*parser.OmittedStructureErrors`, which holds how many are not
 listed (`Total`) and how many of those are of each kind (`Kinds`):

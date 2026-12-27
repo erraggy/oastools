@@ -1059,16 +1059,16 @@ type Validator struct {
 | `WithValidateStructure(bool)` | Enable/disable parser structure validation (default: true) |
 | `WithUserAgent(string)` | Custom User-Agent for HTTP requests |
 | `WithSourceMap(sm *parser.SourceMap)` | Source map for line/column info in errors |
-| `WithMaxIssues(int)` | The most errors, and the most warnings, the result keeps (default: 10,000; negative for no limit; the parser's own limit stays) |
-| `WithMaxIssueBytes(int)` | About how much text the kept errors, and the kept warnings, may hold (default: 16 MiB; negative for no limit; the parser's own limit stays) |
+| `WithMaxIssues(int)` | The most errors, and the most warnings, the result keeps (default: 100,000; negative for no limit; the parser's own limit stays) |
+| `WithMaxIssueBytes(int)` | About how much text the kept errors, and the kept warnings, may hold (default: 64 MiB; negative for no limit; the parser's own limit stays) |
 
 ### Limits on what a result keeps
 
 The author of a document chooses how many issues it has and how long each is to
 write: every issue under a path holds that path, so a path of 200 KB with a
 thousand faults below it is 200 MB of issues from a document a quarter of a
-megabyte long. A result therefore keeps the first 10,000 errors and the first
-10,000 warnings in its order (by path, then message), and at most about 16 MiB
+megabyte long. A result therefore keeps the first 100,000 errors and the first
+100,000 warnings in its order (by path, then message), and at most about 64 MiB
 of text for each, and counts the rest. The text of an issue is its path, its
 message, its value and its operation (method, path and operationId), counted
 for every issue because `String()`, `ToParseResult()` and JSON write them for
@@ -1089,7 +1089,7 @@ quotes a long name or value from the document in part, with `...` where it
 was cut.
 
 **Limitation:** the parser has a limit of its own on the structure errors it
-lists, the first 10,000 and about 16 MiB of them, which is fixed.
+lists, the first 100,000 and about 64 MiB of them, which is fixed.
 `WithMaxIssues(-1)` does not lift it. The result counts the errors past it that
 the validator does not report itself in `ErrorCount` and `OmittedErrors`, and
 `Errors` does not hold them whatever the validator's limits are. See

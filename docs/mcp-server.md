@@ -219,8 +219,8 @@ Validate an OpenAPI spec against its declared version schema.
 | `errors` | array | Error details (path, message, field) |
 | `warnings` | array | Warning details |
 
-A validation keeps its first 10,000 errors and its first 10,000 warnings, and
-about 16 MiB of text for each. To read every error it kept, raise `offset` by
+A validation keeps its first 100,000 errors and its first 100,000 warnings, and
+about 64 MiB of text for each. To read every error it kept, raise `offset` by
 `limit` while `offset` is below `error_count` minus `omitted_errors`; likewise
 for warnings.
 
