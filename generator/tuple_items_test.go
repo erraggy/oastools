@@ -3,6 +3,7 @@
 package generator
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -231,4 +232,30 @@ definitions:
 	// The positions are written as one slice cut to n, so the count and the
 	// order stay in one place.
 	assert.Contains(t, content, "items = append(items, []any{t.Item0, t.Item1, t.Item2}[:n]...)")
+}
+
+// Each loop over the positions stops at the limit, so no limit is passed by more
+// than what one position and the fixed text between two loops take.
+func TestTheMethodsOfALongTupleStopAtTheLimit(t *testing.T) {
+	tuple := make([]*parser.Schema, 1000)
+	for i := range tuple {
+		tuple[i] = &parser.Schema{Type: "string"}
+	}
+	write := func(limit *outputLimit) (written int, stopped bool) {
+		var buf bytes.Buffer
+		defer func() {
+			written = buf.Len()
+			stopped = recover() != nil
+		}()
+		writeTupleType(&buf, "T", tuple, &parser.Schema{Items: tuple}, func(*parser.Schema, bool) string { return "string" }, limit)
+		return 0, false
+	}
+	whole, stopped := write(nil)
+	require.False(t, stopped)
+	const step = 4 << 10
+	for limit := step; limit < whole-step; limit += step {
+		written, stopped := write(&outputLimit{max: int64(limit)})
+		require.True(t, stopped, "limit %d", limit)
+		assert.Less(t, written, limit+1<<10, "limit %d", limit)
+	}
 }

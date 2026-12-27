@@ -413,3 +413,30 @@ func TestALongEncodingNameAboveManyHeaders(t *testing.T) {
 	want := "$.components.mediaTypes['M'].encoding['" + strings.Repeat("a", length) + "'].prefixEncoding[499].headers['X-A']"
 	assert.True(t, want == last.String())
 }
+
+// Contexts are used again, and one from a walk of the other kind brings neither
+// its text nor its node along.
+func TestEagerAndLazyWalksShareNoPath(t *testing.T) {
+	result := parseText(t, `openapi: 3.0.3
+info: {title: t, version: '1'}
+paths: {}
+components: {schemas: {Pet: {type: object, properties: {a: {type: string}, b: {type: string}}}}}
+`)
+	for i := range 200 {
+		lazy := i%2 == 1
+		var opts []Option
+		if lazy {
+			opts = append(opts, WithLazyPaths())
+		}
+		require.NoError(t, Walk(result, append(opts, WithSchemaHandler(func(wc *WalkContext, _ *parser.Schema) Action {
+			if lazy {
+				assert.Empty(t, wc.JSONPath)
+				assert.NotNil(t, wc.node)
+			} else {
+				assert.NotEmpty(t, wc.JSONPath)
+				assert.Nil(t, wc.node)
+			}
+			return Continue
+		}))...))
+	}
+}

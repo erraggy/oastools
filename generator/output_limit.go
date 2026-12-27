@@ -75,20 +75,27 @@ func (l *outputLimit) build(size int) {
 }
 
 // holdValue is hold for size bytes and the text of an enum value, which it does
-// not make: a list can name one long text thousands of times. It returns the two
-// together.
+// not make: a list can name one long text thousands of times, and one built in Go
+// can reach a short one over millions of ways. It returns the two together. It
+// counts what surrounds the items of a list and an object as fmt writes them, and
+// a value that is not a text as one byte, the least it takes, so that every value
+// it visits counts and none counts for more than its text.
 func (l *outputLimit) holdValue(size int, value any) int {
 	switch v := value.(type) {
 	case string:
 		size += len(v)
 	case []any:
+		size += len("[]") + max(0, len(v)-1)
 		for _, item := range v {
 			size = l.holdValue(size, item)
 		}
 	case map[string]any:
+		size += len("map[]") + max(0, len(v)-1)
 		for name, item := range v {
-			size = l.holdValue(size+len(name), item)
+			size = l.holdValue(size+len(name)+len(":"), item)
 		}
+	default:
+		size++
 	}
 	l.hold(size)
 	return size

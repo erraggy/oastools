@@ -1,8 +1,10 @@
 package fixer
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -154,4 +156,40 @@ func TestPruneOAS2_Issue_474_Regression(t *testing.T) {
 
 	require.Len(t, schemas, 1)
 	require.Contains(t, schemas, "Pet")
+}
+
+// A reference from one reusable schema to another keeps neither: only one from
+// outside them does, whatever else names the same schema.
+func TestPruneCountsOnlyReferencesFromOutsideTheSchemas(t *testing.T) {
+	const cycle = `{A: {properties: {b: {$ref: 'POOLB'}}}, B: {properties: {a: {$ref: 'POOLA'}}}}`
+	const mixed = `{Unused: {properties: {t: {$ref: 'POOLTarget'}}}, Target: {type: string}}`
+	for name, tt := range map[string]struct {
+		schemas, response string
+		want              []string
+	}{
+		"cycle nothing uses":         {cycle, "", []string{}},
+		"cycle an operation uses":    {cycle, "A", []string{"A", "B"}},
+		"target of an unused schema": {mixed, "", []string{}},
+		"target of both":             {mixed, "Target", []string{"Target"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			schema2, schema3 := "", ""
+			if tt.response != "" {
+				schema2 = ", schema: {$ref: 'POOL" + tt.response + "'}"
+				schema3 = ", content: {application/json: {schema: {$ref: 'POOL" + tt.response + "'}}}"
+			}
+			oas2 := "swagger: '2.0'\ninfo: {title: t, version: '1'}\npaths: {/a: {get: {responses: {'200': {description: d" + schema2 + "}}}}}\ndefinitions: " + tt.schemas
+			oas3 := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {/a: {get: {responses: {'200': {description: d" + schema3 + "}}}}}\ncomponents: {schemas: " + tt.schemas + "}"
+
+			fixed := fixWith(t, strings.ReplaceAll(oas2, "POOL", "#/definitions/"), WithEnabledFixes(FixTypePrunedUnusedSchema))
+			assert.Equal(t, tt.want, append([]string{}, maputil.SortedKeys(fixed.Document.(*parser.OAS2Document).Definitions)...))
+
+			fixed = fixWith(t, strings.ReplaceAll(oas3, "POOL", "#/components/schemas/"), WithEnabledFixes(FixTypePrunedUnusedSchema))
+			kept := []string{}
+			if components := fixed.Document.(*parser.OAS3Document).Components; components != nil {
+				kept = append(kept, maputil.SortedKeys(components.Schemas)...)
+			}
+			assert.Equal(t, tt.want, kept)
+		})
+	}
 }

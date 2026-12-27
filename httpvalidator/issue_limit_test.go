@@ -490,3 +490,26 @@ func TestARefusedPatternIsCompiledOnce(t *testing.T) {
 	require.Error(t, err)
 	assert.Zero(t, testing.AllocsPerRun(10, func() { _, _ = sv.matchPattern("(?=x)", "x") }))
 }
+
+// A body is held to the limits of the validator and not to a default of its own.
+func TestABodyMayHaveMoreErrorsThanTheDefault(t *testing.T) {
+	const count = defaultMaxIssues + 5000
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.0.3
+info: {title: t, version: '1'}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {type: array, items: {type: integer}}}}}
+      responses: {'200': {description: d}}
+`)))
+	require.NoError(t, err)
+	v, err := New(parsed)
+	require.NoError(t, err)
+	v.MaxIssues, v.MaxIssueBytes = 20_000, -1
+	req := httptest.NewRequest(http.MethodPost, "/a", strings.NewReader(arrayOf(`"x"`, count*len(`"x",`))))
+	req.Header.Set("Content-Type", "application/json")
+	result, err := v.ValidateRequest(req)
+	require.NoError(t, err)
+	assert.Equal(t, count, len(result.Errors), "errors listed")
+	assert.Zero(t, result.OmittedErrors)
+}

@@ -108,13 +108,13 @@ func writeTupleType(buf *bytes.Buffer, typeName string, tuple []*parser.Schema, 
 	buf.WriteString("\titemCount int\n")
 	buf.WriteString("}\n\n")
 
-	writeTupleMarshalJSON(buf, typeName, tuple, hasRest)
+	writeTupleMarshalJSON(buf, typeName, tuple, hasRest, limit)
 	buf.WriteString("\n")
 	writeTupleUnmarshalJSON(buf, typeName, tuple, restType, hasRest, limit)
 }
 
 // writeTupleMarshalJSON writes the MarshalJSON method for a tuple type.
-func writeTupleMarshalJSON(buf *bytes.Buffer, typeName string, tuple []*parser.Schema, hasRest bool) {
+func writeTupleMarshalJSON(buf *bytes.Buffer, typeName string, tuple []*parser.Schema, hasRest bool, limit *outputLimit) {
 	fmt.Fprintf(buf, "// MarshalJSON encodes %s as the JSON array its schema describes.\n", typeName)
 	buf.WriteString("// A shorter array is valid, so only the positions that carry something are\n")
 	buf.WriteString("// written, but a gap in the middle is not, so an unset position before one\n")
@@ -138,6 +138,7 @@ func writeTupleMarshalJSON(buf *bytes.Buffer, typeName string, tuple []*parser.S
 			fmt.Fprintf(buf, "\t\tif n < %d {\n", i+1)
 			fmt.Fprintf(buf, "\t\t\tn = %d\n", i+1)
 			buf.WriteString("\t\t}\n")
+			limit.hold(buf.Len())
 		}
 		buf.WriteString("\t}\n")
 	}
@@ -152,16 +153,20 @@ func writeTupleMarshalJSON(buf *bytes.Buffer, typeName string, tuple []*parser.S
 		buf.WriteString("\t}\n")
 	}
 
-	names := make([]string, 0, len(tuple))
-	for i := range tuple {
-		names = append(names, "t."+tupleFieldName(i))
-	}
 	fmt.Fprintf(buf, "\titems := make([]any, 0, %d", len(tuple))
 	if hasRest {
 		buf.WriteString("+len(t.Rest)")
 	}
 	buf.WriteString(")\n")
-	fmt.Fprintf(buf, "\titems = append(items, []any{%s}[:n]...)\n", strings.Join(names, ", "))
+	buf.WriteString("\titems = append(items, []any{")
+	for i := range tuple {
+		if i > 0 {
+			buf.WriteString(", ")
+		}
+		buf.WriteString("t." + tupleFieldName(i))
+		limit.hold(buf.Len())
+	}
+	buf.WriteString("}[:n]...)\n")
 
 	if hasRest {
 		buf.WriteString("\tfor _, v := range t.Rest {\n")

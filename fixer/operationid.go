@@ -279,7 +279,8 @@ func (f *Fixer) newOperationIdNamer(assigned map[string]bool) *operationIdNamer 
 
 // next returns a name for the operation that no other has, made from the
 // template, and assigns it. The number starts at 2, since the original is the
-// first, and a template without {n} has it appended from 3 on.
+// first, and a template with no number of its own, {n} or one with a modifier
+// such as {n:upper}, has it appended from 3 on.
 //
 // The search goes on from where the last one with the same fixed text ended,
 // since n operations sharing one operationId would otherwise cost n*n/2 attempts.
@@ -306,7 +307,7 @@ func (r *operationIdNamer) next(ctx OperationContext) string {
 func (r *operationIdNamer) candidate(parts []string, n int) string {
 	number := strconv.Itoa(n)
 	name := strings.Join(parts, number)
-	if n > 2 && !strings.Contains(r.config.Template, "{n}") {
+	if n > 2 && len(parts) == 1 {
 		name += number
 	}
 	return name

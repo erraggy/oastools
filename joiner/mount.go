@@ -1,6 +1,7 @@
 package joiner
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -677,12 +678,13 @@ func (c *mountCopies) serverList(servers []*parser.Server, bases []string) []*pa
 // that went into the keys. With no bases the servers are left whole.
 func cutToBases(servers []*parser.Server, bases []string) {
 	for i, base := range bases {
-		if base == "" {
-			base = "/"
-		}
-		servers[i].URL = base
+		servers[i].URL = statedBase(base)
 	}
 }
+
+// statedBase returns the url that states a base. A relative url that was the
+// path alone has an empty one, which is the root.
+func statedBase(base string) string { return cmp.Or(base, "/") }
 
 // mountOAS3 replaces every source that has paths when those documents name
 // different servers, which the joined document's one list would apply to every
@@ -892,11 +894,11 @@ func (p *placements) copied() (count, folded int) {
 
 // newCopies returns room for the copies of every path item that takes one, or
 // the zero value when the servers they state, whole being the size of one list of
-// them, are over the limit of size, which ends foldPaths after the first of them.
-func (p *placements) newCopies(whole int, size *mountSize) mountCopies {
+// them and cut that of one under a folded key, are over the limit of size, which
+// ends foldPaths after the first of them.
+func (p *placements) newCopies(whole, cut int, size *mountSize) mountCopies {
 	copied, folded := p.copied()
-	// Under a folded key each server is stated without the prefix.
-	if !size.add(folded, whole-len(p.doc.Servers)*len(p.prefix)) || !size.add(copied-folded, whole) {
+	if !size.add(folded, cut) || !size.add(copied-folded, whole) {
 		return mountCopies{}
 	}
 	return newMountCopies(copied, len(p.doc.Servers))
@@ -945,7 +947,13 @@ func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string, 
 			return item, placed == placeFolded
 		}
 		if copies.items == nil {
-			copies = decide.newCopies(sizeOf(&doc.Servers), size)
+			// Under a folded key each server is stated as its base.
+			whole := sizeOf(&doc.Servers)
+			cut := whole
+			for i, base := range bases {
+				cut += len(statedBase(base)) - len(doc.Servers[i].URL)
+			}
+			copies = decide.newCopies(whole, cut, size)
 		}
 		var cut []string
 		if placed == placeFolded {

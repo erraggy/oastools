@@ -30,7 +30,9 @@ type Place struct {
 	at int
 }
 
-// Keep returns the place p describes now. p may move on afterwards.
+// Keep returns the place p describes now. p may move on afterwards. The path
+// remembers which of its segments are kept, and not where, so every call for a
+// path that holds a segment is on one and the same Places.
 func (in *Places) Keep(p *Path) Place {
 	at := -1
 	if p != nil {

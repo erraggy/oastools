@@ -285,7 +285,6 @@ func TestTheMountedLimitIsOnWhatIsAdded(t *testing.T) {
 	stated := sizeOf(&[]*parser.Server{{URL: "/"}})
 	fits := minMountedBytes/paths - stated
 	doc := func(prefix int) string {
-		// The "/" the prefix begins with stands for the one the server keeps.
 		return limitsHead3 + "servers: [{url: /" + strings.Repeat("a", prefix-1) + "}]\npaths:\n" + numbered(paths, "  /p%d: {get: {responses: {}}}\n")
 	}
 	joined := func(sourceSize int64, first string) error {
@@ -299,15 +298,38 @@ func TestTheMountedLimitIsOnWhatIsAdded(t *testing.T) {
 	reference := "components: {schemas: {S: {$ref: '#/paths/~1p0/get'}}}\n"
 	require.NoError(t, joined(1, doc(fits-100)+reference))
 	require.ErrorIs(t, joined(1, doc(fits)+reference), oaserrors.ErrResourceLimit, "the reference takes the prefix too")
-	require.ErrorIs(t, joined(1, doc(fits+2)), oaserrors.ErrResourceLimit)
-	require.ErrorIs(t, joined(minMountedBytes/mountedRatio, doc(fits+2)), oaserrors.ErrResourceLimit)
-	require.NoError(t, joined(minMountedBytes/mountedRatio+1<<10, doc(fits+2)))
+	require.ErrorIs(t, joined(1, doc(fits+1)), oaserrors.ErrResourceLimit)
+	require.ErrorIs(t, joined(minMountedBytes/mountedRatio, doc(fits+1)), oaserrors.ErrResourceLimit)
+	require.NoError(t, joined(minMountedBytes/mountedRatio+1<<10, doc(fits+1)))
 
 	// The document at fault is named, and the message says what to look at.
 	err := joined(1, doc(2*fits))
 	assert.ErrorContains(t, err, "joiner: doc0.yaml: ")
 	assert.ErrorContains(t, err, "limit: 67108864")
 	assert.ErrorContains(t, err, "server path")
+}
+
+// A folded path states each server without its path and that path without its
+// trailing slashes, so neither is counted for the slashes.
+func TestTheMountedLimitDoesNotCountWhatAFoldLeavesOut(t *testing.T) {
+	slashes := strings.Repeat("/", 200_000)
+	doc := limitsHead3 + "servers: [{url: 'https://h.example/v1" + slashes + "'}, {url: '/v1" + slashes + "'}]\npaths:\n" +
+		numbered(1000, "  /p%d: {get: {responses: {}}}\n")
+	result, err := New(DefaultConfig()).JoinParsed(limitsParse(t, doc, limitsOther3))
+	require.NoError(t, err)
+	item := result.Document.(*parser.OAS3Document).Paths["/v1/p0"]
+	require.NotNil(t, item)
+	require.Len(t, item.Servers, 2)
+	assert.Equal(t, "https://h.example", item.Servers[0].URL)
+	assert.Equal(t, "/", item.Servers[1].URL)
+}
+
+// A path item that keeps its key states each server whole, and is counted so.
+func TestTheMountedLimitCountsAServerStatedWhole(t *testing.T) {
+	doc := limitsHead3 + "servers: [{url: /" + strings.Repeat("a", 100_000) + "}]\npaths:\n" +
+		numbered(1000, "  /p%d: {get: {servers: [{url: /own}], responses: {}}}\n")
+	_, err := New(DefaultConfig()).JoinParsed(limitsParse(t, doc, limitsOther3))
+	require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
 }
 
 // A document that does not say how large its source was, such as one built in Go

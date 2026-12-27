@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
 )
@@ -476,4 +477,54 @@ func TestARepeatedEnumMemberCountsOnce(t *testing.T) {
 		assert.Panics(t, func() { enumTexts([]any{huge}, limit) })
 	})
 	assert.Less(t, allocated, uint64(1<<20))
+}
+
+// The values of a list built in Go can be reached over many ways, and the text
+// of one holds each value once for every way to it.
+func TestValuesReachedOverManyWaysStopAtTheLimit(t *testing.T) {
+	doubled := func(value any, wrap func(any) any) any {
+		for range 24 {
+			value = wrap(value)
+		}
+		return value
+	}
+	list := func(v any) any { return []any{v, v} }
+	for name, value := range map[string]any{
+		"numbers":     doubled(0, list),
+		"empty texts": doubled("", list),
+		"empty lists": doubled([]any{}, list),
+		"objects":     doubled(map[string]any{}, func(v any) any { return map[string]any{"": v, "a": v} }),
+	} {
+		t.Run(name, func(t *testing.T) {
+			doc := &parser.OAS3Document{
+				OpenAPI: "3.0.3", OASVersion: parser.OASVersion303, Info: &parser.Info{Title: "t", Version: "1"}, Paths: parser.Paths{},
+				Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": {Type: "string", Enum: []any{value}}}},
+			}
+			var err error
+			allocated := allocatedBy(func() {
+				_, err = GenerateWithOptions(WithParsed(parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}), WithMaxOutputBytes(1<<20))
+			})
+			require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+			assert.Less(t, allocated, uint64(16<<20), "allocated %d MB", allocated>>20)
+		})
+	}
+}
+
+// What holdValue counts is never more than the text, or a document that fits
+// would be refused.
+func TestAValueIsHeldAtNoMoreThanItsText(t *testing.T) {
+	limit := &outputLimit{max: 1 << 20}
+	for want, value := range map[string]any{
+		"0":                       0,
+		"[]":                      []any{},
+		"[a]":                     []any{"a"},
+		"[a b [] 7]":              []any{"a", "b", []any{}, 7},
+		"map[]":                   map[string]any{},
+		"map[k:v]":                map[string]any{"k": "v"},
+		"map[a:1 b:map[c:[2 3]]]": map[string]any{"a": 1, "b": map[string]any{"c": []any{2, 3}}},
+	} {
+		require.Equal(t, want, equalutil.Text(value))
+		assert.Equal(t, len(want), limit.holdValue(0, value), "%s", want)
+	}
+	assert.LessOrEqual(t, limit.holdValue(0, []any{nil, true, 12.5}), len(equalutil.Text([]any{nil, true, 12.5})))
 }

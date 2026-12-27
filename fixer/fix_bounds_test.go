@@ -422,13 +422,15 @@ func TestRunsOfOneFixerDoNotShareALimit(t *testing.T) {
 	}
 }
 
-// slowName is the search for a free name as it was first written: every number
-// from 2 on, each time. The names must stay the ones it gives.
+// slowName is the plain search for a free name: every number from 2 on, each
+// time.
 func slowName(ctx OperationContext, config OperationIdNamingConfig, assigned map[string]bool) string {
 	for n := 2; ; n++ {
 		number := strconv.Itoa(n)
+		numbered := false
 		name := placeholderRegex.ReplaceAllStringFunc(config.Template, func(match string) string {
 			found := placeholderRegex.FindStringSubmatch(match)
+			numbered = numbered || found[1] == "n"
 			value := map[string]string{
 				"operationId": ctx.OperationId,
 				"method":      ctx.Method,
@@ -439,7 +441,7 @@ func slowName(ctx OperationContext, config OperationIdNamingConfig, assigned map
 			}[found[1]]
 			return applyModifier(value, found[2])
 		})
-		if n > 2 && !strings.Contains(config.Template, "{n}") {
+		if n > 2 && !numbered {
 			name += number
 		}
 		if !assigned[name] {
@@ -477,6 +479,26 @@ func TestNewOperationIDsAreTheOnesASearchFromTheStartFinds(t *testing.T) {
 			slow[want] = true
 			require.Equal(t, want, names.next(ctx), "template %q, name %d", template, i)
 		}
+	}
+}
+
+func TestANumberWithAModifierIsWrittenOnce(t *testing.T) {
+	for template, want := range map[string][]string{
+		"{operationId}{n:upper}":    {"x", "x2", "x3", "x4"},
+		"{n:lower}_{operationId}":   {"x", "2_x", "3_x", "4_x"},
+		"{operationId}{n:upper}{n}": {"x", "x22", "x33", "x44"},
+		"{operationId}_copy":        {"x", "x_copy", "x_copy3", "x_copy4"},
+	} {
+		t.Run(template, func(t *testing.T) {
+			result := fixWith(t, sharedOperationID(4), WithEnabledFixes(FixTypeDuplicateOperationId),
+				WithOperationIdNamingConfig(OperationIdNamingConfig{Template: template}))
+			paths := result.Document.(*parser.OAS3Document).Paths
+			var ids []string
+			for i := range want {
+				ids = append(ids, paths[fmt.Sprintf("/p%d", i)].Get.OperationID)
+			}
+			assert.Equal(t, want, ids)
+		})
 	}
 }
 
