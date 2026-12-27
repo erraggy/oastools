@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"math"
 	"net/url"
@@ -500,8 +501,12 @@ func isOutsideBase(rel string) bool {
 
 // isConfinedPathEscape reports whether err was returned by os.Root because the
 // requested name resolves outside the root, for example through a symlink.
+// The os package exports no error for that, so its text is all there is to
+// match, and it is matched on the error inside the *fs.PathError alone: the
+// whole message holds the file's name, which a document chooses.
 func isConfinedPathEscape(err error) bool {
-	return strings.Contains(err.Error(), "path escapes from parent")
+	var pathErr *fs.PathError
+	return errors.As(err, &pathErr) && pathErr.Err != nil && pathErr.Err.Error() == "path escapes from parent"
 }
 
 // ResolveHTTP resolves HTTP/HTTPS URL references
