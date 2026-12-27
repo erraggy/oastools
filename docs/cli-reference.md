@@ -276,7 +276,7 @@ Append to placeholders with colon syntax: `{operationId:pascal}`, `{path:camel}`
 | `:upper` | UPPERCASE | `getUser` | `GETUSER` |
 | `:lower` | lowercase | `GetUser` | `getuser` |
 
-**Default template:** `{operationId}{n}` produces `getUser`, `getUser2`, `getUser3`, etc.
+**Default template:** `{operationId}{n}` produces `getUser`, `getUser2`, `getUser3`, etc. Every duplicate gets a name of its own, however many there are.
 
 ### Examples
 

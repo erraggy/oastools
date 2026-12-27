@@ -9,7 +9,6 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
-	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -123,5 +122,5 @@ func buildPathParamRequiredDescription(paramName string) string {
 	if paramName == "" {
 		return "Set required: true on path parameter"
 	}
-	return fmt.Sprintf("Set required: true on path parameter '%s'", stringutil.Quoted(paramName))
+	return fmt.Sprintf("Set required: true on path parameter '%s'", quotedName(paramName))
 }

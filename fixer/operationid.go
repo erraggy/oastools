@@ -215,7 +215,7 @@ func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, a
 		Description: fmt.Sprintf(
 			"renamed duplicate operationId %q to %q (first occurrence at %s %s)",
 			quotedName(opId), quotedName(newName),
-			stringutil.Quoted(strings.ToUpper(first.method)), stringutil.QuotedPath(first.path),
+			quotedName(strings.ToUpper(first.method)), stringutil.QuotedPath(first.path),
 		),
 		Before: opId,
 		After:  newName,
@@ -281,9 +281,11 @@ func (f *Fixer) newOperationIdNamer(assigned map[string]bool) *operationIdNamer 
 // template, and assigns it. The number starts at 2, since the original is the
 // first, and a template without {n} has it appended from 3 on.
 //
-// The search goes on from where the last one with the same fixed text ended: a
-// name that is taken stays taken, and n operations sharing one operationId would
-// otherwise cost n*n/2 attempts. It ends because every number gives another name
+// The search goes on from where the last one with the same fixed text ended,
+// since n operations sharing one operationId would otherwise cost n*n/2 attempts.
+// That skips no free name, because none here becomes free again: an operation is
+// renamed only when an earlier one keeps the same operationId, so nothing is ever
+// taken out of assigned. The search ends because every number gives another name
 // and only so many are taken.
 func (r *operationIdNamer) next(ctx OperationContext) string {
 	parts := operationIdTemplateParts(ctx, r.config)

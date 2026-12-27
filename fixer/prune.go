@@ -5,6 +5,7 @@
 package fixer
 
 import (
+	"container/heap"
 	"fmt"
 	"slices"
 	"strconv"
@@ -328,37 +329,109 @@ func (f *Fixer) pruneEmptyPaths(paths parser.Paths, result *FixResult, version p
 	}
 }
 
-// resolveNameCollision ensures a new name doesn't conflict with existing schemas.
-// If newName exists in schemas (and is not being renamed away), appends a numeric suffix.
-// Returns the resolved unique name.
-//
-// claimed carries the names earlier renames already took; the caller adds each
-// resolved name to it. See [isNameAvailable] for why that set is separate from
-// pendingRenames.
-//
-// nextSuffix holds, for a name that was taken, the first suffix not tried yet.
-// A name that is taken stays taken, so the search goes on from there: n schemas
-// that all reduce to one name would otherwise cost n*n/2 attempts.
-func resolveNameCollision(
-	newName string,
-	schemas map[string]*parser.Schema,
-	pendingRenames map[string]string,
-	claimed map[string]bool,
-	nextSuffix map[string]int,
-) string {
-	// Check if the name is available
-	if isNameAvailable(newName, schemas, pendingRenames, claimed) {
-		return newName
-	}
+// schemaNamer gives schemas their new names, one after another.
+type schemaNamer struct {
+	schemas map[string]*parser.Schema
+	// renames holds the new name of every schema renamed so far.
+	renames map[string]string
+	// claimed holds the new names given so far. See [isNameAvailable] for why
+	// that set is separate from renames.
+	claimed map[string]bool
+	// nextSuffix holds, for a wanted name that was taken, the first number not
+	// tried after it yet.
+	nextSuffix map[string]int
+	// freed holds, for a wanted name, the numbers below nextSuffix whose name
+	// became available after the search had passed it.
+	freed map[string]*intHeap
+}
 
-	// Find a unique name by appending a numeric suffix
-	for i := max(2, nextSuffix[newName]); ; i++ {
-		candidate := newName + strconv.Itoa(i)
-		if isNameAvailable(candidate, schemas, pendingRenames, claimed) {
-			nextSuffix[newName] = i + 1
+func newSchemaNamer(schemas map[string]*parser.Schema, count int) *schemaNamer {
+	return &schemaNamer{
+		schemas:    schemas,
+		renames:    make(map[string]string, count),
+		claimed:    make(map[string]bool, count),
+		nextSuffix: make(map[string]int),
+		freed:      make(map[string]*intHeap),
+	}
+}
+
+// rename gives the schema oldName the name wanted, or when that is taken the
+// name with the lowest number from 2 on that is not.
+func (n *schemaNamer) rename(oldName, wanted string) string {
+	newName := n.firstAvailable(wanted)
+	n.renames[oldName] = newName
+	n.claimed[newName] = true
+	n.free(oldName)
+	return newName
+}
+
+// firstAvailable returns the first name that is available of wanted, wanted2,
+// wanted3 and so on.
+//
+// Starting over at 2 for each of n schemas that all reduce to one name would
+// cost n*n/2 attempts, so a search goes on from where the last one for the same
+// name ended. A name it passed can be available again only because its schema
+// has been renamed since, and [schemaNamer.free] noted those. Each noted number
+// is tried once: it is then given, or was claimed and stays so.
+func (n *schemaNamer) firstAvailable(wanted string) string {
+	if isNameAvailable(wanted, n.schemas, n.renames, n.claimed) {
+		return wanted
+	}
+	if freed := n.freed[wanted]; freed != nil {
+		for freed.Len() > 0 {
+			candidate := wanted + strconv.Itoa(heap.Pop(freed).(int))
+			if !n.claimed[candidate] {
+				return candidate
+			}
+		}
+	}
+	for i := max(2, n.nextSuffix[wanted]); ; i++ {
+		candidate := wanted + strconv.Itoa(i)
+		if isNameAvailable(candidate, n.schemas, n.renames, n.claimed) {
+			n.nextSuffix[wanted] = i + 1
 			return candidate
 		}
 	}
+}
+
+// free notes that the name of a schema just renamed is available again, for
+// every wanted name whose search has passed it. A name ending in several digits
+// can be more than one name with a number: "R12" is "R1" with 2 and "R" with 12.
+func (n *schemaNamer) free(name string) {
+	for i := len(name) - 1; i >= 0 && '0' <= name[i] && name[i] <= '9'; i-- {
+		number, err := strconv.Atoi(name[i:])
+		if err != nil {
+			return // more digits than any search gets to
+		}
+		// No search writes a number with a zero in front, or one below 2.
+		if name[i] == '0' || number < 2 || number >= n.nextSuffix[name[:i]] {
+			continue
+		}
+		freed := n.freed[name[:i]]
+		if freed == nil {
+			freed = new(intHeap)
+			n.freed[name[:i]] = freed
+		}
+		heap.Push(freed, number)
+	}
+}
+
+// intHeap is a [heap.Interface] with the lowest number first.
+type intHeap []int
+
+func (h intHeap) Len() int           { return len(h) }
+func (h intHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h intHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+
+// Push is for [heap.Push] alone.
+func (h *intHeap) Push(number any) { *h = append(*h, number.(int)) }
+
+// Pop is for [heap.Pop] alone.
+func (h *intHeap) Pop() any {
+	last := len(*h) - 1
+	number := (*h)[last]
+	*h = (*h)[:last]
+	return number
 }
 
 // isNameAvailable checks if a name is available for use.

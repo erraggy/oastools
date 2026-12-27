@@ -76,8 +76,9 @@
 //     operationId, subsequent occurrences are renamed using a configurable template.
 //     The default template "{operationId}{n}" produces names like getUser, getUser2,
 //     getUser3. Supports placeholders ({operationId}, {method}, {path}, {tag}, {tags},
-//     {n}) and modifiers (:pascal, :camel, :snake, :kebab, :upper, :lower). This fix
-//     is opt-in and must be explicitly enabled.
+//     {n}) and modifiers (:pascal, :camel, :snake, :kebab, :upper, :lower). Every
+//     duplicate gets a name of its own, however many there are. This fix is opt-in
+//     and must be explicitly enabled.
 //
 //   - Stub missing references (FixTypeStubMissingRef): Creates stub definitions for
 //     unresolved local $ref pointers to schemas and responses. When a specification references a schema or

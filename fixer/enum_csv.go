@@ -433,7 +433,7 @@ func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path string, res
 }
 
 // quotedList joins values as a description quotes them: each one shortened, and
-// no more of them once the list is long. The description gives their number.
+// once the list is long the number of those left out in their place.
 func quotedList(values []string) string {
 	var b strings.Builder
 	for i, value := range values {
@@ -441,7 +441,7 @@ func quotedList(values []string) string {
 			b.WriteString(", ")
 		}
 		if b.Len() >= stringutil.MaxQuotedPath {
-			b.WriteString("...")
+			fmt.Fprintf(&b, "... and %d more", len(values)-i)
 			break
 		}
 		b.WriteString(stringutil.Quoted(value))

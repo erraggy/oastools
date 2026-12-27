@@ -493,7 +493,7 @@ func TestALongListOfSkippedValuesIsQuotedInPart(t *testing.T) {
 	assert.Equal(t, "a, b, c", quotedList([]string{"a", "b", "c"}))
 	long := quotedList(slices.Repeat([]string{"abcdefgh"}, 1000))
 	assert.Less(t, len(long), 600)
-	assert.True(t, strings.HasSuffix(long, "abcdefgh, ..."), long)
+	assert.True(t, strings.HasSuffix(long, "abcdefgh, ... and 948 more"), long)
 }
 
 func TestWarningsLeftOutAreLoggedAsACount(t *testing.T) {

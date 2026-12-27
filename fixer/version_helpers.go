@@ -64,11 +64,12 @@ func buildRefRenameMap(renames map[string]string, accessor parser.DocumentAccess
 	return refRenames
 }
 
-// quotedName returns a name as the description of a rename quotes it. A long one
-// keeps both ends, since the number that tells a new name from the old one is
-// often at the end.
+// quotedName returns a name out of the document as a description quotes it. A
+// long one keeps both ends, since what tells two generated names apart, a type
+// or a number, is often at the end. Names of a few hundred bytes, which fully
+// qualified generic types have, are quoted whole.
 func quotedName(name string) string {
-	return stringutil.ShortenMiddle(name, stringutil.MaxQuoted)
+	return stringutil.QuotedPath(name)
 }
 
 // createMissingPathParameter creates a new path parameter for the given OAS version.
@@ -98,7 +99,7 @@ func createMissingPathParameter(paramName, paramType, paramFormat string, isOAS2
 
 // buildMissingParamDescription creates a description for a missing path parameter fix.
 func buildMissingParamDescription(paramName, paramType, paramFormat string) string {
-	desc := fmt.Sprintf("Added missing path parameter '%s' (type: %s", stringutil.Quoted(paramName), paramType)
+	desc := fmt.Sprintf("Added missing path parameter '%s' (type: %s", quotedName(paramName), paramType)
 	if paramFormat != "" {
 		desc += fmt.Sprintf(", format: %s", paramFormat)
 	}
@@ -166,7 +167,7 @@ func (f *Fixer) pruneSchemas(
 			fix := Fix{
 				Type:        FixTypePrunedUnusedSchema,
 				Path:        fmt.Sprintf("%s.%s", pathPrefix, name),
-				Description: fmt.Sprintf("removed unreferenced schema '%s'", stringutil.Quoted(name)),
+				Description: fmt.Sprintf("removed unreferenced schema '%s'", quotedName(name)),
 				Before:      name,
 				After:       nil,
 			}
@@ -190,7 +191,7 @@ func (f *Fixer) renameInvalidSchemas(
 	// Sort the candidates before assigning new names. Two names can transform to
 	// the same result — "Resp[a/b.Pet]" and "Resp[a.b.Pet]" both reduce to
 	// "RespOfa.b.Pet" — and the loser takes the numeric suffix
-	// resolveNameCollision appends. Ranging over the map instead would hand that
+	// schemaNamer appends. Ranging over the map instead would hand that
 	// suffix to a different schema on each run.
 	charset := charsetForVersion(accessor.GetVersion())
 
@@ -207,15 +208,11 @@ func (f *Fixer) renameInvalidSchemas(
 	// No candidate can transform to itself — it was selected for containing a
 	// character transformSchemaName always removes — so every candidate yields a
 	// real rename and none needs a no-op guard here.
-	renames := make(map[string]string, len(candidates))
-	claimed := make(map[string]bool, len(candidates))
-	nextSuffix := make(map[string]int)
+	namer := newSchemaNamer(schemas, len(candidates))
 	for _, name := range candidates {
-		newName := resolveNameCollision(
-			transformSchemaName(name, f.GenericNamingConfig, charset), schemas, renames, claimed, nextSuffix)
-		renames[name] = newName
-		claimed[newName] = true
+		namer.rename(name, transformSchemaName(name, f.GenericNamingConfig, charset))
 	}
+	renames := namer.renames
 
 	if len(renames) == 0 {
 		return nil

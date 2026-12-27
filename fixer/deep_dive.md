@@ -127,6 +127,15 @@ map is walked in sorted key order, so the fixes one document produces are
 reported in the same sequence on every run. Under `DryRun` the pass still
 traverses and still records each fix; only the write is suppressed.
 
+**How a name that is taken gets a number**
+
+`FixTypeRenamedGenericSchema` and `FixTypeDuplicateOperationId` number a name
+that is already taken, from 2 on, and use the lowest number that is free at that
+moment. Every duplicate gets a name of its own, however many there are. In
+earlier releases the search for an operationId stopped after 9,999 names, and
+every further duplicate got the original operationId followed by `10000`, so the
+fixed document still held duplicates.
+
 **Why are some fixes disabled by default?**
 
 Disabled fixes fall into two categories:
@@ -354,7 +363,8 @@ every run, and a limit cuts that list short. The size counts paths,
 descriptions, new names and expanded enum values. `WithMaxFixes(-1)` and
 `WithMaxFixBytes(-1)` lift the limits for a document you trust. A description
 quotes a long name or value from the document in part, with `...` where it was
-cut; `Path`, `Before` and `After` are whole.
+cut, and says how many skipped enum values it does not name; `Path`, `Before` and
+`After` are whole.
 
 [Back to top](#top)
 
