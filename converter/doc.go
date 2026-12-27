@@ -40,7 +40,7 @@
 // though it holds its components, paths and properties in maps.
 //
 // The author of a document chooses how many issues it has, so a result keeps the
-// first 10,000 in its order, and at most about 16 MiB of text, and counts the
+// first 100,000 in its order, and at most about 64 MiB of text, and counts the
 // rest in OmittedIssues (see WithMaxIssues and WithMaxIssueBytes). InfoCount,
 // WarningCount, CriticalCount and Success speak of every issue found.
 //

@@ -178,7 +178,7 @@ type Converter struct {
 	// MaxIssues is the most issues a result keeps. The author of a document
 	// chooses how many issues it has, so a result keeps the first ones in its
 	// order and counts the rest (ConversionResult.OmittedIssues). Zero is the
-	// default, issuecap.DefaultMax (10,000), and a negative number is no limit.
+	// default, issuecap.DefaultMax (100,000), and a negative number is no limit.
 	//
 	// A failed strict conversion returns its info messages though IncludeInfo is
 	// false. There they take only the room the warnings and critical issues leave,
@@ -187,7 +187,7 @@ type Converter struct {
 	// MaxIssueBytes is about how much text (paths, messages and contexts) the
 	// issues of a result may hold, since the document's author also chooses how
 	// long a path is. The issue that reaches it is the last one kept, whatever
-	// MaxIssues. Zero is the default, issuecap.DefaultMaxBytes (16 MiB), and a
+	// MaxIssues. Zero is the default, issuecap.DefaultMaxBytes (64 MiB), and a
 	// negative number is no limit. The limit counts the text as held, not as an
 	// encoder escapes it: JSON can write one byte of it as six.
 	MaxIssueBytes int
@@ -513,7 +513,7 @@ func WithApplyExtensionsBesideRef(enabled bool) Option {
 
 // WithMaxIssues sets the most issues the result keeps (see
 // [Converter.MaxIssues]). The rest are counted in the result's OmittedIssues.
-// Default: 0, which is 10,000. A negative number is no limit.
+// Default: 0, which is 100,000. A negative number is no limit.
 func WithMaxIssues(count int) Option {
 	return func(cfg *convertConfig) error {
 		cfg.maxIssues = count
@@ -523,7 +523,7 @@ func WithMaxIssues(count int) Option {
 
 // WithMaxIssueBytes sets about how much text the issues the result keeps may
 // hold (see [Converter.MaxIssueBytes]).
-// Default: 0, which is 16 MiB. A negative number is no limit.
+// Default: 0, which is 64 MiB. A negative number is no limit.
 func WithMaxIssueBytes(bytes int) Option {
 	return func(cfg *convertConfig) error {
 		cfg.maxIssueBytes = bytes

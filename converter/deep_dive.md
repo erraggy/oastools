@@ -1457,8 +1457,8 @@ actions:
 | `WithStrictMode(bool)` | Return an error on any critical issue or warning |
 | `WithIncludeInfo(bool)` | Include info-level issues |
 | `WithApplyExtensionsBesideRef(bool)` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
-| `WithMaxIssues(int)` | The most issues the result keeps (default: 10,000; negative for no limit); see [Limits on What a Result Keeps](#limits-on-what-a-result-keeps) |
-| `WithMaxIssueBytes(int)` | About how much text the kept issues may hold (default: 16 MiB; negative for no limit) |
+| `WithMaxIssues(int)` | The most issues the result keeps (default: 100,000; negative for no limit); see [Limits on What a Result Keeps](#limits-on-what-a-result-keeps) |
+| `WithMaxIssueBytes(int)` | About how much text the kept issues may hold (default: 64 MiB; negative for no limit) |
 | `WithPreConversionOverlayFile(path)` | Overlay to apply before conversion |
 | `WithPostConversionOverlayFile(path)` | Overlay to apply after conversion |
 
@@ -1469,8 +1469,8 @@ actions:
 | `StrictMode` | `bool` | `false` | Return an error on any critical issue or warning |
 | `IncludeInfo` | `bool` | `true` | Include info-level issues in result |
 | `ApplyExtensionsBesideRef` | `bool` | `false` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying |
-| `MaxIssues` | `int` | `0` (10,000) | The most issues the result keeps; negative for no limit |
-| `MaxIssueBytes` | `int` | `0` (16 MiB) | About how much text the kept issues may hold; negative for no limit |
+| `MaxIssues` | `int` | `0` (100,000) | The most issues the result keeps; negative for no limit |
+| `MaxIssueBytes` | `int` | `0` (64 MiB) | About how much text the kept issues may hold; negative for no limit |
 
 ### ConversionResult Fields
 
@@ -1492,7 +1492,7 @@ The author of a document chooses how many issues its conversion has and how long
 each is to write: every issue holds its path, so a path of 200 KB with a
 thousand features below it that the target lacks is 200 MB of issues from a
 document a quarter of a megabyte long. A result therefore keeps the first
-10,000 issues in its order (by path, then message), and at most about 16 MiB of
+100,000 issues in its order (by path, then message), and at most about 64 MiB of
 paths, messages and contexts, and counts the rest:
 
 ```go

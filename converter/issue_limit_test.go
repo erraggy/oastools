@@ -323,12 +323,11 @@ components: {schemas: {A: {type: string, nullable: true}, B: {type: string, null
 }
 
 func TestTheDefaultLimitsAreTheSharedOnes(t *testing.T) {
-	var b strings.Builder
-	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
-	for i := range issuecap.DefaultMax + 50 {
-		fmt.Fprintf(&b, "  /p%d: {trace: {responses: {'200': {description: d}}}}\n", i)
-	}
-	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(b.String())))
+	// One operation with more cookie parameters than the default keeps issues.
+	const over = issuecap.DefaultMax + 50
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /a:\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+		strings.TrimSuffix(strings.Repeat("{name: c, in: cookie, schema: {type: string}},", over), ",") + "]\n"
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
 	require.NoError(t, err)
 	c := New()
 	// A second run of one Converter starts from nothing.
@@ -337,12 +336,12 @@ func TestTheDefaultLimitsAreTheSharedOnes(t *testing.T) {
 		require.NoError(t, err)
 		assert.Len(t, got.Issues, issuecap.DefaultMax)
 		assert.Equal(t, 50, got.OmittedIssues)
-		assert.Equal(t, issuecap.DefaultMax+50, got.CriticalCount)
+		assert.Equal(t, over, got.CriticalCount)
 	}
 	c.MaxIssues, c.MaxIssueBytes = -1, -1
 	unlimited, err := c.ConvertParsed(*parsed, "2.0")
 	require.NoError(t, err)
-	assert.Len(t, unlimited.Issues, issuecap.DefaultMax+50)
+	assert.Len(t, unlimited.Issues, over)
 	assert.Zero(t, unlimited.OmittedIssues)
 }
 
@@ -361,10 +360,10 @@ func heapAfter(f func() any) (uint64, any) {
 }
 
 func TestALongPathUnderManyIssuesIsNotKeptForEachOfThem(t *testing.T) {
-	// One path of 100 KB with 1,000 cookie parameters under it: every issue
-	// holds the path, which without a limit is 100 MB of issues from 160 KB.
+	// One path of 100 KB with 5,000 cookie parameters under it: every issue
+	// holds the path, which without a limit is 500 MB of issues from 330 KB.
 	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 100_000) +
-		": {get: {parameters: [" + strings.Repeat("{name: c, in: cookie, schema: {type: string}},", 1000) +
+		": {get: {parameters: [" + strings.Repeat("{name: c, in: cookie, schema: {type: string}},", 5000) +
 		"{name: q, in: query, schema: {type: string}}], responses: {'200': {description: d}}}}\n"
 	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
 	require.NoError(t, err)
@@ -374,10 +373,14 @@ func TestALongPathUnderManyIssuesIsNotKeptForEachOfThem(t *testing.T) {
 		return result
 	})
 	result := kept.(*ConversionResult)
-	assert.GreaterOrEqual(t, result.CriticalCount, 1000)
+	assert.GreaterOrEqual(t, result.CriticalCount, 5000)
 	assert.Positive(t, result.OmittedIssues)
 	assert.NotEmpty(t, result.Issues)
-	assert.Less(t, held, uint64(3*issuecap.DefaultMaxBytes), "the result holds %d MB", held>>20)
+	// The default size, with room for what else the run holds.
+	t.Logf("the result holds %.1f MiB", float64(held)/(1<<20))
+	assert.Less(t, held, uint64(2*issuecap.DefaultMaxBytes), "the result holds %d MB", held>>20)
+	// Or the source would be freed during the run, and hide as much of the result.
+	runtime.KeepAlive(parsed)
 	runtime.KeepAlive(kept)
 }
 

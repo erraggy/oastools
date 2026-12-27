@@ -325,7 +325,7 @@ Convert an OAS document between versions.
 | `target_version` | string | Target OAS version |
 | `success` | boolean | Whether conversion succeeded |
 | `issue_count` | number | Number of conversion issues found |
-| `omitted_issues` | number | How many of them are not in `issues`, which holds the first 10,000 and at most about 16 MiB of text (when there are any) |
+| `omitted_issues` | number | How many of them are not in `issues`, which holds the first 100,000 and at most about 64 MiB of text (when there are any) |
 | `issues` | array | Issue details (severity, path, message) |
 | `written_to` | string | File path where the converted document was written (when `output` is set) |
 | `document` | string | Converted document (when no output file specified) |

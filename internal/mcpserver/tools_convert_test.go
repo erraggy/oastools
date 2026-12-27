@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,20 +44,20 @@ func TestConvertTool_OAS30ToOAS31(t *testing.T) {
 }
 
 func TestConvertTool_SaysHowManyIssuesAreNotListed(t *testing.T) {
-	const operations = issuecap.DefaultMax + 5
-	var doc strings.Builder
-	doc.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
-	for i := range operations {
-		fmt.Fprintf(&doc, "  /p%d: {trace: {responses: {'200': {description: d}}}}\n", i)
-	}
+	// Every issue holds the long path, so the parameters pass the size limit.
+	const found, pathLen = 137, 500_000
+	require.Greater(t, found*pathLen, issuecap.DefaultMaxBytes)
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", pathLen) + ":\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+		strings.TrimSuffix(strings.Repeat("{name: c, in: cookie, schema: {type: string}},", found), ",") + "]\n"
 	_, output, err := handleConvert(context.Background(), &mcp.CallToolRequest{}, convertInput{
-		Spec: specInput{Content: doc.String()}, Target: "2.0",
+		Spec: specInput{Content: doc}, Target: "2.0",
 	})
 	require.NoError(t, err)
 	assert.False(t, output.Success)
-	assert.Len(t, output.Issues, issuecap.DefaultMax)
-	assert.Equal(t, operations, output.IssueCount)
-	assert.Equal(t, 5, output.OmittedIssues)
+	assert.NotEmpty(t, output.Issues)
+	assert.Equal(t, found, output.IssueCount)
+	assert.Positive(t, output.OmittedIssues)
+	assert.Equal(t, found-len(output.Issues), output.OmittedIssues)
 }
 
 func TestConvertTool_OutputFile(t *testing.T) {
