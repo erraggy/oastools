@@ -205,12 +205,13 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	if action.Remove {
 		change.Operation = "remove"
 	} else if action.Update != nil {
-		// An update that holds itself is not previewed: applying it to a copy
-		// would follow it without end.
+		// Under a recursive descent the nulls are found by applying the action
+		// to a copy, and a copy of an update that holds itself has no end
+		// (#865), so no kept null is previewed for one there.
 		if update, ok := action.Update.(map[string]any); ok && len(matches) > 0 {
 			var scan updateScan
-			scan.object(update)
-			if scan.null && !scan.revisited {
+			scan.object(update, true)
+			if scan.null && (!scan.holdsItself || !path.Recursive()) {
 				kept = a.previewKeptNulls(doc, path, matches, update, action, index)
 			}
 		}
@@ -338,7 +339,7 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 			var m merger
 			if update, ok := value.(map[string]any); ok {
 				var scan updateScan
-				scan.object(update)
+				scan.object(update, true)
 				m.reports = scan.null
 			}
 			err := path.Modify(doc, func(elem any) any {
@@ -548,50 +549,101 @@ func containerKind(v any) targetKind {
 	return 0
 }
 
-// updateScanBudget is how many objects a scan of an update goes into before
-// it starts to remember them. An update read from a file is a tree, in which
-// no object is reached twice, so remembering is cost for nothing. An update
-// built in Go can hold itself, and a scan of one never ends unless it
-// remembers, so past the budget each object is gone into once more at most.
+// updateScanBudget is how many objects and lists a scan of an update goes
+// into before it starts to remember them. An update read from a file is a
+// tree, in which nothing is reached twice, so remembering is cost for nothing.
+// An update built in Go can hold itself, and a scan of one never ends unless
+// it remembers.
 const updateScanBudget = 1 << 12
 
-// updateScan reads the objects of an update for what the merge and its preview
-// need to know before they start.
-type updateScan struct {
-	// null is set when the update holds a null where merge can meet a value
-	// of the target: as a member, at any depth of its objects.
-	null bool
-	// revisited is set when, past the budget, the scan came to an object it
-	// had been into: the update holds itself, or shares an object between
-	// more places than the budget counts.
-	revisited bool
-	visits    int
-	seen      map[uintptr]struct{} // nil until the budget is spent
+// scanNode names one object or list of an update as the scan reached it.
+type scanNode struct {
+	pointer uintptr
+	length  int // of a list, since two lists can begin at one address; -1 for an object
+	merged  bool
 }
 
-// object scans one object of the update and the objects in it. It reads every
-// member, so what it finds does not depend on the order the map is ranged in.
-func (s *updateScan) object(update map[string]any) {
-	s.visits++
-	if s.seen == nil && s.visits > updateScanBudget {
-		s.seen = make(map[uintptr]struct{})
-	}
-	if s.seen != nil {
-		id := reflect.ValueOf(update).Pointer()
-		if _, dup := s.seen[id]; dup {
-			s.revisited = true
-			return
-		}
-		s.seen[id] = struct{}{}
+// updateScan reads an update for what the merge and its preview need to know
+// before they start. Both answers are the same whatever order a map is ranged
+// in: every member is read, and past the budget each object or list is gone
+// into once more at most, which leaves out only what an earlier visit read.
+type updateScan struct {
+	// null is set when the update holds a null where merge can meet a value
+	// of the target: as a member, at any depth of its objects. A null in a
+	// list, or in an object a list holds, is not one.
+	null bool
+	// holdsItself is set when an object or a list of the update is reached
+	// again from inside itself, so that a copy of the update has no end. An
+	// object reached twice from two places outside itself is only shared.
+	holdsItself bool
+	visits      int
+	// state is nil until the budget is spent. An entry is true while the scan
+	// is inside that object or list and false once it has read all of it.
+	state map[scanNode]bool
+}
+
+// object scans one object of the update. merged says whether merge can reach
+// it, which it cannot below a list.
+func (s *updateScan) object(update map[string]any, merged bool) {
+	node := scanNode{pointer: reflect.ValueOf(update).Pointer(), length: -1, merged: merged}
+	if !s.enter(node) {
+		return
 	}
 	for _, v := range update {
-		if isNull(v) {
+		if merged && isNull(v) {
 			s.null = true
-			continue
 		}
-		if member, ok := v.(map[string]any); ok {
-			s.object(member)
+		s.value(v, merged)
+	}
+	s.leave(node)
+}
+
+// value scans what an object or a list of the update holds.
+func (s *updateScan) value(v any, merged bool) {
+	switch member := v.(type) {
+	case map[string]any:
+		s.object(member, merged)
+	case []any:
+		if len(member) == 0 {
+			return
 		}
+		// The address of the first element, since handing the list itself to
+		// reflect would allocate.
+		node := scanNode{pointer: reflect.ValueOf(&member[0]).Pointer(), length: len(member)}
+		if !s.enter(node) {
+			return
+		}
+		for _, element := range member {
+			s.value(element, false)
+		}
+		s.leave(node)
+	}
+}
+
+// enter reports whether the scan should go into node.
+func (s *updateScan) enter(node scanNode) bool {
+	s.visits++
+	if s.state == nil {
+		if s.visits <= updateScanBudget {
+			return true
+		}
+		s.state = make(map[scanNode]bool)
+	}
+	inside, seen := s.state[node]
+	if seen {
+		if inside {
+			s.holdsItself = true
+		}
+		return false
+	}
+	s.state[node] = true
+	return true
+}
+
+// leave records that the scan has read all of node.
+func (s *updateScan) leave(node scanNode) {
+	if s.state != nil {
+		s.state[node] = false
 	}
 }
 

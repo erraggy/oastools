@@ -647,7 +647,12 @@ func TestDryRunOfANullInUpdateDoesNotCopyTheDocument(t *testing.T) {
 	}
 	t.Run("a recursive descent and no null", func(t *testing.T) {
 		dryRun := func(actions int) float64 {
-			o := nullCostOverlay(actions, "$..info", map[string]any{"contact": map[string]any{"name": "m"}})
+			// A null in a list, or in an object a list holds, is none a merge
+			// can meet.
+			o := nullCostOverlay(actions, "$..info", map[string]any{
+				"contact": map[string]any{"name": "m"},
+				"x-list":  []any{nil, map[string]any{"contact": nil}},
+			})
 			return testing.AllocsPerRun(5, func() {
 				if _, err := NewApplier().DryRun(spec, o); err != nil {
 					panic(err)
@@ -740,23 +745,58 @@ func TestDryRunAndApplyReportTheSameKeptNulls(t *testing.T) {
 	assert.Greater(t, kept, 1000, "the cases reach kept nulls")
 }
 
-// An update built in Go can hold itself. A dry run still returns for one, and
-// previews no kept null for it: reading it for nulls is bounded, and the
-// action is not applied to a copy, which would follow the update without end.
+// An update built in Go can hold itself, through an object or through a list.
+// Applying one to a copy would follow it without end, so under a target with a
+// recursive descent the dry run previews no kept null for it. A read-only
+// merge goes no deeper than the target does, so elsewhere it is previewed.
 func TestDryRunReturnsForAnUpdateThatHoldsItself(t *testing.T) {
-	defer debug.SetMaxStack(debug.SetMaxStack(1 << 20))
-	once := map[string]any{"components": nil}
+	defer debug.SetMaxStack(debug.SetMaxStack(16 << 20))
+	once := map[string]any{"schemas": nil}
 	once["x-self"] = once
-	twice := map[string]any{"components": nil}
+	twice := map[string]any{"schemas": nil}
 	twice["x-self"], twice["x-again"] = twice, twice
-	deep := map[string]any{"x-inner": map[string]any{"components": nil}}
-	deep["x-inner"].(map[string]any)["x-outer"] = deep
+	deep := map[string]any{"schemas": map[string]any{"Pet": nil}}
+	deep["schemas"].(map[string]any)["x-outer"] = deep
+	throughList := map[string]any{"schemas": nil}
+	throughList["x-list"] = []any{"a", throughList}
+	list := []any{nil}
+	list[0] = list
+	listInItself := map[string]any{"schemas": nil, "x-list": list}
+	late := map[string]any{"schemas": nil}
+	bottom := late
+	for range 2 * updateScanBudget {
+		next := map[string]any{}
+		bottom["x-next"] = next
+		bottom = next
+	}
+	bottom["x-next"] = bottom
+	top := `action[0] target "$.components": update['schemas'] is null where the target holds an object, so the target's value is kept`
+	inner := `action[0] target "$.components": update['schemas']['Pet'] is null where the target holds an object, so the target's value is kept`
 	updates := []struct {
 		name   string
 		update map[string]any
-	}{{"once", once}, {"twice", twice}, {"through a member", deep}}
+		want   string
+	}{
+		{"once", once, top},
+		{"twice", twice, top},
+		{"through a member", deep, inner},
+		{"through a list", throughList, top},
+		{"a list in itself", listInItself, top},
+		{"far below the top", late, top},
+	}
 	for _, u := range updates {
-		for _, target := range []string{"$", "$..info"} {
+		t.Run(u.name+" at $.components", func(t *testing.T) {
+			o := &Overlay{
+				Version: "1.0.0",
+				Info:    Info{Title: "t", Version: "1"},
+				Actions: []Action{{Target: "$.components", Update: u.update}},
+			}
+			result, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
+			require.NoError(t, err)
+			assert.Equal(t, []string{u.want}, result.Warnings)
+			assert.Equal(t, 1, result.WouldApply)
+		})
+		for _, target := range []string{"$..components", "$..*"} {
 			t.Run(u.name+" at "+target, func(t *testing.T) {
 				o := &Overlay{
 					Version: "1.0.0",
@@ -769,6 +809,88 @@ func TestDryRunReturnsForAnUpdateThatHoldsItself(t *testing.T) {
 				assert.Equal(t, 1, result.WouldApply)
 			})
 		}
+	}
+}
+
+// Sharing is not holding itself: an update far larger than the scan's budget
+// that reaches one object by many keys, or a null only through an object it
+// also holds in a list, is previewed under a recursive descent as it is
+// applied, whatever order its keys are ranged in.
+func TestDryRunPreviewsALargeUpdateThatSharesObjects(t *testing.T) {
+	want := []string{
+		`action[0] target "$..components": update['schemas'] is null where the target holds an object, so the target's value is kept`,
+	}
+	manyKeys := func() map[string]any {
+		shared := map[string]any{"x-n": 1}
+		update := map[string]any{"schemas": nil}
+		for i := range 2 * updateScanBudget {
+			update[fmt.Sprintf("x-%d", i)] = shared
+		}
+		return update
+	}
+	sharedAfterBudget := func() map[string]any {
+		shared := map[string]any{"x-n": 1}
+		update := map[string]any{"schemas": nil, "x-a": shared, "x-b": shared}
+		for i := range 2 * updateScanBudget {
+			update[fmt.Sprintf("x-%d", i)] = map[string]any{}
+		}
+		return update
+	}
+	doubling := func() map[string]any {
+		level := map[string]any{"x-n": 1}
+		for range 14 {
+			level = map[string]any{"x-l": level, "x-r": level}
+		}
+		return map[string]any{"schemas": nil, "x-tree": level}
+	}
+	listFirst := func() map[string]any {
+		holder := map[string]any{"Pet": nil}
+		update := map[string]any{"schemas": holder}
+		for i := range 2 * updateScanBudget {
+			update[fmt.Sprintf("x-%d", i)] = []any{holder}
+		}
+		return update
+	}
+	// Two lists that begin at one address are two lists: the longer holds
+	// the shorter and neither holds itself.
+	listPrefix := func() map[string]any {
+		list := []any{"a", nil}
+		list[1] = list[:1]
+		update := map[string]any{"schemas": nil, "x-list": list}
+		for i := range 2 * updateScanBudget {
+			update[fmt.Sprintf("x-%d", i)] = map[string]any{}
+		}
+		return update
+	}
+	cases := []struct {
+		name  string
+		build func() map[string]any
+		want  []string
+	}{
+		{"a list that holds its own beginning", listPrefix, want},
+		{"one object under many keys", manyKeys, want},
+		{"one object under two keys among many", sharedAfterBudget, want},
+		{"a doubling tree", doubling, want},
+		{"an object in many lists and under one key", listFirst, []string{
+			`action[0] target "$..components": update['schemas']['Pet'] is null where the target holds an object, so the target's value is kept`,
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			o := &Overlay{
+				Version: "1.0.0",
+				Info:    Info{Title: "t", Version: "1"},
+				Actions: []Action{{Target: "$..components", Update: tc.build()}},
+			}
+			applied, err := NewApplier().ApplyParsed(parseNullUpdateSpec(t), o)
+			require.NoError(t, err)
+			for range 30 {
+				dry, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
+				require.NoError(t, err)
+				require.Equal(t, applied.Warnings, dry.Warnings)
+			}
+			assert.Equal(t, tc.want, applied.Warnings)
+		})
 	}
 }
 
@@ -790,4 +912,21 @@ func TestDryRunPreviewsAnUpdateThatSharesAnObject(t *testing.T) {
 	applied, err := NewApplier().ApplyParsed(parseNullUpdateSpec(t), o)
 	require.NoError(t, err)
 	assert.Equal(t, want, applied.Warnings)
+}
+
+// An update of the size a file holds is scanned without remembering anything.
+func TestScanOfAnUpdateAllocatesNothing(t *testing.T) {
+	update := map[string]any{
+		"components": nil,
+		"info":       map[string]any{"contact": map[string]any{"name": "m"}},
+		"tags":       []any{map[string]any{"name": "pets"}, []any{"a"}},
+	}
+	allocations := testing.AllocsPerRun(100, func() {
+		var scan updateScan
+		scan.object(update, true)
+		if !scan.null || scan.holdsItself {
+			panic("the scan misread the update")
+		}
+	})
+	assert.Zero(t, allocations)
 }
