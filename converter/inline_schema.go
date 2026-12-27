@@ -29,8 +29,8 @@ const maxInlineSchemaSteps = 1000
 // inlineReader reads one declaration and records what it could not carry.
 type inlineReader struct {
 	schemas map[string]*parser.Schema
-	// made gains each schema made to hold what is read.
-	made madeSchemas
+	// made makes each schema that holds what is read.
+	made *madeSchemas
 	// siblings returns whether the keywords beside a $ref apply in a schema read
 	// by a dialect.
 	siblings func(dialect string) refSiblingReading
@@ -42,9 +42,7 @@ type inlineReader struct {
 	// unread holds each $ref whose siblings are left out, since its dialect is
 	// not known.
 	unread []unreadSiblings
-	// open holds the schemas being read, to stop at a cycle.
-	open  map[*parser.Schema]bool
-	steps int
+	steps  int
 
 	unfollowed string
 	// alternatives is the keyword whose other branches were dropped.
@@ -71,10 +69,15 @@ type origin struct {
 	items, prefixItems elements
 }
 
+// holdsFlags reports whether declaredFlags may find one in o.
+func (o *origin) holdsFlags() bool {
+	return len(o.flags) > 0 || len(o.items.from) > 0 || len(o.prefixItems.from) > 0
+}
+
 // elements says where the elements an array holds under one keyword came from.
 type elements struct {
 	// read is set once they have been read, and from then says where each came
-	// from.
+	// from, up to the last that holds a flag.
 	read bool
 	from []origin
 	// holder is where the schema holding elements not yet read stands, or ""
@@ -101,19 +104,18 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	if schema == nil {
 		return nil
 	}
-	if c.made == nil {
-		c.made = make(madeSchemas)
-	}
-	clear(c.made)
+	c.made.reset()
 	r := inlineReader{
-		schemas: c.sourceSchemas, made: c.made,
+		schemas: c.sourceSchemas, made: &c.made,
 		siblings: func(dialect string) refSiblingReading {
 			return c.refSiblingsUnder(result.SourceOASVersion, dialect)
 		},
 		consts:  c.isOAS31OrLater(result.SourceOASVersion),
 		dialect: c.documentDialect, documentDialect: c.documentDialect,
+		at: c.made.at,
 	}
 	declared, from := r.read(schema)
+	c.made.at = r.at
 	flags := declaredFlags(nil, declared, from)
 	at := path + ".schema"
 	c.unreported, c.unreportedAt = unreportedFlags(flags, result), at
@@ -348,16 +350,16 @@ func (r *inlineReader) read(schema *parser.Schema) (*parser.Schema, origin) {
 		r.placeElements(&from, schema)
 		return schema, from
 	}
-	if r.open[schema] || r.steps >= maxInlineSchemaSteps {
+	if r.made.open[schema] || r.steps >= maxInlineSchemaSteps {
 		r.incomplete = true
 		return nil, from
 	}
 	r.steps++
-	if r.open == nil {
-		r.open = make(map[*parser.Schema]bool)
+	if r.made.open == nil {
+		r.made.open = make(map[*parser.Schema]bool)
 	}
-	r.open[schema] = true
-	defer delete(r.open, schema)
+	r.made.open[schema] = true
+	defer delete(r.made.open, schema)
 
 	declared := schema
 	if composed {
@@ -487,6 +489,10 @@ func hasPlainElements(array *parser.Schema) bool {
 		!holdsInlineFlag(items) && len(unsayableKeywords(items)) == 0
 }
 
+// notRead stands for an element that reading did not come to the end of. Nothing
+// writes to it.
+var notRead = &parser.Schema{}
+
 // readElements reads the element schemas of an array declaration that have not
 // been read, each where the schema holding it stands, and records in from where
 // they came from. It copies the array only when one of them changes.
@@ -500,9 +506,13 @@ func (r *inlineReader) readElements(array *parser.Schema, from *origin) *parser.
 		r.at.At(keyword, i)
 		defer r.at.Pop()
 		declared, behind := r.read(s)
-		e.from = append(e.from, behind)
+		if behind.holdsFlags() {
+			// A list this long and no longer, since most hold none.
+			e.from = append(e.from, make([]origin, max(i, 0)-len(e.from))...)
+			e.from = append(e.from, behind)
+		}
 		if declared == nil && s != nil {
-			return r.made.blank()
+			return notRead
 		}
 		return declared
 	}
@@ -513,6 +523,9 @@ func (r *inlineReader) readElements(array *parser.Schema, from *origin) *parser.
 		}
 		return out
 	}
+	readList := func(e *elements, keyword string, schemas []*parser.Schema) ([]*parser.Schema, bool) {
+		return replaceEach(schemas, func(i int, s *parser.Schema) *parser.Schema { return read(e, keyword, i, s) })
+	}
 	if !from.items.read {
 		switch items := array.Items.(type) {
 		case *parser.Schema:
@@ -520,22 +533,14 @@ func (r *inlineReader) readElements(array *parser.Schema, from *origin) *parser.
 				set().Items = declared
 			}
 		case []*parser.Schema:
-			declared := slices.Clone(items)
-			for i, s := range items {
-				declared[i] = read(&from.items, fieldItems, i, s)
-			}
-			if !slices.Equal(declared, items) {
+			if declared, changed := readList(&from.items, fieldItems, items); changed {
 				set().Items = declared
 			}
 		}
 		from.items.read = true
 	}
 	if !from.prefixItems.read && len(array.PrefixItems) > 0 {
-		declared := slices.Clone(array.PrefixItems)
-		for i, s := range array.PrefixItems {
-			declared[i] = read(&from.prefixItems, fieldPrefixItems, i, s)
-		}
-		if !slices.Equal(declared, array.PrefixItems) {
+		if declared, changed := readList(&from.prefixItems, fieldPrefixItems, array.PrefixItems); changed {
 			set().PrefixItems = declared
 		}
 		from.prefixItems.read = true
@@ -598,7 +603,7 @@ func (r *inlineReader) choose(declared *parser.Schema, from *origin, keyword str
 	}
 	var chosen candidate
 	for _, read := range candidates {
-		types := r.typesOnly(read.Schema)
+		types := r.made.typesOnly(read.Schema, r.consts)
 		t := schemautil.GetPrimaryType(types)
 		if t == "" {
 			continue
@@ -624,45 +629,6 @@ func (r *inlineReader) choose(declared *parser.Schema, from *origin, keyword str
 func enumOnlyNull(schema *parser.Schema) bool {
 	return schema != nil && len(schema.Enum) > 0 &&
 		!slices.ContainsFunc(schema.Enum, func(member any) bool { return member != nil })
-}
-
-// typesOnly returns the types a declaration and its elements have, and none of
-// their constraints. schema is one read has returned, so it holds no cycle.
-func (r *inlineReader) typesOnly(schema *parser.Schema) *parser.Schema {
-	if schema == nil {
-		return nil
-	}
-	out := r.made.blank()
-	out.Type = schema.Type
-	if schemautil.GetPrimaryType(schema) == "" {
-		values := schema.Enum
-		if r.consts && schema.Const != nil {
-			values = []any{schema.Const}
-		}
-		if t := typeOfValues(values); t != "" {
-			out.Type = t
-		}
-	}
-	each := func(schemas []*parser.Schema) []*parser.Schema {
-		if schemas == nil {
-			return nil
-		}
-		types := make([]*parser.Schema, len(schemas))
-		for i, s := range schemas {
-			types[i] = r.typesOnly(s)
-		}
-		return types
-	}
-	switch items := schema.Items.(type) {
-	case *parser.Schema:
-		if items != nil {
-			out.Items = r.typesOnly(items)
-		}
-	case []*parser.Schema:
-		out.Items = each(items)
-	}
-	out.PrefixItems = each(schema.PrefixItems)
-	return out
 }
 
 // merge fills the keywords of an inline declaration that dst leaves unset from

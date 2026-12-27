@@ -75,7 +75,8 @@ func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult,
 }
 
 // rewriteDeclaredSchema returns what a declaration takes from s in the OAS 2.0
-// spelling, and reports what all of s has to report.
+// spelling, and reports what all of s has to report. The schema returned lasts
+// until the next declaration is read.
 func (c *Converter) rewriteDeclaredSchema(s *parser.Schema, result *ConversionResult, path string) *parser.Schema {
 	d := &c.declared
 	d.c, d.result, d.path = c, result, path
@@ -103,7 +104,8 @@ type declaredCopier struct {
 // copy returns a copy of s for the passes of spellDeclaration to change. The
 // values s holds (its enum, const and default, and those of its extensions) are
 // shared with s: no pass changes one, and the declaration is given copies of its
-// own. Reading s has left it no $ref. dialect is the one a schema holding s names, or "", kept is whether the
+// own. The copy lasts as long as the declaration read does (see madeSchemas).
+// Reading s has left it no $ref. dialect is the one a schema holding s names, or "", kept is whether the
 // declaration takes anything from s, and tuples whether tuplePass reaches it.
 func (d *declaredCopier) copy(s *parser.Schema, dialect string, kept, tuples bool) *parser.Schema {
 	if s == nil {
@@ -125,7 +127,8 @@ func (d *declaredCopier) copy(s *parser.Schema, dialect string, kept, tuples boo
 	own.Enum, own.Const, own.Default, own.Extra = nil, nil, nil, nil
 	own.Example, own.Examples = nil, nil
 	own.Items, own.PrefixItems, own.AdditionalItems = nil, nil, nil
-	copied := own.DeepCopy()
+	copied := d.c.made.blank()
+	own.DeepCopyInto(copied)
 	copied.Enum, copied.Const, copied.Default, copied.Extra = s.Enum, s.Const, s.Default, maps.Clone(s.Extra)
 
 	// A declaration takes the first element schema of an array and nothing from
@@ -276,37 +279,6 @@ func nothingToReport(s *parser.Schema) bool {
 			!holdsList(sub.UnevaluatedProperties) && !holdsList(sub.UnevaluatedItems)
 	})
 	return quiet
-}
-
-// madeSchemas holds the schemas made to read one declaration, which last no
-// longer than it does, with the schema of the source each was copied from. That
-// is nil for one copied from none.
-type madeSchemas map[*parser.Schema]*parser.Schema
-
-// source returns the schema of the source that s was copied from, and whether s
-// was made and is not one of the source itself.
-func (m madeSchemas) source(s *parser.Schema) (*parser.Schema, bool) {
-	from, made := m[s]
-	return from, made
-}
-
-// blank returns a schema with nothing in it.
-func (m madeSchemas) blank() *parser.Schema {
-	s := &parser.Schema{}
-	m[s] = nil
-	return s
-}
-
-// copyOf returns a shallow copy of s.
-func (m madeSchemas) copyOf(s *parser.Schema) *parser.Schema {
-	from, made := m.source(s)
-	if !made {
-		from = s
-	}
-	own := m.blank()
-	*own = *s
-	m[own] = from
-	return own
 }
 
 // declaredSize is about how many bytes the declaration s amounts to takes.

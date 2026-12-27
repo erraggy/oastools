@@ -24,6 +24,8 @@ var declarationParts = []string{
 	"prefixItems: [SUB], additionalItems: [SUB]", "prefixItems: [SUB], items: [SUB], additionalItems: [SUB]",
 	"prefixItems: [false, SUB], items: SUB", "prefixItems: [~, SUB]", "items: [~, SUB, true]",
 	"allOf: [SUB, SUB]", "anyOf: [SUB, {type: 'null'}]", "oneOf: [SUB]",
+	"anyOf: [SUB, {type: object}]", "oneOf: [{type: array, items: SUB}, {type: object}]",
+	"anyOf: [{type: array, prefixItems: [SUB, {const: 1}, SUB]}, {type: object}]",
 }
 
 // reportedParts is schemas that the passes over a declaration report, with some
@@ -48,20 +50,22 @@ func randomDeclaration(r *rand.Rand, depth int) string {
 		return pick(append([]string{"{$ref: '#/components/schemas/C'}"}, reportedParts...))
 	}
 	keys := map[string]bool{}
-	parts := []string{"type: " + pick([]string{"array", "array", "object", "string"})}
+	var parts []string
+	if r.IntN(4) != 0 {
+		parts = append(parts, "type: "+pick([]string{"array", "array", "object", "string"}))
+	}
 	if r.IntN(6) == 0 {
 		parts = append(parts, "$schema: "+pick([]string{"'http://json-schema.org/draft-07/schema#'", "'https://a.example/unknown'"}))
 	}
 	for range 1 + r.IntN(3) {
 		part := pick(declarationParts)
-		var written []string
-		for _, key := range []string{"items: ", "additionalItems: ", "prefixItems: "} {
-			if strings.HasPrefix(part, key) || strings.Contains(part, ", "+key) {
-				written = append(written, key)
+		written := []string{part[:strings.Index(part, ":")]}
+		if strings.HasSuffix(written[0], "tems") {
+			for _, key := range []string{"items", "additionalItems"} {
+				if strings.Contains(part, ", "+key+": ") {
+					written = append(written, key)
+				}
 			}
-		}
-		if written == nil {
-			written = []string{part[:strings.Index(part, ":")]}
 		}
 		if slices.ContainsFunc(written, func(key string) bool { return keys[key] }) {
 			continue
@@ -80,11 +84,11 @@ func randomDeclaration(r *rand.Rand, depth int) string {
 // What a declaration leaves out of the copy it is made from reports what it does
 // when all of the schema is copied, at every use, and the declaration is the same.
 func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
-	declarations := make([]string, 0, 2*len(reportedParts)*len(declarationParts)+3000)
+	declarations := make([]string, 0, 3*len(reportedParts)*len(declarationParts)+3000)
 	for _, part := range declarationParts {
 		for _, sub := range reportedParts {
-			for _, typed := range []string{"array", "object"} {
-				declarations = append(declarations, "{type: "+typed+", "+strings.ReplaceAll(part, "SUB", sub)+"}")
+			for _, typed := range []string{"type: array, ", "type: object, ", ""} {
+				declarations = append(declarations, "{"+typed+strings.ReplaceAll(part, "SUB", sub)+"}")
 			}
 		}
 	}
@@ -116,8 +120,8 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 				c.finishIssues(result)
 				return value, result.Issues
 			}
-			all := newConverter()
-			all.sourceSchemas = src.Components.Schemas
+			// Everything the one remembers is new for each use to the other.
+			var all *Converter
 			whole := func(s *parser.Schema, result *ConversionResult, path string) *parser.Schema {
 				copied := s.DeepCopy()
 				all.spellDeclaration(copied, result, path, func(declaredPass) {})
@@ -136,6 +140,8 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 					{Type: "array", Items: []*parser.Schema{component, ref}, Schema: "http://json-schema.org/draft-07/schema#"},
 				} {
 					path := "p[" + string(rune('0'+use)) + "]"
+					all = newConverter()
+					all.sourceSchemas = src.Components.Schemas
 					want, wantIssues := convert(all, whole, source, path)
 					got, gotIssues := convert(kept, kept.rewriteDeclaredSchema, source, path)
 					require.Equal(t, want, got, "%s use %d", name, use)
@@ -161,4 +167,23 @@ func TestADeclarationHasExtensionsOfItsOwn(t *testing.T) {
 	items.Extra["x-f"] = true
 	assert.Equal(t, map[string]any{"x-e": 1}, source.Extra)
 	assert.Equal(t, map[string]any{"x-e": 1}, element.Extra)
+}
+
+// A const says nothing before OAS 3.1, and so names no type for an alternative.
+func TestAConstNamesATypeOnlyWhereItIsRead(t *testing.T) {
+	for version, want := range map[string]string{"3.0.3": "string", "3.1.0": "integer"} {
+		parsed := parseRepeated(t, "openapi: "+version+`
+info: {title: t, version: '1'}
+paths:
+  /a:
+    get:
+      parameters: [{name: q, in: query, schema: {anyOf: [{const: 1}, {type: object}]}}]
+      responses: {'200': {description: d}}
+`)
+		result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
+		require.NoError(t, err)
+		doc, ok := result.Document.(*parser.OAS2Document)
+		require.True(t, ok)
+		assert.Equal(t, want, doc.Paths["/a"].Get.Parameters[0].Type, version)
+	}
 }

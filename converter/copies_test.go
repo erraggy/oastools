@@ -113,6 +113,16 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 		{"properties of a later position", "2.0", each(oas31Header, "{type: array, prefixItems: [{type: string}, "+discriminated+"]}"), 24},
 		{"the elements of what is no array", "2.0", each(oas30Header, "{type: string, items: "+discriminated+"}"), 24},
 		{"the elements past a tuple", "2.0", each(oas31Header, "{type: array, prefixItems: [{type: string}], items: "+discriminated+"}"), 24},
+		{"the positions of a tuple", "2.0", each(oas31Header, "{type: array, prefixItems: ["+strings.Repeat("{},", 1000)+"]}"), 24},
+		{"the members of an allOf", "2.0", each(oas30Header, "{type: string, allOf: ["+strings.Repeat("{allOf: [{}]},", 900)+"]}"), 24},
+		{"the members of nested allOfs", "2.0", each(oas30Header, strings.Repeat("{maxLength: 1, allOf: [", 900)+"{type: string}"+strings.Repeat("]}", 900)), 24},
+		{"the positions of a tuple of references", "2.0", each(oas31Header, "{type: array, prefixItems: ["+strings.Repeat("{$ref: '#/components/schemas/T'},", 900)+"]}"), 24},
+		{"the types of alternatives", "2.0", each(oas31Header, "{anyOf: [{type: array, prefixItems: ["+strings.Repeat("{},", 1000)+"]}, {type: object}]}"), 24},
+		{"the types of alternatives that are references", "2.0", each(oas31Header, "{anyOf: [{type: array, prefixItems: ["+strings.Repeat("{$ref: '#/components/schemas/T'},", 900)+"]}, {type: object}]}"), 24},
+		{"the types of nested alternatives", "2.0", each(oas31Header, strings.Repeat("{anyOf: [", 100)+"{type: array, prefixItems: ["+strings.Repeat("{},", 1000)+"]}"+strings.Repeat(", {type: object}]}", 100)), 24},
+		{"the types of alternatives read many times for one parameter", "2.0", oas31Header +
+			repeatedPaths(1, strings.ReplaceAll(param, "SCHEMA", "{$ref: '#/components/schemas/O'}")) +
+			"components: {schemas: {O: {allOf: [" + strings.Repeat("{$ref: '#/components/schemas/P'},", 300) + "]}, P: {anyOf: [{type: array, prefixItems: [" + strings.Repeat("{},", 1000) + "]}, {type: object}]}}}\n", 48},
 		{"the root media types of a body reference", "3.0.3", oas2Header + consumes +
 			"parameters:\n  B: {name: b, in: body, schema: {type: string}}\n" +
 			repeatedPaths(1000, "{post: {parameters: [{$ref: '#/parameters/B'}], "+noBody+"}}"), 24},

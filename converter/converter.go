@@ -226,7 +226,7 @@ type Converter struct {
 	// Their paths are under unreportedAt, which each would hold a copy of.
 	unreported   map[inlineReport]bool
 	unreportedAt string
-	// made holds the schemas made to read the inline declaration in conversion.
+	// made holds the schemas made for the inline declaration in conversion.
 	made madeSchemas
 	// declared copies the inline declarations of the conversion in progress.
 	declared declaredCopier
@@ -688,7 +688,7 @@ func (c *Converter) convertParsed(parseResult *parser.ParseResult, targetVersion
 	}
 	defer func() {
 		c.output, c.refRewriter, c.texts, c.sourceHeaders = outputBudget{}, nil, nil, nil
-		c.made, c.declared, c.captured = nil, declaredCopier{}, nil
+		c.made, c.declared, c.captured = madeSchemas{}, declaredCopier{}, nil
 		c.unreported, c.unreportedAt = nil, ""
 		if reached := recover(); reached != nil {
 			converted, err = nil, outputRefusal(reached)

@@ -508,7 +508,8 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 // convertOAS3InlineSchemaToOAS2 converts the schema of a value OAS 2.0 declares
 // as a type on a parameter or header. The schema returned keeps the extensions it
 // was written with, which are carried to the object declaring it, but its
-// nullable, writeOnly and deprecated become none.
+// nullable, writeOnly and deprecated become none. It lasts until the next such
+// value is converted, so what is kept of it is copied.
 func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
 	declared := c.inlineSchema(source, subject, result, path)
 	if declared == nil {
