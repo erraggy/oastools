@@ -71,23 +71,36 @@ var jsonUnicodeEscape = []byte(`\u`)
 
 // UnmarshalYAML implements custom YAML unmarshaling for Operation.
 //
-// The reference-form entries are lifted out of the `callbacks` mapping before
-// the alias type decodes the rest, because Callback is a map of path items and
-// a `$ref` string is not one.
-func (o *Operation) UnmarshalYAML(node *yaml.Node) error {
-	type Alias Operation
-	node, refs, err := splitYAMLCallbackRefs(node)
+// The `callbacks` mapping is read as a yamlCallbacks, which tells the
+// reference-form entries from the rest, because Callback is a map of path items
+// and a `$ref` string is not one.
+func (o *Operation) UnmarshalYAML(unmarshal func(any) error) error {
+	// An operation can hold itself, under a callback, so it looks over what is
+	// below it first: yaml_shape.go says why.
+	node, err := yamlCheckedNodeOf(unmarshal)
 	if err != nil {
 		return err
 	}
-	var alias Alias
-	if err := node.Decode(&alias); err != nil {
+	type Alias Operation
+	if node == nil {
+		// Another YAML library: the fields as declared.
+		return unmarshal((*Alias)(o))
+	}
+	if node.Kind != yaml.MappingNode {
+		// The alias type sheds this method, and the library's refusal names it
+		// and the kind that was written.
+		return unmarshal(new(Alias))
+	}
+	shape, err := operationYAMLShape().decode(unmarshal, o)
+	if err != nil {
 		return err
 	}
-	*o = Operation(alias)
-	o.CallbackRefs = refs
+	callbacks := yamlShapeValue[yamlCallbacks](shape, "Callbacks")
+	o.Callbacks, o.CallbackRefs = callbacks.callbacks, callbacks.refs
 	return nil
 }
+
+var operationYAMLShape = newYAMLShape[Operation](readAs[yamlCallbacks]("Callbacks"), readBelowAs[yamlCallbackEntry]("parser.Callback"))
 
 // MarshalYAML implements custom YAML marshaling for Operation, merging
 // CallbackRefs back into the single `callbacks` object and writing a non-nil
@@ -127,20 +140,31 @@ var operationYAMLOrder = yamlFieldOrder[Operation]()
 // UnmarshalYAML implements custom YAML unmarshaling for Components, splitting
 // the reference-form `callbacks` entries out the way [Operation.UnmarshalYAML]
 // does.
-func (c *Components) UnmarshalYAML(node *yaml.Node) error {
-	type Alias Components
-	node, refs, err := splitYAMLCallbackRefs(node)
+func (c *Components) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
 	if err != nil {
 		return err
 	}
-	var alias Alias
-	if err := node.Decode(&alias); err != nil {
+	type Alias Components
+	if node == nil {
+		// Another YAML library: the fields as declared.
+		return unmarshal((*Alias)(c))
+	}
+	if node.Kind != yaml.MappingNode {
+		// The alias type sheds this method, and the library's refusal names it
+		// and the kind that was written.
+		return unmarshal(new(Alias))
+	}
+	shape, err := componentsYAMLShape().decode(unmarshal, c)
+	if err != nil {
 		return err
 	}
-	*c = Components(alias)
-	c.CallbackRefs = refs
+	callbacks := yamlShapeValue[yamlCallbacks](shape, "Callbacks")
+	c.Callbacks, c.CallbackRefs = callbacks.callbacks, callbacks.refs
 	return nil
 }
+
+var componentsYAMLShape = newYAMLShape[Components](readAs[yamlCallbacks]("Callbacks"), readBelowAs[yamlCallbackEntry]("parser.Callback"))
 
 // MarshalYAML implements custom YAML marshaling for Components, merging
 // CallbackRefs back into the single `callbacks` object.
@@ -154,77 +178,68 @@ func (c *Components) MarshalYAML() (any, error) {
 
 var componentsYAMLOrder = yamlFieldOrder[Components]()
 
-// splitYAMLCallbackRefs returns the given mapping with the reference-form
-// entries removed from its `callbacks` value, plus those entries decoded. The
-// returned node is what the caller decodes into its struct.
-//
-// The node is returned unchanged, and no copy is made, whenever there is nothing
-// to split: a non-mapping node, no `callbacks` key, or no reference among its
-// entries. That is every document that does not use the form, so the common case
-// costs one scan of the callbacks mapping and no allocation.
-func splitYAMLCallbackRefs(node *yaml.Node) (*yaml.Node, map[string]*Reference, error) {
-	mapping := unwrapYAMLNode(node)
-	if mapping == nil || mapping.Kind != yaml.MappingNode {
-		// Leave the type error to the caller's decode, which names the field.
-		return node, nil, nil
-	}
-	callbacks := unwrapYAMLNode(childValueNode(mapping, yamlKeyCallbacks))
-	if callbacks == nil || callbacks.Kind != yaml.MappingNode {
-		return node, nil, nil
-	}
-
-	var refs map[string]*Reference
-	var kept []*yaml.Node
-	for i := 0; i+1 < len(callbacks.Content); i += 2 {
-		name, value := callbacks.Content[i], callbacks.Content[i+1]
-		entry := unwrapYAMLNode(value)
-		if entry == nil || entry.Kind != yaml.MappingNode || childValueNode(entry, jsonKeyRef) == nil {
-			// Only worth collecting once something has been taken out; until
-			// then the original content is still the answer.
-			if refs != nil {
-				kept = append(kept, name, value)
-			}
-			continue
-		}
-		ref := new(Reference)
-		if err := entry.Decode(ref); err != nil {
-			return nil, nil, fmt.Errorf("callback %q: %w", name.Value, err)
-		}
-		if refs == nil {
-			refs = make(map[string]*Reference)
-			kept = slices.Clone(callbacks.Content[:i])
-		}
-		refs[name.Value] = ref
-	}
-	if refs == nil {
-		return node, nil, nil
-	}
-
-	// The caller decodes the node returned here, so the reference entries have to
-	// be gone from it: handing one to Callback, a map of path items, is the
-	// failure this split exists to prevent.
-	//
-	// The `callbacks` key itself stays, holding whatever was not a reference, so
-	// a document that carried one decodes to a non-nil Callbacks map on this path
-	// as it does on the other two.
-	remaining := *callbacks
-	remaining.Content = kept
-	return replaceChildValue(mapping, yamlKeyCallbacks, &remaining), refs, nil
+// yamlCallbacks reads a `callbacks` mapping into the entries that are callbacks
+// and the ones written in reference form. A mapping with nothing but references
+// still leaves a non-nil callbacks map, as it does on the JSON and map paths.
+type yamlCallbacks struct {
+	callbacks map[string]*Callback
+	refs      map[string]*Reference
 }
 
-// replaceChildValue returns a copy of mapping with the value under key replaced.
-// The copy is what leaves the decoder's own node untouched, since it may hand
-// the same one to another Unmarshaler.
-func replaceChildValue(mapping *yaml.Node, key string, replacement *yaml.Node) *yaml.Node {
-	edited := *mapping
-	edited.Content = slices.Clone(mapping.Content)
-	for i := 0; i+1 < len(edited.Content); i += 2 {
-		if edited.Content[i].Value == key {
-			edited.Content[i+1] = replacement
-			break
+// UnmarshalYAML implements the reading yamlCallbacks describes.
+func (c *yamlCallbacks) UnmarshalYAML(unmarshal func(any) error) error {
+	// A key a caller lets be written twice comes here once for each that is
+	// not a null, with what the reading before left.
+	*c = yamlCallbacks{}
+	var entries map[string]*yamlCallbackEntry
+	if node, err := yamlNodeOf(unmarshal); err != nil {
+		return err
+	} else if node == nil || node.Kind != yaml.MappingNode {
+		// Leave the type error to the library, which names the type the value
+		// belongs in.
+		return unmarshal(&c.callbacks)
+	}
+	if err := unmarshal(&entries); err != nil {
+		return err
+	}
+	c.callbacks = make(map[string]*Callback, len(entries))
+	for name, entry := range entries {
+		switch {
+		case entry == nil:
+			// Written with no value: the key is kept, as the library keeps it.
+			c.callbacks[name] = nil
+		case entry.ref != nil:
+			if c.refs == nil {
+				c.refs = make(map[string]*Reference)
+			}
+			c.refs[name] = entry.ref
+		default:
+			c.callbacks[name] = entry.callback
 		}
 	}
-	return &edited
+	return nil
+}
+
+// yamlCallbackEntry is one entry of a `callbacks` mapping: a Reference when it
+// is a mapping that has a `$ref` key of its own (childValueNode finds none in
+// anything else), and a Callback otherwise.
+type yamlCallbackEntry struct {
+	callback *Callback
+	ref      *Reference
+}
+
+// UnmarshalYAML implements the reading yamlCallbackEntry describes.
+func (e *yamlCallbackEntry) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	if childValueNode(node, jsonKeyRef) != nil {
+		e.ref = new(Reference)
+		return unmarshal(e.ref)
+	}
+	e.callback = new(Callback)
+	return unmarshal(e.callback)
 }
 
 // marshalYAMLWithCallbackRefs encodes an alias of a callback-carrying type and

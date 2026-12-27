@@ -1,8 +1,6 @@
 package parser
 
 import (
-	"errors"
-
 	"go.yaml.in/yaml/v4"
 )
 
@@ -15,13 +13,27 @@ import (
 // keys for that read as it does for the first. The first read would take an
 // unquoted 8443 as the text "8443", so Default is set from the second, and only a
 // string counts, as it does in the JSON and map decoders.
-func (sv *ServerVariable) UnmarshalYAML(node *yaml.Node) error {
+func (sv *ServerVariable) UnmarshalYAML(unmarshal func(any) error) error {
 	type Alias ServerVariable
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	if node == nil {
+		// Another YAML library: the fields as declared. Its second read could
+		// not be told from this library's, and would put its own reading of an
+		// unquoted default in place of the text the first read made of it.
+		return unmarshal((*Alias)(sv))
+	}
 	var alias Alias
 	var written struct {
-		Default any `yaml:"default"`
+		Default any                  `yaml:"default"`
+		Rest    map[string]yaml.Node `yaml:",inline"`
 	}
-	if err := errors.Join(node.Decode(&alias), node.Decode(&written)); err != nil {
+	if err := unmarshal(&alias); err != nil {
+		return err
+	}
+	if err := unmarshal(&written); err != nil {
 		return err
 	}
 
@@ -40,10 +52,10 @@ func (sv *ServerVariable) UnmarshalYAML(node *yaml.Node) error {
 // nothing set is read a second time, into a generic map that tells the two
 // apart. The YAML library resolves anchors and merge keys for that read as it
 // did for the first.
-func (s *Server) UnmarshalYAML(node *yaml.Node) error {
+func (s *Server) UnmarshalYAML(unmarshal func(any) error) error {
 	type Alias Server
 	var alias Alias
-	if err := node.Decode(&alias); err != nil {
+	if err := unmarshal(&alias); err != nil {
 		return err
 	}
 	*s = Server(alias)
@@ -58,9 +70,13 @@ func (s *Server) UnmarshalYAML(node *yaml.Node) error {
 		return nil
 	}
 	var written struct {
-		Variables map[string]any `yaml:"variables"`
+		Variables map[string]any       `yaml:"variables"`
+		Rest      map[string]yaml.Node `yaml:",inline"`
 	}
-	if err := node.Decode(&written); err != nil {
+	if err := unmarshal(&written); err != nil {
+		if yamlFromAnotherLibrary(unmarshal) {
+			return nil
+		}
 		return err
 	}
 	for name, value := range written.Variables {
@@ -98,10 +114,10 @@ func (sv ServerVariable) MarshalYAML() (any, error) {
 // UnmarshalYAML implements custom YAML unmarshaling for Response. A response left
 // with no description is read a second time, into an any, to tell one written as
 // "" from a missing one or a null.
-func (r *Response) UnmarshalYAML(node *yaml.Node) error {
+func (r *Response) UnmarshalYAML(unmarshal func(any) error) error {
 	type Alias Response
 	var alias Alias
-	if err := node.Decode(&alias); err != nil {
+	if err := unmarshal(&alias); err != nil {
 		return err
 	}
 	*r = Response(alias)
@@ -109,9 +125,13 @@ func (r *Response) UnmarshalYAML(node *yaml.Node) error {
 		return nil
 	}
 	var written struct {
-		Description any `yaml:"description"`
+		Description any                  `yaml:"description"`
+		Rest        map[string]yaml.Node `yaml:",inline"`
 	}
-	if err := node.Decode(&written); err != nil {
+	if err := unmarshal(&written); err != nil {
+		if yamlFromAnotherLibrary(unmarshal) {
+			return nil
+		}
 		return err
 	}
 	_, r.EmptyDescription = written.Description.(string)
@@ -143,10 +163,13 @@ var responseYAMLOrder = yamlFieldOrder[Response]()
 // with no allowReserved is read a second time, into a pointer, to tell one written
 // as false from a missing one or a null.
 //
-// It takes the unmarshal function and not the node: an encoding can hold encodings,
-// and decoding the node would start a new decoder at each level, which loses the
-// library's check for an anchor that holds itself and its count of expanded aliases.
+// It takes the unmarshal function and not the node, and looks over what is below
+// it first, since an encoding can hold encodings: yaml_shape.go says why.
 func (e *Encoding) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlCheckedNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
 	type Alias Encoding
 	var alias Alias
 	if err := unmarshal(&alias); err != nil {
@@ -163,6 +186,9 @@ func (e *Encoding) UnmarshalYAML(unmarshal func(any) error) error {
 		Rest          map[string]yaml.Node `yaml:",inline"`
 	}
 	if err := unmarshal(&written); err != nil {
+		if node == nil {
+			return nil // another YAML library
+		}
 		return err
 	}
 	e.AllowReservedFalse = written.AllowReserved != nil
