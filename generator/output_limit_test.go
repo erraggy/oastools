@@ -459,3 +459,21 @@ func TestCleanDescriptionOfALongText(t *testing.T) {
 	text := strings.Repeat("a b\n", 1<<18)
 	assert.Less(t, allocatedBy(func() { cleanDescription(text) }), uint64(64<<10))
 }
+
+// A list or an object an enum repeats is one constant, so its text counts once.
+func TestARepeatedEnumMemberCountsOnce(t *testing.T) {
+	member := []any{strings.Repeat("a", 1000)}
+	one := enumTexts([]any{member}, nil)
+	require.Len(t, one, 1)
+	limit := &outputLimit{max: int64(len(one[0]))}
+	assert.Equal(t, one, enumTexts([]any{member, member, member}, limit))
+	other := []any{strings.Repeat("b", 1000)}
+	assert.Panics(t, func() { enumTexts([]any{member, other}, limit) }, "two members are over the limit together")
+
+	// A member over the limit by itself is refused before its text is made.
+	huge := []any{strings.Repeat("a", 8<<20)}
+	allocated := allocatedBy(func() {
+		assert.Panics(t, func() { enumTexts([]any{huge}, limit) })
+	})
+	assert.Less(t, allocated, uint64(1<<20))
+}

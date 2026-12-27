@@ -670,7 +670,9 @@
 // What a document states once is then stated on each of its paths. A join is
 // refused, with an error that matches oaserrors.ErrResourceLimit, when that
 // would add more than 64 MiB for all of its documents together, or 32 times the
-// size of their sources when that is more.
+// size of their sources when that is more. When a document has no SourceSize, as
+// one built in Go or an overlay's result has none, the 64 MiB are 512 MiB, still
+// for the whole join.
 //
 // # Path Collisions
 //

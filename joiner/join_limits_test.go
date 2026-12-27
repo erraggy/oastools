@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -113,9 +114,9 @@ func TestTheMountedLimitIsOfTheJoin(t *testing.T) {
 				return allocated, err
 			}
 			// Two fifths of the limit each: the third document is over it.
-			_, err := join(2, 0)
+			_, err := join(2, 1)
 			require.NoError(t, err)
-			allocated, err := join(documents, 0)
+			allocated, err := join(documents, 1)
 			require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
 			assert.ErrorContains(t, err, "doc2.yaml")
 			assert.Less(t, allocated, uint64(100<<20), "allocated %d MB", allocated>>20)
@@ -125,10 +126,13 @@ func TestTheMountedLimitIsOfTheJoin(t *testing.T) {
 				reference = "definitions: {S: {$ref: '#/paths/~1p0/get'}}\n"
 			}
 			docs[1] += reference
-			_, err = join(3, 0)
+			_, err = join(3, 1)
 			require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
 			// The limit follows the sources taken together.
 			_, err = join(documents, 1<<20)
+			require.NoError(t, err)
+			// Sources of no known size are not taken for small ones.
+			_, err = join(documents, 0)
 			require.NoError(t, err)
 		})
 	}
@@ -286,24 +290,48 @@ func TestTheMountedLimitIsOnWhatIsAdded(t *testing.T) {
 	}
 	joined := func(sourceSize int64, first string) error {
 		parsed := limitsParse(t, first, limitsOther3)
-		parsed[0].SourceSize, parsed[1].SourceSize = sourceSize, 0
+		parsed[0].SourceSize, parsed[1].SourceSize = sourceSize, 1
 		_, err := New(DefaultConfig()).JoinParsed(parsed)
 		return err
 	}
-	require.NoError(t, joined(0, doc(fits)))
+	require.NoError(t, joined(1, doc(fits)))
 	// The paths are placed again when a $ref follows one, and count once.
 	reference := "components: {schemas: {S: {$ref: '#/paths/~1p0/get'}}}\n"
-	require.NoError(t, joined(0, doc(fits-100)+reference))
-	require.ErrorIs(t, joined(0, doc(fits)+reference), oaserrors.ErrResourceLimit, "the reference takes the prefix too")
-	require.ErrorIs(t, joined(0, doc(fits+2)), oaserrors.ErrResourceLimit)
+	require.NoError(t, joined(1, doc(fits-100)+reference))
+	require.ErrorIs(t, joined(1, doc(fits)+reference), oaserrors.ErrResourceLimit, "the reference takes the prefix too")
+	require.ErrorIs(t, joined(1, doc(fits+2)), oaserrors.ErrResourceLimit)
 	require.ErrorIs(t, joined(minMountedBytes/mountedRatio, doc(fits+2)), oaserrors.ErrResourceLimit)
 	require.NoError(t, joined(minMountedBytes/mountedRatio+1<<10, doc(fits+2)))
 
 	// The document at fault is named, and the message says what to look at.
-	err := joined(0, doc(2*fits))
+	err := joined(1, doc(2*fits))
 	assert.ErrorContains(t, err, "joiner: doc0.yaml: ")
 	assert.ErrorContains(t, err, "limit: 67108864")
 	assert.ErrorContains(t, err, "server path")
+}
+
+// A document that does not say how large its source was, such as one built in Go
+// or an overlay's result, raises the limit of the join and does not multiply it.
+func TestTheMountedLimitWithoutASourceSize(t *testing.T) {
+	for name, tt := range map[string]struct {
+		sizes []int64
+		limit int64
+	}{
+		"small sources":             {[]int64{1, 2 << 19}, 64 << 20},
+		"large sources":             {[]int64{10 << 20, 20 << 20}, 32 * (30 << 20)},
+		"no sizes":                  {[]int64{0, 0, 0}, 512 << 20},
+		"one without a size":        {[]int64{1, 0, 1}, 512 << 20},
+		"one without, large source": {[]int64{0, 30 << 20}, 32 * (30 << 20)},
+		"a negative size":           {[]int64{-1, 30 << 20}, 32 * (30 << 20)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			docs := make([]parser.ParseResult, len(tt.sizes))
+			for i, size := range tt.sizes {
+				docs[i].SourceSize = size
+			}
+			assert.Equal(t, tt.limit, newMountSize(docs).max)
+		})
+	}
 }
 
 func TestTheMountedLimitOfABasePath(t *testing.T) {
@@ -311,16 +339,16 @@ func TestTheMountedLimitOfABasePath(t *testing.T) {
 	joined := func(sourceSize int64, prefix int, more string) error {
 		parsed := limitsParse(t, limitsHead2+"schemes: [wss]\nbasePath: /"+strings.Repeat("a", prefix-1)+"\npaths:\n"+
 			numbered(paths, "  /p%d: {get: {responses: {}}}\n")+more, limitsOther2)
-		parsed[0].SourceSize, parsed[1].SourceSize = sourceSize, 0
+		parsed[0].SourceSize, parsed[1].SourceSize = sourceSize, 1
 		_, err := New(DefaultConfig()).JoinParsed(parsed)
 		return err
 	}
 	const fits = minMountedBytes / paths
 	const reference = "definitions: {S: {$ref: '#/paths/~1p0/get'}}\n"
-	require.NoError(t, joined(0, fits, ""))
-	require.NoError(t, joined(0, fits-100, reference))
-	require.ErrorIs(t, joined(0, fits, reference), oaserrors.ErrResourceLimit)
-	require.ErrorIs(t, joined(0, fits+1, ""), oaserrors.ErrResourceLimit)
+	require.NoError(t, joined(1, fits, ""))
+	require.NoError(t, joined(1, fits-100, reference))
+	require.ErrorIs(t, joined(1, fits, reference), oaserrors.ErrResourceLimit)
+	require.ErrorIs(t, joined(1, fits+1, ""), oaserrors.ErrResourceLimit)
 	require.NoError(t, joined(minMountedBytes/mountedRatio+1<<10, fits+1, ""))
 }
 
@@ -433,12 +461,14 @@ func TestSchemesAddedCountsWhatEachOperationTakes(t *testing.T) {
 	op := func() *parser.Operation { return &parser.Operation{} }
 	item := &parser.PathItem{Get: op(), Put: op(), Post: &parser.Operation{Schemes: []string{"http"}}}
 	count, size := schemesAdded(item, 50)
-	assert.Equal(t, []int{2, 50}, []int{count, size})
+	const copied = int(unsafe.Sizeof(parser.Operation{}))
+	assert.Equal(t, []int{2, 50 + copied}, []int{count, size})
 
 	inherited := []any{map[string]any{"url": strings.Repeat("a", 1000)}}
 	item.Extra = map[string]any{serversExtension: inherited}
 	count, size = schemesAdded(item, 50)
-	assert.Equal(t, []int{2, 50 + sizeOf(inherited)}, []int{count, size})
+	extra := int(unsafe.Sizeof("")+unsafe.Sizeof(any(nil))) * mapSlots
+	assert.Equal(t, []int{2, 50 + copied + extra + sizeOf(inherited)}, []int{count, size})
 
 	count, size = schemesAdded(item, 0)
 	assert.Equal(t, []int{0, 0}, []int{count, size})
