@@ -60,16 +60,18 @@ func newPathBudget(items string, opts []CollectOption) *pathBudget {
 	return budget
 }
 
-// keep counts the path of one more item, and reports whether the item may be
-// kept. After the first no, the walk is to stop.
-func (b *pathBudget) keep(path string) bool {
-	b.held += int64(len(path))
+// keep counts the path of one more item and writes its text, or reports that
+// the item may not be kept. The path is measured before it is written, so one
+// longer than the limit costs nothing. After the first no, the walk is to stop.
+func (b *pathBudget) keep(wc *WalkContext) (path string, ok bool) {
+	place := wc.Path()
+	b.held += place.size()
 	if b.limit > 0 && b.held > b.limit {
 		b.over = true
-		return false
+		return "", false
 	}
 	b.count++
-	return true
+	return place.String(), true
 }
 
 // err is the refusal of a collector whose paths passed the limit, or nil.
@@ -141,20 +143,21 @@ func CollectSchemas(result *parser.ParseResult, opts ...CollectOption) (*SchemaC
 	}
 
 	budget := newPathBudget("schemas", opts)
-	err := Walk(result,
+	err := Walk(result, WithLazyPaths(),
 		WithSchemaHandler(func(wc *WalkContext, schema *parser.Schema) Action {
-			if !budget.keep(wc.JSONPath) {
+			path, ok := budget.keep(wc)
+			if !ok {
 				return Stop
 			}
 			info := &SchemaInfo{
 				Schema:      schema,
 				Name:        wc.Name,
-				JSONPath:    wc.JSONPath,
+				JSONPath:    path,
 				IsComponent: wc.IsComponent,
 			}
 
 			collector.All = append(collector.All, info)
-			collector.ByPath[wc.JSONPath] = info
+			collector.ByPath[path] = info
 
 			if wc.IsComponent {
 				collector.Components = append(collector.Components, info)
@@ -225,16 +228,17 @@ func CollectOperations(result *parser.ParseResult, opts ...CollectOption) (*Oper
 	}
 
 	budget := newPathBudget("operations", opts)
-	err := Walk(result,
+	err := Walk(result, WithLazyPaths(),
 		WithOperationHandler(func(wc *WalkContext, op *parser.Operation) Action {
-			if !budget.keep(wc.JSONPath) {
+			path, ok := budget.keep(wc)
+			if !ok {
 				return Stop
 			}
 			info := &OperationInfo{
 				Operation:    op,
 				PathTemplate: wc.PathTemplate,
 				Method:       wc.Method,
-				JSONPath:     wc.JSONPath,
+				JSONPath:     path,
 			}
 
 			collector.All = append(collector.All, info)
@@ -312,16 +316,17 @@ func CollectParameters(result *parser.ParseResult, opts ...CollectOption) (*Para
 	}
 
 	budget := newPathBudget("parameters", opts)
-	err := Walk(result,
+	err := Walk(result, WithLazyPaths(),
 		WithParameterHandler(func(wc *WalkContext, param *parser.Parameter) Action {
-			if !budget.keep(wc.JSONPath) {
+			path, ok := budget.keep(wc)
+			if !ok {
 				return Stop
 			}
 			info := &ParameterInfo{
 				Parameter:    param,
 				Name:         param.Name,
 				In:           param.In,
-				JSONPath:     wc.JSONPath,
+				JSONPath:     path,
 				PathTemplate: wc.PathTemplate,
 				Method:       wc.Method,
 				IsComponent:  wc.IsComponent,
@@ -394,15 +399,16 @@ func CollectResponses(result *parser.ParseResult, opts ...CollectOption) (*Respo
 	}
 
 	budget := newPathBudget("responses", opts)
-	err := Walk(result,
+	err := Walk(result, WithLazyPaths(),
 		WithResponseHandler(func(wc *WalkContext, resp *parser.Response) Action {
-			if !budget.keep(wc.JSONPath) {
+			path, ok := budget.keep(wc)
+			if !ok {
 				return Stop
 			}
 			info := &ResponseInfo{
 				Response:     resp,
 				StatusCode:   wc.StatusCode,
-				JSONPath:     wc.JSONPath,
+				JSONPath:     path,
 				PathTemplate: wc.PathTemplate,
 				Method:       wc.Method,
 				IsComponent:  wc.IsComponent,
@@ -463,15 +469,16 @@ func CollectSecuritySchemes(result *parser.ParseResult, opts ...CollectOption) (
 	}
 
 	budget := newPathBudget("security schemes", opts)
-	err := Walk(result,
+	err := Walk(result, WithLazyPaths(),
 		WithSecuritySchemeHandler(func(wc *WalkContext, scheme *parser.SecurityScheme) Action {
-			if !budget.keep(wc.JSONPath) {
+			path, ok := budget.keep(wc)
+			if !ok {
 				return Stop
 			}
 			info := &SecuritySchemeInfo{
 				SecurityScheme: scheme,
 				Name:           wc.Name,
-				JSONPath:       wc.JSONPath,
+				JSONPath:       path,
 			}
 
 			collector.All = append(collector.All, info)

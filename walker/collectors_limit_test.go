@@ -210,3 +210,41 @@ func TestCollectorReportsTheWalksOwnError(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, oaserrors.ErrResourceLimit)
 }
+
+// A path longer than the limit is measured and never written: the name below
+// is on the way to the one schema 200 times, with nothing collected between.
+func TestAPathPastTheLimitIsNotWritten(t *testing.T) {
+	const length, depth = 100_000, 200
+	long := strings.Repeat("a", length)
+	header := &parser.Header{Schema: &parser.Schema{}}
+	for range depth {
+		header = &parser.Header{Content: map[string]*parser.MediaType{long: {
+			Encoding: map[string]*parser.Encoding{"e": {Headers: map[string]*parser.Header{"h": header}}},
+		}}}
+	}
+	result := &parser.ParseResult{Document: &parser.OAS3Document{
+		OpenAPI:    "3.0.3",
+		Components: &parser.Components{Headers: map[string]*parser.Header{"H": header}},
+	}}
+
+	var err error
+	written := allocated(func() { _, err = CollectSchemas(result, WithMaxPathBytes(1<<20)) })
+
+	var limit *oaserrors.ResourceLimitError
+	require.ErrorAs(t, err, &limit)
+	assert.Greater(t, limit.Actual, int64(length*depth))
+	assert.Contains(t, err.Error(), "the paths of the first 1 schemas hold")
+	assert.Less(t, written, uint64(1<<20), "the text of the path, 20 MB, is not written to be measured")
+
+	// With no limit it is the path the walk writes.
+	collector, err := CollectSchemas(result, WithMaxPathBytes(-1))
+	require.NoError(t, err)
+	require.Len(t, collector.All, 1)
+	var want string
+	require.NoError(t, Walk(result, WithSchemaHandler(func(wc *WalkContext, _ *parser.Schema) Action {
+		want = wc.JSONPath
+		return Continue
+	})))
+	assert.True(t, want == collector.All[0].JSONPath)
+	assert.Equal(t, limit.Actual, int64(len(want)))
+}
