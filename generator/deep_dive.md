@@ -72,21 +72,24 @@ func (ListPetsResponse) StatusDefault(err Error) ListPetsResponse { ... }
 func (r ListPetsResponse) WriteTo(w http.ResponseWriter) error { ... }
 
 // Common helpers
-func WriteJSON(w http.ResponseWriter, statusCode int, body any) { ... }
-func WriteError(w http.ResponseWriter, statusCode int, message string) { ... }
+func WriteJSON(w http.ResponseWriter, statusCode int, body any) error { ... }
+func WriteError(w http.ResponseWriter, statusCode int, message string) error { ... }
 func WriteNoContent(w http.ResponseWriter) { ... }
 ```
 
 **Usage:**
 
+A `ServerInterface` method returns the body type of its success response (`ListPets` returns `([]Pet, error)`), which the router writes as JSON with status 200. A response type is for a handler that writes the response itself:
+
 ```go
-func (s *MyServer) ListPets(ctx context.Context, req *ListPetsRequest) (ListPetsResponse, error) {
-    pets, err := s.db.GetPets(req.Limit)
+http.HandleFunc("/pets", func(w http.ResponseWriter, r *http.Request) {
+    pets, err := db.GetPets()
     if err != nil {
-        return ListPetsResponse{}.StatusDefault(Error{Message: err.Error()}), nil
+        _ = ListPetsResponse{}.StatusDefault(Error{Message: err.Error()}).WriteTo(w)
+        return
     }
-    return ListPetsResponse{}.Status200(pets), nil
-}
+    _ = ListPetsResponse{}.Status200(pets).WriteTo(w)
+})
 ```
 
 ### Request Binder (`server_binder.go`)
@@ -138,8 +141,8 @@ type ValidationConfig struct {
 }
 
 func DefaultValidationConfig() ValidationConfig { ... }
-func ValidationMiddleware(parsed *parser.ParseResult) func(http.Handler) http.Handler { ... }
-func ValidationMiddlewareWithConfig(parsed *parser.ParseResult, cfg ValidationConfig) func(http.Handler) http.Handler { ... }
+func ValidationMiddleware(parsed *parser.ParseResult) (func(http.Handler) http.Handler, error) { ... }
+func ValidationMiddlewareWithConfig(parsed *parser.ParseResult, cfg ValidationConfig) (func(http.Handler) http.Handler, error) { ... }
 ```
 
 **Usage:**
@@ -148,7 +151,11 @@ func ValidationMiddlewareWithConfig(parsed *parser.ParseResult, cfg ValidationCo
 parsed, _ := parser.ParseWithOptions(parser.WithFilePath("openapi.yaml"))
 
 // Wrap your handler with validation
-handler := ValidationMiddleware(parsed)(myHandler)
+validate, err := ValidationMiddleware(parsed)
+if err != nil {
+    log.Fatal(err)
+}
+handler := validate(myHandler)
 
 // Or with custom configuration
 cfg := DefaultValidationConfig()
@@ -157,7 +164,11 @@ cfg.OnValidationError = func(w http.ResponseWriter, r *http.Request, result *htt
     // result.Errors contains detailed validation errors
     WriteError(w, 422, "validation failed")
 }
-handler = ValidationMiddlewareWithConfig(parsed, cfg)(myHandler)
+validate, err = ValidationMiddlewareWithConfig(parsed, cfg)
+if err != nil {
+    log.Fatal(err)
+}
+handler = validate(myHandler)
 ```
 
 ### Router (`server_router.go`)
@@ -188,9 +199,14 @@ func PathParam(r *http.Request, name string) string { ... }
 server := NewMyPetStoreServer()
 parsed, _ := parser.ParseWithOptions(parser.WithFilePath("openapi.yaml"))
 
+validate, err := ValidationMiddleware(parsed)
+if err != nil {
+    log.Fatal(err)
+}
+
 router, err := NewServerRouter(server, parsed,
     WithMiddleware(loggingMiddleware),
-    WithMiddleware(ValidationMiddleware(parsed)),
+    WithMiddleware(validate),
     WithErrorHandler(func(r *http.Request, err error) {
         // Log errors server-side without exposing to clients
         log.Printf("Handler error: %s %s: %v", r.Method, r.URL.Path, err)
@@ -240,15 +256,17 @@ http.ListenAndServe(":8080", router)
 - Compatible with chi's ecosystem of middleware
 - `NewChiRouter()` returns `chi.Router` directly (no error return)
 
+`--server-all` and `WithServerAll()` select the stdlib router, so name the other extensions one by one (`--server-responses`, `--server-binder`, `--server-middleware`, `--server-stubs`) when generating the chi router.
+
 ### Stub Server (`server_stubs.go`)
 
 The stub server is a configurable mock implementation for testing:
 
 ```go
 type StubServer struct {
-    ListPetsFunc   func(ctx context.Context, req *ListPetsRequest) (ListPetsResponse, error)
-    CreatePetFunc  func(ctx context.Context, req *CreatePetRequest) (CreatePetResponse, error)
-    ShowPetByIdFunc func(ctx context.Context, req *ShowPetByIdRequest) (ShowPetByIdResponse, error)
+    ListPetsFunc    func(ctx context.Context, req *ListPetsRequest) (*ListPetsResponse, error)
+    CreatePetFunc   func(ctx context.Context, req *CreatePetRequest) (*CreatePetResponse, error)
+    ShowPetByIdFunc func(ctx context.Context, req *ShowPetByIdRequest) (*ShowPetByIdResponse, error)
 }
 
 func NewStubServer() *StubServer { ... }
@@ -256,27 +274,26 @@ func NewStubServerWithOptions(opts ...StubServerOption) *StubServer { ... }
 func (s *StubServer) Reset() { ... }
 
 // Per-operation options
-func WithListPets(fn func(ctx context.Context, req *ListPetsRequest) (ListPetsResponse, error)) StubServerOption { ... }
+func WithListPets(fn func(ctx context.Context, req *ListPetsRequest) (*ListPetsResponse, error)) StubServerOption { ... }
 ```
+
+A stub method returns a pointer to the operation's response type when the response helpers are generated too, and `any` otherwise, while a `ServerInterface` method returns the success body type. A `*StubServer` therefore does not satisfy `ServerInterface` and cannot be handed to `NewServerRouter`; call its methods directly.
 
 **Usage in tests:**
 
 ```go
 func TestPetAPI(t *testing.T) {
     stub := NewStubServerWithOptions(
-        WithListPets(func(ctx context.Context, req *ListPetsRequest) (ListPetsResponse, error) {
-            return ListPetsResponse{}.Status200([]Pet{{ID: 1, Name: "Fluffy"}}), nil
+        WithListPets(func(ctx context.Context, req *ListPetsRequest) (*ListPetsResponse, error) {
+            resp := ListPetsResponse{}.Status200([]Pet{{Id: 1, Name: "Fluffy"}})
+            return &resp, nil
         }),
     )
 
-    parsed, _ := parser.ParseWithOptions(parser.WithFilePath("openapi.yaml"))
-    router, _ := NewServerRouter(stub, parsed)
+    resp, err := stub.ListPets(context.Background(), &ListPetsRequest{})
 
-    req := httptest.NewRequest("GET", "/pets", nil)
-    rec := httptest.NewRecorder()
-    router.ServeHTTP(rec, req)
-
-    assert.Equal(t, 200, rec.Code)
+    assert.NoError(t, err)
+    assert.Equal(t, 200, resp.StatusCode())
 }
 ```
 
@@ -744,44 +761,47 @@ import (
     "context"
     "fmt"
     "log"
-    
+
     "myproject/generated/petstore"
 )
 
 func main() {
     // Create client with base URL
-    client := petstore.NewClient("https://api.petstore.example.com/v1")
-    
-    // List pets with optional limit
-    limit := 10
-    pets, err := client.ListPets(context.Background(), &limit)
+    client, err := petstore.NewClient("https://api.petstore.example.com/v1")
     if err != nil {
         log.Fatal(err)
     }
-    
-    for _, pet := range pets {
-        fmt.Printf("Pet: %s (ID: %d)\n", pet.Name, pet.ID)
+
+    // List pets with optional limit
+    limit := int64(10)
+    pets, err := client.ListPets(context.Background(), &petstore.ListPetsParams{Limit: &limit})
+    if err != nil {
+        log.Fatal(err)
     }
-    
+
+    for _, pet := range pets {
+        fmt.Printf("Pet: %s (ID: %d)\n", pet.Name, pet.Id)
+    }
+
     // Create a new pet
-    newPet := &petstore.NewPet{
+    newPet := petstore.NewPet{
         Name: "Fluffy",
         Tag:  stringPtr("cat"),
     }
-    
+
     created, err := client.CreatePet(context.Background(), newPet)
     if err != nil {
         log.Fatal(err)
     }
-    
-    fmt.Printf("Created pet with ID: %d\n", created.ID)
-    
+
+    fmt.Printf("Created pet with ID: %d\n", created.Id)
+
     // Get specific pet
-    pet, err := client.GetPet(context.Background(), created.ID)
+    pet, err := client.GetPet(context.Background(), created.Id)
     if err != nil {
         log.Fatal(err)
     }
-    
+
     fmt.Printf("Retrieved: %s\n", pet.Name)
 }
 
@@ -824,50 +844,38 @@ func main() {
 
 package petstore
 
-import "context"
+import (
+    "context"
+    "net/http"
+)
 
-// PetStoreServer defines the interface for the Pet Store API.
-// Implement this interface to create your server.
-type PetStoreServer interface {
-    // ListPets returns a list of pets.
-    ListPets(ctx context.Context, req *ListPetsRequest) (*ListPetsResponse, error)
-    
-    // CreatePet creates a new pet.
-    CreatePet(ctx context.Context, req *CreatePetRequest) (*CreatePetResponse, error)
-    
-    // GetPet returns a specific pet by ID.
-    GetPet(ctx context.Context, req *GetPetRequest) (*GetPetResponse, error)
+// ServerInterface represents the server API.
+type ServerInterface interface {
+    ListPets(ctx context.Context, req *ListPetsRequest) ([]Pet, error)
+    CreatePet(ctx context.Context, req *CreatePetRequest) (*Pet, error)
+    GetPet(ctx context.Context, req *GetPetRequest) (*Pet, error)
 }
 
-// ListPetsRequest contains the parameters for ListPets.
+// ListPetsRequest contains the request data for ListPets.
 type ListPetsRequest struct {
-    Limit *int `json:"limit,omitempty"`
+    Limit       *int64
+    HTTPRequest *http.Request
 }
 
-// ListPetsResponse contains the response for ListPets.
-type ListPetsResponse struct {
-    Pets []Pet `json:"pets"`
-}
-
-// CreatePetRequest contains the parameters for CreatePet.
+// CreatePetRequest contains the request data for CreatePet.
 type CreatePetRequest struct {
-    Body NewPet `json:"body"`
+    Body        NewPet
+    HTTPRequest *http.Request
 }
 
-// CreatePetResponse contains the response for CreatePet.
-type CreatePetResponse struct {
-    Pet Pet `json:"pet"`
-}
-
-// GetPetRequest contains the parameters for GetPet.
+// GetPetRequest contains the request data for GetPet.
 type GetPetRequest struct {
-    PetID int64 `json:"petId"`
+    PetId       int64
+    HTTPRequest *http.Request
 }
 
-// GetPetResponse contains the response for GetPet.
-type GetPetResponse struct {
-    Pet Pet `json:"pet"`
-}
+// UnimplementedServer provides default implementations that return errors.
+type UnimplementedServer struct{}
 ```
 
 **Implementing the Server:**
@@ -877,13 +885,15 @@ package main
 
 import (
     "context"
+    "errors"
     "sync"
-    "sync/atomic"
-    
+
     "myproject/generated/petstore"
 )
 
-// PetStoreImpl implements the petstore.PetStoreServer interface.
+var ErrNotFound = errors.New("pet not found")
+
+// PetStoreImpl implements the petstore.ServerInterface interface.
 type PetStoreImpl struct {
     mu     sync.RWMutex
     pets   map[int64]*petstore.Pet
@@ -896,46 +906,46 @@ func NewPetStoreImpl() *PetStoreImpl {
     }
 }
 
-func (s *PetStoreImpl) ListPets(ctx context.Context, req *petstore.ListPetsRequest) (*petstore.ListPetsResponse, error) {
+func (s *PetStoreImpl) ListPets(ctx context.Context, req *petstore.ListPetsRequest) ([]petstore.Pet, error) {
     s.mu.RLock()
     defer s.mu.RUnlock()
-    
+
     pets := make([]petstore.Pet, 0, len(s.pets))
     for _, pet := range s.pets {
         pets = append(pets, *pet)
-        if req.Limit != nil && len(pets) >= *req.Limit {
+        if req.Limit != nil && int64(len(pets)) >= *req.Limit {
             break
         }
     }
-    
-    return &petstore.ListPetsResponse{Pets: pets}, nil
+
+    return pets, nil
 }
 
-func (s *PetStoreImpl) CreatePet(ctx context.Context, req *petstore.CreatePetRequest) (*petstore.CreatePetResponse, error) {
+func (s *PetStoreImpl) CreatePet(ctx context.Context, req *petstore.CreatePetRequest) (*petstore.Pet, error) {
     s.mu.Lock()
     defer s.mu.Unlock()
-    
-    id := atomic.AddInt64(&s.nextID, 1)
+
+    s.nextID++
     pet := &petstore.Pet{
-        ID:   id,
+        Id:   s.nextID,
         Name: req.Body.Name,
         Tag:  req.Body.Tag,
     }
-    s.pets[id] = pet
-    
-    return &petstore.CreatePetResponse{Pet: *pet}, nil
+    s.pets[pet.Id] = pet
+
+    return pet, nil
 }
 
-func (s *PetStoreImpl) GetPet(ctx context.Context, req *petstore.GetPetRequest) (*petstore.GetPetResponse, error) {
+func (s *PetStoreImpl) GetPet(ctx context.Context, req *petstore.GetPetRequest) (*petstore.Pet, error) {
     s.mu.RLock()
     defer s.mu.RUnlock()
-    
-    pet, ok := s.pets[req.PetID]
+
+    pet, ok := s.pets[req.PetId]
     if !ok {
         return nil, ErrNotFound
     }
-    
-    return &petstore.GetPetResponse{Pet: *pet}, nil
+
+    return pet, nil
 }
 ```
 
@@ -1004,40 +1014,39 @@ package api
 
 import (
     "context"
-    "encoding/base64"
     "net/http"
 )
 
 // WithApiKeyHeaderAPIKey sets the X-API-Key header for API key authentication.
 func WithApiKeyHeaderAPIKey(key string) ClientOption {
-    return func(c *Client) {
-        c.requestMiddleware = append(c.requestMiddleware, 
-            func(ctx context.Context, req *http.Request) error {
-                req.Header.Set("X-API-Key", key)
-                return nil
-            })
+    return func(c *Client) error {
+        c.RequestEditors = append(c.RequestEditors, func(ctx context.Context, req *http.Request) error {
+            req.Header.Set("X-API-Key", key)
+            return nil
+        })
+        return nil
     }
 }
 
-// WithBearerAuthBearerToken sets the Authorization header with a Bearer token.
+// WithBearerAuthBearerToken sets the Bearer token for authentication.
 func WithBearerAuthBearerToken(token string) ClientOption {
-    return func(c *Client) {
-        c.requestMiddleware = append(c.requestMiddleware,
-            func(ctx context.Context, req *http.Request) error {
-                req.Header.Set("Authorization", "Bearer "+token)
-                return nil
-            })
+    return func(c *Client) error {
+        c.RequestEditors = append(c.RequestEditors, func(ctx context.Context, req *http.Request) error {
+            req.Header.Set("Authorization", "Bearer "+token)
+            return nil
+        })
+        return nil
     }
 }
 
-// WithOauth2OAuth2Token sets the Authorization header with an OAuth2 token.
+// WithOauth2OAuth2Token sets the OAuth2 bearer token for authentication.
 func WithOauth2OAuth2Token(token string) ClientOption {
-    return func(c *Client) {
-        c.requestMiddleware = append(c.requestMiddleware,
-            func(ctx context.Context, req *http.Request) error {
-                req.Header.Set("Authorization", "Bearer "+token)
-                return nil
-            })
+    return func(c *Client) error {
+        c.RequestEditors = append(c.RequestEditors, func(ctx context.Context, req *http.Request) error {
+            req.Header.Set("Authorization", "Bearer "+token)
+            return nil
+        })
+        return nil
     }
 }
 ```
@@ -1050,35 +1059,44 @@ package main
 import (
     "context"
     "log"
-    
+
     "myproject/generated/api"
 )
 
 func main() {
     // Create client with API key authentication
-    client := api.NewClient(
+    client, err := api.NewClient(
         "https://api.example.com",
         api.WithApiKeyHeaderAPIKey("your-api-key-here"),
     )
-    
+    if err != nil {
+        log.Fatal(err)
+    }
+
     // Or use Bearer token
-    client = api.NewClient(
+    client, err = api.NewClient(
         "https://api.example.com",
         api.WithBearerAuthBearerToken("your-jwt-token"),
     )
-    
+    if err != nil {
+        log.Fatal(err)
+    }
+
     // Or use OAuth2 token
-    client = api.NewClient(
+    client, err = api.NewClient(
         "https://api.example.com",
         api.WithOauth2OAuth2Token("your-oauth-token"),
     )
-    
+    if err != nil {
+        log.Fatal(err)
+    }
+
     // Make authenticated requests
     result, err := client.GetProtectedResource(context.Background())
     if err != nil {
         log.Fatal(err)
     }
-    
+
     log.Printf("Result: %+v", result)
 }
 ```
@@ -1116,37 +1134,48 @@ func main() {
 **Generated OAuth2 Flow Helpers:**
 
 ```go
-// OAuth2TokenResponse represents an OAuth2 token response.
-type OAuth2TokenResponse struct {
-    AccessToken  string `json:"access_token"`
-    TokenType    string `json:"token_type"`
-    ExpiresIn    int    `json:"expires_in"`
-    RefreshToken string `json:"refresh_token,omitempty"`
-    Scope        string `json:"scope,omitempty"`
-}
+// One config, client and auto-refresh option are generated per OAuth2 scheme,
+// named after it (here the scheme is "oauth2"), in oauth2_<scheme>.go.
 
-// OAuth2Client handles OAuth2 authentication flows.
-type OAuth2Client struct {
-    TokenURL     string
+// Oauth2OAuth2Config holds OAuth2 configuration.
+type Oauth2OAuth2Config struct {
     ClientID     string
     ClientSecret string
-    HTTPClient   *http.Client
+    RedirectURL  string
+    Scopes       []string
 }
 
-// ClientCredentialsGrant performs the client credentials grant flow.
-func (c *OAuth2Client) ClientCredentialsGrant(ctx context.Context, scopes []string) (*OAuth2TokenResponse, error) {
-    // Implementation handles token request
+// OAuth2Token represents an OAuth2 token response.
+type OAuth2Token struct {
+    AccessToken  string    `json:"access_token"`
+    TokenType    string    `json:"token_type"`
+    ExpiresIn    int       `json:"expires_in"`
+    RefreshToken string    `json:"refresh_token,omitempty"`
+    Scope        string    `json:"scope,omitempty"`
+    ExpiresAt    time.Time `json:"-"`
 }
 
-// RefreshToken refreshes an existing token.
-func (c *OAuth2Client) RefreshToken(ctx context.Context, refreshToken string) (*OAuth2TokenResponse, error) {
-    // Implementation handles token refresh
+// Oauth2OAuth2Client handles OAuth2 token operations.
+// NewOauth2OAuth2Client fills the URLs from the document's flows.
+type Oauth2OAuth2Client struct {
+    Config           Oauth2OAuth2Config
+    AuthorizationURL string
+    TokenURL         string
+    HTTPClient       *http.Client
 }
 
-// WithAutoRefresh returns a ClientOption that automatically refreshes tokens.
-func WithAutoRefresh() ClientOption {
-    // Implementation handles automatic token refresh
-}
+func NewOauth2OAuth2Client(cfg Oauth2OAuth2Config) *Oauth2OAuth2Client
+
+// GetClientCredentialsToken obtains a token using client credentials.
+// Generated for a scheme with a clientCredentials flow.
+func (c *Oauth2OAuth2Client) GetClientCredentialsToken(ctx context.Context) (*OAuth2Token, error)
+
+// RefreshToken refreshes an access token using a refresh token.
+func (c *Oauth2OAuth2Client) RefreshToken(ctx context.Context, refreshToken string) (*OAuth2Token, error)
+
+// WithOauth2OAuth2AutoRefresh sends the token and refreshes it once it is
+// expired or within the grace period, when it carries a refresh token.
+func WithOauth2OAuth2AutoRefresh(oauth2Client *Oauth2OAuth2Client, token *OAuth2Token, gracePeriod time.Duration) ClientOption
 ```
 
 **Using OAuth2 Flows:**
@@ -1158,35 +1187,42 @@ import (
     "context"
     "log"
     "time"
-    
+
     "myproject/generated/api"
 )
 
 func main() {
     // Create OAuth2 client
-    oauth := &api.OAuth2Client{
-        TokenURL:     "https://auth.example.com/oauth/token",
+    oauth := api.NewOauth2OAuth2Client(api.Oauth2OAuth2Config{
         ClientID:     "your-client-id",
         ClientSecret: "your-client-secret",
-    }
-    
+        Scopes:       []string{"read", "write"},
+    })
+
     // Get initial token
-    token, err := oauth.ClientCredentialsGrant(context.Background(), []string{"read", "write"})
+    token, err := oauth.GetClientCredentialsToken(context.Background())
     if err != nil {
         log.Fatal(err)
     }
-    
+
     // Create API client with token
-    client := api.NewClient(
+    client, err := api.NewClient(
         "https://api.example.com",
         api.WithOauth2OAuth2Token(token.AccessToken),
     )
-    
+    if err != nil {
+        log.Fatal(err)
+    }
+
     // Or use auto-refresh for long-running applications
-    client = api.NewClient(
+    client, err = api.NewClient(
         "https://api.example.com",
-        api.WithAutoRefresh(),
+        api.WithOauth2OAuth2AutoRefresh(oauth, token, 30*time.Second),
     )
+    if err != nil {
+        log.Fatal(err)
+    }
+    _ = client
 }
 ```
 
@@ -1223,32 +1259,30 @@ func main() {
 **Generated Credential Management:**
 
 ```go
-// CredentialProvider retrieves credentials for API authentication.
+// CredentialProvider provides credentials for authentication.
 type CredentialProvider interface {
-    GetCredential(ctx context.Context, scheme string) (string, error)
+    GetCredential(ctx context.Context, name string) (string, error)
 }
 
 // MemoryCredentialProvider stores credentials in memory.
 // Useful for testing and simple applications.
-type MemoryCredentialProvider struct {
-    credentials map[string]string
-}
+func NewMemoryCredentialProvider() *MemoryCredentialProvider
+func (p *MemoryCredentialProvider) Set(name, value string)
+func (p *MemoryCredentialProvider) Delete(name string)
 
-// EnvCredentialProvider retrieves credentials from environment variables.
-type EnvCredentialProvider struct {
-    // EnvMapping maps security scheme names to environment variable names.
-    EnvMapping map[string]string
-}
+// EnvCredentialProvider reads credentials from environment variables.
+// With the prefix "MYAPP_", the credential "api_key" is read from MYAPP_API_KEY.
+func NewEnvCredentialProvider(prefix string) *EnvCredentialProvider
 
 // CredentialChain tries multiple providers in order.
-type CredentialChain struct {
-    Providers []CredentialProvider
-}
+func NewCredentialChain(providers ...CredentialProvider) *CredentialChain
 
-// WithCredentialProvider returns a ClientOption that uses the given provider.
-func WithCredentialProvider(provider CredentialProvider) ClientOption {
-    // Implementation
-}
+// WithCredentialProvider fetches the named credential before each request and
+// sends it as a Bearer token.
+func WithCredentialProvider(provider CredentialProvider, credentialName string) ClientOption
+
+// WithCredentialProviderHeader sends it in the named header instead.
+func WithCredentialProviderHeader(provider CredentialProvider, credentialName, headerName string) ClientOption
 ```
 
 **Using Credential Providers:**
@@ -1259,42 +1293,33 @@ package main
 import (
     "context"
     "log"
-    
+
     "myproject/generated/api"
 )
 
 func main() {
-    // Use environment variables for credentials
-    envProvider := &api.EnvCredentialProvider{
-        EnvMapping: map[string]string{
-            "apiKey":     "API_KEY",
-            "bearerAuth": "AUTH_TOKEN",
-        },
-    }
-    
+    // Use environment variables for credentials: "api_key" is read from MYAPP_API_KEY
+    envProvider := api.NewEnvCredentialProvider("MYAPP_")
+
     // Or create a chain for fallback
-    chain := &api.CredentialChain{
-        Providers: []api.CredentialProvider{
-            envProvider,
-            &api.MemoryCredentialProvider{
-                credentials: map[string]string{
-                    "apiKey": "fallback-key",
-                },
-            },
-        },
-    }
-    
-    client := api.NewClient(
+    memProvider := api.NewMemoryCredentialProvider()
+    memProvider.Set("api_key", "fallback-key")
+    chain := api.NewCredentialChain(envProvider, memProvider)
+
+    client, err := api.NewClient(
         "https://api.example.com",
-        api.WithCredentialProvider(chain),
+        api.WithCredentialProviderHeader(chain, "api_key", "X-API-Key"),
     )
-    
-    // Credentials are resolved automatically per request
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    // The credential is fetched before each request
     result, err := client.GetResource(context.Background())
     if err != nil {
         log.Fatal(err)
     }
-    
+
     log.Printf("Result: %+v", result)
 }
 ```

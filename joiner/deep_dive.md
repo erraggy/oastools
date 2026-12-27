@@ -28,7 +28,7 @@ The [`joiner`](https://pkg.go.dev/github.com/erraggy/oastools/joiner) package me
 
 ## Overview
 
-When organizations maintain multiple API specifications—whether from different teams, microservices, or API modules—the joiner enables consolidation into a single document. This is particularly valuable for generating unified documentation, client SDKs, or gateway configurations from distributed API definitions.
+When organizations maintain multiple API specifications (whether from different teams, microservices, or API modules), the joiner enables consolidation into a single document. This is particularly valuable for generating unified documentation, client SDKs, or gateway configurations from distributed API definitions.
 
 The joiner supports OAS 2.0 documents merging with other 2.0 documents, and all OAS 3.x versions together (3.0.x, 3.1.x, 3.2.x). It uses the version and format (JSON or YAML) from the first document as the result format, ensuring consistency in the output.
 
@@ -106,7 +106,7 @@ components:                                  components:
 
 ### Collision Handling
 
-When merging multiple documents, name collisions are inevitable—two documents might define different schemas with the same name, or contain overlapping paths. The joiner provides eight collision strategies to handle these situations:
+When merging multiple documents, name collisions are inevitable: two documents might define different schemas with the same name, or contain overlapping paths. The joiner provides eight collision strategies to handle these situations:
 
 | Strategy | Behavior |
 |----------|----------|
@@ -786,7 +786,7 @@ components:
           type: integer
 ```
 
-Both services define a `Response` schema with different structures. A basic rename template like `{{.Name}}_{{.Source}}` would produce `Response_orders_service`—functional but not descriptive. For programmatically generated specs or code generation, you want names like `ListUsersResponse` and `ListOrdersResponse`.
+Both services define a `Response` schema with different structures. A basic rename template like `{{.Name}}_{{.Source}}` would produce `Response_orders_service`, functional but not descriptive. For programmatically generated specs or code generation, you want names like `ListUsersResponse` and `ListOrdersResponse`.
 
 ### The Solution
 
@@ -1475,7 +1475,6 @@ import (
     "strings"
 
     "github.com/erraggy/oastools/joiner"
-    "github.com/erraggy/oastools/parser"
 )
 
 // governanceHandler implements organization schema policies
@@ -1799,16 +1798,16 @@ example: "2020-01-01"   # equal to "2020-01-01" from JSON
 ### Preserving Documentation During Deduplication
 
 Since v1.53.2, semantic equivalence is **strict by default**: two schemas that
-differ only in documentation or advisory fields — `title`, `description`,
+differ only in documentation or advisory fields (`title`, `description`,
 `example`, `examples`, and, since v1.59.0, `$comment`, `externalDocs` and
-`deprecated` — are treated as **not equivalent** and are preserved as separate schemas. This prevents a
+`deprecated`) are treated as **not equivalent** and are preserved as separate schemas. This prevents a
 subtle documentation-clobbering bug where every `$ref` site to a
 consolidated schema ended up pointing at a canonical schema whose prose
 applied to a different context (for example, a 403 response landing on a
 schema whose description said "The request is invalid").
 
-Callers that explicitly want the legacy loose behavior — where schemas with
-identical structure are merged regardless of docs — can opt in with
+Callers that explicitly want the legacy loose behavior (where schemas with
+identical structure are merged regardless of docs) can opt in with
 `WithEquivalenceDocs`:
 
 ```go
@@ -1931,14 +1930,15 @@ func main() {
     
     if result.CollisionDetails != nil {
         fmt.Printf("Collision Report:\n")
-        fmt.Printf("  Total collisions: %d\n", result.CollisionDetails.TotalCount)
-        fmt.Printf("  Schema collisions: %d\n", result.CollisionDetails.SchemaCount)
-        fmt.Printf("  Path collisions: %d\n", result.CollisionDetails.PathCount)
+        fmt.Printf("  Total collisions: %d\n", result.CollisionDetails.TotalCollisions)
+        fmt.Printf("  Resolved by rename: %d\n", result.CollisionDetails.ResolvedByRename)
+        fmt.Printf("  Resolved by dedup: %d\n", result.CollisionDetails.ResolvedByDedup)
+        fmt.Printf("  Resolved by accept: %d\n", result.CollisionDetails.ResolvedByAccept)
         
-        for _, collision := range result.CollisionDetails.Collisions {
-            fmt.Printf("\n  %s collision: %s\n", collision.Type, collision.Name)
-            fmt.Printf("    Sources: %v\n", collision.Sources)
-            fmt.Printf("    Resolution: %s\n", collision.Resolution)
+        for _, event := range result.CollisionDetails.Events {
+            fmt.Printf("\n  Schema collision: %s\n", event.SchemaName)
+            fmt.Printf("    Sources: %s, %s\n", event.LeftSource, event.RightSource)
+            fmt.Printf("    Resolution: %s\n", event.Resolution)
         }
     }
 }

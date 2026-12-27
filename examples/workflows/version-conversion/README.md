@@ -34,7 +34,10 @@ Input: /path/to/examples/workflows/version-conversion/specs/swagger-v2.yaml
 [2/3] Conversion Issues:
       Critical: 0
       Warnings: 0
-      Info: 0
+      Info: 1
+
+      Details:
+        [INFO] consumes: Root consumes is dropped: no operation with a body or formData parameter uses it
 
 [3/3] Key Conversions Applied:
       - host/basePath/schemes -> servers array

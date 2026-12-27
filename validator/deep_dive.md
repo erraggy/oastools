@@ -586,7 +586,7 @@ Paths receive thorough structural and semantic validation.
 
 Parameters may be declared on the operation or on the path item (where they
 apply to every operation the item contains), and either may be a `$ref` into the
-document's reusable parameter definitions — OAS 2.0's root-level `parameters` or
+document's reusable parameter definitions: OAS 2.0's root-level `parameters` or
 OAS 3.x's `components.parameters`. References are resolved, including chains of
 them, before the template is checked.
 
@@ -601,7 +601,7 @@ by some other check:
 | Local, target exists but is not a parameter | `$ref '...' resolves to a component that is not a parameter definition` |
 | Chain that revisits a reference | `$ref '...' leads to a reference cycle between parameter definitions` |
 | Chain longer than 10 hops without repeating | `$ref '...' leads to a parameter reference chain too long to follow` |
-| External file or URL | Not reported — genuinely unknowable without resolving the reference |
+| External file or URL | Not reported: genuinely unknowable without resolving the reference |
 
 A local reference is read as the JSON Pointer its fragment denotes (RFC 6901
 section 6), so it may land anywhere in the document: a component, a `$defs`
@@ -624,7 +624,7 @@ one of them would otherwise make a broken document validate clean.
 Reusable parameter definitions are checked the same way, so an alias that points
 at a non-parameter is reported against the definition rather than against each
 operation that references it. A reference reaching a definition is only checked
-as far as that definition — whatever is wrong beyond it belongs to the
+as far as that definition: whatever is wrong beyond it belongs to the
 definition, and is reported there.
 
 The ten-hop limit is the validator's, not the specification's. A longer chain is
