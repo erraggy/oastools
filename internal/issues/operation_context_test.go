@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -101,4 +102,24 @@ func TestOperationContextIsEmpty(t *testing.T) {
 	assert.False(t, OperationContext{Method: "GET"}.IsEmpty())
 	assert.False(t, OperationContext{OperationID: "test"}.IsEmpty())
 	assert.False(t, OperationContext{IsReusableComponent: true, AdditionalRefs: -1}.IsEmpty())
+}
+
+// TestOperationContextStringQuotesALongNameInPart has the text beside an issue
+// name its operation in part, as a message does, while the fields stay whole.
+func TestOperationContextStringQuotesALongNameInPart(t *testing.T) {
+	name := strings.Repeat("a", 5000)
+	path := "/" + name + "/end"
+	shortName := name[:128] + "..."
+	shortPath := path[:256] + "..." + path[len(path)-256:]
+	for _, tt := range []struct {
+		ctx  OperationContext
+		want string
+	}{
+		{OperationContext{OperationID: name, Path: path}, "(operationId: " + shortName + ")"},
+		{OperationContext{Method: name, Path: path}, "(" + shortName + " " + shortPath + ")"},
+		{OperationContext{Path: path}, "(path: " + shortPath + ")"},
+		{OperationContext{Path: path, IsWebhook: true}, "(webhook: " + shortPath + ")"},
+	} {
+		assert.Equal(t, tt.want, tt.ctx.String())
+	}
 }

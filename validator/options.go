@@ -100,7 +100,8 @@ func WithMaxIssues(count int) Option {
 }
 
 // WithMaxIssueBytes sets about how much text the errors, and the warnings, the
-// result keeps may hold (see Validator.MaxIssueBytes).
+// result keeps may hold: the path, the message, the value and the operation of
+// each (see Validator.MaxIssueBytes).
 // Default: 0, which is 16 MiB. A negative number is no limit. It does not lift
 // the parser's own limit on the structure errors it lists, about 16 MiB as well.
 func WithMaxIssueBytes(bytes int) Option {

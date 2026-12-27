@@ -49,13 +49,15 @@ type Keeper[T any] struct {
 	// that reaches it is kept, so one issue is kept whatever its size. Zero or
 	// less is no limit.
 	MaxBytes int
-	// Size is about how much memory an issue holds beyond its own struct. Nil
-	// counts every issue as nothing, which leaves MaxBytes without effect.
+	// Size is about how much text an issue is. Nil counts every issue as nothing,
+	// which leaves MaxBytes without effect.
 	Size func(T) int
 	// Compare orders the issues, as slices.SortStableFunc reads it. Nil keeps
 	// the order they were added in.
 	Compare func(a, b T) int
 
+	// bytes is the size of the issues added since the latest cut, or of all of
+	// them when Compare is nil, which cuts nothing.
 	bytes   int
 	omitted int
 	// last is the last issue of the latest cut, set once something was cut:
@@ -95,9 +97,11 @@ func (k *Keeper[T]) Add(list *[]T, issue T) {
 		}
 		return
 	}
-	// Sorted in batches: twice the limit is held before a cut, so that a cut
-	// costs each issue a share of one sort.
-	if (k.Max > 0 && len(*list) >= 2*k.Max) || (k.MaxBytes > 0 && k.bytes >= 2*k.MaxBytes && len(*list) > 1) {
+	// Sorted in batches: as much as the limit is added before a cut, so that a
+	// cut costs each issue a share of one sort. The size is that of what was
+	// added and not of the list, which one long issue keeps over the limit
+	// however often it is cut.
+	if (k.Max > 0 && len(*list) >= 2*k.Max) || (k.MaxBytes > 0 && k.bytes >= k.MaxBytes) {
 		k.cut(list)
 	}
 }
@@ -114,6 +118,7 @@ func (k *Keeper[T]) cut(list *[]T) {
 	}
 	kept := *list
 	slices.SortStableFunc(kept, k.Compare)
+	k.bytes = 0
 	keep, bytes := 0, 0
 	for keep < len(kept) {
 		if k.Size != nil {
@@ -130,7 +135,6 @@ func (k *Keeper[T]) cut(list *[]T) {
 	k.omitted += len(kept) - keep
 	clear(kept[keep:])
 	*list = kept[:keep]
-	k.bytes = bytes
 	k.last, k.hasCut = kept[keep-1], true
 }
 
