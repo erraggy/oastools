@@ -2,6 +2,7 @@ package joiner
 
 import (
 	"fmt"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -68,6 +69,10 @@ func TestStatingWherePathsAreServedIsLimited(t *testing.T) {
 		"many schemes": {limitsHead2 + "basePath: /elsewhere\nschemes: [" + strings.Repeat("https, ", 5000) + "]\n" + paths, limitsOther2},
 		"references": {limitsHead3 + "servers: [{url: /" + long + "}]\npaths: {/p: {get: {responses: {}}}}\n" +
 			"components: {schemas: {S: {allOf: [&r {$ref: '#/paths/~1p/get'}" + strings.Repeat(", *r", 1000) + "]}}}\n", limitsOther3},
+		"x-servers of each path": {limitsHead2 + "basePath: /v1\nx-shared: &x [{url: 'https://h.example/" + long + "/v1'}]\npaths:\n" +
+			numbered(1000, "  /p%d: {x-servers: *x, get: {responses: {}}}\n"), limitsOther2},
+		"x-servers of each operation": {limitsHead2 + "basePath: /v1\nx-shared: &x [{url: 'https://h.example/" + long + "/v1'}]\npaths:\n" +
+			numbered(1000, "  /p%d: {get: {x-servers: *x, responses: {}}}\n"), limitsOther2},
 		"a later document": {limitsOther3, limitsHead3 + "servers: [{url: /" + long + "}]\n" + paths},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -80,6 +85,51 @@ func TestStatingWherePathsAreServedIsLimited(t *testing.T) {
 			assert.Less(t, len(err.Error()), 1024)
 			// What is under the limit is made before the limit is met.
 			assert.Less(t, allocated, uint64(80<<20), "allocated %d MB", allocated>>20)
+		})
+	}
+}
+
+// The documents of a join share one limit, since the joined document holds what
+// is stated for each of them.
+func TestTheMountedLimitIsOfTheJoin(t *testing.T) {
+	const documents, paths = 5, 1000
+	prefix := strings.Repeat("a", minMountedBytes/paths*2/5)
+	for version, head := range map[string]string{"2.0": limitsHead2 + "basePath: ", "3.x": limitsHead3 + "servers: [{url: "} {
+		t.Run(version, func(t *testing.T) {
+			end := "\n"
+			if version == "3.x" {
+				end = "}]\n"
+			}
+			docs := make([]string, 0, documents)
+			for i := range documents {
+				docs = append(docs, head+fmt.Sprintf("/v%d", i)+prefix+end+"paths:\n"+numbered(paths, "  /p%d: {get: {responses: {}}}\n"))
+			}
+			join := func(count int, sourceSize int64) (allocated uint64, err error) {
+				parsed := limitsParse(t, docs[:count]...)
+				for i := range parsed {
+					parsed[i].SourceSize = sourceSize
+				}
+				allocated = allocatedBy(func() { _, err = New(DefaultConfig()).JoinParsed(parsed) })
+				return allocated, err
+			}
+			// Two fifths of the limit each: the third document is over it.
+			_, err := join(2, 0)
+			require.NoError(t, err)
+			allocated, err := join(documents, 0)
+			require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+			assert.ErrorContains(t, err, "doc2.yaml")
+			assert.Less(t, allocated, uint64(100<<20), "allocated %d MB", allocated>>20)
+			// Placing a document again for a $ref takes back its own count alone.
+			reference := "components: {schemas: {S: {$ref: '#/paths/~1p0/get'}}}\n"
+			if version == "2.0" {
+				reference = "definitions: {S: {$ref: '#/paths/~1p0/get'}}\n"
+			}
+			docs[1] += reference
+			_, err = join(3, 0)
+			require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+			// The limit follows the sources taken together.
+			_, err = join(documents, 1<<20)
+			require.NoError(t, err)
 		})
 	}
 }
@@ -236,7 +286,7 @@ func TestTheMountedLimitIsOnWhatIsAdded(t *testing.T) {
 	}
 	joined := func(sourceSize int64, first string) error {
 		parsed := limitsParse(t, first, limitsOther3)
-		parsed[0].SourceSize = sourceSize
+		parsed[0].SourceSize, parsed[1].SourceSize = sourceSize, 0
 		_, err := New(DefaultConfig()).JoinParsed(parsed)
 		return err
 	}
@@ -261,7 +311,7 @@ func TestTheMountedLimitOfABasePath(t *testing.T) {
 	joined := func(sourceSize int64, prefix int, more string) error {
 		parsed := limitsParse(t, limitsHead2+"schemes: [wss]\nbasePath: /"+strings.Repeat("a", prefix-1)+"\npaths:\n"+
 			numbered(paths, "  /p%d: {get: {responses: {}}}\n")+more, limitsOther2)
-		parsed[0].SourceSize = sourceSize
+		parsed[0].SourceSize, parsed[1].SourceSize = sourceSize, 0
 		_, err := New(DefaultConfig()).JoinParsed(parsed)
 		return err
 	}
@@ -272,6 +322,47 @@ func TestTheMountedLimitOfABasePath(t *testing.T) {
 	require.ErrorIs(t, joined(0, fits, reference), oaserrors.ErrResourceLimit)
 	require.ErrorIs(t, joined(0, fits+1, ""), oaserrors.ErrResourceLimit)
 	require.NoError(t, joined(minMountedBytes/mountedRatio+1<<10, fits+1, ""))
+}
+
+func TestTheMountedLimitOfFoldedXServers(t *testing.T) {
+	const paths = 1000
+	// What a path takes besides the text of the url: the prefix and the list.
+	stated := len("/v1") + sizeOf([]any{map[string]any{"url": ""}})
+	fits := minMountedBytes/paths - stated
+	joined := func(url int, more string) error {
+		_, err := New(DefaultConfig()).JoinParsed(limitsParse(t, limitsHead2+"basePath: /v1\nx-shared: &x [{url: '/"+strings.Repeat("a", url-1)+"/v1'}]\npaths:\n"+
+			numbered(paths, "  /p%d: {x-servers: *x, get: {responses: {}}}\n")+more, limitsOther2))
+		return err
+	}
+	require.NoError(t, joined(fits, ""))
+	require.NoError(t, joined(fits-10, "definitions: {S: {$ref: '#/paths/~1p0/get'}}\n"), "placed twice, counted once")
+	require.ErrorIs(t, joined(fits+1, ""), oaserrors.ErrResourceLimit)
+	// A list that cannot follow the prefix is left out, so it adds nothing.
+	_, err := New(DefaultConfig()).JoinParsed(limitsParse(t, limitsHead2+"basePath: /v1\nx-shared: &x [{url: '/"+strings.Repeat("a", 2*fits)+"'}]\npaths:\n"+
+		numbered(paths, "  /p%d: {x-servers: *x, get: {responses: {}}}\n"), limitsOther2))
+	require.NoError(t, err)
+}
+
+// A folded url is the start of the one the document wrote, so the text is held
+// once however many paths state it.
+func TestFoldedXServersShareTheirText(t *testing.T) {
+	const paths = 300
+	url := "https://h.example/" + strings.Repeat("a", 200_000)
+	parsed := limitsParse(t, limitsHead2+"basePath: /v1\nx-shared: &x [{url: '"+url+"/v1'}]\npaths:\n"+
+		numbered(paths, "  /p%d: {x-servers: *x, get: {responses: {}}}\n"), limitsOther2)
+	var result *JoinResult
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	result, err := New(DefaultConfig()).JoinParsed(parsed)
+	require.NoError(t, err)
+	runtime.GC()
+	runtime.ReadMemStats(&after)
+	assert.Less(t, int64(after.HeapAlloc)-int64(before.HeapAlloc), int64(4<<20))
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, []any{map[string]any{"url": url}}, doc.Paths["/v1/p7"].Extra[serversExtension])
+	runtime.KeepAlive(parsed)
 }
 
 func TestMountSize(t *testing.T) {
@@ -288,6 +379,13 @@ func TestMountSize(t *testing.T) {
 	assert.True(t, size.add(1, 100))
 
 	size.restart()
+	require.True(t, size.add(1, 60))
+	size.next()
+	assert.False(t, size.add(1, 41), "the documents share the limit")
+	size.restart()
+	assert.Equal(t, int64(60), size.added, "only what this document added is forgotten")
+	size = &mountSize{max: 100}
+
 	const huge = 1 << 40
 	assert.False(t, size.add(huge, huge), "the product is more than an int64 holds")
 	assert.True(t, size.over())
@@ -299,7 +397,7 @@ func TestMountSize(t *testing.T) {
 }
 
 func TestSizeOfCountsAllTextOfAServer(t *testing.T) {
-	const text = 1000
+	const text = 10_000
 	long := strings.Repeat("a", text)
 	short := sizeOf(&parser.Server{})
 	for name, server := range map[string]*parser.Server{
@@ -315,8 +413,15 @@ func TestSizeOfCountsAllTextOfAServer(t *testing.T) {
 	} {
 		size := sizeOf(server)
 		assert.GreaterOrEqual(t, size, short+text, name)
-		assert.Less(t, size, short+text+300, name)
+		assert.Less(t, size, short+text+2000, name)
 	}
+	assert.Greater(t, sizeOf(&parser.Server{Variables: map[string]parser.ServerVariable{"v": {}}}), mapSlots*int(reflect.TypeFor[parser.ServerVariable]().Size()),
+		"a map takes the room of several entries for one")
+	extension := []any{map[string]any{"url": "/v1", "n": 1, "none": nil, "list": []any{"a", 1.5, true, []string{"b"}}}, nil, "text", []any{}}
+	assert.Equal(t, reflectedSize(reflect.ValueOf(extension)), sizeOf(extension))
+	var plain any = []any{map[string]any{"url": "/v1", "list": []any{"a"}}}
+	assert.Zero(t, testing.AllocsPerRun(10, func() { sizeOf(plain) }))
+	assert.Equal(t, []int{valueBytes, valueBytes}, []int{sizeOf(map[string]any{}), sizeOf(map[string]string{})})
 	assert.Zero(t, sizeOf(nil))
 	assert.Zero(t, sizeOf([]*parser.Server(nil)[:0:0])-valueBytes)
 	assert.Equal(t, 3*valueBytes, sizeOf([]*parser.Server{nil})+valueBytes)
@@ -441,7 +546,7 @@ func TestTheDefaultWarningLimits(t *testing.T) {
 
 // The path of a warning is whole, so what holds a list of long ones is its size.
 func TestLongPathsOfWarningsAreHeldToASize(t *testing.T) {
-	long := strings.Repeat("a", 60_000)
+	long := strings.Repeat("a", 30_000)
 	doc := limitsHead3 + "servers: [{url: /" + long + "}]\npaths:\n" + numbered(1000, "  /p%d: {get: {responses: {}}}\n")
 	config := DefaultConfig()
 	config.PathStrategy, config.MaxWarningBytes = StrategyAcceptLeft, 4<<20

@@ -669,8 +669,8 @@
 //
 // What a document states once is then stated on each of its paths. A join is
 // refused, with an error that matches oaserrors.ErrResourceLimit, when that
-// would add more than 64 MiB to one document, or 32 times the size of its source
-// when that is more.
+// would add more than 64 MiB for all of its documents together, or 32 times the
+// size of their sources when that is more.
 //
 // # Path Collisions
 //

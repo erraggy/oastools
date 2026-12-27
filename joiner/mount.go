@@ -193,6 +193,7 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 	// item references it from outside the document's paths.
 	schemesMoved := false
 	if fold || schemesDiffer {
+		size := newMountSize(docs)
 		for _, i := range served {
 			source := sources[i]
 			prefix := ""
@@ -213,7 +214,8 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 				}
 			}
 
-			size, schemesSize := newMountSize(docs[i].SourceSize), 0
+			size.next()
+			schemesSize := 0
 			if len(stated) > 0 {
 				schemesSize = sizeOf(stated)
 			}
@@ -224,7 +226,7 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 				// path item's list below is given the list as it now reads.
 				placed := item
 				if prefix != "" {
-					placed, unfollowed = withServersFolded(placed, key, prefix, unfollowed)
+					placed, unfollowed = withServersFolded(placed, key, prefix, size, unfollowed)
 				}
 				if !size.add(schemesAdded(placed, schemesSize)) {
 					return placed, true
@@ -420,14 +422,14 @@ func sortedServersObjects(objects []serversObject) []string {
 // out and appended to unfollowed. An item or operation that changes is a copy,
 // and so is a list, so the source is not changed. With no list to change it is
 // item itself.
-func withServersFolded(item *parser.PathItem, key, prefix string, unfollowed []serversObject) (*parser.PathItem, []serversObject) {
+func withServersFolded(item *parser.PathItem, key, prefix string, size *mountSize, unfollowed []serversObject) (*parser.PathItem, []serversObject) {
 	if item == nil {
 		return item, unfollowed
 	}
 	var stated *parser.PathItem
 	if value, held := item.Extra[serversExtension]; held {
 		stated = new(*item)
-		stated.Extra = withServersValue(item.Extra, value, prefix)
+		stated.Extra = withServersValue(item.Extra, value, prefix, size)
 		if _, kept := stated.Extra[serversExtension]; !kept {
 			unfollowed = append(unfollowed, serversObject{key: key, operation: -1})
 		}
@@ -445,7 +447,7 @@ func withServersFolded(item *parser.PathItem, key, prefix string, unfollowed []s
 			stated = new(*item)
 		}
 		own := new(*op)
-		own.Extra = withServersValue(op.Extra, value, prefix)
+		own.Extra = withServersValue(op.Extra, value, prefix, size)
 		if _, kept := own.Extra[serversExtension]; !kept {
 			unfollowed = append(unfollowed, serversObject{key: key, operation: i})
 		}
@@ -459,9 +461,9 @@ func withServersFolded(item *parser.PathItem, key, prefix string, unfollowed []s
 
 // withServersValue returns a copy of extra whose x-servers, value, follows
 // prefix into the path key, or is left out when it cannot.
-func withServersValue(extra map[string]any, value any, prefix string) map[string]any {
+func withServersValue(extra map[string]any, value any, prefix string, size *mountSize) map[string]any {
 	copied := maps.Clone(extra)
-	if followed, ok := serversFolded(value, prefix); ok {
+	if followed, ok := serversFolded(value, prefix, size); ok {
 		copied[serversExtension] = followed
 	} else {
 		delete(copied, serversExtension)
@@ -473,8 +475,9 @@ func withServersValue(extra map[string]any, value any, prefix string) map[string
 // end of the path of each url. ok is false when the value is not a servers list
 // serverurl.FromExtension reads, or a url's path is not fixed text ending with
 // prefix on a segment boundary (a trailing slash is the same place). An empty
-// list names no server, so it is returned as it is.
-func serversFolded(value any, prefix string) (folded any, ok bool) {
+// list names no server, so it is returned as it is. The copy is counted in size,
+// and none is made over its limit, which the caller asks about.
+func serversFolded(value any, prefix string, size *mountSize) (folded any, ok bool) {
 	servers, readable := serverurl.FromExtension(value)
 	if !readable {
 		if list, isList := value.([]any); isList && len(list) == 0 {
@@ -483,6 +486,7 @@ func serversFolded(value any, prefix string) (folded any, ok bool) {
 		return nil, false
 	}
 	urls := make([]string, len(servers))
+	listSize := sizeOf(value)
 	for i, server := range servers {
 		base, path, cut := serverurl.CutPath(server)
 		if !cut {
@@ -492,11 +496,17 @@ func serversFolded(value any, prefix string) (folded any, ok bool) {
 		if !found {
 			return nil, false
 		}
-		urls[i] = base + rest
+		// rest is the start of path, so the url is the start of the one written
+		// and shares its text.
+		urls[i] = server.URL[:len(base)+len(rest)]
 		if urls[i] == "" {
 			// A relative url that was the prefix alone is the root.
 			urls[i] = "/"
 		}
+		listSize += len(urls[i]) - len(server.URL)
+	}
+	if !size.add(1, listSize) {
+		return nil, false
 	}
 	list := parser.DeepCopyExtensionValue(value).([]any)
 	for i, url := range urls {
@@ -666,7 +676,7 @@ func cutToBases(servers []*parser.Server, bases []string) {
 // The first document's view carries the servers the joined document states,
 // and serversFrom is the index of the document that wrote them: 0 when they
 // are the first document's own, or when the joined document states none
-// because the documents name different servers. It refuses a document that would
+// because the documents name different servers. It refuses a join that would
 // come to too much (mount_limit.go).
 func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseResult, result *JoinResult) (serversFrom int, err error) {
 	served := servedDocs(len(sources), func(i int) parser.Paths { return sources[i].Paths })
@@ -699,6 +709,7 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		onePrefix = onePrefix && mounts[i].prefix == mounts[served[0]].prefix
 	}
 
+	size := newMountSize(docs)
 	for _, i := range served {
 		source, mount := sources[i], mounts[i]
 		// The servers are stated on path items, so what the joined document's
@@ -714,7 +725,7 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		}
 
 		mounted := *source
-		size := newMountSize(docs[i].SourceSize)
+		size.next()
 		paths, renames := foldPaths(source.Paths, prefix, nil, size, placeUnderServers(source, prefix, mount.bases, size))
 		if len(renames) > 0 && namesFoldedPath(source, source.Paths, renames) {
 			// The references are rewritten in a copy, whose own path items are the

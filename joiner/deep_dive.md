@@ -220,7 +220,7 @@ paths:
 
 Each change is reported as a warning (`WarnPathPrefixFolded`, `WarnServersPerPath`, `WarnSchemesPerOperation`, and `WarnPathServersDropped` for an `x-servers` list left out).
 
-A document states these once and the joined document states them on every path, so a server path of 400 KB over 4,000 paths would come to 1.5 GB. A join is refused, with an error that matches `oaserrors.ErrResourceLimit`, when they would add more than 64 MiB to one document, or 32 times the size of its source (`ParseResult.SourceSize`) when that is more. A server path of 100 bytes comes to that at over 600,000 paths. Documents that state the same servers are not changed, so the limit does not concern them.
+A document states these once and the joined document states them on every path, so a server path of 400 KB over 4,000 paths would come to 1.5 GB. A join is refused, with an error that matches `oaserrors.ErrResourceLimit`, when they would add more than 64 MiB for all of its documents together, or 32 times the size of their sources (`ParseResult.SourceSize`, added up) when that is more. The error names the document at which the limit was reached. An `x-servers` list that follows a folded key is counted too, on every path item and operation that states it. A server path of 100 bytes comes to that at over 600,000 paths. Documents that state the same servers are not changed, so the limit does not concern them.
 
 ### Collision Handlers
 
