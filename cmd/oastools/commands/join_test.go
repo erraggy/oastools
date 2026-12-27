@@ -2,8 +2,11 @@ package commands
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/joiner"
@@ -547,4 +550,28 @@ func TestHandleJoin_InvalidExtensionStrategy(t *testing.T) {
 			require.EqualError(t, err, "invalid extension-strategy '"+value+"'. Valid strategies: [accept-left accept-right fail]")
 		})
 	}
+}
+
+func TestHandleJoin_CountsTheWarningsItDoesNotList(t *testing.T) {
+	// Twenty documents hold one path of 4 MiB, and each warning is located by the
+	// whole path, so the 19 of them are over the default limit on their size.
+	const documents, collisions = 20, 19
+	path := filepath.Join(t.TempDir(), "long.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /"+strings.Repeat("a", 4<<20)+
+		": {get: {responses: {'200': {description: ok}}}}\n"), 0o600))
+	args := append([]string{"--path-strategy", "accept-left", "-o", filepath.Join(t.TempDir(), "joined.yaml")},
+		slices.Repeat([]string{path}, documents)...)
+	oldStderr := os.Stderr
+	file, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	require.NoError(t, err)
+	os.Stderr = file
+	joinErr := HandleJoin(args)
+	os.Stderr = oldStderr
+	require.NoError(t, joinErr)
+	require.NoError(t, file.Close())
+	stderr, err := os.ReadFile(file.Name())
+	require.NoError(t, err)
+
+	assert.Contains(t, string(stderr), fmt.Sprintf("Warnings (%d):", collisions))
+	assert.Regexp(t, `\n  \.\.\. and \d+ more warnings, which are not listed\n`, string(stderr))
 }

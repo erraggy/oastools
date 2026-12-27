@@ -667,6 +667,11 @@
 // Each change is reported: WarnPathPrefixFolded for a document whose keys
 // changed, WarnServersPerPath and WarnSchemesPerOperation once per join.
 //
+// What a document states once is then stated on each of its paths. A join is
+// refused, with an error that matches oaserrors.ErrResourceLimit, when that
+// would add more than 64 MiB for all of its documents together, or 32 times the
+// size of their sources when that is more.
+//
 // # Path Collisions
 //
 // Two paths under one key after this collide, and the path strategy decides.
@@ -884,6 +889,12 @@
 //   - WarnGenericSourceName: Document has a generic source name (e.g., "ParseBytes.yaml")
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.
+//
+// A result keeps the first 100,000 warnings, or about 64 MiB of them, and counts
+// the rest in JoinResult.OmittedWarnings, so a count of the warnings is
+// len(result.Warnings) + result.OmittedWarnings. WithMaxWarnings and
+// WithMaxWarningBytes set other limits. A message quotes a name or path of over
+// 512 bytes from a document in part, and JoinWarning.Path holds it whole.
 //
 // # Pre-Parsed Documents and Source Names
 //

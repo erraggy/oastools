@@ -9,6 +9,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -110,7 +111,7 @@ type issueAdder func(location, message string, severity Severity)
 // appendFormattedFile formats Go code and appends it to the result's file list.
 // If formatting fails, the unformatted code is used with a warning issue.
 func appendFormattedFile(result *GenerateResult, fileName string, buf *bytes.Buffer, addIssue issueAdder) {
-	formatted, err := formatAndFixImports("generated.go", buf.Bytes())
+	formatted, err := result.limit.format(buf.Bytes())
 	if err != nil {
 		addIssue(fileName, fmt.Sprintf("failed to format generated code: %v", err), SeverityWarning)
 		formatted = buf.Bytes()
@@ -131,10 +132,11 @@ type securityGenerationContext struct {
 // This is shared between OAS 2.0 and OAS 3.x generators.
 func generateSecurityHelpersFileShared(ctx *securityGenerationContext, schemes map[string]*parser.SecurityScheme) {
 	g := NewSecurityHelperGenerator(ctx.result.PackageName)
+	g.limit = ctx.result.limit
 	code := g.GenerateSecurityHelpers(schemes)
 
 	// Format the code
-	formatted, err := formatAndFixImports("generated.go", []byte(code))
+	formatted, err := ctx.result.limit.format([]byte(code))
 	if err != nil {
 		ctx.addIssue("security_helpers.go", fmt.Sprintf("failed to format generated code: %v", err), SeverityWarning)
 		formatted = []byte(code)
@@ -170,10 +172,10 @@ func generateOAuth2FilesShared(ctx *securityGenerationContext, schemes map[strin
 		// Validate OAuth2 endpoint URLs use HTTPS (or HTTP for localhost)
 		authURL, tokenURL := g.getURLs()
 		if authURL != "" && !isSecureURL(authURL) {
-			ctx.addIssue(schemePath, fmt.Sprintf("OAuth2 authorization URL uses insecure scheme: %s", authURL), SeverityWarning)
+			ctx.addIssue(schemePath, fmt.Sprintf("OAuth2 authorization URL uses insecure scheme: %s", stringutil.QuotedPath(authURL)), SeverityWarning)
 		}
 		if tokenURL != "" && !isSecureURL(tokenURL) {
-			ctx.addIssue(schemePath, fmt.Sprintf("OAuth2 token URL uses insecure scheme: %s", tokenURL), SeverityWarning)
+			ctx.addIssue(schemePath, fmt.Sprintf("OAuth2 token URL uses insecure scheme: %s", stringutil.QuotedPath(tokenURL)), SeverityWarning)
 		}
 
 		appendFormattedFile(ctx.result, fileName, bytes.NewBufferString(g.generateFile(ctx.result.PackageName, &declared)), ctx.addIssue)
@@ -187,7 +189,7 @@ func generateCredentialsFileShared(ctx *securityGenerationContext) {
 	code := g.GenerateCredentialsFile()
 
 	// Format the code
-	formatted, err := formatAndFixImports("generated.go", []byte(code))
+	formatted, err := ctx.result.limit.format([]byte(code))
 	if err != nil {
 		ctx.addIssue("credentials.go", fmt.Sprintf("failed to format generated code: %v", err), SeverityWarning)
 		formatted = []byte(code)
@@ -213,21 +215,21 @@ func generateOIDCDiscoveryFileShared(ctx *securityGenerationContext, schemes map
 			discoveryURL, holder = scheme.OpenIDConnectURL, name
 		} else if scheme.OpenIDConnectURL != discoveryURL {
 			ctx.addIssue(ctx.schemesPath+"."+name,
-				fmt.Sprintf("DefaultOIDCDiscoveryURL is the discovery URL of %q: pass this scheme's, %s, to NewOIDCDiscoveryClient", holder, scheme.OpenIDConnectURL), SeverityWarning)
+				fmt.Sprintf("DefaultOIDCDiscoveryURL is the discovery URL of %q: pass this scheme's, %s, to NewOIDCDiscoveryClient", stringutil.Quoted(holder), stringutil.QuotedPath(scheme.OpenIDConnectURL)), SeverityWarning)
 		}
 	}
 
 	// Validate OIDC discovery URL uses HTTPS (or HTTP for localhost)
 	if discoveryURL != "" && !isSecureURL(discoveryURL) {
 		ctx.addIssue(ctx.schemesPath+"."+holder,
-			fmt.Sprintf("OpenID Connect discovery URL uses insecure scheme: %s", discoveryURL), SeverityWarning)
+			fmt.Sprintf("OpenID Connect discovery URL uses insecure scheme: %s", stringutil.QuotedPath(discoveryURL)), SeverityWarning)
 	}
 
 	g := NewOIDCDiscoveryGenerator(ctx.result.PackageName)
 	code := g.GenerateOIDCDiscoveryFile(discoveryURL)
 
 	// Format the code
-	formatted, err := formatAndFixImports("generated.go", []byte(code))
+	formatted, err := ctx.result.limit.format([]byte(code))
 	if err != nil {
 		ctx.addIssue("oidc_discovery.go", fmt.Sprintf("failed to format generated code: %v", err), SeverityWarning)
 		formatted = []byte(code)
@@ -243,10 +245,11 @@ func generateOIDCDiscoveryFileShared(ctx *securityGenerationContext, schemes map
 // This is shared between OAS 2.0 and OAS 3.x generators.
 func generateSingleSecurityEnforceShared(ctx *securityGenerationContext, opSecurity OperationSecurityRequirements, globalSecurity []parser.SecurityRequirement) {
 	g := NewSecurityEnforceGenerator(ctx.result.PackageName)
+	g.limit = ctx.result.limit
 	code := g.GenerateSecurityEnforceFile(opSecurity, globalSecurity)
 
 	// Format the code
-	formatted, err := formatAndFixImports("generated.go", []byte(code))
+	formatted, err := ctx.result.limit.format([]byte(code))
 	if err != nil {
 		ctx.addIssue("security_enforce.go", fmt.Sprintf("failed to format generated code: %v", err), SeverityWarning)
 		formatted = []byte(code)
@@ -262,10 +265,11 @@ func generateSingleSecurityEnforceShared(ctx *securityGenerationContext, opSecur
 // This is shared between OAS 2.0 and OAS 3.x generators.
 func generateSplitSecurityEnforceShared(ctx *securityGenerationContext, opSecurity OperationSecurityRequirements, globalSecurity []parser.SecurityRequirement) {
 	g := NewSecurityEnforceGenerator(ctx.result.PackageName)
+	g.limit = ctx.result.limit
 
 	// Generate base file with shared types and empty map
 	baseCode := g.GenerateBaseSecurityEnforceFile(globalSecurity)
-	formatted, err := formatAndFixImports("generated.go", []byte(baseCode))
+	formatted, err := ctx.result.limit.format([]byte(baseCode))
 	if err != nil {
 		ctx.addIssue("security_enforce.go", fmt.Sprintf("failed to format generated code: %v", err), SeverityWarning)
 		formatted = []byte(baseCode)
@@ -295,7 +299,7 @@ func generateSplitSecurityEnforceShared(ctx *securityGenerationContext, opSecuri
 
 		// Generate group file
 		groupCode := g.GenerateSecurityEnforceGroupFile(group.Name, group.DisplayName, groupOpSecurity)
-		formatted, err := formatAndFixImports("generated.go", []byte(groupCode))
+		formatted, err := ctx.result.limit.format([]byte(groupCode))
 		if err != nil {
 			ctx.addIssue(fmt.Sprintf("security_enforce_%s.go", group.Name),
 				fmt.Sprintf("failed to format generated code: %v", err), SeverityWarning)
@@ -325,7 +329,7 @@ func buildReadmeContextShared(b *readmeContextBuilder, secSummaries []SecuritySc
 	// Build generated file summaries
 	fileSummaries := make([]GeneratedFileSummary, 0, len(b.Files))
 	for _, f := range b.Files {
-		lineCount := strings.Count(string(f.Content), "\n")
+		lineCount := bytes.Count(f.Content, []byte{'\n'})
 		desc := getFileDescription(f.Name)
 		fileSummaries = append(fileSummaries, GeneratedFileSummary{
 			FileName:    f.Name,

@@ -8,6 +8,7 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -72,7 +73,7 @@ func (cg *oas2CodeGenerator) collectSchemas() []schemaEntry {
 			cg.schemaNames[pathutil.DefinitionRef(name)] = typeName
 			if cg.generatedTypes[typeName] {
 				cg.addIssue(fmt.Sprintf("definitions.%s", name),
-					fmt.Sprintf("duplicate type name %s - skipping", typeName), SeverityWarning)
+					fmt.Sprintf("duplicate type name %s - skipping", stringutil.Quoted(typeName)), SeverityWarning)
 				skipped = append(skipped, name)
 				continue
 			}
@@ -126,6 +127,7 @@ func (cg *oas2CodeGenerator) generateSingleTypes() error {
 			continue
 		}
 		buf.WriteString(code)
+		cg.result.limit.hold(buf.Len())
 		buf.WriteString("\n")
 		cg.result.GeneratedTypes++
 	}
@@ -222,6 +224,7 @@ func (cg *oas2CodeGenerator) generateOAS2TypesFile(fileName, comment string, all
 			continue
 		}
 		buf.WriteString(code)
+		cg.result.limit.hold(buf.Len())
 		cg.result.GeneratedTypes++
 	}
 
@@ -268,7 +271,7 @@ func (cg *oas2CodeGenerator) generateSchemaType(name string, schema *parser.Sche
 		// The tuple form types each position separately, so it generates a
 		// struct that marshals as a JSON array rather than a slice.
 		if tuple, ok := structTupleSchemas(schema); ok {
-			writeTupleType(&buf, typeName, tuple, schema, cg.schemaToGoType)
+			writeTupleType(&buf, typeName, tuple, schema, cg.schemaToGoType, cg.result.limit)
 			break
 		}
 		// Generate type alias for array
@@ -287,9 +290,10 @@ func (cg *oas2CodeGenerator) generateSchemaType(name string, schema *parser.Sche
 		if len(schema.Enum) > 0 {
 			fmt.Fprintf(&buf, "type %s string\n\n", typeName)
 			buf.WriteString("const (\n")
-			for _, enumVal := range enumTexts(schema.Enum) {
+			for _, enumVal := range enumTexts(schema.Enum, cg.result.limit) {
 				enumName := typeName + toFieldName(enumVal)
 				fmt.Fprintf(&buf, "\t%s %s = %q\n", enumName, typeName, enumVal)
+				cg.result.limit.hold(buf.Len())
 			}
 			buf.WriteString(")\n")
 		} else {
@@ -334,6 +338,7 @@ func (cg *oas2CodeGenerator) generateAllOfType(typeName string, schema *parser.S
 		if subSchema.Ref != "" {
 			refType := cg.resolveRef(subSchema.Ref)
 			fmt.Fprintf(&buf, "\t%s\n", refType)
+			cg.result.limit.hold(buf.Len())
 		} else if subSchema.Properties != nil {
 			// Inline properties (no description comments for allOf inline properties)
 			cg.writeStructFields(&buf, subSchema, typeName, false)
@@ -375,6 +380,7 @@ func (cg *oas2CodeGenerator) writeStructFields(buf *bytes.Buffer, schema *parser
 		}
 
 		fmt.Fprintf(buf, "\t%s %s %s\n", fieldName, goType, tagLiteral(fmt.Sprintf("json:%q", jsonTag)))
+		cg.result.limit.hold(buf.Len())
 	}
 }
 
@@ -435,6 +441,7 @@ func (cg *oas2CodeGenerator) generateSingleClient() error {
 			continue
 		}
 		buf.WriteString(code)
+		cg.result.limit.hold(buf.Len())
 		cg.result.GeneratedOperations++
 	}
 
@@ -560,7 +567,7 @@ func (cg *oas2CodeGenerator) generateClientMethod(methodName, path, method strin
 	contentType := "application/json" // OAS 2.0 always uses JSON for body params
 
 	writeClientMethod(&buf, op, methodName, method, path, params, pathParams, queryParams,
-		hasBody, contentType, responseType, cg.paramToGoType)
+		hasBody, contentType, responseType, cg.paramToGoType, cg.result.limit)
 
 	return buf.String(), nil
 }
@@ -635,6 +642,7 @@ func (cg *oas2CodeGenerator) generateSingleServer() {
 func (cg *oas2CodeGenerator) writeRequestTypes(buf *bytes.Buffer) {
 	for o := range cg.operations.named() {
 		buf.WriteString(cg.generateRequestType(o.methodName, o.op))
+		cg.result.limit.hold(buf.Len())
 	}
 }
 
@@ -800,7 +808,9 @@ func (cg *oas2CodeGenerator) generateReadmeFile(schemes map[string]*parser.Secur
 	}
 	ctx := buildReadmeContextShared(builder, secSummaries)
 
+	g.limit = cg.result.limit
 	content := g.GenerateReadme(ctx)
+	cg.result.limit.add(len(content))
 
 	cg.result.Files = append(cg.result.Files, GeneratedFile{
 		Name:    "README.md",

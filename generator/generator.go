@@ -71,6 +71,9 @@ type GenerateResult struct {
 	// GeneratedOperations is the count of operations generated. An operation
 	// generated for both the client and the server counts once.
 	GeneratedOperations int
+
+	// limit counts the output while it is generated.
+	limit *outputLimit
 }
 
 // HasCriticalIssues returns true if there are any critical issues
@@ -153,6 +156,18 @@ type Generator struct {
 	// when tags are not available.
 	// Default: true
 	SplitByPathPrefix bool
+
+	// MaxOutputBytes is the most output a document may come to, in bytes: the
+	// generated files, with the spaces that align them, and the text of the
+	// issues. A document over it is refused with an error that matches
+	// oaserrors.ErrResourceLimit, since code with something left out would not
+	// be the document's.
+	// Default: 0, which allows 64 MiB, or 32 times the size of the source when
+	// that is more; 512 MiB when the parse result has no SourceSize. A negative
+	// number is no limit. SourceSize is the size of the document itself, without
+	// the files its $refs name, so one resolved from large files may need a limit
+	// of its own.
+	MaxOutputBytes int
 
 	// Security generation options
 
@@ -284,6 +299,7 @@ type generateConfig struct {
 	maxOperationsPerFile int
 	splitByTag           bool
 	splitByPathPrefix    bool
+	maxOutputBytes       int
 
 	// Security generation options
 	generateSecurity        bool
@@ -338,6 +354,7 @@ func GenerateWithOptions(opts ...Option) (*GenerateResult, error) {
 		MaxOperationsPerFile: cfg.maxOperationsPerFile,
 		SplitByTag:           cfg.splitByTag,
 		SplitByPathPrefix:    cfg.splitByPathPrefix,
+		MaxOutputBytes:       cfg.maxOutputBytes,
 		// Security
 		GenerateSecurity:        cfg.generateSecurity,
 		GenerateOAuth2Flows:     cfg.generateOAuth2Flows,
@@ -601,6 +618,20 @@ func WithSplitByPathPrefix(enabled bool) Option {
 	}
 }
 
+// WithMaxOutputBytes sets the most output a document may come to, in bytes: the
+// generated files, with the spaces that align them, and the text of the issues. A
+// document over it is refused with an error that matches
+// oaserrors.ErrResourceLimit. A negative number is no limit.
+// Default: 0, which allows 64 MiB, or 32 times the size of the source when that is
+// more; 512 MiB when the parse result has no SourceSize. The files a $ref names are
+// not part of the source's size (see Generator.MaxOutputBytes).
+func WithMaxOutputBytes(n int) Option {
+	return func(cfg *generateConfig) error {
+		cfg.maxOutputBytes = n
+		return nil
+	}
+}
+
 // Security generation options
 
 // WithGenerateSecurity enables or disables security helper generation.
@@ -791,6 +822,18 @@ func (g *Generator) Generate(specPath string) (*GenerateResult, error) {
 // document with structure faults parses it with
 // parser.WithValidateStructure(false).
 func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateResult, error) {
+	return g.generateParsed(&parseResult)
+}
+
+// generateParsed is GenerateParsed for a parse result it may change.
+//
+// It recovers the panic of the output limit, and must take the parse result by
+// pointer for that. A struct passed by value lies at the start of the caller's
+// arguments, which is the address a panic in flight keeps for the function that
+// deferred the recover, so the garbage collector then reads the whole struct.
+// Its fields were not kept alive once the last use of them was past, and the
+// process ends with "found pointer to free object" (Go 1.26 and 1.27).
+func (g *Generator) generateParsed(parseResult *parser.ParseResult) (generated *GenerateResult, err error) {
 	startTime := time.Now()
 
 	// The code would not hold what a value missing from the document said.
@@ -812,14 +855,21 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 		LoadTime:         parseResult.LoadTime,
 		SourceSize:       parseResult.SourceSize,
 		Stats:            parseResult.Stats,
+		limit:            &outputLimit{max: maxOutput(g.MaxOutputBytes, parseResult.SourceSize)},
 	}
+	defer func() {
+		result.limit = nil
+		if reached := recover(); reached != nil {
+			generated, err = nil, recovered(reached)
+		}
+	}()
 
 	// Ensure package name
 	if result.PackageName == "" {
 		result.PackageName = "api"
 	}
 
-	if err := rejectUnrepresentableNames(&parseResult, g.GenerateClient); err != nil {
+	if err := rejectUnrepresentableNames(parseResult, g.GenerateClient); err != nil {
 		return nil, err
 	}
 	// Types alone use no operation.
@@ -827,15 +877,15 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	reporter := baseCodeGenerator{g: g, result: result}
 	var behind behindPathItemRefs
 	if methods {
-		parseResult, behind = withPathItemRefs(parseResult, reporter.addIssue)
+		*parseResult, behind = withPathItemRefs(*parseResult, reporter.addIssue)
 	}
-	if err := rejectDuplicateParameters(&parseResult, behind.parameters); err != nil {
+	if err := rejectDuplicateParameters(parseResult, behind.parameters); err != nil {
 		return nil, err
 	}
 	// The check above reads each list as written; the generators read what each
 	// operation takes.
 	if methods {
-		parseResult = withEffectiveParameters(parseResult, behind.parameters, reporter.addIssue)
+		*parseResult = withEffectiveParameters(*parseResult, behind.parameters, reporter.addIssue)
 	}
 
 	// Create code generator based on OAS version

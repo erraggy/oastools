@@ -653,7 +653,7 @@ When a strategy refuses paths, every refused path in every document is reported 
 
 ### 8.2 What a Join Preserves
 
-**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
+**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. A join is refused too when stating where each document is served on every path would add over 64 MiB for all of them together, or over 32 times the size of their sources when that is more. An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
 
 ```yaml
 # users.yaml: basePath /v1, paths /pets
@@ -1573,6 +1573,8 @@ The YAML library compares every pair of keys in a mapping and builds an error fo
 Text from a specification reaches generated Go as a string literal through `quote` (`strconv.Quote`) or `tagLiteral`, as a comment through `oneLine`, or as an identifier through the naming functions, so a description or a name cannot close a string or a comment (GitHub security advisory GHSA-6r5q-pr6q-c6hm). `generator/injection_test.go` places a hostile value at each specification site in turn and parses every generated file with `go/parser`. A property, query parameter or discriminator name that `encoding/json` cannot carry in a struct tag is refused, not sanitized, since `encoding/json` would otherwise send the field under its Go name. A generated file name containing a path separator is refused when files are written.
 
 Generated OAuth 2.0 code includes PKCE helpers ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)), and generated clients default to an `http.Client` with a 30-second timeout.
+
+The amount of code is bounded too. A name or a description written once can be used in thousands of places, and `gofmt` pads each struct field to the longest one, so 310 KB of document came to 404 MB of Go. A document whose output is over `MaxOutputBytes` (64 MiB by default, or 32 times the size of the source when that is more) is refused with an error that matches `oaserrors.ErrResourceLimit`.
 
 ### 21.4 Overlays
 

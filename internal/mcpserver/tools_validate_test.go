@@ -192,12 +192,12 @@ paths:
 // TestValidateTool_PagingEnds pages through a document with more errors and
 // warnings than a validation keeps, by the counts a client is given.
 func TestValidateTool_PagingEnds(t *testing.T) {
-	// Each issue holds the long path, so 300 of a kind are over the size limit:
+	// Each issue holds the long path, so 20 of a kind are over the size limit:
 	// a security scheme nobody declared and an enum member of the wrong type.
-	const errorCount, pageSize = 300, 50
-	spec := specInput{Content: "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 500_000) +
+	const errorCount, pageSize = 20, 8
+	spec := specInput{Content: "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 4<<20) +
 		":\n    get:\n      responses: {'200': {description: d}}\n      security: [" + strings.Repeat("{none: []},", errorCount) +
-		"]\n      parameters: [{name: q, in: query, schema: {type: integer, enum: [" + strings.Repeat("a,", 300) + "1]}}]\n"}
+		"]\n      parameters: [{name: q, in: query, schema: {type: integer, enum: [" + strings.Repeat("a,", errorCount) + "1]}}]\n"}
 	page := func(offset int) validateOutput {
 		_, output, err := handleValidate(context.Background(), &mcp.CallToolRequest{}, validateInput{Spec: spec, Offset: offset, Limit: pageSize})
 		require.NoError(t, err)

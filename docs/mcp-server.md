@@ -384,6 +384,8 @@ Path collision strategies: `accept-left`, `accept-right`, `fail`, `fail-on-paths
 
 Schema collision strategies: `accept-left`, `accept-right`, `fail`, `rename-left`, `rename-right`, `deduplicate`, `deduplicate-or-rename`
 
+`warning_count` in the output counts every warning. `warnings` lists the first ones, up to 100,000 or about 64 MiB of them, and `omitted_warnings` is how many it leaves out (absent when there are none).
+
 The tool has no option for `x-` extensions on the document root and `components`. When two documents give one key different values, the first value is kept with a warning, as `oastools join --extension-strategy accept-left` does.
 
 ---

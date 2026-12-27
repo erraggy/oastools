@@ -3,7 +3,6 @@ package generator
 import (
 	"bytes"
 	"fmt"
-	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
@@ -13,6 +12,8 @@ import (
 type SecurityEnforceGenerator struct {
 	// PackageName is the Go package name for generated code.
 	PackageName string
+
+	limit *outputLimit
 }
 
 // NewSecurityEnforceGenerator creates a new SecurityEnforceGenerator.
@@ -28,12 +29,21 @@ type OperationSecurityRequirements map[string][]parser.SecurityRequirement
 
 // writeSecurityRequirement writes a single security requirement entry to the buffer.
 // The indent parameter controls the leading tabs (e.g., "\t\t" for nested entries).
-func writeSecurityRequirement(buf *bytes.Buffer, schemeName string, scopes []string, indent string) {
+func (g *SecurityEnforceGenerator) writeSecurityRequirement(buf *bytes.Buffer, schemeName string, scopes []string, indent string) {
 	_, _ = fmt.Fprintf(buf, "%s{Scheme: %q", indent, schemeName)
 	if len(scopes) > 0 {
-		_, _ = fmt.Fprintf(buf, ", Scopes: []string{%s}", quotedStrings(scopes))
+		buf.WriteString(", Scopes: []string{")
+		for i, scope := range scopes {
+			if i > 0 {
+				buf.WriteString(", ")
+			}
+			_, _ = fmt.Fprintf(buf, "%q", scope)
+			g.limit.hold(buf.Len())
+		}
+		buf.WriteString("}")
 	}
 	buf.WriteString("},\n")
+	g.limit.hold(buf.Len())
 }
 
 // GenerateSecurityEnforceFile generates the security_enforce.go file.
@@ -102,7 +112,7 @@ var GlobalSecurity = []SecurityRequirement{
 		for _, req := range globalSecurity {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t")
 			}
 		}
 		buf.WriteString(`}
@@ -146,7 +156,7 @@ package %s
 		for _, req := range reqs {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
 			}
 		}
 		buf.WriteString("\t}\n")
@@ -194,7 +204,7 @@ var OperationSecurity = map[string][]SecurityRequirement{
 		for _, req := range reqs {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
 			}
 		}
 		buf.WriteString("\t},\n")
@@ -213,7 +223,7 @@ var GlobalSecurity = []SecurityRequirement{
 		for _, req := range globalSecurity {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t")
 			}
 		}
 		buf.WriteString(`}
@@ -299,15 +309,6 @@ func formatRequirements(reqs []SecurityRequirement) string {
 	return fmt.Sprintf("[%s]", strings.Join(parts, ", "))
 }
 `
-}
-
-// quotedStrings returns a comma-separated list of quoted strings.
-func quotedStrings(strs []string) string {
-	quoted := make([]string, len(strs))
-	for i, s := range strs {
-		quoted[i] = fmt.Sprintf("%q", s)
-	}
-	return strings.Join(quoted, ", ")
 }
 
 // ExtractOperationSecurityOAS3 extracts security requirements from an OAS 3.x document.
