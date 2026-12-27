@@ -9,7 +9,7 @@ import (
 )
 
 // joinOAS3Documents joins multiple OAS 3.x documents
-func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, error) {
+func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult, opening JoinWarnings) (*JoinResult, error) {
 	// Start with a copy of the first document
 	baseDoc, ok := docs[0].OAS3Document()
 	if !ok || baseDoc == nil {
@@ -32,24 +32,14 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		sources[i] = oas3Doc
 	}
 
-	declared, version := declaredVersion(docs[0])
-	result := &JoinResult{
-		Version:       declared,
-		OASVersion:    version,
-		SourceFormat:  docs[0].SourceFormat,
-		Warnings:      make([]string, 0),
-		firstFilePath: docs[0].SourcePath,
-		scope:         newRenameScope(len(docs), version),
-	}
-
-	// Initialize collision report if enabled
-	if j.config.CollisionReport {
-		result.CollisionDetails = NewCollisionReport()
-	}
+	result := j.newResult(docs, opening)
 
 	// Before anything reads a source, since this replaces every one when the
 	// joined document's servers would misstate where a path is served.
-	rootServersFrom := j.mountOAS3(sources, docs, result)
+	rootServersFrom, err := j.mountOAS3(sources, docs, result)
+	if err != nil {
+		return nil, err
+	}
 	baseDoc = sources[0]
 	result.root.servers = baseDoc.Servers
 
@@ -58,10 +48,10 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS3Document{
-		OpenAPI:           declared,
+		OpenAPI:           result.Version,
 		Info:              copyInfo(baseDoc.Info),
 		JSONSchemaDialect: baseDoc.JSONSchemaDialect,
-		Self:              joinedSelf(baseDoc, version),
+		Self:              joinedSelf(baseDoc, result.OASVersion),
 		Servers:           copyServers(baseDoc.Servers),
 		Paths:             make(parser.Paths, capacity.paths),
 		Webhooks:          make(map[string]*parser.PathItem),
@@ -69,7 +59,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult) (*JoinResult, erro
 		Security:          copySecurityRequirements(baseDoc.Security),
 		Tags:              copyTags(baseDoc.Tags),
 		ExternalDocs:      copyExternalDocs(baseDoc.ExternalDocs),
-		OASVersion:        version,
+		OASVersion:        result.OASVersion,
 	}
 
 	// Initialize component maps

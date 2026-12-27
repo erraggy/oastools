@@ -10,6 +10,7 @@ import (
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/internal/severity"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -28,7 +29,7 @@ func newPrefixFoldedWarning(sourceFile, field, prefix string) *JoinWarning {
 	return &JoinWarning{
 		Category:   WarnPathPrefixFolded,
 		Path:       "paths",
-		Message:    fmt.Sprintf("%s: %s '%s' is part of its path keys in the joined document, %s", sourceFile, field, prefix, foldReason),
+		Message:    fmt.Sprintf("%s: %s '%s' is part of its path keys in the joined document, %s", sourceFile, field, stringutil.QuotedPath(prefix), foldReason),
 		SourceFile: sourceFile,
 		Severity:   severity.SeverityWarning,
 		Context:    map[string]any{"field": field, "prefix": prefix},
@@ -43,11 +44,17 @@ func trimPrefix(path string) string {
 
 // foldPaths returns paths with prefix before each key that place accepts, and
 // each item as place returns it. renames maps each key that changed to its new
-// one, and is nil when none did.
-func foldPaths(paths parser.Paths, prefix string, place func(key string, item *parser.PathItem) (*parser.PathItem, bool)) (folded parser.Paths, renames map[string]string) {
+// one, and is nil when none did. made is nil, or what an earlier call returned
+// as renames for the same keys, whose strings are used again. It stops when size,
+// which counts what it adds and place may add to, is over its limit, and the
+// caller asks size whether it did.
+func foldPaths(paths parser.Paths, prefix string, made map[string]string, size *mountSize, place func(key string, item *parser.PathItem) (*parser.PathItem, bool)) (folded parser.Paths, renames map[string]string) {
 	folded = make(parser.Paths, len(paths))
 	for key, item := range paths {
 		placed, fold := place(key, item)
+		if size.over() {
+			return nil, nil
+		}
 		if !fold || prefix == "" {
 			folded[key] = placed
 			continue
@@ -55,7 +62,13 @@ func foldPaths(paths parser.Paths, prefix string, place func(key string, item *p
 		if renames == nil {
 			renames = make(map[string]string, len(paths))
 		}
-		foldedKey := prefix + key
+		if !size.add(1, len(prefix)) {
+			return nil, nil
+		}
+		foldedKey, known := made[key]
+		if !known {
+			foldedKey = prefix + key
+		}
 		renames[key] = foldedKey
 		folded[foldedKey] = placed
 	}
@@ -100,6 +113,7 @@ func basePathPrefix(basePath string) string {
 // hosts, which one document cannot say. A document naming no host is served
 // wherever it was read from, which is no host another document names.
 func hostMismatch(first, second parser.ParseResult, firstHost, secondHost string) error {
+	firstHost, secondHost = stringutil.QuotedPath(firstHost), stringutil.QuotedPath(secondHost)
 	describe := func(path, host string, opens bool) string {
 		switch {
 		case host == "":
@@ -199,6 +213,10 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 				}
 			}
 
+			size, schemesSize := newMountSize(docs[i].SourceSize), 0
+			if len(stated) > 0 {
+				schemesSize = sizeOf(stated)
+			}
 			// unfollowed names each x-servers list the fold leaves out.
 			var unfollowed []serversObject
 			place := func(key string, item *parser.PathItem) (*parser.PathItem, bool) {
@@ -208,22 +226,29 @@ func (j *Joiner) mountOAS2(sources []*parser.OAS2Document, docs []parser.ParseRe
 				if prefix != "" {
 					placed, unfollowed = withServersFolded(placed, key, prefix, unfollowed)
 				}
+				if !size.add(schemesAdded(placed, schemesSize)) {
+					return placed, true
+				}
 				schemed := withSchemes(placed, stated)
 				schemesMoved = schemesMoved || schemed != placed
 				return schemed, true
 			}
 			mounted := *source
-			paths, renames := foldPaths(source.Paths, prefix, place)
+			paths, renames := foldPaths(source.Paths, prefix, nil, size, place)
 			if len(renames) > 0 && namesFoldedPath(source, source.Paths, renames) {
 				// The references are rewritten in a copy, whose own path items are
 				// the ones placed, so the two stay one document.
 				mounted = *source.DeepCopy()
 				unfollowed = unfollowed[:0]
-				paths, _ = foldPaths(mounted.Paths, prefix, place)
+				size.restart()
+				paths, _ = foldPaths(mounted.Paths, prefix, renames, size, place)
 				mounted.Paths = paths
-				followFoldedPaths(&mounted, source.Paths, renames)
+				followFoldedPaths(&mounted, source.Paths, renames, size)
 			} else {
 				mounted.Paths = paths
+			}
+			if size.over() {
+				return false, size.refusal(sourceName(docs[i].SourcePath, i))
 			}
 			sources[i] = &mounted
 			if len(unfollowed) > 0 {
@@ -641,11 +666,12 @@ func cutToBases(servers []*parser.Server, bases []string) {
 // The first document's view carries the servers the joined document states,
 // and serversFrom is the index of the document that wrote them: 0 when they
 // are the first document's own, or when the joined document states none
-// because the documents name different servers.
-func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseResult, result *JoinResult) (serversFrom int) {
+// because the documents name different servers. It refuses a document that would
+// come to too much (mount_limit.go).
+func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseResult, result *JoinResult) (serversFrom int, err error) {
 	served := servedDocs(len(sources), func(i int) parser.Paths { return sources[i].Paths })
 	if len(served) == 0 {
-		return 0
+		return 0, nil
 	}
 	lead := sources[served[0]]
 	same := true
@@ -655,7 +681,7 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 	if same {
 		base := sources[0]
 		if sameServers(base.Servers, lead.Servers) {
-			return 0
+			return 0, nil
 		}
 		if len(base.Servers) > 0 {
 			result.AddWarning(newUnservedBaseWarning(sourceName(docs[0].SourcePath, 0), "servers"))
@@ -663,7 +689,7 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		stated := *base
 		stated.Servers = lead.Servers
 		sources[0] = &stated
-		return served[0]
+		return served[0], nil
 	}
 
 	mounts := make([]serverMount, len(sources))
@@ -688,16 +714,21 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		}
 
 		mounted := *source
-		paths, renames := foldPaths(source.Paths, prefix, placeUnderServers(source, prefix, mount.bases))
+		size := newMountSize(docs[i].SourceSize)
+		paths, renames := foldPaths(source.Paths, prefix, nil, size, placeUnderServers(source, prefix, mount.bases, size))
 		if len(renames) > 0 && namesFoldedPath(source, source.Paths, renames) {
 			// The references are rewritten in a copy, whose own path items are the
 			// ones placed, so the two stay one document.
 			mounted = *source.DeepCopy()
-			paths, _ = foldPaths(mounted.Paths, prefix, placeUnderServers(&mounted, prefix, mount.bases))
+			size.restart()
+			paths, _ = foldPaths(mounted.Paths, prefix, renames, size, placeUnderServers(&mounted, prefix, mount.bases, size))
 			mounted.Paths = paths
-			followFoldedPaths(&mounted, source.Paths, renames)
+			followFoldedPaths(&mounted, source.Paths, renames, size)
 		} else {
 			mounted.Paths = paths
+		}
+		if size.over() {
+			return 0, size.refusal(sourceName(docs[i].SourcePath, i))
 		}
 		sources[i] = &mounted
 
@@ -723,7 +754,7 @@ func (j *Joiner) mountOAS3(sources []*parser.OAS3Document, docs []parser.ParseRe
 		Message:  "the documents name different servers, so each document's servers are stated on its own path items and the joined document has none of its own",
 		Severity: severity.SeverityWarning,
 	})
-	return 0
+	return 0, nil
 }
 
 // placement is where a path item of a document whose servers go onto its path
@@ -753,10 +784,33 @@ type placements struct {
 	doc     *parser.OAS3Document
 	prefix  string
 	decided map[string]placement
+	// under holds each key of the document that begins with prefix, by what
+	// follows it, once keptUnder was asked. Building the folded key of each path
+	// to look for it would copy prefix once more a path.
+	under map[string]string
+	asked bool
 }
 
 func newPlacements(doc *parser.OAS3Document, prefix string) *placements {
 	return &placements{doc: doc, prefix: prefix, decided: make(map[string]placement, len(doc.Paths))}
+}
+
+// keptUnder returns the key of the document that is prefix followed by key, the
+// one the path under key would take if it is folded.
+func (p *placements) keptUnder(key string) (string, bool) {
+	if !p.asked {
+		p.asked = true
+		for written := range p.doc.Paths {
+			if rest, found := strings.CutPrefix(written, p.prefix); found {
+				if p.under == nil {
+					p.under = make(map[string]string)
+				}
+				p.under[rest] = written
+			}
+		}
+	}
+	written, ok := p.under[key]
+	return written, ok
 }
 
 // of returns the placement of the path item under key.
@@ -777,7 +831,7 @@ func (p *placements) of(key string) placement {
 		// it would replace.
 		if p.prefix == "" {
 			placed = placeWhole
-		} else if _, taken := p.doc.Paths[p.prefix+key]; taken && p.of(p.prefix+key) != placeFolded {
+		} else if folded, taken := p.keptUnder(key); taken && p.of(folded) != placeFolded {
 			placed = placeWhole
 		}
 	}
@@ -787,18 +841,38 @@ func (p *placements) of(key string) placement {
 
 // copied returns how many path items of the document take a copy: each one
 // that is present and does not state its own servers, itself or through the
-// path item it references. It decides every key that holds a path item, and
+// path item it references. folded is how many of them are put under a folded
+// key. It decides every key that holds a path item, and
 // no decision depends on the order keys are asked in, since a cycle that
 // reaches a key under way places each key on it whole whichever key it was
 // entered at.
-func (p *placements) copied() int {
-	count := 0
+func (p *placements) copied() (count, folded int) {
 	for key, item := range p.doc.Paths {
-		if item != nil && p.of(key) != placeAsWritten {
+		if item == nil {
+			continue
+		}
+		switch p.of(key) {
+		case placeAsWritten:
+		case placeFolded:
+			folded++
+			count++
+		default:
 			count++
 		}
 	}
-	return count
+	return count, folded
+}
+
+// newCopies returns room for the copies of every path item that takes one, or
+// the zero value when the servers they state, whole being the size of one list of
+// them, are over the limit of size, which ends foldPaths after the first of them.
+func (p *placements) newCopies(whole int, size *mountSize) mountCopies {
+	copied, folded := p.copied()
+	// Under a folded key each server is stated without the prefix.
+	if !size.add(folded, whole-len(p.doc.Servers)*len(p.prefix)) || !size.add(copied-folded, whole) {
+		return mountCopies{}
+	}
+	return newMountCopies(copied, len(p.doc.Servers))
 }
 
 // item returns the placement an item asks for, before its folded key is looked
@@ -834,7 +908,8 @@ func (p *placements) item(item *parser.PathItem, depth int) placement {
 // placement says. bases cuts each server to what comes before prefix. An item
 // that references another path of the document has the same placement as that
 // path, and so states the same servers, since a reader may take either side's.
-func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string) func(string, *parser.PathItem) (*parser.PathItem, bool) {
+// size counts the servers before the first of them is copied.
+func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string, size *mountSize) func(string, *parser.PathItem) (*parser.PathItem, bool) {
 	decide := newPlacements(doc, prefix)
 	var copies mountCopies
 	return func(key string, item *parser.PathItem) (*parser.PathItem, bool) {
@@ -843,7 +918,7 @@ func placeUnderServers(doc *parser.OAS3Document, prefix string, bases []string) 
 			return item, placed == placeFolded
 		}
 		if copies.items == nil {
-			copies = newMountCopies(decide.copied(), len(doc.Servers))
+			copies = decide.newCopies(sizeOf(&doc.Servers), size)
 		}
 		var cut []string
 		if placed == placeFolded {

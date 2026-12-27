@@ -7,13 +7,16 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"text/template"
 
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/parseerrors"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -185,6 +188,18 @@ type JoinerConfig struct {
 	// when a schema is referenced by multiple operations.
 	// Default: PolicyFirstEncountered.
 	PrimaryOperationPolicy PrimaryOperationPolicy
+
+	// MaxWarnings is the most warnings a result keeps. The documents choose how
+	// many warnings a join of them has, so a list of every one is as large as
+	// their author likes. A result holds the first ones in the order the join
+	// gives them and counts the rest (JoinResult.OmittedWarnings). Zero is the
+	// default, 100,000, and a negative number is no limit.
+	MaxWarnings int
+	// MaxWarningBytes is about how much text the warnings a result keeps may
+	// hold, counted as the path and the message of each. The warning that
+	// reaches the size is kept, and the rest are counted as for MaxWarnings.
+	// Zero is the default, 16 MiB, and a negative number is no limit.
+	MaxWarningBytes int
 }
 
 // DefaultConfig returns a sensible default configuration
@@ -278,6 +293,10 @@ type JoinResult struct {
 	Warnings []string
 	// StructuredWarnings contains detailed warning information with context
 	StructuredWarnings JoinWarnings
+	// OmittedWarnings is how many warnings the join gave after the ones listed in
+	// Warnings and StructuredWarnings, which hold no more than
+	// JoinerConfig.MaxWarnings and JoinerConfig.MaxWarningBytes allow.
+	OmittedWarnings int `json:",omitempty" yaml:",omitempty"`
 	// CollisionCount tracks the number of collisions resolved
 	CollisionCount int
 	// Stats contains statistical information about the joined document
@@ -288,6 +307,9 @@ type JoinResult struct {
 	// surviving name, populated when DeduplicationReport is enabled. Names a
 	// scope withdrew do not appear: nothing folded into them.
 	Consolidations []Consolidation
+	// warns holds the warnings to the limits of the configuration. Its zero
+	// value has none.
+	warns issuecap.Keeper[*JoinWarning]
 	// firstFilePath stores the path of the first document for error reporting
 	firstFilePath string
 	// writtenKeys holds, per document, the key each of its folded paths was
@@ -416,8 +438,15 @@ func (r *JoinResult) originOf(section, name string) schemaOrigin {
 }
 
 // AddWarning adds a structured warning and populates the legacy Warnings slice.
+// Once the result of a join holds as many warnings as its configuration allows
+// (JoinerConfig.MaxWarnings and JoinerConfig.MaxWarningBytes), one more is
+// counted in OmittedWarnings instead.
 func (r *JoinResult) AddWarning(w *JoinWarning) {
-	r.StructuredWarnings = append(r.StructuredWarnings, w)
+	if !r.warns.Wants(w) {
+		r.OmittedWarnings++
+		return
+	}
+	r.warns.Add((*[]*JoinWarning)(&r.StructuredWarnings), w)
 	r.Warnings = append(r.Warnings, w.String())
 }
 
@@ -433,8 +462,13 @@ func (r *JoinResult) WarningStrings() []string {
 // ToParseResult converts the JoinResult to a ParseResult for use with
 // other packages like validator, fixer, converter, and differ.
 // The returned ParseResult has Document populated but Data is nil
-// (consumers use Document, not Data).
+// (consumers use Document, not Data). Its last warning says how many were not
+// listed, when there are any (OmittedWarnings).
 func (r *JoinResult) ToParseResult() *parser.ParseResult {
+	warnings := r.WarningStrings()
+	if r.OmittedWarnings > 0 {
+		warnings = append(slices.Clip(warnings), fmt.Sprintf("%d more warnings are not listed", r.OmittedWarnings))
+	}
 	sourcePath := r.firstFilePath
 	if sourcePath == "" {
 		sourcePath = "joiner"
@@ -446,7 +480,7 @@ func (r *JoinResult) ToParseResult() *parser.ParseResult {
 		OASVersion:   r.OASVersion,
 		Document:     r.Document,
 		Errors:       make([]error, 0),
-		Warnings:     r.WarningStrings(),
+		Warnings:     warnings,
 		Stats:        r.Stats,
 	}
 }
@@ -513,31 +547,42 @@ func (j *Joiner) JoinParsed(parsedDocs []parser.ParseResult) (*JoinResult, error
 		}
 	}
 
+	// These come before any warning of the merge.
+	opening := append(genericNameWarnings, versionWarnings...)
+
 	// Join based on version
-	var result *JoinResult
-	var err error
 	switch {
 	case baseVersion == parser.OASVersion20:
-		result, err = j.joinOAS2Documents(parsedDocs)
+		return j.joinOAS2Documents(parsedDocs, opening)
 	case baseVersion.IsValid():
-		result, err = j.joinOAS3Documents(parsedDocs)
+		return j.joinOAS3Documents(parsedDocs, opening)
 	default:
 		return nil, fmt.Errorf("joiner: unsupported OpenAPI version: %s", baseText)
 	}
+}
 
-	// Add early warnings to result (prepend so they appear first)
-	if result != nil {
-		var prependWarnings JoinWarnings
-		prependWarnings = append(prependWarnings, genericNameWarnings...)
-		prependWarnings = append(prependWarnings, versionWarnings...)
-		if len(prependWarnings) > 0 {
-			result.StructuredWarnings = append(prependWarnings, result.StructuredWarnings...)
-			// Rebuild legacy Warnings slice from StructuredWarnings for consistency
-			result.Warnings = result.StructuredWarnings.Strings()
-		}
+// newResult returns the result a join of docs starts from, holding the warnings
+// given before the merge.
+func (j *Joiner) newResult(docs []parser.ParseResult, opening JoinWarnings) *JoinResult {
+	declared, version := declaredVersion(docs[0])
+	result := &JoinResult{
+		Version:       declared,
+		OASVersion:    version,
+		SourceFormat:  docs[0].SourceFormat,
+		Warnings:      make([]string, 0),
+		warns:         newWarningKeeper(j.config),
+		firstFilePath: docs[0].SourcePath,
+		scope:         newRenameScope(len(docs), version),
+	}
+	for _, w := range opening {
+		result.AddWarning(w)
 	}
 
-	return result, err
+	// Initialize collision report if enabled
+	if j.config.CollisionReport {
+		result.CollisionDetails = NewCollisionReport()
+	}
+	return result
 }
 
 // Join joins multiple OpenAPI specifications into a single document
@@ -734,9 +779,9 @@ func (e *CollisionError) Error() string {
 		"  Also defined in:   %s%s at %s\n"+
 		"%s"+
 		"  Strategy: %s",
-		e.Section, e.Key,
-		e.FirstFile, firstLoc, e.FirstPath,
-		e.SecondFile, secondLoc, e.SecondPath,
+		e.Section, stringutil.QuotedPath(e.Key),
+		e.FirstFile, firstLoc, stringutil.QuotedPath(e.FirstPath),
+		e.SecondFile, secondLoc, stringutil.QuotedPath(e.SecondPath),
 		note, e.strategyHint())
 }
 
@@ -749,6 +794,7 @@ func (e *CollisionError) where() string {
 		return ""
 	}
 	side := func(path string, line int) string {
+		path = stringutil.QuotedPath(path)
 		if line > 0 {
 			return fmt.Sprintf("%s (line %d)", path, line)
 		}
@@ -780,24 +826,33 @@ type CollisionsError struct {
 	Collisions []*CollisionError
 }
 
-func (e *CollisionsError) Error() string {
+// Error lists each collision, up to about 16 MiB of text, and counts the rest.
+func (e *CollisionsError) Error() string { return e.text(issuecap.DefaultMaxBytes) }
+
+func (e *CollisionsError) text(maxBytes int) string {
 	if len(e.Collisions) == 0 {
 		return "joiner: collisions"
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "joiner: %d collisions in %s:\n", len(e.Collisions), e.Collisions[0].Section)
 	for i, collision := range e.Collisions {
-		fmt.Fprintf(&b, "  '%s'%s", collision.Key, collision.where())
+		fmt.Fprintf(&b, "  '%s'%s", stringutil.QuotedPath(collision.Key), collision.where())
 		if collision.Note != "" {
 			b.WriteString(" (served at different URLs)")
 		}
 		b.WriteByte('\n')
+		next := i + 1
+		full := next < len(e.Collisions) && b.Len() >= maxBytes
 		// The documents are named once for each run of paths they share.
-		if next := i + 1; next < len(e.Collisions) &&
+		if !full && next < len(e.Collisions) &&
 			e.Collisions[next].FirstFile == collision.FirstFile && e.Collisions[next].SecondFile == collision.SecondFile {
 			continue
 		}
 		fmt.Fprintf(&b, "  First defined in:  %s\n  Also defined in:   %s\n", collision.FirstFile, collision.SecondFile)
+		if full {
+			fmt.Fprintf(&b, "  and %d more\n", len(e.Collisions)-next)
+			break
+		}
 	}
 	b.WriteString("  Strategy: " + e.Collisions[0].strategyHint())
 	return b.String()
@@ -829,6 +884,9 @@ func getSectionStrategyFlag(section string) string {
 
 // handleCollision processes a collision based on the strategy
 func (j *Joiner) handleCollision(name, section string, strategy CollisionStrategy, firstFile, secondFile string) error {
+	if strategy == StrategyAcceptLeft || strategy == StrategyAcceptRight {
+		return nil
+	}
 	firstPath := section
 	if name != "" {
 		firstPath = fmt.Sprintf("%s.%s", section, name)
@@ -874,8 +932,6 @@ func (j *Joiner) handleCollision(name, section string, strategy CollisionStrateg
 				Strategy:     strategy,
 			}
 		}
-		return nil
-	case StrategyAcceptLeft, StrategyAcceptRight:
 		return nil
 	default:
 		return fmt.Errorf("joiner: unknown collision strategy: %s", strategy)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/internal/severity"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -170,7 +171,7 @@ func NewPathCollisionWarning(path, resolution, firstFile, secondFile string, lin
 	return &JoinWarning{
 		Category:   WarnPathCollision,
 		Path:       fmt.Sprintf("paths.%s", path),
-		Message:    fmt.Sprintf("path '%s' %s: %s -> %s", path, resolution, firstFile, secondFile),
+		Message:    fmt.Sprintf("path '%s' %s: %s -> %s", stringutil.QuotedPath(path), resolution, firstFile, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -188,7 +189,7 @@ func NewWebhookCollisionWarning(webhookName, resolution, firstFile, secondFile s
 	return &JoinWarning{
 		Category:   WarnWebhookCollision,
 		Path:       fmt.Sprintf("webhooks.%s", webhookName),
-		Message:    fmt.Sprintf("webhook '%s' %s: %s -> %s", webhookName, resolution, firstFile, secondFile),
+		Message:    fmt.Sprintf("webhook '%s' %s: %s -> %s", stringutil.Quoted(webhookName), resolution, firstFile, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -209,7 +210,7 @@ func NewExtensionCollisionWarning(key, object, path, resolution, firstFile, seco
 	return &JoinWarning{
 		Category:   WarnExtensionCollision,
 		Path:       path,
-		Message:    fmt.Sprintf("extension '%s' on %s %s: %s -> %s", key, object, resolution, firstFile, secondFile),
+		Message:    fmt.Sprintf("extension '%s' on %s %s: %s -> %s", stringutil.Quoted(key), object, resolution, firstFile, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -233,6 +234,11 @@ const serversExtension = serverurl.Extension
 // operation holding one, by its dot-joined path under the key the document
 // wrote, in sorted order.
 func newPathServersDroppedWarning(sourceFile, prefix string, objects []string) *JoinWarning {
+	quoted := make([]string, len(objects))
+	for i, object := range objects {
+		quoted[i] = stringutil.QuotedPath(object)
+	}
+	quotedPrefix := stringutil.QuotedPath(prefix)
 	verb, keys, lists := "is", "key", "list"
 	if len(objects) != 1 {
 		verb, keys, lists = "are", "keys", "lists"
@@ -242,7 +248,7 @@ func newPathServersDroppedWarning(sourceFile, prefix string, objects []string) *
 		Path:     objects[0],
 		Message: fmt.Sprintf("%s on %s of %s %s not kept: %s is now part of the path %s, and the %s cannot follow it, "+
 			"which takes a list of Server Objects where %s can be taken off the end of the path of every url",
-			serversExtension, strings.Join(objects, ", "), sourceFile, verb, prefix, keys, lists, prefix),
+			serversExtension, strings.Join(quoted, ", "), sourceFile, verb, quotedPrefix, keys, lists, quotedPrefix),
 		SourceFile: sourceFile,
 		Severity:   severity.SeverityWarning,
 		Context:    map[string]any{"prefix": prefix, "objects": objects},
@@ -270,14 +276,14 @@ func newServersExtensionDroppedWarning(documents []string) *JoinWarning {
 func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, col int) *JoinWarning {
 	keptText := "no $self"
 	if kept != "" {
-		keptText = "'" + kept + "'"
+		keptText = "'" + stringutil.QuotedPath(kept) + "'"
 	}
 	return &JoinWarning{
 		Category: WarnSelfDropped,
 		Path:     "$self",
 		Message: fmt.Sprintf("$self '%s' of %s dropped: the joined document keeps %s from %s, "+
 			"and relative references in %s were written against the one dropped",
-			dropped, secondFile, keptText, firstFile, secondFile),
+			stringutil.QuotedPath(dropped), secondFile, keptText, firstFile, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -300,7 +306,7 @@ func newSelfNotInVersionWarning(dropped, declared, secondFile string, line, col 
 		Path:     "$self",
 		Message: fmt.Sprintf("$self '%s' of %s dropped: the joined document declares OpenAPI %s, which has no $self "+
 			"(introduced in OpenAPI %s), and relative references in %s were written against the one dropped",
-			dropped, secondFile, declared, selfIntroduced, secondFile),
+			stringutil.QuotedPath(dropped), secondFile, declared, selfIntroduced, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -320,9 +326,9 @@ func newSelfNotInVersionWarning(dropped, declared, secondFile string, line, col 
 // in the joined document, since declared, the version it declares, has no
 // webhooks.
 func newWebhookRefsWarning(example string, count int, declared, sourceFile string) *JoinWarning {
-	refs := fmt.Sprintf("reference '%s' in %s names", example, sourceFile)
+	refs := fmt.Sprintf("reference '%s' in %s names", stringutil.QuotedPath(example), sourceFile)
 	if count != 1 {
-		refs = fmt.Sprintf("%d references in %s (the first is '%s') name", count, sourceFile, example)
+		refs = fmt.Sprintf("%d references in %s (the first is '%s') name", count, sourceFile, stringutil.QuotedPath(example))
 	}
 	return &JoinWarning{
 		Category: WarnFieldNotInVersion,
@@ -367,7 +373,7 @@ func newFieldBeyondVersionWarning(field string, names []string, declared string,
 func NewRelativeRefsRebasedWarning(example string, count int, kept, firstFile, secondFile string) *JoinWarning {
 	refs, pronoun := relativeRefsPhrase(example, count, "now resolves", "now resolve")
 	return relativeRefsWarning(fmt.Sprintf("%s has no $self of its own, so its %s against the $self '%s' the joined "+
-		"document keeps from %s: resolve or rebase %s before joining", secondFile, refs, kept, firstFile, pronoun),
+		"document keeps from %s: resolve or rebase %s before joining", secondFile, refs, stringutil.QuotedPath(kept), firstFile, pronoun),
 		example, count, kept, firstFile, secondFile)
 }
 
@@ -382,13 +388,14 @@ func NewSameRelativeSelfWarning(example string, count int, self, firstFile, seco
 	refs, pronoun := relativeRefsPhrase(example, count, "may resolve", "may resolve")
 	return relativeRefsWarning(fmt.Sprintf("%s states the same relative $self '%s' as %s, which names a base only "+
 		"with where each document was fetched from, so its %s elsewhere in the joined document: resolve or rebase "+
-		"%s before joining", secondFile, self, firstFile, refs, pronoun),
+		"%s before joining", secondFile, stringutil.QuotedPath(self), firstFile, refs, pronoun),
 		example, count, self, firstFile, secondFile)
 }
 
 // relativeRefsPhrase names count relative references by example, followed by
 // one of the verbs, and returns the pronoun that refers back to them.
 func relativeRefsPhrase(example string, count int, verbOne, verbMany string) (refs, pronoun string) {
+	example = stringutil.QuotedPath(example)
 	if count == 1 {
 		return fmt.Sprintf("relative reference '%s' %s", example, verbOne), "it"
 	}
@@ -427,8 +434,8 @@ func NewUnrecognizedKeysDroppedWarning(keys []string, object, path, sourceFile s
 	return &JoinWarning{
 		Category: WarnUnrecognizedKeysDropped,
 		Path:     path,
-		Message: fmt.Sprintf("unrecognized %s '%s' on %s of %s %s not kept: the joined document carries only "+
-			"specification extensions (keys beginning x-)", noun, strings.Join(keys, "', '"), object, sourceFile, verb),
+		Message: fmt.Sprintf("unrecognized %s %s on %s of %s %s not kept: the joined document carries only "+
+			"specification extensions (keys beginning x-)", noun, quotedList(keys), object, sourceFile, verb),
 		SourceFile: sourceFile,
 		Line:       line,
 		Column:     col,
@@ -490,25 +497,34 @@ func newFieldNotInVersionWarning(f fieldNotInVersion) *JoinWarning {
 	}
 }
 
-// quotedList quotes each name and separates them with commas.
+// quotedList quotes each name, a long one in part, and separates them with
+// commas.
 func quotedList(names []string) string {
-	return "'" + strings.Join(names, "', '") + "'"
+	quoted := make([]string, len(names))
+	for i, name := range names {
+		quoted[i] = "'" + stringutil.QuotedPath(name) + "'"
+	}
+	return strings.Join(quoted, ", ")
 }
 
 // newSchemesNotStatedWarning reports the paths of sourceFile, in sorted order,
 // whose operations could not be given its schemes: each path item is a $ref to
 // one outside the document's paths, which holds the operations.
 func newSchemesNotStatedWarning(sourceFile string, schemes, keys []string) *JoinWarning {
-	where := fmt.Sprintf("path '%s', since it is", keys[0])
+	where := "path " + quotedList(keys) + ", since it is"
 	if len(keys) != 1 {
-		where = fmt.Sprintf("paths '%s', since each is", strings.Join(keys, "', '"))
+		where = "paths " + quotedList(keys) + ", since each is"
+	}
+	quoted := make([]string, len(schemes))
+	for i, scheme := range schemes {
+		quoted[i] = stringutil.Quoted(scheme)
 	}
 	return &JoinWarning{
 		Category: WarnSchemesPerOperation,
 		Path:     "schemes",
 		Message: fmt.Sprintf("the schemes of %s (%s) are not stated on the operations of %s a $ref to a path item outside the document's paths: "+
 			"those operations are served over the scheme the joined document is fetched with",
-			sourceFile, strings.Join(schemes, ", "), where),
+			sourceFile, strings.Join(quoted, ", "), where),
 		SourceFile: sourceFile,
 		Severity:   severity.SeverityWarning,
 		Context:    map[string]any{"schemes": schemes, "paths": keys},
@@ -520,7 +536,7 @@ func NewSchemaCollisionWarning(schemaName, resolution, section, firstFile, secon
 	return &JoinWarning{
 		Category:   WarnSchemaCollision,
 		Path:       fmt.Sprintf("%s.%s", section, schemaName),
-		Message:    fmt.Sprintf("%s '%s' %s: source %s", section, schemaName, resolution, secondFile),
+		Message:    fmt.Sprintf("%s '%s' %s: source %s", section, stringutil.Quoted(schemaName), resolution, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -539,7 +555,7 @@ func NewSchemaCollisionWarning(schemaName, resolution, section, firstFile, secon
 // sourceFile names the document the renamed schema came from. For keptOriginal
 // (rename-left) that is the document already in the join, not the incoming one.
 func NewSchemaRenamedWarning(originalName, newName, section, sourceFile string, line, col int, keptOriginal bool) *JoinWarning {
-	msg := fmt.Sprintf("%s '%s' from %s renamed to '%s'", section, originalName, sourceFile, newName)
+	msg := fmt.Sprintf("%s '%s' from %s renamed to '%s'", section, stringutil.Quoted(originalName), sourceFile, stringutil.Quoted(newName))
 	if keptOriginal {
 		msg += " (incoming document takes the original name)"
 	}
@@ -565,7 +581,7 @@ func NewSchemaDedupWarning(schemaName, section, sourceFile string, line, col int
 	return &JoinWarning{
 		Category:   WarnSchemaDeduplicated,
 		Path:       fmt.Sprintf("%s.%s", section, schemaName),
-		Message:    fmt.Sprintf("%s '%s' deduplicated (structurally equivalent): %s", section, schemaName, sourceFile),
+		Message:    fmt.Sprintf("%s '%s' deduplicated (structurally equivalent): %s", section, stringutil.Quoted(schemaName), sourceFile),
 		SourceFile: sourceFile,
 		Line:       line,
 		Column:     col,
@@ -581,7 +597,7 @@ func NewNamespacePrefixWarning(originalName, newName, section, sourceFile string
 	return &JoinWarning{
 		Category:   WarnNamespacePrefixed,
 		Path:       fmt.Sprintf("%s.%s", section, originalName),
-		Message:    fmt.Sprintf("%s '%s' prefixed to '%s' (namespace prefix from %s)", section, originalName, newName, sourceFile),
+		Message:    fmt.Sprintf("%s '%s' prefixed to '%s' (namespace prefix from %s)", section, stringutil.Quoted(originalName), stringutil.Quoted(newName), sourceFile),
 		SourceFile: sourceFile,
 		Line:       line,
 		Column:     col,

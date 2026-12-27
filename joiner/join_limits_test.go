@@ -1,0 +1,462 @@
+package joiner
+
+import (
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/oaserrors"
+	"github.com/erraggy/oastools/parser"
+)
+
+const (
+	limitsHead3 = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\n"
+	limitsHead2 = "swagger: '2.0'\ninfo: {title: t, version: '1'}\n"
+	// limitsOther3 and limitsOther2 are served elsewhere than any other
+	// document here, so that each document states where its paths are served.
+	limitsOther3 = limitsHead3 + "servers: [{url: /elsewhere}]\npaths: {/z: {get: {responses: {}}}}\n"
+	limitsOther2 = limitsHead2 + "basePath: /elsewhere\nschemes: [wss]\npaths: {/z: {get: {responses: {}}}}\n"
+)
+
+// numbered returns format once for each number below count.
+func numbered(count int, format string) string {
+	var b strings.Builder
+	for i := range count {
+		fmt.Fprintf(&b, format, i)
+	}
+	return b.String()
+}
+
+func limitsParse(t *testing.T, docs ...string) []parser.ParseResult {
+	t.Helper()
+	parsed := make([]parser.ParseResult, len(docs))
+	for i, doc := range docs {
+		result, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)), parser.WithValidateStructure(false))
+		require.NoError(t, err)
+		result.SourcePath = fmt.Sprintf("doc%d.yaml", i)
+		parsed[i] = *result
+	}
+	return parsed
+}
+
+func allocatedBy(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+// Where a document's paths are served is stated once for each path, so one long
+// text in it would be written thousands of times.
+func TestStatingWherePathsAreServedIsLimited(t *testing.T) {
+	long := strings.Repeat("a", 200_000)
+	paths := "paths:\n" + numbered(1000, "  /p%d: {get: {responses: {}}}\n")
+	for name, docs := range map[string][]string{
+		"server path":        {limitsHead3 + "servers: [{url: /" + long + "}]\n" + paths, limitsOther3},
+		"basePath":           {limitsHead2 + "schemes: [wss]\nbasePath: /" + long + "\n" + paths, limitsOther2},
+		"server description": {limitsHead3 + "servers: [{url: 'https://h.example', description: " + long + "}]\n" + paths, limitsOther3},
+		"server extension":   {limitsHead3 + "servers: [{url: 'https://h.example', x-a: [{b: " + long + "}]}]\n" + paths, limitsOther3},
+		"server variable": {limitsHead3 + "servers: [{url: 'https://{h}.example', variables: {h: {default: " + long + "}}}]\n" + paths,
+			limitsOther3},
+		"many servers": {limitsHead3 + "servers:\n" + numbered(2000, "  - {url: 'https://h%d.example'}\n") + paths, limitsOther3},
+		"many schemes": {limitsHead2 + "basePath: /elsewhere\nschemes: [" + strings.Repeat("https, ", 5000) + "]\n" + paths, limitsOther2},
+		"references": {limitsHead3 + "servers: [{url: /" + long + "}]\npaths: {/p: {get: {responses: {}}}}\n" +
+			"components: {schemas: {S: {allOf: [&r {$ref: '#/paths/~1p/get'}" + strings.Repeat(", *r", 1000) + "]}}}\n", limitsOther3},
+		"a later document": {limitsOther3, limitsHead3 + "servers: [{url: /" + long + "}]\n" + paths},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parsed := limitsParse(t, docs...)
+			var result *JoinResult
+			var err error
+			allocated := allocatedBy(func() { result, err = New(DefaultConfig()).JoinParsed(parsed) })
+			require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+			assert.Nil(t, result)
+			assert.Less(t, len(err.Error()), 1024)
+			// What is under the limit is made before the limit is met.
+			assert.Less(t, allocated, uint64(80<<20), "allocated %d MB", allocated>>20)
+		})
+	}
+}
+
+// A long prefix that few paths take is no reason to refuse a document, and each
+// key is made once, though the keys are placed twice when a $ref follows one.
+func TestAFoldedKeyIsMadeOnce(t *testing.T) {
+	const prefix, count = 20_000, 1000
+	long := strings.Repeat("a", prefix)
+	paths := "paths:\n" + numbered(count, "  /p%d: {get: {responses: {}}}\n")
+	reference := "components: {schemas: {S: {$ref: '#/paths/~1p0/get'}}}\n"
+	for name, docs := range map[string][]string{
+		"server path":               {limitsHead3 + "servers: [{url: /" + long + "}]\n" + paths, limitsOther3},
+		"server path and reference": {limitsHead3 + "servers: [{url: /" + long + "}]\n" + paths + reference, limitsOther3},
+		"basePath":                  {limitsHead2 + "basePath: /" + long + "\n" + paths, limitsOther2},
+		"basePath and reference":    {limitsHead2 + "basePath: /" + long + "\n" + paths + "definitions: {S: {$ref: '#/paths/~1p0/get'}}\n", limitsOther2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parsed := limitsParse(t, docs...)
+			var result *JoinResult
+			var err error
+			allocated := allocatedBy(func() { result, err = New(DefaultConfig()).JoinParsed(parsed) })
+			require.NoError(t, err)
+			require.Equal(t, count+1, result.Stats.PathCount)
+			assert.Less(t, allocated, uint64(prefix*count*3/2), "allocated %d times the keys", allocated/(prefix*count))
+		})
+	}
+}
+
+// A message quotes a long text in part. The path of a warning stays whole.
+func TestAJoinMessageQuotesALongTextInPart(t *testing.T) {
+	long := strings.Repeat("a", 50_000)
+	paths := "paths: {/p: {get: {responses: {}}}}\n"
+	acceptLeft := func(c *JoinerConfig) { c.PathStrategy = StrategyAcceptLeft }
+	for name, tt := range map[string]struct {
+		docs     []string
+		config   func(*JoinerConfig)
+		category WarningCategory
+		path     string
+	}{
+		"folded server path": {docs: []string{limitsHead3 + "servers: [{url: /" + long + "}]\n" + paths, limitsOther3}, category: WarnPathPrefixFolded, path: "paths"},
+		"folded basePath":    {docs: []string{limitsHead2 + "basePath: /" + long + "\n" + paths, limitsOther2}, category: WarnPathPrefixFolded, path: "paths"},
+		"path": {docs: []string{limitsHead3 + "paths: {/" + long + ": {}}\n", limitsHead3 + "paths: {/" + long + ": {}}\n"},
+			config: acceptLeft, category: WarnPathCollision, path: "paths./" + long},
+		"webhook": {docs: []string{"openapi: 3.1.0\npaths: {}\nwebhooks: {" + long + ": {}}\n", "openapi: 3.1.0\npaths: {}\nwebhooks: {" + long + ": {}}\n"},
+			config: acceptLeft, category: WarnWebhookCollision, path: "webhooks." + long},
+		"schema": {docs: []string{limitsHead3 + "paths: {}\ncomponents: {schemas: {" + long + ": {type: string}}}\n", limitsHead3 + "paths: {}\ncomponents: {schemas: {" + long + ": {type: integer}}}\n"},
+			category: WarnSchemaCollision, path: "components.schemas." + long},
+		"renamed schema": {docs: []string{limitsHead3 + "paths: {}\ncomponents: {schemas: {" + long + ": {type: string}}}\n", limitsHead3 + "paths: {}\ncomponents: {schemas: {" + long + ": {type: integer}}}\n"},
+			config: func(c *JoinerConfig) { c.SchemaStrategy = StrategyRenameRight }, category: WarnSchemaRenamed, path: "schema." + long},
+		"deduplicated schema": {docs: []string{limitsHead3 + "paths: {}\ncomponents: {schemas: {" + long + ": {type: string}}}\n", limitsHead3 + "paths: {}\ncomponents: {schemas: {" + long + ": {type: string}}}\n"},
+			config: func(c *JoinerConfig) {
+				c.SchemaStrategy, c.EquivalenceMode = StrategyDeduplicateEquivalent, "deep"
+			}, category: WarnSchemaDeduplicated, path: "schema." + long},
+		"extension": {docs: []string{limitsHead3 + "paths: {}\nx-" + long + ": 1\n", limitsHead3 + "paths: {}\nx-" + long + ": 2\n"},
+			category: WarnExtensionCollision, path: "x-" + long},
+		"unrecognized key": {docs: []string{limitsHead3 + "paths: {}\n" + long + ": 1\n", limitsHead3 + "paths: {}\n"},
+			category: WarnUnrecognizedKeysDropped, path: long},
+		"webhook not in version": {docs: []string{limitsHead3 + "paths: {}\n", "openapi: 3.1.0\npaths: {}\nwebhooks: {" + long + ": {}}\n"},
+			category: WarnFieldNotInVersion, path: "webhooks"},
+		"dropped x-servers": {docs: []string{limitsHead2 + "basePath: /" + long + "\npaths: {/" + long + ": {x-servers: 1}}\n", limitsOther2},
+			category: WarnPathServersDropped, path: "paths./" + long},
+		"$self": {docs: []string{"openapi: 3.2.0\n$self: https://a.example/" + long + "\npaths: {}\n", "openapi: 3.2.0\n$self: https://b.example/" + long + "\npaths: {}\n"},
+			category: WarnSelfDropped, path: "$self"},
+		"$self not in version": {docs: []string{"openapi: 3.1.0\npaths: {}\n", "openapi: 3.2.0\n$self: https://b.example/" + long + "\npaths: {}\n"},
+			category: WarnSelfDropped, path: "$self"},
+		"same relative $self": {docs: []string{"openapi: 3.2.0\n$self: " + long + "\npaths: {}\n",
+			"openapi: 3.2.0\n$self: " + long + "\npaths: {}\ncomponents: {schemas: {S: {$ref: 'a.yaml'}}}\n"},
+			category: WarnRelativeRefsRebased, path: "$self"},
+		"reference to a dropped webhook": {docs: []string{limitsHead3 + "paths: {}\n", "openapi: 3.1.0\npaths: {}\nwebhooks: {" + long + ": {}}\n" +
+			"components: {schemas: {S: {$ref: '#/webhooks/" + long + "/post'}}}\n"},
+			category: WarnFieldNotInVersion, path: "webhooks"},
+		"references to a dropped webhook": {docs: []string{limitsHead3 + "paths: {}\n", "openapi: 3.1.0\npaths: {}\nwebhooks: {" + long + ": {}}\n" +
+			"components: {schemas: {S: {$ref: '#/webhooks/" + long + "/post'}, T: {$ref: '#/webhooks/" + long + "/get'}}}\n"},
+			category: WarnFieldNotInVersion, path: "webhooks"},
+		"dialect": {docs: []string{"openapi: 3.1.0\njsonSchemaDialect: https://a.example/" + long + "\npaths: {}\n",
+			"openapi: 3.1.0\njsonSchemaDialect: https://b.example/" + long + "\npaths: {}\ncomponents: {schemas: {S: {}}}\n"},
+			category: WarnDialectChanged, path: "jsonSchemaDialect"},
+		"dialect applied": {docs: []string{"openapi: 3.1.0\njsonSchemaDialect: https://a.example/" + long + "\npaths: {}\n",
+			"openapi: 3.1.0\npaths: {}\ncomponents: {schemas: {S: {}}}\n"},
+			category: WarnDialectChanged, path: "jsonSchemaDialect"},
+		"relative reference": {docs: []string{"openapi: 3.2.0\n$self: https://a.example/" + long + "\npaths: {}\n",
+			"openapi: 3.2.0\npaths: {}\ncomponents: {schemas: {S: {$ref: '" + long + ".yaml'}}}\n"},
+			category: WarnRelativeRefsRebased, path: "$self"},
+		"schemes not stated": {docs: []string{limitsHead2 + "schemes: [" + long + "]\npaths: {/" + long + ": {$ref: '#/x-items/a'}}\n",
+			limitsHead2 + "schemes: [wss]\npaths: {/z: {get: {responses: {}}}}\n"},
+			category: WarnSchemesPerOperation, path: "schemes"},
+		"prefixed schema": {docs: []string{limitsHead3 + "paths: {}\ncomponents: {schemas: {" + long + ": {type: string}}}\n", limitsHead3 + "paths: {}\n"},
+			config: func(c *JoinerConfig) {
+				c.AlwaysApplyPrefix, c.NamespacePrefix = true, map[string]string{"doc0.yaml": "A"}
+			}, category: WarnNamespacePrefixed, path: "schema." + long},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := DefaultConfig()
+			if tt.config != nil {
+				tt.config(&config)
+			}
+			result, err := New(config).JoinParsed(limitsParse(t, tt.docs...))
+			require.NoError(t, err)
+			found := result.StructuredWarnings.ByCategory(tt.category)
+			require.NotEmpty(t, found)
+			assert.Equal(t, tt.path, found[0].Path)
+			for _, warning := range result.Warnings {
+				assert.Less(t, len(warning), 2048, "%s", warning[:min(len(warning), 200)])
+			}
+		})
+	}
+}
+
+func TestARefusalQuotesALongTextInPart(t *testing.T) {
+	long := strings.Repeat("a", 50_000)
+	collide := func(paths, server string) []parser.ParseResult {
+		doc := limitsHead3 + "servers: [{url: /" + server + "}]\n" + paths
+		return limitsParse(t, doc, doc, limitsOther3)
+	}
+	hosts := func(host string) string {
+		return limitsHead2 + "host: " + host + "\npaths: {/p: {}}\n"
+	}
+	for name, docs := range map[string][]parser.ParseResult{
+		"one path":        collide("paths: {/"+long+": {}}\n", "v1"),
+		"one folded path": collide("paths: {/p: {}}\n", long),
+		"paths":           collide("paths: {/p: {}, /"+long+": {}}\n", "v1"),
+		"folded paths":    collide("paths: {/p: {}, /q: {}}\n", long),
+		"hosts":           limitsParse(t, hosts("a"+long), hosts("b"+long)),
+		"extension":       limitsParse(t, limitsHead3+"paths: {}\nx-"+long+": 1\n", limitsHead3+"paths: {}\nx-"+long+": 2\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := DefaultConfig()
+			config.ExtensionStrategy = StrategyFailOnCollision
+			_, err := New(config).JoinParsed(docs)
+			require.Error(t, err)
+			assert.Less(t, len(err.Error()), 6000)
+			var collision *CollisionError
+			if name != "hosts" {
+				require.ErrorAs(t, err, &collision)
+			}
+			if strings.HasPrefix(name, "one") {
+				assert.Greater(t, len(collision.Key), len(long), "the key stays whole in the error's field")
+			}
+		})
+	}
+}
+
+// The limit is on what the paths come to, so a document is refused exactly when
+// that is over it, and a larger document may come to more.
+func TestTheMountedLimitIsOnWhatIsAdded(t *testing.T) {
+	const paths = 1000
+	// The path item states the server "/", counted with its list and its fields.
+	stated := sizeOf(&[]*parser.Server{{URL: "/"}})
+	fits := minMountedBytes/paths - stated
+	doc := func(prefix int) string {
+		// The "/" the prefix begins with stands for the one the server keeps.
+		return limitsHead3 + "servers: [{url: /" + strings.Repeat("a", prefix-1) + "}]\npaths:\n" + numbered(paths, "  /p%d: {get: {responses: {}}}\n")
+	}
+	joined := func(sourceSize int64, first string) error {
+		parsed := limitsParse(t, first, limitsOther3)
+		parsed[0].SourceSize = sourceSize
+		_, err := New(DefaultConfig()).JoinParsed(parsed)
+		return err
+	}
+	require.NoError(t, joined(0, doc(fits)))
+	// The paths are placed again when a $ref follows one, and count once.
+	reference := "components: {schemas: {S: {$ref: '#/paths/~1p0/get'}}}\n"
+	require.NoError(t, joined(0, doc(fits-100)+reference))
+	require.ErrorIs(t, joined(0, doc(fits)+reference), oaserrors.ErrResourceLimit, "the reference takes the prefix too")
+	require.ErrorIs(t, joined(0, doc(fits+2)), oaserrors.ErrResourceLimit)
+	require.ErrorIs(t, joined(minMountedBytes/mountedRatio, doc(fits+2)), oaserrors.ErrResourceLimit)
+	require.NoError(t, joined(minMountedBytes/mountedRatio+1<<10, doc(fits+2)))
+
+	// The document at fault is named, and the message says what to look at.
+	err := joined(0, doc(2*fits))
+	assert.ErrorContains(t, err, "joiner: doc0.yaml: ")
+	assert.ErrorContains(t, err, "limit: 67108864")
+	assert.ErrorContains(t, err, "server path")
+}
+
+func TestTheMountedLimitOfABasePath(t *testing.T) {
+	const paths = 1000
+	joined := func(sourceSize int64, prefix int, more string) error {
+		parsed := limitsParse(t, limitsHead2+"schemes: [wss]\nbasePath: /"+strings.Repeat("a", prefix-1)+"\npaths:\n"+
+			numbered(paths, "  /p%d: {get: {responses: {}}}\n")+more, limitsOther2)
+		parsed[0].SourceSize = sourceSize
+		_, err := New(DefaultConfig()).JoinParsed(parsed)
+		return err
+	}
+	const fits = minMountedBytes / paths
+	const reference = "definitions: {S: {$ref: '#/paths/~1p0/get'}}\n"
+	require.NoError(t, joined(0, fits, ""))
+	require.NoError(t, joined(0, fits-100, reference))
+	require.ErrorIs(t, joined(0, fits, reference), oaserrors.ErrResourceLimit)
+	require.ErrorIs(t, joined(0, fits+1, ""), oaserrors.ErrResourceLimit)
+	require.NoError(t, joined(minMountedBytes/mountedRatio+1<<10, fits+1, ""))
+}
+
+func TestMountSize(t *testing.T) {
+	size := &mountSize{max: 100}
+	assert.True(t, size.add(10, 10))
+	assert.False(t, size.over())
+	assert.True(t, size.add(5, 0))
+	assert.True(t, size.add(0, 5))
+	assert.False(t, size.add(1, 1))
+	assert.True(t, size.over())
+	assert.False(t, size.add(0, 0), "nothing more is made once the limit was reached")
+	size.restart()
+	assert.False(t, size.over())
+	assert.True(t, size.add(1, 100))
+
+	size.restart()
+	const huge = 1 << 40
+	assert.False(t, size.add(huge, huge), "the product is more than an int64 holds")
+	assert.True(t, size.over())
+
+	var none *mountSize
+	none.restart()
+	assert.True(t, none.add(huge, huge))
+	assert.False(t, none.over())
+}
+
+func TestSizeOfCountsAllTextOfAServer(t *testing.T) {
+	const text = 1000
+	long := strings.Repeat("a", text)
+	short := sizeOf(&parser.Server{})
+	for name, server := range map[string]*parser.Server{
+		"url":                  {URL: long},
+		"description":          {Description: long},
+		"name":                 {Name: long},
+		"extension":            {Extra: map[string]any{"x-a": []any{map[string]any{"b": long}}}},
+		"extension key":        {Extra: map[string]any{long: 1}},
+		"variable name":        {Variables: map[string]parser.ServerVariable{long: {}}},
+		"variable default":     {Variables: map[string]parser.ServerVariable{"v": {Default: long}}},
+		"variable enum":        {Variables: map[string]parser.ServerVariable{"v": {Enum: []string{long}}}},
+		"variable description": {Variables: map[string]parser.ServerVariable{"v": {Description: long}}},
+	} {
+		size := sizeOf(server)
+		assert.GreaterOrEqual(t, size, short+text, name)
+		assert.Less(t, size, short+text+300, name)
+	}
+	assert.Zero(t, sizeOf(nil))
+	assert.Zero(t, sizeOf([]*parser.Server(nil)[:0:0])-valueBytes)
+	assert.Equal(t, 3*valueBytes, sizeOf([]*parser.Server{nil})+valueBytes)
+}
+
+// The servers list an operation is given with its document's schemes is counted
+// with them.
+func TestSchemesAddedCountsWhatEachOperationTakes(t *testing.T) {
+	op := func() *parser.Operation { return &parser.Operation{} }
+	item := &parser.PathItem{Get: op(), Put: op(), Post: &parser.Operation{Schemes: []string{"http"}}}
+	count, size := schemesAdded(item, 50)
+	assert.Equal(t, []int{2, 50}, []int{count, size})
+
+	inherited := []any{map[string]any{"url": strings.Repeat("a", 1000)}}
+	item.Extra = map[string]any{serversExtension: inherited}
+	count, size = schemesAdded(item, 50)
+	assert.Equal(t, []int{2, 50 + sizeOf(inherited)}, []int{count, size})
+
+	count, size = schemesAdded(item, 0)
+	assert.Equal(t, []int{0, 0}, []int{count, size})
+	count, size = schemesAdded(nil, 50)
+	assert.Equal(t, []int{0, 0}, []int{count, size})
+}
+
+// warningDocs join with warnings of several kinds: two before the merge, those
+// of the mount, and one for each path and schema both documents hold.
+func warningDocs(t *testing.T) []parser.ParseResult {
+	t.Helper()
+	body := "paths:\n" + numbered(30, "  /p%d: {get: {responses: {}}}\n") + "components:\n  schemas:\n"
+	docs := limitsParse(t,
+		"openapi: 3.0.3\ninfo: {title: t, version: '1'}\nservers: [{url: /v1}]\n"+body+numbered(30, "    S%d: {type: string}\n"),
+		"openapi: 3.1.0\ninfo: {title: t, version: '1'}\nservers: [{url: /v1}]\n"+body+numbered(30, "    S%d: {type: integer}\n"),
+		limitsOther3)
+	docs[2].SourcePath = ""
+	return docs
+}
+
+// A result with a limit holds the first warnings of the one without, in both of
+// its lists, and counts the others.
+func TestALimitedJoinKeepsTheFirstWarnings(t *testing.T) {
+	docs := warningDocs(t)
+	join := func(options ...Option) *JoinResult {
+		result, err := JoinWithOptions(append([]Option{WithParsed(docs...), WithPathStrategy(StrategyAcceptLeft)}, options...)...)
+		require.NoError(t, err)
+		return result
+	}
+	all := join(WithMaxWarnings(-1), WithMaxWarningBytes(-1))
+	require.Greater(t, len(all.Warnings), 60)
+	require.Zero(t, all.OmittedWarnings)
+	require.Equal(t, WarnGenericSourceName, all.StructuredWarnings[0].Category)
+	require.Equal(t, WarnVersionMismatch, all.StructuredWarnings[1].Category)
+
+	check := func(result *JoinResult, kept int) {
+		t.Helper()
+		assert.Equal(t, all.Warnings[:kept], result.Warnings)
+		assert.Equal(t, all.StructuredWarnings[:kept], result.StructuredWarnings)
+		assert.Equal(t, len(all.Warnings)-kept, result.OmittedWarnings)
+		assert.Equal(t, all.CollisionCount, result.CollisionCount)
+		assert.Equal(t, all.Document, result.Document)
+		listed := result.ToParseResult().Warnings
+		if result.OmittedWarnings == 0 {
+			assert.Equal(t, all.Warnings, listed)
+			return
+		}
+		assert.Equal(t, append(append([]string{}, all.Warnings[:kept]...), fmt.Sprintf("%d more warnings are not listed", len(all.Warnings)-kept)), listed)
+	}
+	// The default limits are far over an ordinary join.
+	check(join(), len(all.Warnings))
+	for range 50 {
+		for _, count := range []int{1, 2, 3, 10, 40, len(all.Warnings) - 1, len(all.Warnings), len(all.Warnings) + 1} {
+			check(join(WithMaxWarnings(count), WithMaxWarningBytes(-1)), min(count, len(all.Warnings)))
+		}
+		for _, size := range []int{1, 500, 3000, 1 << 20} {
+			kept, bytes := 0, 0
+			for kept < len(all.Warnings) && bytes < size {
+				bytes += len(all.StructuredWarnings[kept].Path) + len(all.Warnings[kept])
+				kept++
+			}
+			check(join(WithMaxWarnings(-1), WithMaxWarningBytes(size)), kept)
+		}
+	}
+	config := DefaultConfig()
+	config.PathStrategy, config.MaxWarnings, config.MaxWarningBytes = StrategyAcceptLeft, 7, 1<<20
+	check(join(WithConfig(config)), 7)
+	config.MaxWarnings, config.MaxWarningBytes = 1<<20, 1
+	check(join(WithConfig(config)), 1)
+}
+
+func TestTheDefaultWarningLimits(t *testing.T) {
+	keeper := newWarningKeeper(DefaultConfig())
+	assert.Equal(t, 100_000, keeper.Max)
+	assert.Equal(t, 16<<20, keeper.MaxBytes)
+
+	// A result that is not a join's has no limit.
+	result := &JoinResult{}
+	for range 100_001 {
+		result.AddWarning(&JoinWarning{Message: "m"})
+	}
+	assert.Len(t, result.Warnings, 100_001)
+	assert.Zero(t, result.OmittedWarnings)
+}
+
+// The path of a warning is whole, so what holds a list of long ones is its size.
+func TestLongPathsOfWarningsAreHeldToASize(t *testing.T) {
+	long := strings.Repeat("a", 60_000)
+	doc := limitsHead3 + "servers: [{url: /" + long + "}]\npaths:\n" + numbered(1000, "  /p%d: {get: {responses: {}}}\n")
+	config := DefaultConfig()
+	config.PathStrategy = StrategyAcceptLeft
+	result, err := New(config).JoinParsed(limitsParse(t, doc, doc, limitsOther3))
+	require.NoError(t, err)
+	size := 0
+	for _, warning := range result.StructuredWarnings {
+		size += len(warning.Path) + len(warning.Message)
+	}
+	assert.Less(t, size, 17<<20)
+	assert.Equal(t, 1000+4, len(result.Warnings)+result.OmittedWarnings)
+	assert.Equal(t, 1000, result.CollisionCount)
+	collision := result.StructuredWarnings.ByCategory(WarnPathCollision)[0]
+	assert.Equal(t, "paths./"+long+"/p0", collision.Path)
+}
+
+// An error that lists collisions says how many it does not list.
+func TestTheTextOfManyCollisionsIsLimited(t *testing.T) {
+	var refused CollisionsError
+	for i := range 40 {
+		first := "a.yaml"
+		if i >= 20 {
+			first = "b.yaml"
+		}
+		at := fmt.Sprintf("/p%d", i)
+		refused.Collisions = append(refused.Collisions, &CollisionError{Section: "paths", Key: at, FirstFile: first, FirstPath: "paths." + at,
+			SecondFile: "c.yaml", SecondPath: "paths." + at, Strategy: StrategyFailOnCollision})
+	}
+	all := refused.Error()
+	assert.NotContains(t, all, " more\n")
+	assert.Equal(t, 2, strings.Count(all, "First defined in:"))
+	assert.Equal(t, all, refused.text(len(all)))
+	assert.Equal(t, all, refused.text(strings.Index(all, "  '/p39'")+1), "the last one is listed, so none is left to count")
+
+	const strategy = "  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)"
+	assert.Equal(t, "joiner: 40 collisions in paths:\n  '/p0'\n  First defined in:  a.yaml\n  Also defined in:   c.yaml\n  and 39 more\n"+strategy, refused.text(1))
+	limited := refused.text(strings.Index(all, "  '/p21'"))
+	assert.Contains(t, limited, "  '/p20'\n  First defined in:  b.yaml\n  Also defined in:   c.yaml\n  and 19 more\n"+strategy)
+}

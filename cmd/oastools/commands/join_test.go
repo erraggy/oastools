@@ -2,8 +2,10 @@ package commands
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/joiner"
@@ -547,4 +549,45 @@ func TestHandleJoin_InvalidExtensionStrategy(t *testing.T) {
 			require.EqualError(t, err, "invalid extension-strategy '"+value+"'. Valid strategies: [accept-left accept-right fail]")
 		})
 	}
+}
+
+// writeSpecsWithLongWarnings writes three documents whose join gives more text of
+// warnings than a result keeps: the first two hold the same paths under one
+// long server path, and each warning is located by a whole path.
+func writeSpecsWithLongWarnings(t *testing.T) (paths []string) {
+	t.Helper()
+	const head = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\n"
+	var items strings.Builder
+	for i := range 500 {
+		fmt.Fprintf(&items, "  /p%d: {get: {responses: {'200': {description: ok}}}}\n", i)
+	}
+	doc := head + "servers: [{url: /" + strings.Repeat("a", 60_000) + "}]\npaths:\n" + items.String()
+	other := head + "paths: {/z: {get: {responses: {'200': {description: ok}}}}}\n"
+	dir := t.TempDir()
+	for i, text := range []string{doc, doc, other} {
+		path := filepath.Join(dir, fmt.Sprintf("doc%d.yaml", i))
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func TestHandleJoin_CountsTheWarningsItDoesNotList(t *testing.T) {
+	output := filepath.Join(t.TempDir(), "joined.yaml")
+	args := append([]string{"--path-strategy", "accept-left", "-o", output}, writeSpecsWithLongWarnings(t)...)
+	oldStderr := os.Stderr
+	file, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	require.NoError(t, err)
+	os.Stderr = file
+	joinErr := HandleJoin(args)
+	os.Stderr = oldStderr
+	require.NoError(t, joinErr)
+	require.NoError(t, file.Close())
+	stderr, err := os.ReadFile(file.Name())
+	require.NoError(t, err)
+
+	// One warning for each path both hold, and one each for the two folded
+	// prefixes and the servers.
+	assert.Contains(t, string(stderr), "Warnings (503):")
+	assert.Regexp(t, `\n  \.\.\. and \d+ more warnings, which are not listed\n`, string(stderr))
 }

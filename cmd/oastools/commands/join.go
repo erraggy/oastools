@@ -441,9 +441,12 @@ func HandleJoin(args []string) error {
 		}
 
 		if len(result.Warnings) > 0 {
-			Writef(os.Stderr, "Warnings (%d):\n", len(result.Warnings))
+			Writef(os.Stderr, "Warnings (%d):\n", len(result.Warnings)+result.OmittedWarnings)
 			for _, warning := range result.Warnings {
 				Writef(os.Stderr, "  - %s\n", warning)
+			}
+			if result.OmittedWarnings > 0 {
+				Writef(os.Stderr, "  ... and %d more warnings, which are not listed\n", result.OmittedWarnings)
 			}
 			Writef(os.Stderr, "\n")
 		}

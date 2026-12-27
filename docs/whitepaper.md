@@ -653,7 +653,7 @@ When a strategy refuses paths, every refused path in every document is reported 
 
 ### 8.2 What a Join Preserves
 
-**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
+**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. A document is refused too when stating where it is served on every path would add over 64 MiB to it, or over 32 times the size of its source when that is more. An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
 
 ```yaml
 # users.yaml: basePath /v1, paths /pets
