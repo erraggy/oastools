@@ -205,14 +205,10 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	if action.Remove {
 		change.Operation = "remove"
 	} else if action.Update != nil {
-		// Under a recursive descent the nulls are found by applying the action
-		// to a copy. A copy of an update that holds itself has no end (#865),
-		// and a copy writes a typed document as JSON, which a dry run leaves
-		// to the apply, so no kept null is previewed for either there.
 		if update, ok := action.Update.(map[string]any); ok && len(matches) > 0 {
 			var scan updateScan
 			scan.object(update, true)
-			if scan.null && (!path.Recursive() || !scan.holdsItself && !scan.typed) {
+			if scan.null && (!path.Recursive() || scan.copies(update)) {
 				kept = a.previewKeptNulls(doc, path, matches, update, action, index)
 			}
 		}
@@ -245,8 +241,8 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 // read-only merge into each match finds them. With one, the merge into an
 // outer match meets what the merge into an inner one wrote, and a target such
 // as $..a[*] reaches a node the action itself added, so the action is applied
-// to a copy of the document: one copy for such an action, which already walks
-// the whole document to find its matches.
+// to a copy of the document, which costs what applying it costs: a copy of
+// the document, and of the update for each match.
 func (a *Applier) previewKeptNulls(doc any, path *jsonpath.Path, matches []any, update map[string]any, action Action, index int) []*ApplyWarning {
 	if path.Recursive() {
 		_, warnings, err := a.applyAction(deepCopyValue(doc), action, index)
@@ -550,8 +546,8 @@ func containerKind(v any) targetKind {
 	return 0
 }
 
-// updateScanBudget is how many objects, lists and members of them a scan of an
-// update reads before it starts to remember the objects and lists. An update read from a file is a
+// updateScanBudget is how many objects, lists and members of them a scan of
+// an update reads before it starts to remember the objects and lists. An update read from a file is a
 // tree, in which nothing is reached twice, so remembering is cost for nothing.
 // An update built in Go can hold itself, and a scan of one never ends unless
 // it remembers.
@@ -565,7 +561,7 @@ type scanNode struct {
 }
 
 // updateScan reads an update for what the merge and its preview need to know
-// before they start. Both answers are the same whatever order a map is ranged
+// before they start. Its answers are the same whatever order a map is ranged
 // in: every member is read, and past the budget each object or list is gone
 // into once more at most for each way it is reached (through objects alone, or
 // below a list), which leaves out only what an earlier visit read.
@@ -645,6 +641,74 @@ func (s *updateScan) enter(node scanNode, members int) bool {
 	}
 	s.visits += 1 + members
 	return true
+}
+
+// copies reports whether a dry run may copy the scanned update to preview it,
+// which it does under a target with a recursive descent. Three updates, which
+// only a caller building one in Go can hand in, are left to the apply: one
+// that holds itself, whose copy has no end (#865); one that holds a typed
+// document, which a copy writes as JSON; and one that shares objects or lists
+// so that its copy would hold more than maxPreviewCopy values.
+func (s *updateScan) copies(update map[string]any) bool {
+	if s.holdsItself || s.typed {
+		return false
+	}
+	// Until the scan remembers, it reads a shared object once for each way
+	// to it, so its count is the size of a copy: a small one needs no more.
+	if s.state == nil && s.visits <= updateScanBudget {
+		return true
+	}
+	c := copySize{sizes: make(map[scanNode]int)}
+	return c.of(update) <= maxPreviewCopy || !c.shared
+}
+
+// maxPreviewCopy is how many values a copy of an update that shares objects
+// or lists may hold for a dry run to make one. An update that shares nothing
+// is copied whatever its size, since a copy of it is no larger than it is.
+const maxPreviewCopy = 1 << 20
+
+// copySize counts the values a copy of an update holds, in which an object or
+// a list the update reaches twice is two. The update must not hold itself.
+type copySize struct {
+	sizes  map[scanNode]int // of each object and list counted, at most maxPreviewCopy+1
+	shared bool             // an object or a list was reached a second time
+}
+
+// of returns the number of values a copy of v holds, or maxPreviewCopy+1 for
+// any number above maxPreviewCopy.
+func (c *copySize) of(v any) int {
+	var node scanNode
+	switch member := v.(type) {
+	case map[string]any:
+		if len(member) == 0 {
+			return 1
+		}
+		node = scanNode{pointer: reflect.ValueOf(member).Pointer(), length: -1}
+	case []any:
+		if len(member) == 0 {
+			return 1
+		}
+		node = scanNode{pointer: reflect.ValueOf(&member[0]).Pointer(), length: len(member)}
+	default:
+		return 1
+	}
+	if size, counted := c.sizes[node]; counted {
+		c.shared = true
+		return size
+	}
+	size := 1
+	switch member := v.(type) {
+	case map[string]any:
+		for _, value := range member {
+			size = min(size+c.of(value), maxPreviewCopy+1)
+		}
+	case []any:
+		for _, element := range member {
+			size = min(size+c.of(element), maxPreviewCopy+1)
+		}
+	}
+	c.sizes[node] = size
+	return size
 }
 
 // leave records that the scan has read all of node.
