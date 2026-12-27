@@ -490,7 +490,9 @@ func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	if err := yamlutil.UniqueKeys(&root); err != nil {
 		return nil, nil, err
 	}
-	retagKeysAsText(&root)
+	if err := retagKeysAsText(&root); err != nil {
+		return nil, nil, err
+	}
 	var out map[string]any
 	if err := yamlutil.DecodeTextKeys(&root, &out); err != nil {
 		return nil, nil, err
@@ -498,24 +500,25 @@ func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	return out, &root, nil
 }
 
-// retagKeysAsText marks each scalar object key that is not already a string or a
-// merge key as one, which decodes it as its text. An entry under a null key is
-// left out: the typed YAML decode drops it, and map[string]any has no key for it.
-func retagKeysAsText(n *yaml.Node) {
+// retagKeysAsText makes scalar mapping keys decode as the text written.
+// It rejects null keys with no spelling, which the decoder would drop.
+func retagKeysAsText(n *yaml.Node) error {
 	if n.Kind == yaml.MappingNode {
-		kept := n.Content[:0]
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			key, null := yamlutil.TextKey(n.Content[i])
 			if null {
-				continue
+				return fmt.Errorf("empty YAML mapping key at line %d, column %d (use a quoted string key)",
+					key.Line, key.Column)
 			}
-			kept = append(kept, key, n.Content[i+1])
+			n.Content[i] = key
 		}
-		n.Content = kept
 	}
 	for _, c := range n.Content {
-		retagKeysAsText(c)
+		if err := retagKeysAsText(c); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // retagTimestampsAsText retags as a string each date at a position marked in
