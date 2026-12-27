@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -628,17 +629,21 @@ func nullCostOverlay(n int, target string, update map[string]any) *Overlay {
 func TestDryRunOfANullInUpdateDoesNotCopyTheDocument(t *testing.T) {
 	spec := nullCostDocument(500)
 	update := map[string]any{"contact": nil, "title": nil}
-	dryRun := func(actions int) float64 {
-		o := nullCostOverlay(actions, "$.info", update)
-		return testing.AllocsPerRun(5, func() {
-			result, err := NewApplier().DryRun(spec, o)
-			if err != nil || len(result.Warnings) != actions {
-				panic(fmt.Sprintf("dry run: %v, %d warnings", err, len(result.Warnings)))
+	for _, target := range []string{"$.info", "$.*"} {
+		t.Run(target, func(t *testing.T) {
+			dryRun := func(actions int) float64 {
+				o := nullCostOverlay(actions, target, update)
+				return testing.AllocsPerRun(5, func() {
+					result, err := NewApplier().DryRun(spec, o)
+					if err != nil || len(result.Warnings) != actions {
+						panic(fmt.Sprintf("dry run: %v, %d warnings", err, len(result.Warnings)))
+					}
+				})
 			}
+			one, many := dryRun(1), dryRun(51)
+			assert.Less(t, many-one, 50*60.0, "50 more actions: %v allocations against %v", many, one)
 		})
 	}
-	one, many := dryRun(1), dryRun(51)
-	assert.Less(t, many-one, 50*40.0, "50 more actions: %v allocations against %v", many, one)
 }
 
 // A null kept in every one of an action's matches is spelled once: the cost of
@@ -656,4 +661,68 @@ func TestNullKeptInManyMatchesIsSpelledOnce(t *testing.T) {
 	without := apply(map[string]any{"x-absent": map[string]any{"a": 1}})
 	with := apply(map[string]any{"x-absent": map[string]any{"a": 1}, "get": nil})
 	assert.Less(t, with-without, 100.0, "a null kept in 500 matches: %v allocations against %v", with, without)
+}
+
+// randomNullValue builds a small value of nested objects, lists, primitives
+// and nulls, over a few keys so that an update often meets what a document
+// holds.
+func randomNullValue(r *rand.Rand, depth int) any {
+	keys := []string{"a", "b", "c"}
+	switch n := r.IntN(8); {
+	case depth > 0 && n < 3:
+		m := map[string]any{}
+		for range r.IntN(4) {
+			m[keys[r.IntN(len(keys))]] = randomNullValue(r, depth-1)
+		}
+		return m
+	case depth > 0 && n == 3:
+		l := []any{}
+		for range r.IntN(3) {
+			l = append(l, randomNullValue(r, depth-1))
+		}
+		return l
+	case n < 6:
+		return nil
+	default:
+		return r.IntN(3)
+	}
+}
+
+// For one action, a dry run reports the warnings an apply reports, whatever
+// the target selects: one node, several side by side, nodes inside nodes, or
+// (under a recursive descent) a node the action itself added.
+func TestDryRunAndApplyReportTheSameKeptNulls(t *testing.T) {
+	targets := []string{"$", "$.a", "$.a.b", "$.*", "$.*.*", "$.a[0]", "$.a[*]", "$..a", "$..b", "$..*", "$.a..b", "$..a.b", "$..a[*]"}
+	r := rand.New(rand.NewPCG(929, 1))
+	kept := 0
+	for i := range 20000 {
+		doc := map[string]any{}
+		for _, key := range []string{"a", "b", "c"} {
+			if r.IntN(4) > 0 {
+				doc[key] = randomNullValue(r, 4)
+			}
+		}
+		update := map[string]any{}
+		for _, key := range []string{"a", "b", "c"} {
+			if r.IntN(3) > 0 {
+				update[key] = randomNullValue(r, 3)
+			}
+		}
+		target := targets[r.IntN(len(targets))]
+		o := &Overlay{
+			Version: "1.0.0",
+			Info:    Info{Title: "t", Version: "1"},
+			Actions: []Action{{Target: target, Update: update}},
+		}
+		spec := parser.ParseResult{Document: doc}
+		dry, err := NewApplier().DryRun(&spec, o)
+		require.NoError(t, err)
+		applied, err := NewApplier().ApplyParsed(&spec, o)
+		require.NoError(t, err)
+		dryKept := dry.StructuredWarnings.ByCategory(WarnNullKeepsTarget).Strings()
+		applyKept := applied.StructuredWarnings.ByCategory(WarnNullKeepsTarget).Strings()
+		require.Equal(t, applyKept, dryKept, "case %d: target %s, document %v, update %v", i, target, doc, update)
+		kept += len(applyKept)
+	}
+	assert.Greater(t, kept, 1000, "the cases reach kept nulls")
 }

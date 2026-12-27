@@ -234,9 +234,10 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 //
 // Without a recursive descent in the target no match holds another, so a
 // read-only merge into each match finds them. With one, the merge into an
-// outer match meets what the merge into an inner one wrote, so the action is
-// applied to a copy of the document: one copy for such an action, which
-// already walks the whole document to find its matches.
+// outer match meets what the merge into an inner one wrote, and a target such
+// as $..a[*] reaches a node the action itself added, so the action is applied
+// to a copy of the document: one copy for such an action, which already walks
+// the whole document to find its matches.
 func (a *Applier) previewKeptNulls(doc any, path *jsonpath.Path, matches []any, update map[string]any, action Action, index int) []*ApplyWarning {
 	if path.Recursive() {
 		_, warnings, err := a.applyAction(deepCopyValue(doc), action, index)
