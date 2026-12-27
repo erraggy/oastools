@@ -1,6 +1,7 @@
 package validator
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -106,4 +107,14 @@ components:
 		"components.schemas.N.enum[1]: Enum value must be a number (found .inf)",
 		"components.schemas.N.enum[2]: Enum value must be a number (found -.inf)",
 	}, enumFoundMessages(t, doc))
+}
+
+// A document built in Go can hold what no parse yields: a float32, and a value
+// of a type no document has, which is named by its Go type for want of another.
+func TestEnumMemberKindForValuesOnlyGoCanHold(t *testing.T) {
+	assert.Equal(t, ".inf", enumMemberKind(float32(math.Inf(1))))
+	assert.Equal(t, "-.inf", enumMemberKind(float32(math.Inf(-1))))
+	assert.Equal(t, "number", enumMemberKind(float32(1.5)))
+	assert.Equal(t, "number", enumMemberKind(uint64(1)))
+	assert.Equal(t, "struct {}", enumMemberKind(struct{}{}))
 }
