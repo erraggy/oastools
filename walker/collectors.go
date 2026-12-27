@@ -1,8 +1,90 @@
 package walker
 
 import (
+	"fmt"
+
+	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
 )
+
+// DefaultMaxPathBytes is how much path text a collector keeps when its caller
+// set no limit: 64 MiB.
+const DefaultMaxPathBytes = 64 << 20
+
+// CollectOption configures [CollectSchemas], [CollectOperations],
+// [CollectParameters], [CollectResponses] and [CollectSecuritySchemes].
+type CollectOption func(*collectConfig)
+
+type collectConfig struct {
+	maxPathBytes int
+}
+
+// WithMaxPathBytes sets how much text the JSONPath fields of the items a
+// collector returns may hold together. A collector whose items pass it stops
+// its walk and returns an [oaserrors.ResourceLimitError] and no items.
+//
+// Default: 0, which is [DefaultMaxPathBytes]. A negative number is no limit.
+//
+// The limit is there because the author of a document chooses how long a name
+// is and how many items are under it, and the path of each item holds the name:
+// without it a document of 115 KB made [CollectSchemas] keep 533 MB.
+func WithMaxPathBytes(bytes int) CollectOption {
+	return func(cfg *collectConfig) {
+		cfg.maxPathBytes = bytes
+	}
+}
+
+// pathBudget counts the path text a collector keeps against its limit.
+type pathBudget struct {
+	items string // what is collected, for the error
+	limit int64  // zero is no limit
+	held  int64
+	count int
+	over  bool
+}
+
+func newPathBudget(items string, opts []CollectOption) *pathBudget {
+	var cfg collectConfig
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	budget := &pathBudget{items: items}
+	switch {
+	case cfg.maxPathBytes == 0:
+		budget.limit = DefaultMaxPathBytes
+	case cfg.maxPathBytes > 0:
+		budget.limit = int64(cfg.maxPathBytes)
+	}
+	return budget
+}
+
+// keep counts the path of one more item, and reports whether the item may be
+// kept. After the first no, the walk is to stop.
+func (b *pathBudget) keep(path string) bool {
+	b.held += int64(len(path))
+	if b.limit > 0 && b.held > b.limit {
+		b.over = true
+		return false
+	}
+	b.count++
+	return true
+}
+
+// err is the refusal of a collector whose paths passed the limit, or nil.
+func (b *pathBudget) err() error {
+	if !b.over {
+		return nil
+	}
+	return fmt.Errorf("walker: collecting %s: %w", b.items, &oaserrors.ResourceLimitError{
+		ResourceType: "collected_path_bytes",
+		Limit:        b.limit,
+		Actual:       b.held,
+		Message: fmt.Sprintf("the paths of the first %d %s hold more text than the limit;"+
+			" raise it with WithMaxPathBytes, or use a handler with WithLazyPaths, which keeps no text", b.count+1, b.items),
+	})
+}
 
 // SchemaInfo contains information about a collected schema.
 type SchemaInfo struct {
@@ -45,9 +127,11 @@ type SchemaCollector struct {
 // It returns a SchemaCollector containing all schemas organized by various criteria.
 //
 // The text of every schema's path is kept, so one very long name above many
-// schemas costs its length for each of them. A handler with [WithLazyPaths] and
-// [WalkContext.Path] keeps the places without the text.
-func CollectSchemas(result *parser.ParseResult) (*SchemaCollector, error) {
+// schemas costs its length for each of them. Once the paths hold more than
+// [DefaultMaxPathBytes], or what [WithMaxPathBytes] set, the walk stops and an
+// [oaserrors.ResourceLimitError] is returned with no schemas. A handler with
+// [WithLazyPaths] and [WalkContext.Path] keeps the places without the text.
+func CollectSchemas(result *parser.ParseResult, opts ...CollectOption) (*SchemaCollector, error) {
 	collector := &SchemaCollector{
 		All:        make([]*SchemaInfo, 0),
 		Components: make([]*SchemaInfo, 0),
@@ -56,8 +140,12 @@ func CollectSchemas(result *parser.ParseResult) (*SchemaCollector, error) {
 		ByName:     make(map[string]*SchemaInfo),
 	}
 
+	budget := newPathBudget("schemas", opts)
 	err := Walk(result,
 		WithSchemaHandler(func(wc *WalkContext, schema *parser.Schema) Action {
+			if !budget.keep(wc.JSONPath) {
+				return Stop
+			}
 			info := &SchemaInfo{
 				Schema:      schema,
 				Name:        wc.Name,
@@ -81,6 +169,9 @@ func CollectSchemas(result *parser.ParseResult) (*SchemaCollector, error) {
 		}),
 	)
 
+	if err == nil {
+		err = budget.err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +213,10 @@ type OperationCollector struct {
 
 // CollectOperations walks the document and collects all operations.
 // It returns an OperationCollector containing all operations organized by various criteria.
-func CollectOperations(result *parser.ParseResult) (*OperationCollector, error) {
+//
+// It returns an [oaserrors.ResourceLimitError] and nothing else once the paths
+// it keeps hold more text than [WithMaxPathBytes] allows.
+func CollectOperations(result *parser.ParseResult, opts ...CollectOption) (*OperationCollector, error) {
 	collector := &OperationCollector{
 		All:      make([]*OperationInfo, 0),
 		ByPath:   make(map[string][]*OperationInfo),
@@ -130,8 +224,12 @@ func CollectOperations(result *parser.ParseResult) (*OperationCollector, error) 
 		ByTag:    make(map[string][]*OperationInfo),
 	}
 
+	budget := newPathBudget("operations", opts)
 	err := Walk(result,
 		WithOperationHandler(func(wc *WalkContext, op *parser.Operation) Action {
+			if !budget.keep(wc.JSONPath) {
+				return Stop
+			}
 			info := &OperationInfo{
 				Operation:    op,
 				PathTemplate: wc.PathTemplate,
@@ -151,6 +249,9 @@ func CollectOperations(result *parser.ParseResult) (*OperationCollector, error) 
 		}),
 	)
 
+	if err == nil {
+		err = budget.err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +300,10 @@ type ParameterCollector struct {
 
 // CollectParameters walks the document and collects all parameters.
 // It returns a ParameterCollector containing all parameters organized by various criteria.
-func CollectParameters(result *parser.ParseResult) (*ParameterCollector, error) {
+//
+// It returns an [oaserrors.ResourceLimitError] and nothing else once the paths
+// it keeps hold more text than [WithMaxPathBytes] allows.
+func CollectParameters(result *parser.ParseResult, opts ...CollectOption) (*ParameterCollector, error) {
 	collector := &ParameterCollector{
 		All:        make([]*ParameterInfo, 0),
 		ByName:     make(map[string][]*ParameterInfo),
@@ -207,8 +311,12 @@ func CollectParameters(result *parser.ParseResult) (*ParameterCollector, error) 
 		ByPath:     make(map[string][]*ParameterInfo),
 	}
 
+	budget := newPathBudget("parameters", opts)
 	err := Walk(result,
 		WithParameterHandler(func(wc *WalkContext, param *parser.Parameter) Action {
+			if !budget.keep(wc.JSONPath) {
+				return Stop
+			}
 			info := &ParameterInfo{
 				Parameter:    param,
 				Name:         param.Name,
@@ -230,6 +338,9 @@ func CollectParameters(result *parser.ParseResult) (*ParameterCollector, error) 
 		}),
 	)
 
+	if err == nil {
+		err = budget.err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -272,15 +383,22 @@ type ResponseCollector struct {
 
 // CollectResponses walks the document and collects all responses.
 // It returns a ResponseCollector containing all responses organized by various criteria.
-func CollectResponses(result *parser.ParseResult) (*ResponseCollector, error) {
+//
+// It returns an [oaserrors.ResourceLimitError] and nothing else once the paths
+// it keeps hold more text than [WithMaxPathBytes] allows.
+func CollectResponses(result *parser.ParseResult, opts ...CollectOption) (*ResponseCollector, error) {
 	collector := &ResponseCollector{
 		All:          make([]*ResponseInfo, 0),
 		ByStatusCode: make(map[string][]*ResponseInfo),
 		ByPath:       make(map[string][]*ResponseInfo),
 	}
 
+	budget := newPathBudget("responses", opts)
 	err := Walk(result,
 		WithResponseHandler(func(wc *WalkContext, resp *parser.Response) Action {
+			if !budget.keep(wc.JSONPath) {
+				return Stop
+			}
 			info := &ResponseInfo{
 				Response:     resp,
 				StatusCode:   wc.StatusCode,
@@ -302,6 +420,9 @@ func CollectResponses(result *parser.ParseResult) (*ResponseCollector, error) {
 		}),
 	)
 
+	if err == nil {
+		err = budget.err()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -332,14 +453,21 @@ type SecuritySchemeCollector struct {
 
 // CollectSecuritySchemes walks the document and collects all security schemes.
 // It returns a SecuritySchemeCollector containing all security schemes organized by various criteria.
-func CollectSecuritySchemes(result *parser.ParseResult) (*SecuritySchemeCollector, error) {
+//
+// It returns an [oaserrors.ResourceLimitError] and nothing else once the paths
+// it keeps hold more text than [WithMaxPathBytes] allows.
+func CollectSecuritySchemes(result *parser.ParseResult, opts ...CollectOption) (*SecuritySchemeCollector, error) {
 	collector := &SecuritySchemeCollector{
 		All:    make([]*SecuritySchemeInfo, 0),
 		ByName: make(map[string]*SecuritySchemeInfo),
 	}
 
+	budget := newPathBudget("security schemes", opts)
 	err := Walk(result,
 		WithSecuritySchemeHandler(func(wc *WalkContext, scheme *parser.SecurityScheme) Action {
+			if !budget.keep(wc.JSONPath) {
+				return Stop
+			}
 			info := &SecuritySchemeInfo{
 				SecurityScheme: scheme,
 				Name:           wc.Name,
@@ -355,6 +483,9 @@ func CollectSecuritySchemes(result *parser.ParseResult) (*SecuritySchemeCollecto
 		}),
 	)
 
+	if err == nil {
+		err = budget.err()
+	}
 	if err != nil {
 		return nil, err
 	}
