@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,6 +76,18 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 		return "{type: object, properties: {" + b.String() + "}}"
 	}
 	param := "{get: {parameters: [{name: q, in: query, schema: SCHEMA}], " + noBody + "}}"
+	// each is 300 parameters whose schema is one component.
+	each := func(header, component string) string {
+		return header + repeatedPaths(300, strings.ReplaceAll(param, "SCHEMA", "{$ref: '#/components/schemas/O'}")) +
+			"components: {schemas: {T: {type: string}, O: " + component + "}}\n"
+	}
+	discriminated := strings.Replace(properties(1000), "properties: {", "properties: {z: {discriminator: {propertyName: k, mapping: {a: b}}}, ", 1)
+	var ownDialects strings.Builder
+	ownDialects.WriteString("paths:\n")
+	for i := range 300 {
+		fmt.Fprintf(&ownDialects, "  /p%d: %s\n", i, strings.ReplaceAll(param, "SCHEMA",
+			fmt.Sprintf("{$schema: 'https://a.example/%d', type: array, items: {$ref: '#/components/schemas/O'}}", i)))
+	}
 	consumes := "consumes: [" + mediaTypeList("a/b", 3000) + "]\n"
 	tests := []struct {
 		name, target, doc string
@@ -95,6 +108,31 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 		{"an enum each parameter declares", "2.0", oas30Header +
 			repeatedPaths(300, strings.ReplaceAll(param, "SCHEMA", "{$ref: '#/components/schemas/O'}")) +
 			"components: {schemas: {O: {type: string, enum: [" + members(5000) + "]}}}\n", 40},
+		{"an enum of each position of a tuple", "2.0", oas31Header +
+			repeatedPaths(2, strings.ReplaceAll(param, "SCHEMA", "{type: array, prefixItems: ["+strings.Repeat("{$ref: '#/components/schemas/O'},", 300)+"]}")) +
+			"components: {schemas: {O: {type: string, enum: [" + members(20_000) + "]}}}\n", 24},
+		{"an enum of each position of a draft 4 tuple", "2.0", oas30Header +
+			repeatedPaths(2, strings.ReplaceAll(param, "SCHEMA", "{type: array, items: ["+strings.Repeat("{$ref: '#/components/schemas/O'},", 300)+"]}")) +
+			"components: {schemas: {O: {type: string, enum: [" + members(20_000) + "]}}}\n", 24},
+		{"properties beside one that is reported", "2.0", each(oas30Header, "{type: array, items: "+discriminated+"}"), 24},
+		{"properties beside a $ref that is reported", "2.0", each(oas31Header,
+			"{type: array, items: "+strings.Replace(properties(1000), "properties: {", "properties: {z: {$ref: '#/components/schemas/T', maxLength: 1}, ", 1)+"}"), 24},
+		{"properties read by a dialect of each parameter's own", "2.0", oas31Header + ownDialects.String() +
+			"components: {schemas: {T: {type: string}, O: " +
+			strings.Replace(properties(1000), "properties: {", "properties: {z: {$ref: '#/components/schemas/T', maxLength: 1}, ", 1) + "}}\n", 24},
+		{"properties of a later position", "2.0", each(oas31Header, "{type: array, prefixItems: [{type: string}, "+discriminated+"]}"), 24},
+		{"the elements of what is no array", "2.0", each(oas30Header, "{type: string, items: "+discriminated+"}"), 24},
+		{"the elements past a tuple", "2.0", each(oas31Header, "{type: array, prefixItems: [{type: string}], items: "+discriminated+"}"), 24},
+		{"the positions of a tuple", "2.0", each(oas31Header, "{type: array, prefixItems: ["+strings.Repeat("{},", 1000)+"]}"), 24},
+		{"the members of an allOf", "2.0", each(oas30Header, "{type: string, allOf: ["+strings.Repeat("{allOf: [{}]},", 900)+"]}"), 24},
+		{"the members of nested allOfs", "2.0", each(oas30Header, strings.Repeat("{maxLength: 1, allOf: [", 900)+"{type: string}"+strings.Repeat("]}", 900)), 24},
+		{"the positions of a tuple of references", "2.0", each(oas31Header, "{type: array, prefixItems: ["+strings.Repeat("{$ref: '#/components/schemas/T'},", 900)+"]}"), 24},
+		{"the types of alternatives", "2.0", each(oas31Header, "{anyOf: [{type: array, prefixItems: ["+strings.Repeat("{},", 1000)+"]}, {type: object}]}"), 24},
+		{"the types of alternatives that are references", "2.0", each(oas31Header, "{anyOf: [{type: array, prefixItems: ["+strings.Repeat("{$ref: '#/components/schemas/T'},", 900)+"]}, {type: object}]}"), 24},
+		{"the types of nested alternatives", "2.0", each(oas31Header, strings.Repeat("{anyOf: [", 100)+"{type: array, prefixItems: ["+strings.Repeat("{},", 1000)+"]}"+strings.Repeat(", {type: object}]}", 100)), 24},
+		{"the types of alternatives read many times for one parameter", "2.0", oas31Header +
+			repeatedPaths(1, strings.ReplaceAll(param, "SCHEMA", "{$ref: '#/components/schemas/O'}")) +
+			"components: {schemas: {O: {allOf: [" + strings.Repeat("{$ref: '#/components/schemas/P'},", 300) + "]}, P: {anyOf: [{type: array, prefixItems: [" + strings.Repeat("{},", 1000) + "]}, {type: object}]}}}\n", 48},
 		{"the root media types of a body reference", "3.0.3", oas2Header + consumes +
 			"parameters:\n  B: {name: b, in: body, schema: {type: string}}\n" +
 			repeatedPaths(1000, "{post: {parameters: [{$ref: '#/parameters/B'}], "+noBody+"}}"), 24},
@@ -116,7 +154,8 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 	}
 }
 
-// An alias gives many $refs one text in memory, and so does the conversion.
+// An alias gives many $refs one text in memory, and so does the conversion,
+// which writes it once.
 func TestALongRefWrittenOnceIsHeldOnce(t *testing.T) {
 	const uses = 2000
 	long := strings.Repeat("n", 50_000)
@@ -149,54 +188,98 @@ func TestALongRefWrittenOnceIsHeldOnce(t *testing.T) {
 			})
 			assert.Less(t, held, uint64(12<<20), "the result holds %d MB", held>>20)
 			runtime.KeepAlive(kept)
+			spent := bytesAllocatedBy(func() {
+				_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target))
+				require.NoError(t, err)
+			})
+			assert.Less(t, spent, uint64(24<<20), "allocated %d MB", spent>>20)
 			runtime.KeepAlive(parsed)
 		})
 	}
 }
 
-// The schema of a declaration is copied without what no declaration takes from
-// it, and what that part has to report is still reported.
-func TestACopyOfADeclaredSchemaReportsWhatTheWholeDoes(t *testing.T) {
-	kept := []string{
-		"properties: {p: {$ref: '#/components/schemas/T', maxLength: 1}}",
-		"properties: {p: {discriminator: {propertyName: k, mapping: {a: b}}}}",
-		"patternProperties: {p: {prefixItems: [false]}}",
-		"not: {items: [{}], additionalItems: [{}]}",
-		"additionalProperties: [{}]",
-		"unevaluatedItems: [{}]",
-		"unevaluatedProperties: [{}]",
-		"if: {additionalProperties: [{}]}",
+// One text can be a $ref in one place and the name of a component in another.
+func TestALongTextIsWrittenOnceForEachForm(t *testing.T) {
+	c := newConverter()
+	name := "#/components/schemas/" + strings.Repeat("n", longText)
+	written := 0
+	for range 2 {
+		assert.Equal(t, "#/definitions/"+strings.Repeat("n", longText), c.oas3RefRewriter()(name))
+		assert.Equal(t, pathutil.ParameterRef(name, true), c.oas2ParameterRef(name))
+		assert.Equal(t, "a"+name, c.oneText(movedRef, name, func(from string) string { written++; return "a" + from }))
 	}
-	dropped := []string{
-		"properties: {p: {type: string}}", "patternProperties: {p: {}}", "dependentSchemas: {p: {}}", "$defs: {p: {}}",
-		"additionalProperties: false", "unevaluatedProperties: {}", "unevaluatedItems: {}", "propertyNames: {}",
-		"not: {}", "contains: {}", "contentSchema: {}", "if: {}", "then: {}", "else: {}",
+	assert.Equal(t, 1, written)
+	assert.Equal(t, "#/definitions/A", c.oas3RefRewriter()("#/components/schemas/A"))
+	assert.Len(t, c.texts, 3, "a short text is not remembered")
+}
+
+// The name a long $ref is given depends on the other names of its document.
+func TestALongRefIsWrittenAnewForEachDocument(t *testing.T) {
+	long := strings.Repeat("n", longText)
+	c := New()
+	for _, other := range []string{"T", long} {
+		parsed := parseRepeated(t, oas2Header+"paths: {}\ndefinitions:\n  '"+long+"*': {type: string}\n  "+other+": {type: integer}\n  R: {allOf: [{$ref: '#/definitions/"+long+"*'}]}\n")
+		want, err := New().ConvertParsed(*parsed, "3.0.3")
+		require.NoError(t, err)
+		got, err := c.ConvertParsed(*parsed, "3.0.3")
+		require.NoError(t, err)
+		assert.Equal(t, want.Document, got.Document)
 	}
-	read := func(t *testing.T, keyword string) *parser.Schema {
-		parsed := parseRepeated(t, oas31Header+"paths: {}\ncomponents: {schemas: {T: {type: string}, S: {type: string, enum: [a], x-e: 1, default: a, "+keyword+"}}}\n")
-		doc, ok := parsed.OAS3Document()
-		require.True(t, ok)
-		return doc.Components.Schemas["S"]
+}
+
+// A declaration keeps the first position of a tuple, and what the others lose is
+// reported all the same.
+func TestTheLaterPositionsOfADeclaredTupleAreReported(t *testing.T) {
+	parsed := parseRepeated(t, oas31Header+`
+paths:
+  /a:
+    get:
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: array
+            prefixItems:
+              - {type: string, enum: [a]}
+              - false
+              - {type: object, properties: {p: {$ref: '#/components/schemas/T', maxLength: 1}}}
+              - {type: array, prefixItems: [{type: string}, false]}
+              - {type: object, not: {discriminator: {propertyName: k, mapping: {a: b}}}}
+              -
+              - {type: object, additionalProperties: [{}]}
+      responses: {'200': {description: d}}
+components:
+  schemas:
+    T: {type: string}
+`)
+	result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
+	require.NoError(t, err)
+	at := "paths./a.get.parameters[0]"
+	got := make([]string, 0, len(result.Issues))
+	for _, issue := range result.Issues {
+		message, _, _ := strings.Cut(issue.Message, ",")
+		got = append(got, strings.TrimPrefix(issue.Path, at)+" "+message)
 	}
-	for _, keyword := range kept {
-		s, c := read(t, keyword), New()
-		assert.False(t, c.nothingToReport(s), keyword)
-		assert.False(t, c.nothingToReport(s), "remembered: %s", keyword)
-		want := s.DeepCopy()
-		assert.Equal(t, want, c.copyDeclared(s), keyword)
+	for _, want := range []string{
+		".schema.prefixItems[1] Schema uses the boolean schema 'false' at a tuple position",
+		".schema.prefixItems[2].properties.p $ref #/definitions/T moved into 'allOf' with the keywords beside it",
+		".schema Schema discriminator uses 'mapping' which has no OAS 2.0 equivalent; mapping dropped",
+		".schema Schema holds a 1 element array in 'additionalProperties'",
+		" Parameter describes a 6 element tuple",
+	} {
+		assert.Contains(t, got, want)
 	}
-	// Beside a $ref every keyword is reported.
-	s := read(t, "$ref: 'other.yaml#/S', properties: {p: {type: string}}")
-	assert.Equal(t, s.DeepCopy(), New().copyDeclared(s))
-	for _, keyword := range dropped {
-		s, c := read(t, keyword), New()
-		assert.True(t, c.nothingToReport(s), keyword)
-		got := c.copyDeclared(s)
-		assert.Equal(t, &parser.Schema{Type: "string", Enum: []any{"a"}, Default: "a", Extra: map[string]any{"x-e": 1}}, got, keyword)
-		// The map is its own, since a pass may write to it.
-		got.Extra["x-f"] = true
-		assert.NotContains(t, s.Extra, "x-f")
+	// Both tuples hold a false in their second position.
+	count := 0
+	for _, issue := range got {
+		if strings.HasPrefix(issue, ".schema.prefixItems[1] Schema uses the boolean") {
+			count++
+		}
 	}
+	assert.Equal(t, 2, count)
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Items{Type: "string", Enum: []any{"a"}}, doc.Paths["/a"].Get.Parameters[0].Items)
 }
 
 // The media types of one document's root list are not those of the next.

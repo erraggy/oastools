@@ -50,7 +50,21 @@ func (c *Converter) addInfoWithContext(result *ConversionResult, path, message, 
 // addIssueAt counts an issue and adds it to the result unless the run's limits
 // already rule it out (see Converter.MaxIssues). inSource is false for a path
 // that says where something is in the output alone, which has no source line.
+//
+// While issues are captured, each is handed over as it is, to be added in full at
+// every place it is reported for. Every one captured is at a path of the source:
+// only spellDeclaration runs then, and only restoreDeepRefs, at the end of a
+// conversion, reports at another.
 func (c *Converter) addIssueAt(result *ConversionResult, issue ConversionIssue, inSource bool) {
+	if c.captured != nil {
+		c.captured(issue)
+		return
+	}
+	c.countIssue(result, issue, inSource)
+}
+
+// countIssue is addIssueAt for an issue that is not to be captured.
+func (c *Converter) countIssue(result *ConversionResult, issue ConversionIssue, inSource bool) {
 	if c.unreported != nil {
 		if path, under := strings.CutPrefix(issue.Path, c.unreportedAt); under {
 			delete(c.unreported, inlineReport{path, issue.Message})
@@ -218,37 +232,33 @@ const maxQuotedList = 2048
 
 // quotedList joins values from the document with sep as a message quotes them:
 // each as quoted has it, and a long list as cutList does.
-func quotedList(values []string, sep string) string {
-	return cutList(quoteEach(values, quoted, stringutil.MaxQuoted), sep)
-}
+func quotedList(values []string, sep string) string { return cutList(values, quoted, sep) }
 
 // quotedNames is quotedList for names, each as quotedName has it.
-func quotedNames(names []string, sep string) string {
-	return cutList(quoteEach(names, quotedName, stringutil.MaxQuotedPath), sep)
-}
+func quotedNames(names []string, sep string) string { return cutList(names, quotedName, sep) }
 
-// quoteEach returns texts with quote applied to each, which changes none of max
-// bytes or less, so a list of those is returned as it is.
-func quoteEach(texts []string, quote func(string) string, max int) []string {
-	if !slices.ContainsFunc(texts, func(text string) bool { return len(text) > max }) {
-		return texts
+// cutList joins what quote makes of each of values with sep, and stops after the
+// one that brings the text past maxQuotedList bytes, saying then how many values
+// there are. Those after it are not quoted.
+func cutList(values []string, quote func(string) string, sep string) string {
+	if len(values) == 1 {
+		return quote(values[0])
 	}
-	out := make([]string, len(texts))
-	for i, text := range texts {
-		out[i] = quote(text)
+	size, count := 0, 0
+	for count < len(values) && size <= maxQuotedList {
+		size += len(quote(values[count])) + len(sep)
+		count++
 	}
-	return out
-}
-
-// cutList joins parts with sep, and stops after the one that brings the text
-// past maxQuotedList bytes, saying then how many parts there are.
-func cutList(parts []string, sep string) string {
-	size := 0
-	for i, part := range parts {
-		size += len(part) + len(sep)
-		if size > maxQuotedList && i+1 < len(parts) {
-			return fmt.Sprintf("%s... (cut from a list of %d)", strings.Join(parts[:i+1], sep)+sep, len(parts))
+	var b strings.Builder
+	b.Grow(size)
+	for i, value := range values[:count] {
+		if i > 0 {
+			b.WriteString(sep)
 		}
+		b.WriteString(quote(value))
 	}
-	return strings.Join(parts, sep)
+	if count < len(values) {
+		fmt.Fprintf(&b, "%s... (cut from a list of %d)", sep, len(values))
+	}
+	return b.String()
 }

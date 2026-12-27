@@ -161,7 +161,8 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 	return converted
 }
 
-// resolveHeaderRef resolves a #/components/headers/* ref by inlining the definition.
+// resolveHeaderRef returns the component a #/components/headers/* ref names, to be
+// written in its place, or nil where there is none.
 func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path string) *parser.Header {
 	if !strings.HasPrefix(ref, componentHeadersPrefix) {
 		return nil
@@ -185,11 +186,7 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 	}
 	c.addIssue(result, path,
 		fmt.Sprintf("Inlined component header ref %s", quotedRef(ref)), SeverityInfo)
-	// Converting it copies what it holds.
-	c.output.addCopy(header)
-	inlined := *header
-	inlined.Ref = ""
-	return &inlined
+	return header
 }
 
 // convertOAS2ResponseToOAS3Old converts an OAS 2.0 response to OAS 3.x format

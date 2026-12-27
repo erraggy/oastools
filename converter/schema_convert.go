@@ -502,11 +502,14 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 	// Recursively detect OAS 3.x features in the original schema (read-only traversal)
 	walkSchemaFeatures(c, schema, result, path, false)
 
-	return c.rewriteOAS3SchemaToOAS2(schema, result, path, false)
+	return c.rewriteOAS3SchemaToOAS2(schema, result, path)
 }
 
 // convertOAS3InlineSchemaToOAS2 converts the schema of a value OAS 2.0 declares
-// inline.
+// as a type on a parameter or header. The schema returned keeps the extensions it
+// was written with, which are carried to the object declaring it, but its
+// nullable, writeOnly and deprecated become none. It lasts until the next such
+// value is converted, so what is kept of it is copied.
 func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
 	declared := c.inlineSchema(source, subject, result, path)
 	if declared == nil {
@@ -516,21 +519,13 @@ func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject
 		// Read from a component, in part at least.
 		c.output.add(1, c.declaredSize(declared))
 	}
-	return c.rewriteOAS3SchemaToOAS2(declared, result, path+".schema", true)
+	return c.rewriteDeclaredSchema(declared, result, path+".schema")
 }
 
 // rewriteOAS3SchemaToOAS2 returns a copy of schema in the OAS 2.0 spelling.
-// inline marks a schema OAS 2.0 declares as a type on a parameter or header. It
-// keeps the extensions it was written with, which are carried to the object
-// declaring it, but its nullable, writeOnly and deprecated become none.
-func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string, inline bool) *parser.Schema {
-	// A copy, since the passes below write to it
-	var converted *parser.Schema
-	if inline {
-		converted = c.copyDeclared(schema)
-	} else {
-		converted = schema.DeepCopy()
-	}
+func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+	// Deep copy, since the passes below write to it
+	converted := schema.DeepCopy()
 	rewrite := c.oas3RefRewriter()
 
 	// Rewrite all $ref paths from OAS 3.x to OAS 2.0 format on the deep copy
@@ -540,9 +535,7 @@ func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 	// beside a $ref is moved with it and becomes an extension OAS 2.0 reads,
 	// and before the tuple rewrite, so paths name what was written.
 	c.wrapRefsBesideKeywords(converted, held, result, path)
-	if !inline {
-		c.extensionsFromOAS3Keywords(converted, held, result, path)
-	}
+	c.extensionsFromOAS3Keywords(converted, held, result, path)
 
 	// Demote the OAS 3.x discriminator object to the OAS 2.0 bare-string form
 	discriminatorToStringForm(c, converted, result, path)

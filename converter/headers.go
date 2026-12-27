@@ -357,13 +357,17 @@ func (c *Converter) convertHeadersToOAS2(headers map[string]*parser.Header, resu
 	converted := make(map[string]*parser.Header, len(headers))
 	for name, header := range headers {
 		headerPath := fmt.Sprintf("%s.headers.%s", path, name)
-		source := header
 		if header != nil && header.Ref != "" && c.sourceHeaders != nil {
-			if resolved := c.resolveHeaderRef(header.Ref, result, headerPath); resolved != nil {
-				source = resolved
+			if component := c.resolveHeaderRef(header.Ref, result, headerPath); component != nil {
+				used := c.output.used
+				inlined := *component
+				inlined.Ref = ""
+				converted[name] = c.convertOAS3HeaderToOAS2(&inlined, result, headerPath)
+				c.output.addWritten(component, converted[name], used)
+				continue
 			}
 		}
-		converted[name] = c.convertOAS3HeaderToOAS2(source, result, headerPath)
+		converted[name] = c.convertOAS3HeaderToOAS2(header, result, headerPath)
 	}
 	return converted
 }

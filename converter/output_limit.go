@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
+	"unsafe"
 
 	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
@@ -15,11 +17,13 @@ import (
 // repeats a schema for every media type of an OAS 2.0 produces list. So
 // something of L bytes with N uses comes to N times L bytes, and 84 KB of
 // document came to 632 MB. A document that comes to too much is refused, before
-// the copy that would pass the limit is made.
+// the copy that would pass the limit is made or as soon as it is.
 //
 // What is counted is the size of the source, for what is written once, and what
 // every copy beyond that takes in memory. A new place that writes something of
-// the source once for each use counts it with outputBudget.add before copying it.
+// the source once for each use counts it: with outputBudget.addCopy before
+// copying all of it, and with outputBudget.addWritten after converting it where
+// the target version keeps only part, such as a header's schema in OAS 2.0.
 
 const (
 	// minDefaultOutputBytes is the default limit for a document of up to
@@ -125,7 +129,7 @@ func (b *outputBudget) add(count int, size int64) {
 		if b.held == nil {
 			panic(outputLimitReached{max: b.max})
 		}
-		b.max, b.held = max(b.max, maxHeldOutput(writtenSize(b.held), b.source)), nil
+		b.max, b.held = max(b.max, maxHeldOutput(sizeUpTo(times(b.source, maxHeldSourceRatio/defaultHeldRatio), b.held), b.source)), nil
 		b.add(count, size)
 		return
 	}
@@ -139,13 +143,39 @@ func (b *outputBudget) addCopy(object any) {
 	}
 	size, known := b.sizes[object]
 	if !known {
-		size = writtenSize(object)
-		if b.sizes == nil {
-			b.sizes = make(map[any]int64)
-		}
-		b.sizes[object] = size
+		size = b.sizeOf(object)
+		b.remember(object, size)
 	}
 	b.add(1, size)
+}
+
+// addWritten counts written, which the conversion has just made of object at one
+// more place. used is what b had used before that, so that a copy inside written
+// which counted itself is not counted again. What is made of one object is the
+// same size everywhere, so only the first is read.
+func (b *outputBudget) addWritten(object, written any, used int64) {
+	if b.max == 0 {
+		return
+	}
+	size, known := b.sizes[object]
+	if !known {
+		size = b.sizeOf(written) - (b.used - used)
+		b.remember(object, size)
+	}
+	b.add(1, size)
+}
+
+func (b *outputBudget) remember(object any, size int64) {
+	if b.sizes == nil {
+		b.sizes = make(map[any]int64)
+	}
+	b.sizes[object] = size
+}
+
+// sizeOf is writtenSize, which need not read on once a value is larger than the
+// limit can be.
+func (b *outputBudget) sizeOf(value any) int64 {
+	return sizeUpTo(max(b.max, times(b.source, maxHeldSourceRatio)), value)
 }
 
 // addNames counts a list of names, each holding overhead bytes beside its text.
@@ -164,70 +194,163 @@ func (b *outputBudget) addNames(names []string, overhead int64) {
 // object, list and map in it, which for a small one is far more than its text,
 // and its texts, which a copy shares but writing it repeats. It reads every field
 // by reflection, so a field parser adds is counted too.
-func writtenSize(value any) int64 {
+func writtenSize(value any) int64 { return sizeUpTo(math.MaxInt64, value) }
+
+// sizeUpTo is writtenSize for a value of up to limit bytes, and some number over
+// limit for a larger one. A document built in Go can hold one object at more
+// places than there is time to read.
+func sizeUpTo(limit int64, value any) int64 {
 	v := reflect.ValueOf(value)
 	if !v.IsValid() {
 		return 0
 	}
-	return plus(typeBytes(v.Type()), contentSize(v))
+	s := sizer{size: typeBytes(v.Type()), limit: limit}
+	s.content(v)
+	return s.size
 }
 
-// contentSize is what v leads to takes, besides the bytes of v itself.
-func contentSize(v reflect.Value) int64 {
+// sizer adds up what a value takes.
+type sizer struct {
+	size, limit int64
+	// near holds the pointers, maps and lists being read, depth of them, and far
+	// those past what near has room for, so that an ordinary value costs no map. A
+	// document built in Go can hold a value that reaches itself, which counts
+	// nothing where it does.
+	near  [16]reading
+	far   map[reading]struct{}
+	depth int
+}
+
+// reading is a pointer, map or list being read. The type tells a struct from its
+// first field, and the length a list from the start of it.
+type reading struct {
+	of   reflect.Type
+	at   unsafe.Pointer
+	size int
+}
+
+func readingOf(v reflect.Value) reading {
+	r := reading{of: v.Type(), at: v.UnsafePointer()}
+	if v.Kind() == reflect.Slice {
+		r.size = v.Len()
+	}
+	return r
+}
+
+func (s *sizer) add(bytes int64) { s.size = plus(s.size, bytes) }
+
+// enter reports whether v, a pointer, map or list, is not being read already, and
+// notes that it is. The caller ends that with leave.
+func (s *sizer) enter(v reflect.Value) bool {
+	r := readingOf(v)
+	if _, open := s.far[r]; open || slices.Contains(s.near[:min(s.depth, len(s.near))], r) {
+		return false
+	}
+	if s.depth < len(s.near) {
+		s.near[s.depth] = r
+	} else {
+		if s.far == nil {
+			s.far = make(map[reading]struct{})
+		}
+		s.far[r] = struct{}{}
+	}
+	s.depth++
+	return true
+}
+
+// leave ends what entering v began, which nothing entered since has outlasted.
+func (s *sizer) leave(v reflect.Value) {
+	s.depth--
+	if s.depth >= len(s.near) {
+		delete(s.far, readingOf(v))
+	}
+}
+
+// content adds what v leads to, besides the bytes of v itself.
+func (s *sizer) content(v reflect.Value) {
+	if s.size > s.limit {
+		return
+	}
 	switch v.Kind() {
 	case reflect.String:
-		return int64(v.Len())
+		s.add(int64(v.Len()))
 	case reflect.Pointer:
 		if v.IsNil() {
-			return 0
+			return
 		}
-		return plus(typeBytes(v.Type().Elem()), contentSize(v.Elem()))
+		if !leads(v.Type().Elem()) {
+			s.add(typeBytes(v.Type().Elem()))
+			return
+		}
+		if s.enter(v) {
+			s.add(typeBytes(v.Type().Elem()))
+			s.content(v.Elem())
+			s.leave(v)
+		}
 	case reflect.Interface:
 		if v.IsNil() {
-			return 0
+			return
 		}
 		// What an interface holds is kept beside it, except a pointer or a map.
 		held := v.Elem()
-		size := contentSize(held)
 		if kind := held.Kind(); kind != reflect.Pointer && kind != reflect.Map {
-			size = plus(size, typeBytes(held.Type()))
+			s.add(typeBytes(held.Type()))
 		}
-		return size
+		s.content(held)
 	case reflect.Struct:
-		var size int64
 		for i := range v.NumField() {
 			// A field its type keeps to itself is not written or copied, and may
 			// lead to what the whole process shares: a time.Time in the local zone
 			// leads to every change of that zone. A struct is read all the same,
 			// since one embedded has fields that are written.
 			if field := v.Field(i); field.CanInterface() || field.Kind() == reflect.Struct {
-				size = plus(size, contentSize(field))
+				s.content(field)
 			}
 		}
-		return size
 	case reflect.Slice:
-		size := times(int64(v.Len()), typeBytes(v.Type().Elem()))
-		for i := range v.Len() {
-			size = plus(size, contentSize(v.Index(i)))
+		if v.Len() == 0 {
+			return
 		}
-		return size
+		element := v.Type().Elem()
+		if !leads(element) {
+			s.add(times(int64(v.Len()), typeBytes(element)))
+			return
+		}
+		if s.enter(v) {
+			s.add(times(int64(v.Len()), typeBytes(element)))
+			s.each(v)
+			s.leave(v)
+		}
 	case reflect.Array:
-		var size int64
-		for i := range v.Len() {
-			size = plus(size, contentSize(v.Index(i)))
+		if leads(v.Type().Elem()) {
+			s.each(v)
 		}
-		return size
 	case reflect.Map:
 		if v.IsNil() {
-			return 0
+			return
 		}
-		size := mapSize(v.Len(), typeBytes(v.Type().Key())+typeBytes(v.Type().Elem()))
-		for iter := v.MapRange(); iter.Next(); {
-			size = plus(size, plus(contentSize(iter.Key()), contentSize(iter.Value())))
+		if s.enter(v) {
+			s.add(mapSize(v.Len(), typeBytes(v.Type().Key())+typeBytes(v.Type().Elem())))
+			for iter := v.MapRange(); s.size <= s.limit && iter.Next(); {
+				s.content(iter.Key())
+				s.content(iter.Value())
+			}
+			s.leave(v)
 		}
-		return size
 	}
-	return 0
+}
+
+// each adds what each element of v, a list, leads to.
+func (s *sizer) each(v reflect.Value) {
+	for i := 0; i < v.Len() && s.size <= s.limit; i++ {
+		s.content(v.Index(i))
+	}
+}
+
+// leads reports whether a value of type t may lead to anything, which a number
+// does not.
+func leads(t reflect.Type) bool {
+	return t.Kind() > reflect.Complex128
 }
 
 // mapSize is about what a map of count entries of entryBytes each takes. It has
