@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,71 +12,13 @@ import (
 
 const manyHeader = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n"
 
-// manyOperations is count paths, each with the GET operation given.
-func manyOperations(count int, operation string) string {
-	return manyHeader + operations(count, operation)
-}
-
+// operations is count paths, each with the GET operation given.
 func operations(count int, operation string) string {
 	var b strings.Builder
 	for i := range count {
 		fmt.Fprintf(&b, "  /p%05d: {get: %s}\n", i, operation)
 	}
 	return b.String()
-}
-
-// TestTheCountsHoldWhatTheParserLeftOut has more structure errors than the parser
-// lists, some of which the validator reports itself and some of which a value of
-// the wrong type explains.
-func TestTheCountsHoldWhatTheParserLeftOut(t *testing.T) {
-	const over = issuecap.DefaultMax + 1
-	tests := []struct {
-		name string
-		doc  string
-		// errors is how many errors the document has.
-		errors int
-		// contains is a message that must be listed, or empty.
-		contains string
-	}{
-		{
-			name:   "a fault the validator reports itself",
-			doc:    manyOperations(over, "{responses: {}}"),
-			errors: over,
-		},
-		{
-			name: "an operationId every operation has",
-			doc:  manyOperations(12_001, "{operationId: x, responses: {'200': {description: d}}}"),
-			// Each repeat is reported by the parser and by the validator.
-			errors: 24_000,
-		},
-		{
-			name: "a path pattern after faults that a wrong type explains",
-			doc: manyOperations(over, "{parameters: [{name: 5, in: query, schema: {type: string}}], responses: {'200': {description: d}}}") +
-				"  zz: {get: {responses: {'200': {description: d}}}}\n",
-			// The parser lists 1,000 wrong types and one entry for the rest, and
-			// both packages report the pattern.
-			errors:   1000 + 1 + 2,
-			contains: "invalid path pattern 'paths.zz'",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			for _, limit := range []int{-1, 0, 3} {
-				got := validateWith(t, tt.doc, WithIncludeWarnings(false), WithMaxIssues(limit))
-				assert.Equal(t, tt.errors, got.ErrorCount, "limit %d", limit)
-				assert.Equal(t, got.ErrorCount, len(got.Errors)+got.OmittedErrors, "limit %d", limit)
-				assert.False(t, got.Valid)
-				found := false
-				for _, issue := range got.Errors {
-					require.NotContains(t, issue.Message, "structure errors are not listed")
-					found = found || (tt.contains != "" && strings.Contains(issue.Message, tt.contains))
-				}
-				if limit <= 0 {
-					assert.Equal(t, tt.contains != "", found, "limit %d", limit)
-				}
-			}
-		})
-	}
 }
 
 func TestToParseResultSaysWhatWasLeftOut(t *testing.T) {

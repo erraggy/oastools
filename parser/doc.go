@@ -84,7 +84,7 @@
 // validator package, which reports them independently.
 //
 // The author of a document chooses how many structure errors it has, so the first
-// 10,000 are listed, and at most about 16 MiB of them. When there are more, the
+// 100,000 are listed, and at most about 64 MiB of them. When there are more, the
 // last entry is an [OmittedStructureErrors] with the number of the others, in all
 // and of each kind, so len(result.Errors) is then not the number of errors:
 //

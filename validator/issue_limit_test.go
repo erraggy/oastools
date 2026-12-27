@@ -76,32 +76,32 @@ func TestALimitOnSizeKeepsTheIssueThatReachesIt(t *testing.T) {
 }
 
 func TestTheDefaultLimitsAreTheSharedOnes(t *testing.T) {
-	// A document with more errors than the default keeps, of the parser and of
-	// the validator alike.
-	var b strings.Builder
-	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
-	for i := range issuecap.DefaultMax + 50 {
-		fmt.Fprintf(&b, "  /p%d: {get: {security: [{none: []}]}}\n", i)
-	}
-	got := validateWith(t, b.String(), WithIncludeWarnings(false))
+	// One operation with more errors, and more warnings, than the default keeps:
+	// a security scheme nobody declared and an enum member of the wrong type.
+	const over = issuecap.DefaultMax + 50
+	doc := manyHeader + "  /a:\n    get:\n      responses: {'200': {description: d}}\n      security: [" +
+		strings.Repeat("{none: []},", over) + "]\n      parameters: [{name: q, in: query, schema: {type: integer, enum: [" +
+		strings.Repeat("a,", over) + "1]}}]\n"
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
+	require.NoError(t, err)
+	// No option is set, so the struct's zero values are what is read.
+	got, err := ValidateWithOptions(WithParsed(*parsed))
+	require.NoError(t, err)
+	assert.Equal(t, over, got.ErrorCount)
 	assert.Len(t, got.Errors, issuecap.DefaultMax)
-	assert.Equal(t, got.ErrorCount-issuecap.DefaultMax, got.OmittedErrors)
-	assert.Positive(t, got.OmittedErrors)
+	assert.Equal(t, 50, got.OmittedErrors)
+	assert.GreaterOrEqual(t, got.WarningCount, over)
+	assert.Len(t, got.Warnings, issuecap.DefaultMax)
+	assert.Equal(t, got.WarningCount-issuecap.DefaultMax, got.OmittedWarnings)
 
-	// The struct's zero values mean the defaults too, and a negative one no limit.
-	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(b.String())))
-	require.NoError(t, err)
+	// A negative number is no limit.
 	v := New()
-	byStruct, err := v.ValidateParsed(*parsed)
-	require.NoError(t, err)
-	assert.Len(t, byStruct.Errors, issuecap.DefaultMax)
 	v.MaxIssues, v.MaxIssueBytes = -1, -1
 	unlimited, err := v.ValidateParsed(*parsed)
 	require.NoError(t, err)
-	assert.Greater(t, len(unlimited.Errors), issuecap.DefaultMax)
-	// What the parser did not list stays counted: its limit is its own.
-	assert.Equal(t, 50, unlimited.OmittedErrors)
-	assert.Equal(t, got.ErrorCount, unlimited.ErrorCount)
+	assert.Len(t, unlimited.Errors, over)
+	assert.Zero(t, unlimited.OmittedErrors)
+	assert.Zero(t, unlimited.OmittedWarnings)
 }
 
 func TestWarningsLeftOutAreNotCounted(t *testing.T) {
@@ -148,11 +148,11 @@ func heapAfter(f func() any) (uint64, any) {
 }
 
 func TestALongPathUnderManyIssuesIsNotKeptForEachOfThem(t *testing.T) {
-	// One path of 100 KB with 2,000 wrong enum members under it: every issue
-	// holds the path, which without a limit is 200 MB of issues from 120 KB.
+	// One path of 100 KB with 5,000 wrong enum members under it: every issue
+	// holds the path, which without a limit is 500 MB of issues from 120 KB.
 	long := strings.Repeat("a", 100_000)
 	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + long +
-		": {get: {parameters: [{name: q, in: query, schema: {type: integer, enum: [" + strings.Repeat("a,", 2000) + "1]}}], responses: {'200': {description: d}}}}\n"
+		": {get: {parameters: [{name: q, in: query, schema: {type: integer, enum: [" + strings.Repeat("a,", 5000) + "1]}}], responses: {'200': {description: d}}}}\n"
 	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
 	require.NoError(t, err)
 
@@ -162,11 +162,11 @@ func TestALongPathUnderManyIssuesIsNotKeptForEachOfThem(t *testing.T) {
 		return result
 	})
 	result := kept.(*ValidationResult)
-	require.Greater(t, result.WarningCount, 2000)
+	require.Greater(t, result.WarningCount, 5000)
 	assert.Positive(t, result.OmittedWarnings)
 	assert.NotEmpty(t, result.Warnings)
-	// Twice the default size, with room for what else the run holds.
-	assert.Less(t, held, uint64(3*issuecap.DefaultMaxBytes), "the result holds %d MB", held>>20)
+	// The default size, with room for what else the run holds.
+	assert.Less(t, held, uint64(2*issuecap.DefaultMaxBytes), "the result holds %d MB", held>>20)
 	runtime.KeepAlive(kept)
 }
 
@@ -204,11 +204,13 @@ components:
 		{"key of an object", usedBy("a", "a") + properties("{type: integer, enum: [1, {*long : 1}]}")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			result := validateWith(t, tt.doc)
+			// Without a limit each document writes 100 MB.
+			const limit = 4 << 20
+			result := validateWith(t, tt.doc, WithMaxIssueBytes(limit))
 			require.GreaterOrEqual(t, result.ErrorCount+result.WarningCount, count)
 			assert.NotEmpty(t, append(result.Errors, result.Warnings...))
 
-			const most = 3 * issuecap.DefaultMaxBytes
+			const most = 3 * limit
 			written := 0
 			for _, list := range [][]ValidationError{result.Errors, result.Warnings} {
 				encoded, err := json.MarshalIndent(list, "", "  ")

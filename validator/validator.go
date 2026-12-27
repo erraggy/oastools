@@ -67,7 +67,7 @@ type ValidationResult struct {
 	WarningCount int
 	// OmittedErrors is how many errors were found and not kept in Errors, since
 	// the run's limits were reached (see Validator.MaxIssues) or the parser's
-	// were: a parse lists its first 10,000 structure errors, and MaxIssues does
+	// were: a parse lists its first 100,000 structure errors, and MaxIssues does
 	// not lift that (see parser.OmittedStructureErrors). But for those the parser
 	// did not list, Errors is a list of every error cut short.
 	OmittedErrors int `json:",omitempty" yaml:",omitempty"`
@@ -163,18 +163,18 @@ type Validator struct {
 	// author of a document chooses how many issues it has, so a list of every
 	// one is as large as the author likes. A result holds the first ones in its
 	// order and counts the rest (ValidationResult.OmittedErrors and
-	// OmittedWarnings). Zero is the default, issuecap.DefaultMax (10,000), and a
+	// OmittedWarnings). Zero is the default, issuecap.DefaultMax (100,000), and a
 	// negative number is no limit. The parser has a limit of its own on the
-	// structure errors it lists, 10,000, which no value here lifts: those past it
+	// structure errors it lists, 100,000, which no value here lifts: those past it
 	// are counted in OmittedErrors with no limit set too.
 	MaxIssues int
 	// MaxIssueBytes is about how much text the errors, and the warnings, a result
 	// keeps may hold, counted as output writes it: the path, the message, the
 	// value and the operation of each issue, though many issues share the text of
-	// the last two. A value counts for at most 16 MiB.
+	// the last two. A value counts for at most 64 MiB.
 	// The issue that reaches the size is kept, and the rest are counted as for
-	// MaxIssues. Zero is the default, issuecap.DefaultMaxBytes (16 MiB), and a
-	// negative number is no limit. The parser's own limit, about 16 MiB of
+	// MaxIssues. Zero is the default, issuecap.DefaultMaxBytes (64 MiB), and a
+	// negative number is no limit. The parser's own limit, about 64 MiB of
 	// structure errors, stays as for MaxIssues.
 	MaxIssueBytes int
 	// errs and warns keep result.Errors and result.Warnings within the limits

@@ -559,11 +559,12 @@ func (j *Joiner) Join(specPaths []string) (*JoinResult, error) {
 		}
 		if len(result.Errors) > 0 {
 			// Show all validation errors for better debugging
-			errMsg := fmt.Sprintf("joiner: validation errors (%d error(s)) in %s (%d of %d):", parseerrors.Count(result.Errors), path, i+1, n)
+			var msg strings.Builder
+			fmt.Fprintf(&msg, "joiner: validation errors (%d error(s)) in %s (%d of %d):", parseerrors.Count(result.Errors), path, i+1, n)
 			for idx, e := range result.Errors {
-				errMsg += fmt.Sprintf("\n  %d. %v", idx+1, e)
+				fmt.Fprintf(&msg, "\n  %d. %v", idx+1, e)
 			}
-			return nil, fmt.Errorf("%s", errMsg)
+			return nil, fmt.Errorf("%s", msg.String())
 		}
 		parsedDocs = append(parsedDocs, *result)
 	}
