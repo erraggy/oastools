@@ -144,9 +144,9 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		if c.deep.holds(def) {
 			def = c.copyDeepParam(def)
 		} else if def.In == paramInFormData {
-			// Written into the request body of each operation. One in the body has
-			// a component to refer to.
-			c.output.addCopy(def)
+			// Written into the request body of the operation, or of the first of a
+			// path item's. One in the body has a component to refer to.
+			c.addBodyParam(def)
 		}
 		beside := param.Extra
 		// An alias the reference names is replaced along with it.
@@ -173,6 +173,13 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 	return resolved, cloned
 }
 
+// addBodyParam counts one more copy of a body or formData parameter, which is
+// written as a schema.
+func (c *Converter) addBodyParam(param *parser.Parameter) {
+	c.output.addCopy(param)
+	c.output.add(1, schemaBytes)
+}
+
 // original returns the parameter param stands for, which is itself unless it is
 // a copy.
 func (r *oas2Refs) original(param *parser.Parameter) *parser.Parameter {
@@ -196,7 +203,7 @@ func mergeRefExtensions(dst *map[string]any, ref map[string]any) {
 // copyDeepParam returns a copy of another operation's parameter, which the
 // marks of deep $refs do not name.
 func (c *Converter) copyDeepParam(param *parser.Parameter) *parser.Parameter {
-	c.output.addCopy(param)
+	c.addBodyParam(param)
 	clone := param.DeepCopy()
 	c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": clone}})
 	c.refs2.copies[clone] = param

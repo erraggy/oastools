@@ -89,7 +89,7 @@ func (c *Converter) declaredSize(s *parser.Schema) int64 {
 	}
 	var size int64
 	for s != nil {
-		size = plus(size, objectBytes+plus(writtenSize(s.Extra), plus(writtenSize(s.Default), writtenSize(s.Format)+writtenSize(s.Pattern))))
+		size = plus(size, itemsBytes+plus(writtenSize(s.Extra), plus(writtenSize(s.Default), writtenSize(s.Format)+writtenSize(s.Pattern))))
 		if s.Const != nil {
 			size = plus(size, writtenSize(s.Const))
 		} else {

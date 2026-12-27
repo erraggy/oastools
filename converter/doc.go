@@ -52,8 +52,8 @@
 // document chooses how large that something is and how often it is used, so a
 // conversion that comes to too much is refused before it writes that much. The
 // limit is the largest of 64 MiB, 32 times the size of the source, and 8 times
-// the size of the document as it is held, which resolving $refs makes larger than
-// its source. The error matches [oaserrors.ErrResourceLimit]. WithMaxOutputBytes
+// the size of the document as it is held in memory, which resolving $refs makes
+// larger than its source, the last being at most 768 times the source. The error matches [oaserrors.ErrResourceLimit]. WithMaxOutputBytes
 // sets another limit, and a negative number is none.
 //
 // # Security Schemes OAS 2.0 Cannot Define
