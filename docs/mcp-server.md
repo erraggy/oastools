@@ -222,7 +222,7 @@ Validate an OpenAPI spec against its declared version schema.
 A validation keeps its first 100,000 errors and its first 100,000 warnings, and
 about 64 MiB of text for each. To read every error it kept, raise `offset` by
 `limit` while `offset` is below `error_count` minus `omitted_errors`; likewise
-for warnings.
+for warnings. An absent `omitted_errors` or `omitted_warnings` counts as zero.
 
 **Example:**
 

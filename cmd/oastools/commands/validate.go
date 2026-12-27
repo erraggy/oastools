@@ -176,7 +176,7 @@ func HandleValidate(args []string) error {
 		Writef(os.Stderr, "Total Time: %v\n\n", totalTime)
 
 		// Print errors
-		if len(result.Errors) > 0 {
+		if len(result.Errors) > 0 || result.OmittedErrors > 0 {
 			Writef(os.Stderr, "Errors (%d):\n", result.ErrorCount)
 			for _, e := range result.Errors {
 				if flags.SourceMap && e.HasLocation() {
@@ -193,7 +193,7 @@ func HandleValidate(args []string) error {
 		}
 
 		// Print warnings
-		if len(result.Warnings) > 0 {
+		if len(result.Warnings) > 0 || result.OmittedWarnings > 0 {
 			Writef(os.Stderr, "Warnings (%d):\n", result.WarningCount)
 			for _, warning := range result.Warnings {
 				if flags.SourceMap && warning.HasLocation() {
