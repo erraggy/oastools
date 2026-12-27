@@ -82,7 +82,7 @@ actions:
       tags:         # kept: update['tags'] is null where the target holds a list
 ```
 
-A null that meets any other value replaces it, and a null for a key the target lacks is added. The action counts as applied, with or without strict targets. A dry run reports what applying each action to the document as it is would report; like the rest of a dry run, that does not take in what an earlier action of the overlay would have changed. For a target with a recursive descent (`..`) it finds them by applying the action to a copy of the document, since one match can hold another.
+A null that meets any other value replaces it, and a null for a key the target lacks is added. The action counts as applied, with or without strict targets. A dry run reports what applying each action to the document as it is would report; like the rest of a dry run, that does not take in what an earlier action of the overlay would have changed. For a target with a recursive descent (`..`) it finds them by applying the action to a copy of the document, since one match can hold another. An update built in Go that holds itself is not previewed for nulls.
 
 An update holding a null key with no spelling (`!!null "": value`), or a `!!binary` key that is not UTF-8 text, is refused when the file is parsed.
 

@@ -3,6 +3,7 @@ package overlay
 import (
 	"fmt"
 	"math/rand/v2"
+	"runtime/debug"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -644,6 +645,18 @@ func TestDryRunOfANullInUpdateDoesNotCopyTheDocument(t *testing.T) {
 			assert.Less(t, many-one, 50*60.0, "50 more actions: %v allocations against %v", many, one)
 		})
 	}
+	t.Run("a recursive descent and no null", func(t *testing.T) {
+		dryRun := func(actions int) float64 {
+			o := nullCostOverlay(actions, "$..info", map[string]any{"contact": map[string]any{"name": "m"}})
+			return testing.AllocsPerRun(5, func() {
+				if _, err := NewApplier().DryRun(spec, o); err != nil {
+					panic(err)
+				}
+			})
+		}
+		one, many := dryRun(1), dryRun(51)
+		assert.Less(t, many-one, 50*60.0, "50 more actions: %v allocations against %v", many, one)
+	})
 }
 
 // A null kept in every one of an action's matches is spelled once: the cost of
@@ -725,4 +738,56 @@ func TestDryRunAndApplyReportTheSameKeptNulls(t *testing.T) {
 		kept += len(applyKept)
 	}
 	assert.Greater(t, kept, 1000, "the cases reach kept nulls")
+}
+
+// An update built in Go can hold itself. A dry run still returns for one, and
+// previews no kept null for it: reading it for nulls is bounded, and the
+// action is not applied to a copy, which would follow the update without end.
+func TestDryRunReturnsForAnUpdateThatHoldsItself(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(1 << 20))
+	once := map[string]any{"components": nil}
+	once["x-self"] = once
+	twice := map[string]any{"components": nil}
+	twice["x-self"], twice["x-again"] = twice, twice
+	deep := map[string]any{"x-inner": map[string]any{"components": nil}}
+	deep["x-inner"].(map[string]any)["x-outer"] = deep
+	updates := []struct {
+		name   string
+		update map[string]any
+	}{{"once", once}, {"twice", twice}, {"through a member", deep}}
+	for _, u := range updates {
+		for _, target := range []string{"$", "$..info"} {
+			t.Run(u.name+" at "+target, func(t *testing.T) {
+				o := &Overlay{
+					Version: "1.0.0",
+					Info:    Info{Title: "t", Version: "1"},
+					Actions: []Action{{Target: target, Update: u.update}},
+				}
+				result, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
+				require.NoError(t, err)
+				assert.Empty(t, result.Warnings)
+				assert.Equal(t, 1, result.WouldApply)
+			})
+		}
+	}
+}
+
+// An update that reaches one object by two keys without holding itself is
+// previewed like any other.
+func TestDryRunPreviewsAnUpdateThatSharesAnObject(t *testing.T) {
+	shared := map[string]any{"schemas": nil}
+	o := &Overlay{
+		Version: "1.0.0",
+		Info:    Info{Title: "t", Version: "1"},
+		Actions: []Action{{Target: "$", Update: map[string]any{"components": shared, "x-copy": shared}}},
+	}
+	want := []string{
+		`action[0] target "$": update['components']['schemas'] is null where the target holds an object, so the target's value is kept`,
+	}
+	dry, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
+	require.NoError(t, err)
+	assert.Equal(t, want, dry.Warnings)
+	applied, err := NewApplier().ApplyParsed(parseNullUpdateSpec(t), o)
+	require.NoError(t, err)
+	assert.Equal(t, want, applied.Warnings)
 }

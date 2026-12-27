@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"fmt"
+	"reflect"
 	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/jsonpath"
@@ -204,8 +205,14 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	if action.Remove {
 		change.Operation = "remove"
 	} else if action.Update != nil {
-		if update, ok := action.Update.(map[string]any); ok && len(matches) > 0 && holdsNull(update) {
-			kept = a.previewKeptNulls(doc, path, matches, update, action, index)
+		// An update that holds itself is not previewed: applying it to a copy
+		// would follow it without end.
+		if update, ok := action.Update.(map[string]any); ok && len(matches) > 0 {
+			var scan updateScan
+			scan.object(update)
+			if scan.null && !scan.revisited {
+				kept = a.previewKeptNulls(doc, path, matches, update, action, index)
+			}
 		}
 		// Peek at first match to determine operation type
 		if len(matches) > 0 {
@@ -330,7 +337,9 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 			}
 			var m merger
 			if update, ok := value.(map[string]any); ok {
-				m.reports = holdsNull(update)
+				var scan updateScan
+				scan.object(update)
+				m.reports = scan.null
 			}
 			err := path.Modify(doc, func(elem any) any {
 				switch target := elem.(type) {
@@ -539,18 +548,51 @@ func containerKind(v any) targetKind {
 	return 0
 }
 
-// holdsNull reports whether an update's object holds a null where merge can
-// meet a value of the target: as a member, at any depth of its objects.
-func holdsNull(update map[string]any) bool {
+// updateScanBudget is how many objects a scan of an update goes into before
+// it starts to remember them. An update read from a file is a tree, in which
+// no object is reached twice, so remembering is cost for nothing. An update
+// built in Go can hold itself, and a scan of one never ends unless it
+// remembers, so past the budget each object is gone into once more at most.
+const updateScanBudget = 1 << 12
+
+// updateScan reads the objects of an update for what the merge and its preview
+// need to know before they start.
+type updateScan struct {
+	// null is set when the update holds a null where merge can meet a value
+	// of the target: as a member, at any depth of its objects.
+	null bool
+	// revisited is set when, past the budget, the scan came to an object it
+	// had been into: the update holds itself, or shares an object between
+	// more places than the budget counts.
+	revisited bool
+	visits    int
+	seen      map[uintptr]struct{} // nil until the budget is spent
+}
+
+// object scans one object of the update and the objects in it. It reads every
+// member, so what it finds does not depend on the order the map is ranged in.
+func (s *updateScan) object(update map[string]any) {
+	s.visits++
+	if s.seen == nil && s.visits > updateScanBudget {
+		s.seen = make(map[uintptr]struct{})
+	}
+	if s.seen != nil {
+		id := reflect.ValueOf(update).Pointer()
+		if _, dup := s.seen[id]; dup {
+			s.revisited = true
+			return
+		}
+		s.seen[id] = struct{}{}
+	}
 	for _, v := range update {
 		if isNull(v) {
-			return true
+			s.null = true
+			continue
 		}
-		if member, ok := v.(map[string]any); ok && holdsNull(member) {
-			return true
+		if member, ok := v.(map[string]any); ok {
+			s.object(member)
 		}
 	}
-	return false
 }
 
 // deepCopy returns the copy of a document that the actions are applied to, so
