@@ -56,6 +56,33 @@ func TestCheckingNamesOfPathItemParameters(t *testing.T) {
 			"webhooks: {w: {post: {responses: {'200': {description: d}}, callbacks: {c: {'{$request.body#/u}': {" + params + "}}}}}}",
 			"$.webhooks['w'].post.callbacks['c']['{$request.body#/u}'].parameters[0]",
 		},
+		{
+			"component path item after a webhook",
+			"webhooks: {w: {summary: s}}\ncomponents: {pathItems: {p: {" + params + "}}}",
+			"$.components.pathItems['p'].parameters[0]",
+		},
+		{
+			"component path item a webhook refers to",
+			"webhooks: {w: {$ref: '#/components/pathItems/p'}}\ncomponents: {pathItems: {p: {" + params + "}}}",
+			"$.components.pathItems['p'].parameters[0]",
+		},
+		{
+			"component callback after a webhook",
+			"webhooks: {w: {summary: s}}\ncomponents: {callbacks: {c: {'{$url}': {" + params + "}}}}",
+			"$.components.callbacks['c']['{$url}'].parameters[0]",
+		},
+		{
+			"component callback named as a webhook is written",
+			"components: {callbacks: {'$.webhooks[': {'$.webhooks[': {" + params + "}}}}",
+			"$.components.callbacks['$.webhooks[']['$.webhooks['].parameters[0]",
+		},
+		{
+			"component callback an operation refers to",
+			"paths: {/p: {post: {responses: {'200': {description: d}}, callbacks: {c: {$ref: '#/components/callbacks/c'}}}}}\n" +
+				"components: {callbacks: {c: {'{$url}': {" + params + "}}}}",
+			"$.components.callbacks['c']['{$url}'].parameters[0]",
+		},
+		{"path named as a webhook is written", "paths: {'/$.webhooks[': {" + params + "}}", "$.paths['/$.webhooks['].parameters[0]"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

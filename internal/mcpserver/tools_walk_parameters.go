@@ -164,6 +164,7 @@ func filterWalkParameters(params []*walker.ParameterInfo, input walkParametersIn
 		return nil, nil
 	}
 
+	matchPath := walkPathMatcher(input.Path)
 	matched := make([]*walker.ParameterInfo, 0, len(params))
 	for _, info := range params {
 		if input.In != "" && !strings.EqualFold(info.In, input.In) {
@@ -172,7 +173,7 @@ func filterWalkParameters(params []*walker.ParameterInfo, input walkParametersIn
 		if input.Name != "" && !strings.EqualFold(info.Name, input.Name) {
 			continue
 		}
-		if input.Path != "" && !matchWalkPath(info.PathTemplate, input.Path) {
+		if !matchPath(info.PathTemplate) {
 			continue
 		}
 		if input.Method != "" && !strings.EqualFold(info.Method, input.Method) {

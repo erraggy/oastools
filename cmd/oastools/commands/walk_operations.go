@@ -117,12 +117,13 @@ func filterOperations(
 		return nil, nil
 	}
 
+	matchPath := pathMatcher(path)
 	matched := make([]*walker.OperationInfo, 0, len(ops))
 	for _, op := range ops {
 		if !matchOperationMethod(op.Method, method) {
 			continue
 		}
-		if !matchPath(op.PathTemplate, path) {
+		if !matchPath(op.PathTemplate) {
 			continue
 		}
 		if !matchOperationTag(op.Operation.Tags, tag) {

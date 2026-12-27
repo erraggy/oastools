@@ -164,12 +164,13 @@ func filterWalkResponses(responses []*walker.ResponseInfo, input walkResponsesIn
 		return nil, nil
 	}
 
+	matchPath := walkPathMatcher(input.Path)
 	matched := make([]*walker.ResponseInfo, 0, len(responses))
 	for _, info := range responses {
 		if input.Status != "" && !statusCodeMatches(info.StatusCode, input.Status) {
 			continue
 		}
-		if input.Path != "" && !matchWalkPath(info.PathTemplate, input.Path) {
+		if !matchPath(info.PathTemplate) {
 			continue
 		}
 		if input.Method != "" && !strings.EqualFold(info.Method, input.Method) {

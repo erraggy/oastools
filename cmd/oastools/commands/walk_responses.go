@@ -153,9 +153,10 @@ func filterResponsesByStatus(responses []*walker.ResponseInfo, pattern string) [
 
 // filterResponsesByPath filters responses by owning path template.
 func filterResponsesByPath(responses []*walker.ResponseInfo, pattern string) []*walker.ResponseInfo {
+	matchPath := pathMatcher(pattern)
 	var result []*walker.ResponseInfo
 	for _, r := range responses {
-		if matchPath(r.PathTemplate, pattern) {
+		if matchPath(r.PathTemplate) {
 			result = append(result, r)
 		}
 	}
@@ -165,9 +166,10 @@ func filterResponsesByPath(responses []*walker.ResponseInfo, pattern string) []*
 // filterResponsesByMethod filters responses by owning operation method.
 func filterResponsesByMethod(responses []*walker.ResponseInfo, method string) []*walker.ResponseInfo {
 	method = strings.ToLower(method)
+	matches := walkcollect.OncePerText(func(m string) bool { return strings.ToLower(m) == method })
 	var result []*walker.ResponseInfo
 	for _, r := range responses {
-		if strings.ToLower(r.Method) == method {
+		if matches(r.Method) {
 			result = append(result, r)
 		}
 	}

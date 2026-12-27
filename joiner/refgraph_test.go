@@ -962,10 +962,10 @@ func TestExtractSchemaNameFromRef(t *testing.T) {
 }
 
 // =============================================================================
-// Schema Reference Location Tests
+// Schema Reference Keyword Tests
 // =============================================================================
 
-func TestBuildRefGraphOAS3_SchemaRefLocations(t *testing.T) {
+func TestBuildRefGraphOAS3_SchemaRefsByKeyword(t *testing.T) {
 	doc := &parser.OAS3Document{
 		OpenAPI: "3.0.0",
 		Info:    &parser.Info{Title: "Test API", Version: "1.0.0"},
@@ -995,20 +995,20 @@ func TestBuildRefGraphOAS3_SchemaRefLocations(t *testing.T) {
 
 	graph := buildRefGraphOAS3(doc, parser.OASVersion300)
 
-	// Check properties ref location
+	// Check the properties ref
 	itemRefs := graph.schemaRefs["Item"]
 	require.Len(t, itemRefs, 1)
-	assert.Equal(t, "properties.item", itemRefs[0].RefLocation)
+	assert.Equal(t, "Container", itemRefs[0].FromSchema)
 
-	// Check allOf ref location
+	// Check the allOf ref
 	baseRefs := graph.schemaRefs["Base"]
 	require.Len(t, baseRefs, 1)
-	assert.Equal(t, "allOf[0]", baseRefs[0].RefLocation)
+	assert.Equal(t, "Container", baseRefs[0].FromSchema)
 
-	// Check items ref location
+	// Check the items ref
 	listItemRefs := graph.schemaRefs["ListItem"]
 	require.Len(t, listItemRefs, 1)
-	assert.Equal(t, "items", listItemRefs[0].RefLocation)
+	assert.Equal(t, "List", listItemRefs[0].FromSchema)
 }
 
 // =============================================================================

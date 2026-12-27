@@ -67,6 +67,27 @@ func TestCheckingNamesUnderALongPathWritesOnlyWhatItShows(t *testing.T) {
 	}
 }
 
+// The path items of a callback under components are in no other object, as those
+// of paths and webhooks are, but share the name of their callback.
+func TestCheckingTheExpressionsOfALongCallbackWritesNoPath(t *testing.T) {
+	const length, expressions = 100_000, 500
+	var items strings.Builder
+	for i := range expressions {
+		fmt.Fprintf(&items, "      '{$url}%d': {summary: s}\n", i)
+	}
+	allocated, err := checkNames(t, `openapi: 3.1.0
+info: {title: t, version: '1'}
+paths: {}
+components:
+  callbacks:
+    ? `+strings.Repeat("a", length)+`
+    :
+`+items.String())
+	require.NoError(t, err)
+	// The text of every path would be 50 MB.
+	assert.Less(t, allocated, uint64(1_000_000))
+}
+
 func TestCheckingALongNameUsedAtManyPlacesQuotesItsStart(t *testing.T) {
 	const length, uses = 100_000, 500
 	property := func(end string) string {

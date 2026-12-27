@@ -44,6 +44,11 @@ func TestHandleWalk_ValidSubcommands(t *testing.T) {
 	}
 }
 
+// matchPath asks a new pathMatcher about one path template.
+func matchPath(pathTemplate, pattern string) bool {
+	return pathMatcher(pattern)(pathTemplate)
+}
+
 func TestMatchPath(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -57,6 +62,27 @@ func TestMatchPath(t *testing.T) {
 		{name: "glob single segment", path: "/pets/123", pattern: "/pets/*", expected: true},
 		{name: "glob mismatch length", path: "/pets/123/details", pattern: "/pets/*", expected: false},
 		{name: "glob first segment", path: "/v1/pets", pattern: "/*/pets", expected: true},
+		{name: "glob middle segment", path: "/v1/pets/x", pattern: "/v1/*/x", expected: true},
+		{name: "glob last segment only", path: "/v1/pets", pattern: "/v2/*", expected: false},
+		{name: "glob before the first slash", path: "/pets", pattern: "*/pets", expected: true},
+		{name: "glob before the first slash of a name with none", path: "pets", pattern: "*/pets", expected: false},
+		{name: "glob is a whole name", path: "newPet", pattern: "*", expected: true},
+		{name: "glob is one segment of a path", path: "/pets", pattern: "*", expected: false},
+		{name: "glob every segment", path: "/a/b", pattern: "*/*/*", expected: true},
+		{name: "glob in part of a segment is literal", path: "/pets", pattern: "/p*", expected: false},
+		{name: "double star is literal", path: "/pets/x", pattern: "/**", expected: false},
+		{name: "double star matches itself", path: "/**/x", pattern: "/**/*", expected: true},
+		{name: "glob matches an empty last segment", path: "/pets/", pattern: "/pets/*", expected: true},
+		{name: "glob and no trailing slash", path: "/pets", pattern: "/pets/*", expected: false},
+		{name: "trailing slash in the path only", path: "/v1/pets/", pattern: "/*/pets", expected: false},
+		{name: "trailing slash in the pattern only", path: "/v1/pets", pattern: "/*/pets/", expected: false},
+		{name: "trailing slash in both", path: "/v1/pets/", pattern: "/*/pets/", expected: true},
+		{name: "glob matches an empty segment", path: "/a//b", pattern: "/a/*/b", expected: true},
+		{name: "empty segment in the path only", path: "/a//b", pattern: "/*/b", expected: false},
+		{name: "empty segment in both", path: "/a//b", pattern: "/*//b", expected: true},
+		{name: "glob and an empty path", path: "", pattern: "*", expected: true},
+		{name: "path and an empty path", path: "", pattern: "/*", expected: false},
+		{name: "trailing slash and no glob", path: "/pets/", pattern: "/pets", expected: false},
 		{name: "no glob exact", path: "/pets/{petId}", pattern: "/pets/{petId}", expected: true},
 	}
 

@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -97,30 +99,23 @@ func renderNoResults(nodeType string, quiet bool) {
 	}
 }
 
-// matchPath checks if a path template matches a pattern.
+// pathMatcher returns a function that checks if a path template matches a
+// pattern. Every template matches an empty one.
 // Supports simple glob matching where * matches exactly one path segment
 // (e.g., /pets/* matches /pets/123 but not /pets/123/details).
-func matchPath(pathTemplate, pattern string) bool {
+func pathMatcher(pattern string) func(pathTemplate string) bool {
 	if pattern == "" {
-		return true
+		return func(string) bool { return true }
 	}
-	if strings.Contains(pattern, "*") {
-		patternParts := strings.Split(pattern, "/")
-		pathParts := strings.Split(pathTemplate, "/")
-		if len(patternParts) != len(pathParts) {
-			return false
-		}
-		for i, pp := range patternParts {
-			if pp == "*" {
-				continue
-			}
-			if pp != pathParts[i] {
-				return false
-			}
-		}
-		return true
+	if !strings.Contains(pattern, "*") {
+		return func(pathTemplate string) bool { return pathTemplate == pattern }
 	}
-	return pathTemplate == pattern
+	patternParts := strings.Split(pattern, "/")
+	return walkcollect.OncePerText(func(pathTemplate string) bool {
+		return slices.EqualFunc(patternParts, strings.Split(pathTemplate, "/"), func(pattern, segment string) bool {
+			return pattern == "*" || pattern == segment
+		})
+	})
 }
 
 // matchStatusCode checks if a status code matches a pattern.

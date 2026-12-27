@@ -158,9 +158,10 @@ func filterWalkPaths(paths []*pathInfo, input walkPathsInput) ([]*pathInfo, erro
 		return nil, nil
 	}
 
+	matchPath := walkPathMatcher(input.Path)
 	matched := make([]*pathInfo, 0, len(paths))
 	for _, info := range paths {
-		if input.Path != "" && !matchWalkPath(info.PathTemplate, input.Path) {
+		if !matchPath(info.PathTemplate) {
 			continue
 		}
 		if hasExtFilter && !matchExtension(info.PathItem.Extra, extKey, extValue) {
