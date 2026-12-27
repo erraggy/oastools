@@ -85,7 +85,9 @@
 // order: 10,000 of each or about 16 MiB of text, whichever comes first (see
 // [Validator.MaxIssues], [Validator.MaxIssueBytes], [WithMaxIssues] and
 // [WithMaxIssueBytes]). OmittedErrors and OmittedWarnings count the rest, and
-// Valid speaks of every error found. A message quotes a long value in part. For
+// Valid speaks of every error found. A message quotes a long value in part. The
+// default is lower than the 100,000 and 64 MiB the other packages keep for a
+// document, on purpose: a result here is made for each request. For
 // a server that answers with the errors, set a much lower limit:
 //
 //	v.MaxIssues = 20
