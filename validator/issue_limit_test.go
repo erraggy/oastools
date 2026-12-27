@@ -1,12 +1,14 @@
 package validator
 
 import (
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/internal/issuecap"
+	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -166,6 +168,109 @@ func TestALongPathUnderManyIssuesIsNotKeptForEachOfThem(t *testing.T) {
 	// Twice the default size, with room for what else the run holds.
 	assert.Less(t, held, uint64(3*issuecap.DefaultMaxBytes), "the result holds %d MB", held>>20)
 	runtime.KeepAlive(kept)
+}
+
+// TestALongTextWrittenWithManyIssuesIsLimited has one long text that is short to
+// repeat, and that output writes again for each issue: a result is as large as
+// what is written from it, not as what it shares with the document.
+func TestALongTextWrittenWithManyIssuesIsLimited(t *testing.T) {
+	const count = 1000
+	long := strings.Repeat("a", 100_000)
+	properties := func(schema string) string {
+		var b strings.Builder
+		for i := range count {
+			fmt.Fprintf(&b, "        p%d: %s\n", i, schema)
+		}
+		return b.String()
+	}
+	usedBy := func(path, operationID string) string {
+		return "openapi: 3.0.3\ninfo: {title: t, version: '1'}\nx-long: &long " + long + "\nx-ref: &ref '#/components/schemas/" + long + "'\npaths:\n  /" + path +
+			":\n    get:\n      operationId: " + operationID + `
+      responses: {'200': {description: d, content: {application/json: {schema: {$ref: '#/components/schemas/Big'}}}}}
+components:
+  schemas:
+    Big:
+      type: object
+      properties:
+`
+	}
+	for _, tt := range []struct{ name, doc string }{
+		{"operationId", usedBy("a", long) + properties("{type: bogus}")},
+		{"path of the operation", usedBy(long, "''") + properties("{type: bogus}")},
+		{"$ref", usedBy("a", "a") + properties("{$ref: *ref }")},
+		{"enum member", usedBy("a", "a") + properties("{type: integer, enum: [1, *long ]}")},
+		{"text in a list", usedBy("a", "a") + properties("{type: integer, enum: [1, [*long ]]}")},
+		{"text in an object", usedBy("a", "a") + properties("{type: integer, enum: [1, {k: *long }]}")},
+		{"key of an object", usedBy("a", "a") + properties("{type: integer, enum: [1, {*long : 1}]}")},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result := validateWith(t, tt.doc)
+			require.GreaterOrEqual(t, result.ErrorCount+result.WarningCount, count)
+			assert.NotEmpty(t, append(result.Errors, result.Warnings...))
+
+			const most = 3 * issuecap.DefaultMaxBytes
+			written := 0
+			for _, list := range [][]ValidationError{result.Errors, result.Warnings} {
+				encoded, err := json.MarshalIndent(list, "", "  ")
+				require.NoError(t, err)
+				written += len(encoded)
+			}
+			assert.Less(t, written, most, "JSON of %d MB", written>>20)
+
+			text := 0
+			for _, line := range result.ToParseResult().Warnings {
+				text += len(line)
+			}
+			assert.Less(t, text, most, "text of %d MB", text>>20)
+		})
+	}
+}
+
+func TestTheSizeOfAnIssueIsWhatOutputWritesOfIt(t *testing.T) {
+	base := ValidationError{Path: "abc", Message: "de"}
+	require.Equal(t, 5+issueOverhead, issueSize(base))
+	for _, tt := range []struct {
+		name  string
+		value any
+		ctx   *issues.OperationContext
+		more  int
+	}{
+		{"a string", "12345", nil, 5},
+		{"a number", 7, nil, 0},
+		{"a list", []any{"123", 4}, nil, 3 + 2*valueOverhead},
+		{"an object", map[string]any{"key": "1234", "k": nil}, nil, 3 + 4 + 1 + 2*valueOverhead},
+		// Each level is indented by two more.
+		{"a list in a list", []any{[]any{"1"}}, nil, 1 + 2*valueOverhead + 2},
+		{"objects in an object", map[string]any{"k": map[string]any{"l": map[string]any{"m": "1"}}}, nil, 4 + 3*valueOverhead + 2 + 4},
+		{"an operation", nil, &issues.OperationContext{Method: "GET", Path: "/abcd", OperationID: "id"}, 3 + 5 + 2},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			issue := base
+			issue.Value, issue.OperationContext = tt.value, tt.ctx
+			assert.Equal(t, 5+issueOverhead+tt.more, issueSize(issue))
+		})
+	}
+}
+
+// TestTheSizeOfAValueHasAnEnd covers a document built in Go, where a value can
+// hold itself or share its parts many times over. The size is one number
+// whatever order an object is read in, since it decides which issues are kept.
+func TestTheSizeOfAValueHasAnEnd(t *testing.T) {
+	list := []any{"a", nil}
+	list[1] = list
+	object := map[string]any{}
+	object["again"] = object
+	shared := []any{"a"}
+	for range 60 {
+		shared = []any{shared, shared}
+	}
+	large := strings.Repeat("a", maxValueSize/2)
+	unequal := map[string]any{"a": large, "b": large, "c": large + large, "d": "x", "e": large[:maxValueSize/3]}
+	for _, value := range []any{list, object, shared, unequal} {
+		for range 50 {
+			require.Equal(t, maxValueSize+issueOverhead, issueSize(ValidationError{Value: value}))
+		}
+	}
 }
 
 func TestAMessageQuotesALongNameInPart(t *testing.T) {

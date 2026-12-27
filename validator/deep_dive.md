@@ -1069,7 +1069,10 @@ write: every issue under a path holds that path, so a path of 200 KB with a
 thousand faults below it is 200 MB of issues from a document a quarter of a
 megabyte long. A result therefore keeps the first 10,000 errors and the first
 10,000 warnings in its order (by path, then message), and at most about 16 MiB
-of paths and messages for each, and counts the rest:
+of text for each, and counts the rest. The text of an issue is its path, its
+message, its value and its operation (method, path and operationId), counted
+for every issue because `String()`, `ToParseResult()` and JSON write them for
+every issue. A value is kept whole:
 
 ```go
 result, _ := validator.ValidateWithOptions(validator.WithParsed(*parsed))

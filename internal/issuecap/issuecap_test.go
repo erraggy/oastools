@@ -46,6 +46,10 @@ func randomIssues(r *rand.Rand, n int) []issue {
 		if r.IntN(20) == 0 {
 			text += strings.Repeat("z", r.IntN(60))
 		}
+		if r.IntN(40) == 0 {
+			// Over any limit the tests set, alone.
+			text += strings.Repeat("y", 1000)
+		}
 		all[i] = issue{text: text, seq: i}
 	}
 	return all
@@ -152,6 +156,43 @@ func TestKeeperKeepsOneIssueWhateverItsSize(t *testing.T) {
 		assert.Equal(t, 1, k.Finish(&list))
 		require.Len(t, list, 1)
 		assert.Len(t, list[0].text, 500)
+	}
+}
+
+// TestKeeperSortsInBatchesBesideAnIssueOverTheLimit has one issue that is over
+// twice the size limit alone. The size of what is kept stays over it after every
+// cut, so a cut has to wait for as much again to be added.
+func TestKeeperSortsInBatchesBesideAnIssueOverTheLimit(t *testing.T) {
+	const count = 9000
+	for _, tt := range []struct{ name, giant string }{
+		{"first in order", "a"},
+		{"in the middle", "m"},
+		{"last in order", "z"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := rand.New(rand.NewPCG(5, 6))
+			all := make([]issue, 0, 1+count)
+			all = append(all, issue{text: tt.giant + strings.Repeat("g", 200_000)})
+			for i := range count {
+				all = append(all, issue{text: string(rune('b'+r.IntN(24))) + string(rune('a'+r.IntN(26))), seq: i + 1})
+			}
+			compares := 0
+			k := Keeper[issue]{MaxBytes: 100_000, Size: size, Compare: func(a, b issue) int {
+				compares++
+				return byText(a, b)
+			}}
+			var list []issue
+			for _, one := range all {
+				k.Offer(&list, one)
+			}
+			omitted := k.Finish(&list)
+			// A few times n log n, where n is 9,000 and log n is 13.
+			assert.Less(t, compares, 5*count*13)
+
+			want, wantOmitted := firstOf(all, byText, 0, 100_000)
+			assert.Equal(t, want, list)
+			assert.Equal(t, wantOmitted, omitted)
+		})
 	}
 }
 
