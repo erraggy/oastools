@@ -9,6 +9,8 @@ import "github.com/erraggy/oastools/parser"
 // where schema is nil. Each media type has a schema of its own, of which the
 // first is schema itself, and a name listed again adds nothing.
 func (c *Converter) contentOf(mediaTypes []string, schema *parser.Schema) map[string]*parser.MediaType {
+	// Every name counts, since every one is read.
+	c.output.addNames(mediaTypes, mediaTypeBytes)
 	content := make(map[string]*parser.MediaType)
 	for _, mediaType := range mediaTypes {
 		if _, listed := content[mediaType]; listed {
@@ -16,6 +18,7 @@ func (c *Converter) contentOf(mediaTypes []string, schema *parser.Schema) map[st
 		}
 		own := schema
 		if schema != nil && len(content) > 0 {
+			c.output.addCopy(schema)
 			own = schema.DeepCopy()
 		}
 		content[mediaType] = &parser.MediaType{Schema: own}

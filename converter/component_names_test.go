@@ -346,7 +346,7 @@ func TestConvertRenamedChildKeepsExistingDiscriminatorMapping(t *testing.T) {
 	}}
 	dst := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"Pet": {Discriminator: d}}}}
 	r := &componentRenames{schemas: map[string]string{"*Cat": "Cat"}}
-	r.addDiscriminatorMappings(src, dst)
+	r.addDiscriminatorMappings(src, dst, &outputBudget{})
 	assert.Equal(t, "#/components/schemas/Other", d.Mapping["*Cat"])
 }
 

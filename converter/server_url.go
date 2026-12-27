@@ -499,6 +499,8 @@ type serverText struct{ url, description string }
 func (c *Converter) schemeServers(doc *parser.OAS2Document, schemes []string) []*parser.Server {
 	servers := make([]*parser.Server, 0, len(schemes))
 	for _, scheme := range schemes {
+		// The address, and a description naming the scheme.
+		c.output.add(1, int64(objectBytes+2*len(scheme)+len(doc.Host)+len(doc.BasePath)))
 		text, written := c.schemeTexts[scheme]
 		if !written {
 			text = serverText{

@@ -236,7 +236,9 @@ func (r *componentRenames) lookupToken(renames map[string]string, rest string) (
 // changes the value the 3.x document expects, so each renamed schema that
 // inherits a discriminated parent through allOf gets an explicit mapping from
 // its original name. A mapping the document already holds for that value wins.
-func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, dst *parser.OAS3Document) {
+//
+// The mapping is written on every parent, so its names count each time.
+func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, dst *parser.OAS3Document, output *outputBudget) {
 	if len(r.schemas) == 0 || dst.Components == nil {
 		return
 	}
@@ -245,7 +247,7 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 		// A discriminated schema is also selected by its own name, so a renamed
 		// one keeps its original name as a value too.
 		if self := dst.Components.Schemas[r.schemaName(oldName)]; self != nil {
-			addDiscriminatorMapping(self, oldName, ref)
+			addDiscriminatorMapping(self, oldName, ref, output)
 		}
 
 		child := src.Definitions[oldName]
@@ -268,14 +270,14 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 				}
 			}
 			parent := dst.Components.Schemas[r.schemaName(parentName)]
-			addDiscriminatorMapping(parent, oldName, ref)
+			addDiscriminatorMapping(parent, oldName, ref, output)
 		}
 	}
 }
 
 // addDiscriminatorMapping maps value to the schema ref names on schema's
 // discriminator, unless schema has none or already maps value.
-func addDiscriminatorMapping(schema *parser.Schema, value, ref string) {
+func addDiscriminatorMapping(schema *parser.Schema, value, ref string, output *outputBudget) {
 	if schema == nil || schema.Discriminator == nil {
 		return
 	}
@@ -285,5 +287,6 @@ func addDiscriminatorMapping(schema *parser.Schema, value, ref string) {
 	if schema.Discriminator.Mapping == nil {
 		schema.Discriminator.Mapping = make(map[string]string)
 	}
+	output.add(1, int64(len(value)+len(ref)+2*valueBytes))
 	schema.Discriminator.Mapping[value] = ref
 }

@@ -512,6 +512,10 @@ func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject
 	if declared == nil {
 		return nil
 	}
+	if declared != source {
+		// Read from a component, in part at least.
+		c.output.add(1, c.declaredSize(declared))
+	}
 	return c.rewriteOAS3SchemaToOAS2(declared, result, path+".schema", true)
 }
 

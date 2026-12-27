@@ -1459,6 +1459,7 @@ actions:
 | `WithApplyExtensionsBesideRef(bool)` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
 | `WithMaxIssues(int)` | The most issues the result keeps (default: 100,000; negative for no limit); see [Limits on What a Result Keeps](#limits-on-what-a-result-keeps) |
 | `WithMaxIssueBytes(int)` | About how much text the kept issues may hold (default: 64 MiB; negative for no limit) |
+| `WithMaxOutputBytes(int)` | About how large the converted document may be (default: the largest of 64 MiB, 32 times the source and 8 times the document as held; negative for no limit); see [A Limit on the Converted Document](#a-limit-on-the-converted-document) |
 | `WithPreConversionOverlayFile(path)` | Overlay to apply before conversion |
 | `WithPostConversionOverlayFile(path)` | Overlay to apply after conversion |
 
@@ -1471,6 +1472,7 @@ actions:
 | `ApplyExtensionsBesideRef` | `bool` | `false` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying |
 | `MaxIssues` | `int` | `0` (100,000) | The most issues the result keeps; negative for no limit |
 | `MaxIssueBytes` | `int` | `0` (64 MiB) | About how much text the kept issues may hold; negative for no limit |
+| `MaxOutputBytes` | `int` | `0` (at least 64 MiB) | About how large the converted document may be; negative for no limit |
 
 ### ConversionResult Fields
 
@@ -1519,6 +1521,43 @@ limits for a document you trust. The size limit counts the text as held, not as
 an encoder escapes it: JSON can write one byte of it as six. A message quotes a long name, value or `$ref`
 from the document in part, with `...` where it was cut; the few that say what an
 Info Object field held, once for a document, quote it whole.
+
+### A Limit on the Converted Document
+
+Some things one version can say once, another has to say at every use:
+
+| Conversion | Written out at each use |
+|------------|-------------------------|
+| 2.0 to 3.x | A response, body or form schema, for each media type `produces` or `consumes` lists |
+| 2.0 to 3.x | A `formData` parameter definition, in the request body of each operation using it |
+| 2.0 to 3.x | The `host` and `basePath`, for each scheme of each operation listing its own |
+| 3.x to 2.0 | A component schema or header, for each query, path or header parameter and response header using it |
+| 3.x to 2.0 | A component path item, for each path that is a `$ref` to it |
+| both | A parameter, request body or security scheme component, for each other component that is a `$ref` to it |
+
+The author of a document chooses both the size and the number of uses, so 84 KB
+of document could come to 632 MB. A conversion counts the size of its source and
+every copy it is about to make, and refuses a document that comes to more than
+the largest of 64 MiB, 32 times the size of the source, and 8 times the size of
+the document as it is held (a document parsed with its `$ref`s resolved can be
+far larger than its source):
+
+```go
+_, err := converter.ConvertWithOptions(
+    converter.WithFilePath("api.yaml"),
+    converter.WithTargetVersion("2.0"),
+    converter.WithMaxOutputBytes(256<<20), // 256 MiB; -1 for no limit
+)
+if errors.Is(err, oaserrors.ErrResourceLimit) {
+    // The converted document would be larger than that.
+}
+```
+
+The count is an estimate: the text of each copy, and some bytes for every object
+and value in it, which is mostly more than JSON takes. It counts text as held,
+not as an encoder escapes it. A parse result that does not give its source's size
+(`SourceSize` is 0), such as one built in Go, has the 64 MiB limit and counts
+only the copies.
 
 ### ConversionIssue Fields
 

@@ -143,10 +143,17 @@ func (c *Converter) resolveBodyParams(params []*parser.Parameter) ([]*parser.Par
 		reached := def
 		if c.deep.holds(def) {
 			def = c.copyDeepParam(def)
+		} else if def.In == paramInFormData {
+			// Written into the request body of each operation. One in the body has
+			// a component to refer to.
+			c.output.addCopy(def)
 		}
 		beside := param.Extra
 		// An alias the reference names is replaced along with it.
 		if named, ok := c.refs2.params.Target(param.Ref); ok && named.Ref != "" {
+			if len(named.Extra) > 0 {
+				c.output.addCopy(named)
+			}
 			mergeRefExtensions(&beside, named.Extra)
 		}
 		if len(beside) > 0 {
@@ -189,6 +196,7 @@ func mergeRefExtensions(dst *map[string]any, ref map[string]any) {
 // copyDeepParam returns a copy of another operation's parameter, which the
 // marks of deep $refs do not name.
 func (c *Converter) copyDeepParam(param *parser.Parameter) *parser.Parameter {
+	c.output.addCopy(param)
 	clone := param.DeepCopy()
 	c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": clone}})
 	c.refs2.copies[clone] = param
@@ -223,6 +231,9 @@ func (c *Converter) convertOAS2ParameterDefinitions(src *parser.OAS2Document, ds
 			}
 			// A body component names the root list's media types, so it takes the list.
 			c.rootConsumesUsed = true
+			if param.Ref != "" {
+				c.output.addCopy(def)
+			}
 			body := c.oas2RequestBodyFromParameter(def, requestBodyMediaTypes(src.Consumes), result, path+".schema")
 			if param.Ref != "" {
 				mergeRefExtensions(&body.Extra, param.Extra)
@@ -277,6 +288,7 @@ func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *par
 			c.addInfoWithContext(result, opPath+".requestBody",
 				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", quotedName(name)),
 				"An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation")
+			c.output.addCopy(c.refs2.original(bodyParam))
 		}
 	}
 	if body == nil {
@@ -322,6 +334,7 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 				described.Description = end.description
 				def = &described
 			}
+			c.output.addCopy(end.target)
 			param = def
 		}
 		if converted := c.convertOAS3ParameterToOAS2(param, result, path); converted != nil {
@@ -393,6 +406,7 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 // the reference's extensions, which a $ref to the reference is followed by.
 func (c *Converter) inlineDroppedParam(ref *parser.Parameter, end chainEnd[parser.Parameter], result *ConversionResult, path string) *parser.Parameter {
 	def := end.target
+	c.output.addCopy(def)
 	if end.description != "" && c.isOAS31OrLater(result.SourceOASVersion) {
 		described := *def
 		described.Description = end.description
@@ -545,6 +559,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 			return
 		}
 		c.reportDroppedRefDescription("request body", src.Description, result, bodyPath)
+		c.output.addNames(def.consumes, valueBytes)
 		param, consumes = &parser.Parameter{Ref: c.oneText(pathutil.ParameterRef(def.name, true))}, slices.Clone(def.consumes)
 	}
 

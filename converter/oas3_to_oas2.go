@@ -364,6 +364,9 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 		c.leaveOutBodyParameterFields(bodyParam, result, bodyPath)
 	}
 
+	if copied {
+		c.output.addCopy(requestBody)
+	}
 	if firstContent != nil {
 		schemaPath := fmt.Sprintf("%s.content.%s.schema", bodyPath, firstMediaType)
 		bodyParam.Schema = c.convertOAS3SchemaToOAS2(firstContent.Schema, result, schemaPath)
@@ -620,6 +623,7 @@ func (c *Converter) followSecuritySchemeRef(scheme *parser.SecurityScheme, schem
 		return nil
 	}
 	// The caller copies what it keeps.
+	c.output.addCopy(end.target)
 	target := *end.target
 	if end.description != "" && c.isOAS31OrLater(result.SourceOASVersion) {
 		target.Description = end.description

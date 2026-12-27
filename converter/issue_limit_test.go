@@ -531,7 +531,7 @@ func TestALongHostIsWrittenOncePerScheme(t *testing.T) {
 	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(b.String())))
 	require.NoError(t, err)
 	held, kept := heapAfter(func() any {
-		result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"))
+		result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"), WithMaxOutputBytes(-1))
 		require.NoError(t, err)
 		return result
 	})

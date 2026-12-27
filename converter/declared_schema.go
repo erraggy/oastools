@@ -8,6 +8,7 @@ package converter
 import (
 	"maps"
 
+	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -79,4 +80,37 @@ func (c *Converter) copyDeclared(s *parser.Schema) *parser.Schema {
 		copied.Items = s.Items
 	}
 	return copied
+}
+
+// declaredSize is about how many bytes the declaration s amounts to takes.
+func (c *Converter) declaredSize(s *parser.Schema) int64 {
+	if c.output.max == 0 {
+		return 0
+	}
+	var size int64
+	for s != nil {
+		size = plus(size, objectBytes+plus(writtenSize(s.Extra), plus(writtenSize(s.Default), writtenSize(s.Format)+writtenSize(s.Pattern))))
+		if s.Const != nil {
+			size = plus(size, writtenSize(s.Const))
+		} else {
+			size = plus(size, writtenSize(s.Enum))
+		}
+		s = firstElement(s)
+	}
+	return size
+}
+
+// firstElement returns the schema an Items Object is made from for s, or nil
+// where s is no array or gives its elements none.
+func firstElement(s *parser.Schema) *parser.Schema {
+	if schemautil.GetPrimaryType(s) != schemaTypeArray {
+		return nil
+	}
+	if len(s.PrefixItems) > 0 {
+		return s.PrefixItems[0]
+	}
+	for _, element := range schemautil.SchemaOrBoolSchemas(s.Items) {
+		return element
+	}
+	return nil
 }

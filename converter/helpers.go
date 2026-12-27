@@ -186,6 +186,7 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 	c.addIssue(result, path,
 		fmt.Sprintf("Inlined component header ref %s", quotedRef(ref)), SeverityInfo)
 	// Converting it copies what it holds.
+	c.output.addCopy(header)
 	inlined := *header
 	inlined.Ref = ""
 	return &inlined

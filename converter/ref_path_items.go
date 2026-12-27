@@ -112,6 +112,7 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 
 		// Converting the item copies what it holds, and only what the loop below
 		// changes needs a copy before that.
+		c.output.addCopy(target)
 		from := *target
 		for _, method := range standardHTTPMethods {
 			original := method.getter(target)
