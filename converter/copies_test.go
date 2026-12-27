@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -144,7 +145,8 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 	}
 }
 
-// An alias gives many $refs one text in memory, and so does the conversion.
+// An alias gives many $refs one text in memory, and so does the conversion,
+// which writes it once.
 func TestALongRefWrittenOnceIsHeldOnce(t *testing.T) {
 	const uses = 2000
 	long := strings.Repeat("n", 50_000)
@@ -177,8 +179,42 @@ func TestALongRefWrittenOnceIsHeldOnce(t *testing.T) {
 			})
 			assert.Less(t, held, uint64(12<<20), "the result holds %d MB", held>>20)
 			runtime.KeepAlive(kept)
+			spent := bytesAllocatedBy(func() {
+				_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target))
+				require.NoError(t, err)
+			})
+			assert.Less(t, spent, uint64(24<<20), "allocated %d MB", spent>>20)
 			runtime.KeepAlive(parsed)
 		})
+	}
+}
+
+// One text can be a $ref in one place and the name of a component in another.
+func TestALongTextIsWrittenOnceForEachForm(t *testing.T) {
+	c := newConverter()
+	name := "#/components/schemas/" + strings.Repeat("n", longText)
+	written := 0
+	for range 2 {
+		assert.Equal(t, "#/definitions/"+strings.Repeat("n", longText), c.oas3RefRewriter()(name))
+		assert.Equal(t, pathutil.ParameterRef(name, true), c.oas2ParameterRef(name))
+		assert.Equal(t, "a"+name, c.oneText(movedRef, name, func(from string) string { written++; return "a" + from }))
+	}
+	assert.Equal(t, 1, written)
+	assert.Equal(t, "#/definitions/A", c.oas3RefRewriter()("#/components/schemas/A"))
+	assert.Len(t, c.texts, 3, "a short text is not remembered")
+}
+
+// The name a long $ref is given depends on the other names of its document.
+func TestALongRefIsWrittenAnewForEachDocument(t *testing.T) {
+	long := strings.Repeat("n", longText)
+	c := New()
+	for _, other := range []string{"T", long + "_"} {
+		parsed := parseRepeated(t, oas2Header+"paths: {}\ndefinitions:\n  '"+long+"*': {type: string}\n  "+other+": {type: integer}\n  R: {allOf: [{$ref: '#/definitions/"+long+"*'}]}\n")
+		want, err := New().ConvertParsed(*parsed, "3.0.3")
+		require.NoError(t, err)
+		got, err := c.ConvertParsed(*parsed, "3.0.3")
+		require.NoError(t, err)
+		assert.Equal(t, want.Document, got.Document)
 	}
 }
 

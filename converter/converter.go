@@ -213,9 +213,9 @@ type Converter struct {
 	// refRewriter is what oas2RefRewriter or oas3RefRewriter returned for the
 	// conversion in progress.
 	refRewriter refRewriter
-	// texts holds the long texts oneText has returned in the conversion in
+	// texts holds what oneText made of each long text in the conversion in
 	// progress.
-	texts map[string]string
+	texts map[madeText]string
 	// issues keeps the issues of the conversion in progress within its limits.
 	issues issuecap.Keeper[ConversionIssue]
 	// leaveOutInfo is whether an info message of the conversion in progress is

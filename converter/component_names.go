@@ -191,7 +191,8 @@ func (c *Converter) oas2RefRewriter() refRewriter {
 		if renames == nil {
 			renames = &componentRenames{}
 		}
-		c.refRewriter = func(ref string) string { return c.oneText(renames.rewriteRef(rewriteRefOAS2ToOAS3(ref))) }
+		rewrite := func(ref string) string { return renames.rewriteRef(rewriteRefOAS2ToOAS3(ref)) }
+		c.refRewriter = func(ref string) string { return c.oneText(rewrittenRef, ref, rewrite) }
 	}
 	return c.refRewriter
 }
@@ -200,7 +201,7 @@ func (c *Converter) oas2RefRewriter() refRewriter {
 // 2.0 spelling.
 func (c *Converter) oas3RefRewriter() refRewriter {
 	if c.refRewriter == nil {
-		c.refRewriter = func(ref string) string { return c.oneText(rewriteRefOAS3ToOAS2(ref)) }
+		c.refRewriter = func(ref string) string { return c.oneText(rewrittenRef, ref, rewriteRefOAS3ToOAS2) }
 	}
 	return c.refRewriter
 }

@@ -290,7 +290,7 @@ func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *par
 	var body *parser.RequestBody
 	if name, ok := c.refs2.bodies[c.refs2.original(bodyParam)]; ok {
 		if c.takesRootMediaTypes(src, doc) {
-			body = &parser.RequestBody{Ref: c.oneText(pathutil.RequestBodyRef(name))}
+			body = &parser.RequestBody{Ref: c.oneText(requestBodyRef, name, pathutil.RequestBodyRef)}
 		} else {
 			c.addInfoWithContext(result, opPath+".requestBody",
 				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", quotedName(name)),
@@ -405,7 +405,7 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 	c.reportDroppedRefDescription("parameter", param.Description, result, path)
 	// A reference that resolved names a definition.
 	name, _ := c.params3.Name(param.Ref)
-	return &parser.Parameter{Ref: c.oneText(pathutil.ParameterRef(name, true)), Extra: parser.DeepCopyExtensions(param.Extra)}
+	return &parser.Parameter{Ref: c.oas2ParameterRef(name), Extra: parser.DeepCopyExtensions(param.Extra)}
 }
 
 // inlineDroppedParam converts the parameter a reference ends at in the
@@ -567,7 +567,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 		}
 		c.reportDroppedRefDescription("request body", src.Description, result, bodyPath)
 		c.output.addNames(def.consumes, valueBytes)
-		param, consumes = &parser.Parameter{Ref: c.oneText(pathutil.ParameterRef(def.name, true))}, slices.Clone(def.consumes)
+		param, consumes = &parser.Parameter{Ref: c.oas2ParameterRef(def.name)}, slices.Clone(def.consumes)
 	}
 
 	if param != nil {
