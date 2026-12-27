@@ -383,9 +383,11 @@ func (m *merger) merge(target, source map[string]any) {
 				m.keep(key, kind)
 				continue
 			}
-			targetMap, targetIsMap := targetVal.(map[string]any)
+			// A nil map in the target is a null, which has no members to
+			// merge into, so the update's object replaces it.
+			targetMap, _ := targetVal.(map[string]any)
 			srcMap, srcIsMap := srcVal.(map[string]any)
-			if targetIsMap && srcIsMap {
+			if targetMap != nil && srcIsMap {
 				if m.reports {
 					m.keys = append(m.keys, key)
 				}

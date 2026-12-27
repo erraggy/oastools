@@ -389,6 +389,34 @@ actions:
 	assert.Contains(t, result.Document.(map[string]any)["components"], "schemas")
 }
 
+// A document built in Go can hold a nil map, which is written as null. An
+// object in an update replaces it, as it replaces any other null.
+func TestObjectInUpdateReplacesANilMapInTheTarget(t *testing.T) {
+	spec := parser.ParseResult{Document: map[string]any{
+		"a": map[string]any(nil),
+		"b": map[string]any{"c": map[string]any(nil)},
+	}}
+	update := map[string]any{
+		"a": map[string]any{"x": 1},
+		"b": map[string]any{"c": map[string]any{"y": 2}},
+	}
+	o := &Overlay{
+		Version: "1.0.0",
+		Info:    Info{Title: "t", Version: "1"},
+		Actions: []Action{{Target: "$", Update: update}},
+	}
+	result, err := NewApplier().ApplyParsed(&spec, o)
+	require.NoError(t, err)
+	assert.Equal(t, update, result.Document)
+	assert.Empty(t, result.Warnings)
+	assert.Nil(t, spec.Document.(map[string]any)["a"], "the caller's document is not changed")
+
+	dry, err := NewApplier().DryRun(&spec, o)
+	require.NoError(t, err)
+	assert.Empty(t, dry.Warnings)
+	assert.Equal(t, 1, dry.WouldApply)
+}
+
 // A read-only merge reports what a merge would keep and changes nothing, at
 // any depth.
 func TestReadOnlyMergeChangesNothing(t *testing.T) {
