@@ -226,8 +226,12 @@ type Converter struct {
 	// Their paths are under unreportedAt, which each would hold a copy of.
 	unreported   map[inlineReport]bool
 	unreportedAt string
-	// quietSchemas holds what nothingToReport answered for each schema.
-	quietSchemas map[*parser.Schema]bool
+	// made holds the schemas made to read the inline declaration in conversion.
+	made madeSchemas
+	// declared copies the inline declarations of the conversion in progress.
+	declared declaredCopier
+	// captured takes the issues added while it is set, in place of the result.
+	captured *[]ConversionIssue
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
@@ -683,7 +687,8 @@ func (c *Converter) convertParsed(parseResult *parser.ParseResult, targetVersion
 		c.output.held = parseResult.Document
 	}
 	defer func() {
-		c.output, c.refRewriter, c.texts, c.quietSchemas, c.sourceHeaders = outputBudget{}, nil, nil, nil, nil
+		c.output, c.refRewriter, c.texts, c.sourceHeaders = outputBudget{}, nil, nil, nil
+		c.made, c.declared, c.captured = nil, declaredCopier{}, nil
 		c.unreported, c.unreportedAt = nil, ""
 		if reached := recover(); reached != nil {
 			converted, err = nil, outputRefusal(reached)

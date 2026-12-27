@@ -50,7 +50,14 @@ func (c *Converter) addInfoWithContext(result *ConversionResult, path, message, 
 // addIssueAt counts an issue and adds it to the result unless the run's limits
 // already rule it out (see Converter.MaxIssues). inSource is false for a path
 // that says where something is in the output alone, which has no source line.
+//
+// While issues are captured, each is put aside as it is, to be added in full at
+// every place it is reported for.
 func (c *Converter) addIssueAt(result *ConversionResult, issue ConversionIssue, inSource bool) {
+	if c.captured != nil {
+		*c.captured = append(*c.captured, issue)
+		return
+	}
 	if c.unreported != nil {
 		if path, under := strings.CutPrefix(issue.Path, c.unreportedAt); under {
 			delete(c.unreported, inlineReport{path, issue.Message})

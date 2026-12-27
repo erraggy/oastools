@@ -75,6 +75,12 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 		return "{type: object, properties: {" + b.String() + "}}"
 	}
 	param := "{get: {parameters: [{name: q, in: query, schema: SCHEMA}], " + noBody + "}}"
+	// each is 300 parameters whose schema is one component.
+	each := func(header, component string) string {
+		return header + repeatedPaths(300, strings.ReplaceAll(param, "SCHEMA", "{$ref: '#/components/schemas/O'}")) +
+			"components: {schemas: {T: {type: string}, O: " + component + "}}\n"
+	}
+	discriminated := strings.Replace(properties(1000), "properties: {", "properties: {z: {discriminator: {propertyName: k, mapping: {a: b}}}, ", 1)
 	consumes := "consumes: [" + mediaTypeList("a/b", 3000) + "]\n"
 	tests := []struct {
 		name, target, doc string
@@ -101,6 +107,12 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 		{"an enum of each position of a draft 4 tuple", "2.0", oas30Header +
 			repeatedPaths(2, strings.ReplaceAll(param, "SCHEMA", "{type: array, items: ["+strings.Repeat("{$ref: '#/components/schemas/O'},", 300)+"]}")) +
 			"components: {schemas: {O: {type: string, enum: [" + members(20_000) + "]}}}\n", 24},
+		{"properties beside one that is reported", "2.0", each(oas30Header, "{type: array, items: "+discriminated+"}"), 24},
+		{"properties beside a $ref that is reported", "2.0", each(oas31Header,
+			"{type: array, items: "+strings.Replace(properties(1000), "properties: {", "properties: {z: {$ref: '#/components/schemas/T', maxLength: 1}, ", 1)+"}"), 24},
+		{"properties of a later position", "2.0", each(oas31Header, "{type: array, prefixItems: [{type: string}, "+discriminated+"]}"), 24},
+		{"the elements of what is no array", "2.0", each(oas30Header, "{type: string, items: "+discriminated+"}"), 24},
+		{"the elements past a tuple", "2.0", each(oas31Header, "{type: array, prefixItems: [{type: string}], items: "+discriminated+"}"), 24},
 		{"the root media types of a body reference", "3.0.3", oas2Header + consumes +
 			"parameters:\n  B: {name: b, in: body, schema: {type: string}}\n" +
 			repeatedPaths(1000, "{post: {parameters: [{$ref: '#/parameters/B'}], "+noBody+"}}"), 24},
@@ -157,51 +169,6 @@ func TestALongRefWrittenOnceIsHeldOnce(t *testing.T) {
 			runtime.KeepAlive(kept)
 			runtime.KeepAlive(parsed)
 		})
-	}
-}
-
-// The schema of a declaration is copied without what no declaration takes from
-// it, and what that part has to report is still reported.
-func TestACopyOfADeclaredSchemaReportsWhatTheWholeDoes(t *testing.T) {
-	kept := []string{
-		"properties: {p: {$ref: '#/components/schemas/T', maxLength: 1}}",
-		"properties: {p: {discriminator: {propertyName: k, mapping: {a: b}}}}",
-		"patternProperties: {p: {prefixItems: [false]}}",
-		"not: {items: [{}], additionalItems: [{}]}",
-		"additionalProperties: [{}]",
-		"unevaluatedItems: [{}]",
-		"unevaluatedProperties: [{}]",
-		"if: {additionalProperties: [{}]}",
-	}
-	dropped := []string{
-		"properties: {p: {type: string}}", "patternProperties: {p: {}}", "dependentSchemas: {p: {}}", "$defs: {p: {}}",
-		"additionalProperties: false", "unevaluatedProperties: {}", "unevaluatedItems: {}", "propertyNames: {}",
-		"not: {}", "contains: {}", "contentSchema: {}", "if: {}", "then: {}", "else: {}",
-	}
-	read := func(t *testing.T, keyword string) *parser.Schema {
-		parsed := parseRepeated(t, oas31Header+"paths: {}\ncomponents: {schemas: {T: {type: string}, S: {type: string, enum: [a], x-e: 1, default: a, "+keyword+"}}}\n")
-		doc, ok := parsed.OAS3Document()
-		require.True(t, ok)
-		return doc.Components.Schemas["S"]
-	}
-	for _, keyword := range kept {
-		s, c := read(t, keyword), New()
-		assert.False(t, c.nothingToReport(s), keyword)
-		assert.False(t, c.nothingToReport(s), "remembered: %s", keyword)
-		want := s.DeepCopy()
-		assert.Equal(t, want, c.copyDeclared(s), keyword)
-	}
-	// Beside a $ref every keyword is reported.
-	s := read(t, "$ref: 'other.yaml#/S', properties: {p: {type: string}}")
-	assert.Equal(t, s.DeepCopy(), New().copyDeclared(s))
-	for _, keyword := range dropped {
-		s, c := read(t, keyword), New()
-		assert.True(t, c.nothingToReport(s), keyword)
-		got := c.copyDeclared(s)
-		assert.Equal(t, &parser.Schema{Type: "string", Enum: []any{"a"}, Default: "a", Extra: map[string]any{"x-e": 1}}, got, keyword)
-		// The map is its own, since a pass may write to it.
-		got.Extra["x-f"] = true
-		assert.NotContains(t, s.Extra, "x-f")
 	}
 }
 

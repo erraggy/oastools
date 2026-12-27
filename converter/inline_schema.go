@@ -29,6 +29,8 @@ const maxInlineSchemaSteps = 1000
 // inlineReader reads one declaration and records what it could not carry.
 type inlineReader struct {
 	schemas map[string]*parser.Schema
+	// made gains each schema made to hold what is read.
+	made madeSchemas
 	// siblings returns whether the keywords beside a $ref apply in a schema read
 	// by a dialect.
 	siblings func(dialect string) refSiblingReading
@@ -99,8 +101,12 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	if schema == nil {
 		return nil
 	}
+	if c.made == nil {
+		c.made = make(madeSchemas)
+	}
+	clear(c.made)
 	r := inlineReader{
-		schemas: c.sourceSchemas,
+		schemas: c.sourceSchemas, made: c.made,
 		siblings: func(dialect string) refSiblingReading {
 			return c.refSiblingsUnder(result.SourceOASVersion, dialect)
 		},
@@ -373,9 +379,8 @@ func (r *inlineReader) read(schema *parser.Schema) (*parser.Schema, origin) {
 				return referenced, behind
 			}
 		}
-		own := *schema
-		own.Ref, own.AllOf, own.AnyOf, own.OneOf = "", nil, nil, nil
-		declared = &own
+		declared = r.made.copyOf(schema)
+		declared.Ref, declared.AllOf, declared.AnyOf, declared.OneOf = "", nil, nil, nil
 		r.merge(declared, referenced, &from, behind)
 		for i, member := range schema.AllOf {
 			r.at.At("allOf", i)
@@ -497,15 +502,14 @@ func (r *inlineReader) readElements(array *parser.Schema, from *origin) *parser.
 		declared, behind := r.read(s)
 		e.from = append(e.from, behind)
 		if declared == nil && s != nil {
-			return &parser.Schema{}
+			return r.made.blank()
 		}
 		return declared
 	}
 	out := array
 	set := func() *parser.Schema {
 		if out == array {
-			own := *array
-			out = &own
+			out = r.made.copyOf(array)
 		}
 		return out
 	}
@@ -628,7 +632,8 @@ func (r *inlineReader) typesOnly(schema *parser.Schema) *parser.Schema {
 	if schema == nil {
 		return nil
 	}
-	out := &parser.Schema{Type: schema.Type}
+	out := r.made.blank()
+	out.Type = schema.Type
 	if schemautil.GetPrimaryType(schema) == "" {
 		values := schema.Enum
 		if r.consts && schema.Const != nil {
