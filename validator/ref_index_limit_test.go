@@ -253,10 +253,10 @@ func TestWrittenSizeEndsOnAValueThatHoldsItself(t *testing.T) {
 	assert.True(t, within)
 }
 
-// The count is an estimate for a parser type, whose JSON form its own methods
-// decide, and it has to stay near what they write: far under, and a document is
-// written that should not be; far over, and a reference in an ordinary large
-// document is refused. Every committed document is held to it.
+// A parser type's JSON form is decided by its own methods, and the count has
+// to be no less than what they write, or a document is written that should not
+// be, and not far over it, or a reference in an ordinary large document is
+// refused. Every committed document is held to both.
 func TestWrittenSizeIsNearTheJSONOfEveryCommittedDocument(t *testing.T) {
 	var files []string
 	require.NoError(t, filepath.WalkDir("../testdata", func(path string, entry fs.DirEntry, err error) error {
@@ -280,9 +280,8 @@ func TestWrittenSizeIsNearTheJSONOfEveryCommittedDocument(t *testing.T) {
 		}
 		size, within := writtenSize(parsed.Document, math.MaxInt)
 		require.True(t, within)
-		// A required field is written when it is empty, which the count leaves
-		// out, so a document of a few fields is allowed those bytes.
-		assert.InDelta(t, len(data), size, 0.05*float64(len(data))+64, "%s: counted %d, written %d", file, size, len(data))
+		assert.GreaterOrEqual(t, size, len(data), "%s: counted %d, written %d", file, size, len(data))
+		assert.LessOrEqual(t, float64(size), 1.05*float64(len(data))+64, "%s: counted %d, written %d", file, size, len(data))
 		checked++
 	}
 	assert.Greater(t, checked, 150)
@@ -819,5 +818,32 @@ func TestWrittenSizeFollowsEncodingJSONForACallersType(t *testing.T) {
 		data, err := json.Marshal(own)
 		require.NoError(t, err)
 		assert.Equal(t, len(data), counted(t, own, math.MaxInt).written, "%s", data)
+	}
+}
+
+// A parse records that an empty description, or an allowReserved of false, was
+// written, and the type writes the key back. The count has it.
+func TestWrittenSizeCountsAKeyAFlagWritesBack(t *testing.T) {
+	for _, own := range []any{
+		&parser.Response{EmptyDescription: true, Extra: map[string]any{"x-a": 1}},
+		&parser.Response{EmptyDescription: true, Ref: "#/r"},
+		&parser.Encoding{AllowReservedFalse: true, Style: "form"},
+		&parser.Encoding{AllowReservedFalse: true, Extra: map[string]any{"x-a": 1}},
+		&parser.Response{EmptyDescription: true, Description: "d"},
+		&parser.Encoding{AllowReservedFalse: true, AllowReserved: true},
+		&parser.Response{Description: "d"},
+		&parser.Encoding{ContentType: "text/plain"},
+	} {
+		data, err := json.Marshal(own)
+		require.NoError(t, err)
+		assert.Equal(t, len(data), counted(t, own, math.MaxInt).written, "%s", data)
+	}
+	for _, alone := range []any{
+		&parser.Response{EmptyDescription: true},
+		&parser.Encoding{AllowReservedFalse: true},
+	} {
+		data, err := json.Marshal(alone)
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, counted(t, alone, math.MaxInt).written, len(data), "%s", data)
 	}
 }

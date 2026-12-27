@@ -196,12 +196,10 @@ func writtenTree(doc any, asJSON, asYAML bool) (tree any, err error) {
 // Three things are counted, because the text of a document bounds none of them:
 //
 //   - The bytes of the JSON. A value reached twice is counted twice, as it is
-//     written twice. Maps, lists and texts are counted exactly. A struct is
-//     counted by its json tags, a field holding its zero value left out and a
-//     map tagged "-" (Extra, the codes of a Responses) written into the object,
-//     which is close to what the parser's own MarshalJSON methods write and is
-//     not held to them byte for byte: a required field is written when it is
-//     empty, so an object of nothing but those is counted at about a quarter.
+//     written twice. Maps, lists, texts and numbers are counted exactly. A
+//     struct is counted by its json tags as encoding/json reads them, with a
+//     parser type's map tagged "-" (Extra, the codes of a Responses) written
+//     into the object, as its own MarshalJSON writes it.
 //   - The bytes copied to write them. Each parser type writes itself through
 //     its own MarshalJSON and hands the result to the type that holds it, so a
 //     byte is copied once for each such type around it, and a text under a
@@ -213,6 +211,26 @@ func writtenTree(doc any, asJSON, asYAML bool) (tree any, err error) {
 //     of the corpus would copy if it came to the limit itself.
 //   - What YAML adds, should JSON refuse the document: each line indented by
 //     its depth. This is only added up, and asYAML says what it comes to.
+//
+// The count is a bound on what a document can be made to cost, not a copy of
+// the encoder. A document that was parsed, or copied, converted or joined from
+// parsed ones, holds parser types, maps, lists, texts and numbers, and for
+// those the count is the JSON's length or a little more: a parser type's own
+// method leaves out a few keys their tags would write (an empty name on a
+// Parameter), and no key is written that the count lacks. What makes a small
+// document a large write, a value used many times and a value under many
+// types, is counted as it is written.
+//
+// A document built in Go may hold types of the caller's own, and those are
+// counted by the common rules only. Not followed: the ",string" tag option,
+// an IsZero method under omitzero, the fields of an embedded struct whose type
+// is not exported, a list of a byte type that writes itself, a nil pointer to
+// a type that writes itself, a tag name that needs escaping, and a type with
+// both a MarshalText and a MarshalJSON where the encoder picks the other. A
+// caller who puts such a type in a document chose what writing it costs.
+// One parser value is short by a few bytes as well, and no parse builds it: an
+// Operation or a Components given CallbackRefs and no Callbacks, whose
+// "callbacks" key the count does not add.
 func countWritten(doc any, limit int) *writtenCount {
 	most := math.MaxInt
 	if limit <= math.MaxInt/writtenCopies {
@@ -413,6 +431,17 @@ func (c *writtenCount) pointer(v reflect.Value) {
 		if own.StringForm {
 			c.add(writtenTextSize(own.PropertyName))
 			return
+		}
+	case *parser.Response:
+		// The two keys a parse records as written, which no tag shows. Each is
+		// counted with a comma, which is one byte too many where the object
+		// holds nothing else.
+		if own.EmptyDescription && own.Description == "" {
+			c.add(len(`"description":"",`))
+		}
+	case *parser.Encoding:
+		if own.AllowReservedFalse && !own.AllowReserved {
+			c.add(len(`"allowReserved":false,`))
 		}
 	}
 	if key, entered := c.enter(v); entered {
