@@ -26,7 +26,7 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 
 	// YAML decoding handles both YAML and JSON
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	if err := yamlutil.ReadNode(data, &root); err != nil {
 		return nil, &ParseError{Cause: err}
 	}
 	// The keys are compared as the text they are read as, since two `!!binary`

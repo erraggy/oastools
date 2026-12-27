@@ -4,6 +4,10 @@
 // Marshal and EncodeNode correct the block scalars the YAML library writes with
 // an indentation that a reader mistakes.
 //
+// ReadNode reads text into a node tree, and refuses the documents that cost the
+// library memory by the product of two of their parts: a list used as a key, a
+// long tag prefix and a long tag.
+//
 // The YAML library compares every pair of keys in a mapping and builds an error
 // for each pair that matches, so the cost of a mapping grows with the square of
 // its keys, in time when they differ and in memory too when they repeat.
@@ -60,11 +64,12 @@ func (e *DuplicateKeyError) Error() string {
 	return b.String()
 }
 
-// Unmarshal decodes data into out as yaml.Unmarshal does, after refusing a
-// document in which a mapping holds a key more than once. It refuses a repeat
-// anywhere in the document, including under a key that out has no field for,
-// which the library never looks at, and a key written as an alias of a scalar
-// another key spells, which the library reads as a second value for that key.
+// Unmarshal decodes data into out as yaml.Unmarshal does, after refusing what
+// ReadNode refuses and a document in which a mapping holds a key more than once.
+// It refuses a repeat anywhere in the document, including under a key that out
+// has no field for, which the library never looks at, and a key written as an
+// alias of a scalar another key spells, which the library reads as a second
+// value for that key.
 // A yaml.Unmarshaler receives the document's content node where yaml.Unmarshal
 // hands it the document node.
 //
@@ -73,7 +78,7 @@ func (e *DuplicateKeyError) Error() string {
 // whose keys all differ still grows with the square of their number.
 func Unmarshal(data []byte, out any) error {
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	if err := ReadNode(data, &root); err != nil {
 		return err
 	}
 	if root.Kind == 0 {

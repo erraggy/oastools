@@ -1,0 +1,298 @@
+package yamlutil
+
+import (
+	"encoding/binary"
+	"fmt"
+	"runtime"
+	"strings"
+	"testing"
+	"unicode/utf16"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
+)
+
+// A key is text wherever the mapping is and however the key is written, and
+// the error says where it is and not what it holds.
+func TestUnmarshalRefusesAKeyThatIsNoScalar(t *testing.T) {
+	for name, tt := range map[string]struct {
+		doc          string
+		line, column int
+	}{
+		"a list":                    {`{[a, b]: 1}`, 1, 2},
+		"an object":                 {`{{a: b}: 1}`, 1, 2},
+		"an empty list":             {`{[]: 1}`, 1, 2},
+		"a list written as a block": {"? - a\n  - b\n: 1\n", 1, 3},
+		"after a key that is text": {`
+a: 1
+? [b]
+: 2
+`, 3, 3},
+		"inside a list": {`
+a:
+  - {b: 1}
+  - {[c]: 1}
+`, 4, 6},
+		"inside a key": {`
+? {[a]: 1}
+: 2
+`, 2, 3},
+		"an alias of a list": {`
+a: &list [b]
+c: {*list : 1}
+`, 3, 5},
+		"an alias of an object": {`
+a: &object {b: 1}
+c:
+  *object : 1
+`, 4, 3},
+		"an alias of the object that holds the key": {`
+a: &object
+  *object : 1
+`, 3, 3},
+		"under a null key": {`
+null: {[a]: 1}
+`, 2, 8},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out any
+			want := fmt.Sprintf("yaml: line %d, column %d: a list or an object is used as a key, and a key must be a scalar", tt.line, tt.column)
+			assert.EqualError(t, Unmarshal([]byte(tt.doc), &out), want)
+			assert.Nil(t, out)
+		})
+	}
+}
+
+// A merge key takes an object or a list of them as its value, and a key may be
+// an alias of a scalar.
+func TestUnmarshalKeepsMergeKeysAndScalarAliases(t *testing.T) {
+	var out map[string]any
+	require.NoError(t, Unmarshal([]byte(`
+bases: [&a {x: 1}, &b {y: 2}, &name z]
+one: {<<: *a}
+two: {<<: [*a, *b], *name : 3}
+inline: {<<: {w: 4}}
+`), &out))
+	assert.Equal(t, map[string]any{"x": 1}, out["one"])
+	assert.Equal(t, map[string]any{"x": 1, "y": 2, "z": 3}, out["two"])
+	assert.Equal(t, map[string]any{"w": 4}, out["inline"])
+}
+
+// asUTF16 returns text in UTF-16 behind a byte order mark.
+func asUTF16(text string, order binary.AppendByteOrder) string {
+	out := order.AppendUint16(nil, 0xFEFF)
+	for _, unit := range utf16.Encode([]rune(text)) {
+		out = order.AppendUint16(out, unit)
+	}
+	return string(out)
+}
+
+// longPrefix is a tag prefix one byte longer than a document may declare.
+var longPrefix = "t:" + strings.Repeat("a", maxTagLength-1)
+
+// The YAML library reads a directive after a byte order mark, in UTF-16, after
+// each of its line breaks and after comments. Each of these declares the prefix
+// as far as the library is concerned, which the test asks it, so none may pass.
+func TestUnmarshalRefusesALongTagPrefix(t *testing.T) {
+	directive := "%TAG !e! " + longPrefix
+	const body = "\n---\na: !e!b 1\n"
+	documents := map[string]string{
+		"on the first line":            directive + body,
+		"after a byte order mark":      "\ufeff" + directive + body,
+		"in little endian UTF-16":      asUTF16(directive+body, binary.LittleEndian),
+		"in big endian UTF-16":         asUTF16(directive+body, binary.BigEndian),
+		"after a comment in UTF-16":    asUTF16("# \U0001F600\n"+directive+body, binary.LittleEndian),
+		"after comments":               "# a\n\n  # b\n" + directive + body,
+		"after another directive":      "%TAG !x! x\n" + directive + body,
+		"separated by tabs":            "%TAG\t!e!\t" + longPrefix + "\t# c" + body,
+		"for the handle of core tags":  "%TAG !! " + longPrefix + "\n---\na: !!b 1\n",
+		"for the handle of local tags": "%TAG ! " + longPrefix + "\n---\na: !b 1\n",
+	}
+	for name, br := range map[string]string{"CR": "\r", "CRLF": "\r\n", "NEL": "\u0085", "LS": "\u2028", "PS": "\u2029"} {
+		documents["after a line ended by "+name] = "%YAML 1.1" + br + directive + br + "---" + br + "a: !e!b 1"
+	}
+	for name, doc := range documents {
+		t.Run(name, func(t *testing.T) {
+			var root yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &root))
+			require.Greater(t, len(root.Content[0].Content[1].Tag), maxTagLength, "the library applies the prefix")
+
+			var out any
+			assert.EqualError(t, Unmarshal([]byte(doc), &out),
+				"yaml: a %TAG directive declares a prefix of 257 bytes, and a tag may have at most 256")
+			assert.Nil(t, out)
+		})
+	}
+
+	// The length is that of the prefix a tag gets, with its escapes read.
+	var out any
+	assert.EqualError(t, Unmarshal([]byte("%TAG !e! "+strings.Repeat("%61", 300)+body), &out),
+		"yaml: a %TAG directive declares a prefix of 300 bytes, and a tag may have at most 256")
+	assert.NoError(t, Unmarshal([]byte("%TAG !e! "+strings.Repeat("%61", 200)+body), &out))
+}
+
+// What a document may declare, and text that only looks like a directive, is
+// read as the library reads it.
+func TestUnmarshalReadsShortTagPrefixesAndTextThatLooksLikeOne(t *testing.T) {
+	directive := "%TAG !e! " + longPrefix
+	manyLines := strings.Repeat("\n%TAG !e! x", maxTagDirectives+1)
+	for name, doc := range map[string]string{
+		"a short prefix":                "%TAG !e! tag:example.com,2026:\n---\na: !e!b 1\n",
+		"the prefix of the core tags":   "%TAG !y! tag:yaml.org,2002:\n---\na: !y!str 1\n",
+		"a tag of the longest length":   "%TAG !e! " + longPrefix[2:] + "\n---\na: !e!b 1\n",
+		"as many directives as allowed": manyTagDirectives(maxTagDirectives) + "---\na: !h0!b 1\n",
+		"text":                          "a: '" + directive + "'\n",
+		"a block":                       "a: |\n" + strings.Repeat("  "+directive+"\n", maxTagDirectives+1),
+		"a comment":                     strings.Repeat("# "+directive+"\n", maxTagDirectives+1) + "a: 1\n",
+		"a comment in UTF-16":           asUTF16("# "+directive+"\na: \U0001F600\n", binary.BigEndian),
+		"JSON":                          `{"a": "` + directive + `"}`,
+		"lines of quoted text":          "a: '" + manyLines + "'\n",
+		"a second document":             "a: 1\n...\n" + directive + "\n---\nb: !e!c 1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got, want any
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &want))
+			require.NotNil(t, want)
+			require.NoError(t, Unmarshal([]byte(doc), &got))
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// What the library cannot read is reported in its own words.
+func TestUnmarshalReportsWhatTheLibraryRefuses(t *testing.T) {
+	directive := "%TAG !e! " + longPrefix
+	for name, doc := range map[string]string{
+		"a directive after a space":              " " + directive + "\n---\na: 1\n",
+		"a directive after two byte order marks": "\ufeff\ufeff" + directive + "\n---\na: 1\n",
+		"a directive with no document":           directive + "\n",
+		"a directive with no prefix":             "%TAG !e!\n---\na: 1\n",
+		"another directive":                      "%tag !e! x\n---\na: 1\n",
+		"UTF-16 cut inside a character":          asUTF16("%TAG !e! x\n---\na: 1", binary.LittleEndian) + "\n",
+		"half a surrogate pair":                  asUTF16("%TAG !e! x\n---\na: ", binary.LittleEndian) + "\x3d\xd8",
+	} {
+		t.Run(name, func(t *testing.T) {
+			var root yaml.Node
+			want := yaml.Unmarshal([]byte(doc), &root)
+			require.Error(t, want)
+			var out any
+			assert.EqualError(t, Unmarshal([]byte(doc), &out), want.Error())
+		})
+	}
+}
+
+// manyTagDirectives returns n directives, each for a handle of its own.
+func manyTagDirectives(n int) string {
+	var b strings.Builder
+	for i := range n {
+		fmt.Fprintf(&b, "%%TAG !h%d! x\n", i)
+	}
+	return b.String()
+}
+
+// The library compares every directive with those before it, and every tag with
+// all of them. A comment before them that shows directives does not hide them.
+func TestUnmarshalRefusesManyTagDirectives(t *testing.T) {
+	doc := manyTagDirectives(maxTagDirectives+1) + "---\na: 1\n"
+	for name, doc := range map[string]string{
+		"one more than allowed": doc,
+		"after a comment":       strings.Repeat("# %TAG !e! x\n", 2*maxTagDirectives) + doc,
+		"after a mark":          "\ufeff" + doc,
+		"in UTF-16":             asUTF16(doc, binary.LittleEndian),
+		"ended by CR":           strings.ReplaceAll(doc, "\n", "\r"),
+		"ended by NEL":          strings.ReplaceAll(doc, "\n", "\u0085"),
+		"ended by LS":           strings.ReplaceAll(doc, "\n", "\u2028"),
+		"ended by PS":           strings.ReplaceAll(doc, "\n", "\u2029"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var root yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte(doc), &root))
+			var out any
+			assert.EqualError(t, Unmarshal([]byte(doc), &out), "yaml: the document begins with more than 64 %TAG directives")
+			assert.Nil(t, out)
+		})
+	}
+}
+
+// A tag written in full is written once, but the library puts it into the error
+// for each alias of its value that does not fit where it is read.
+func TestUnmarshalRefusesALongTag(t *testing.T) {
+	long := strings.Repeat("a", maxTagLength)
+	for name, tt := range map[string]struct {
+		doc            string
+		column, length int
+	}{
+		"in full":        {"a: !<" + long + "a> 1\n", 4, 257},
+		"as a local tag": {"a: !" + long + " 1\n", 4, 257},
+		"on a list":      {"a: !" + long + " [1]\n", 4, 257},
+		"on a key":       {"!" + long + " a: 1\n", 1, 257},
+		"by its prefix":  {"%TAG !e! " + long + "\n---\na: !e!bc 1\n", 4, 258},
+	} {
+		t.Run(name, func(t *testing.T) {
+			line := 1 + strings.Count(tt.doc, "\n") - 1
+			var out any
+			assert.EqualError(t, Unmarshal([]byte(tt.doc), &out),
+				fmt.Sprintf("yaml: line %d, column %d: a tag is %d bytes long, and may have at most 256", line, tt.column, tt.length))
+			assert.Nil(t, out)
+		})
+	}
+	var out any
+	assert.NoError(t, Unmarshal([]byte("a: !<"+long+"> 1\n"), &out))
+}
+
+// hostileDocuments are small to send, and cost the library memory by the
+// product of two of their parts.
+func hostileDocuments() map[string]string {
+	long := strings.Repeat("a", 100_000)
+	return map[string]string{
+		"a list as a key": "l: &l " + long + "\nk:\n  ? [" + strings.Repeat("*l,", 500) + "]\n  : 1\n",
+		"a tag prefix":    "%TAG !e! " + long + "\n---\na: [" + strings.Repeat("!e!a 1,", 500) + "]\n",
+		"a tag prefix in UTF-16": asUTF16("%TAG !e! "+long+"\n---\na: ["+strings.Repeat("!e!a 1,", 500)+"]\n",
+			binary.LittleEndian),
+		"a tag by alias": "l: &l !<" + long + "> 1\nk: [" + strings.Repeat("*l,", 500) + "]\n",
+	}
+}
+
+func TestHostileDocumentsAreRefusedCheaply(t *testing.T) {
+	for name, doc := range hostileDocuments() {
+		t.Run(name, func(t *testing.T) {
+			data := []byte(doc)
+			var out struct {
+				K any
+				A []struct{ B int }
+			}
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			err := Unmarshal(data, &out)
+			runtime.ReadMemStats(&after)
+			require.Error(t, err)
+			assert.Less(t, len(err.Error()), 300)
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(20*len(data)))
+		})
+	}
+}
+
+// An ordinary document costs what the library's own reading of it does.
+func TestReadNodeAllocatesNothingOfItsOwn(t *testing.T) {
+	for name, doc := range map[string]string{
+		"small": "a: {b: [1, 2], c: !!str 3}\n",
+		"large": manyKeys(1000, -1) + "percent: 100%\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := []byte(doc)
+			library := testing.AllocsPerRun(10, func() {
+				var root yaml.Node
+				checked = yaml.Unmarshal(data, &root)
+			})
+			require.NoError(t, checked)
+			ours := testing.AllocsPerRun(10, func() {
+				var root yaml.Node
+				checked = ReadNode(data, &root)
+			})
+			require.NoError(t, checked)
+			// The library's count varies by one or two from run to run.
+			assert.InDelta(t, library, ours, 5)
+		})
+	}
+}

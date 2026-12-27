@@ -782,8 +782,7 @@ func TestParseOverlayReadsManyAliasKeysOfARenamedAnchorCheaply(t *testing.T) {
 	}
 }
 
-// A key that is a list or an object is refused as the YAML library refuses it,
-// whatever its tag.
+// A key that is a list or an object is refused, whatever its tag.
 func TestParseOverlayRefusesAKeyThatIsNoScalar(t *testing.T) {
 	for _, key := range []string{"[a, b]", "!!binary [a, b]", "{a: b}"} {
 		_, err := ParseOverlay([]byte(`
@@ -797,7 +796,7 @@ actions:
 `))
 		var parseErr *ParseError
 		require.ErrorAs(t, err, &parseErr, key)
-		assert.ErrorContains(t, err, "as a map key", key)
+		assert.ErrorContains(t, err, "line 7, column 9: a list or an object is used as a key", key)
 	}
 }
 

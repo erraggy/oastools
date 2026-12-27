@@ -488,7 +488,7 @@ func exactInteger(holder map[string]any, key string, written any) bool {
 // document, for checkDocumentTypes to read dates from.
 func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	if err := yamlutil.ReadNode(data, &root); err != nil {
 		return nil, nil, err
 	}
 	if root.Kind == 0 {
