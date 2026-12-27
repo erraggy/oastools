@@ -8,18 +8,18 @@ written back sha256 b3002038f668e6a4b49114400bc9cf5b079453a35b30d9b4c8adf80fe927
 
 == validate (strict)
 errors 0  warnings 2
-  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found <nil>) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found <nil>) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 7fd2b284283c31ab95658ca786640170d10723d9577e74c42bac55c109a34e88
+  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found null) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found null) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 100293b1028fcdd4630dbd143093e339b4489e059b022ac8419e3a39bd1be742
 
 == fix (default fix types)
 fixes 0
 output sha256 b3002038f668e6a4b49114400bc9cf5b079453a35b30d9b4c8adf80fe9276e92
 output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 2
-  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found <nil>) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found <nil>) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 7fd2b284283c31ab95658ca786640170d10723d9577e74c42bac55c109a34e88
+  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found null) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found null) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 100293b1028fcdd4630dbd143093e339b4489e059b022ac8419e3a39bd1be742
 
 == fix (all fix types)
 fixes 245
@@ -30,7 +30,7 @@ fixes 245
 output sha256 2b8267fc0c489c1d07e94ea35852c0b38d376b4e962c8f411c0691daa2021773
 output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 1
-  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found <nil>) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found null) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
 
 == convert 2.0
 issues: critical 0  warning 21  info 2448
@@ -48,9 +48,9 @@ issues: critical 0  warning 21  info 2448
 output sha256 8a18e07ad33b7c69b5bd3ac88988cfc919804727ed26230bb5333e4fc455266f
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 2
-  warning definitions.PayFrequencyValue.enum[5]: Enum value must be a string (found <nil>) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning definitions.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found <nil>) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 0dfc55e7332f284cc45f1a6b3f6038c64d26bfcddaabea4af38af846b32e9090
+  warning definitions.PayFrequencyValue.enum[5]: Enum value must be a string (found null) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning definitions.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found null) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 d66ead82e1556c749f3767642b41a01a7ebd2902d0708c541dbfea211824e810
 
 == convert 3.1.0
 issues: critical 0  warning 0  info 2292
@@ -63,9 +63,9 @@ issues: critical 0  warning 0  info 2292
 output sha256 7ec1a8dc956105b8189dc33ee58aef7ff25202612a481ded63fda5fc10a1b651
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 2
-  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found <nil>) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found <nil>) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 7fd2b284283c31ab95658ca786640170d10723d9577e74c42bac55c109a34e88
+  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found null) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found null) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 100293b1028fcdd4630dbd143093e339b4489e059b022ac8419e3a39bd1be742
 
 == convert 3.2.0
 issues: critical 0  warning 0  info 2292
@@ -78,9 +78,9 @@ issues: critical 0  warning 0  info 2292
 output sha256 c2b5264a18477bde024f3e7d8665170ff100a85ece9469dea2d10444602f0ba5
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 2
-  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found <nil>) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found <nil>) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
-order sha256 7fd2b284283c31ab95658ca786640170d10723d9577e74c42bac55c109a34e88
+  warning components.schemas.PayFrequencyValue.enum[5]: Enum value must be a string (found null) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+  warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found null) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
+order sha256 100293b1028fcdd4630dbd143093e339b4489e059b022ac8419e3a39bd1be742
 
 == generate (client, server, types)
 files 143  types 2566  operations 351
