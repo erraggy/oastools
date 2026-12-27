@@ -109,23 +109,30 @@ func TestAStructureMessageKeepsBothEndsOfALongPath(t *testing.T) {
 }
 
 func TestStructureErrorsPastTheLimitAreCounted(t *testing.T) {
-	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n" + manyPaths(issuecap.DefaultMax+50, "{get: {}}")
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n" + "  /a:\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+		strings.TrimSuffix(strings.Repeat("{in: query},", issuecap.DefaultMax+50), ",") + "]\n"
 	errs := structureErrorsOf(t, doc)
 	require.Len(t, errs, issuecap.DefaultMax+1)
 	assert.EqualError(t, errs[len(errs)-1], "parser: 50 more structure errors are not listed")
-	// The check visits paths in order, so the first are the ones listed.
-	assert.Contains(t, errs[0].Error(), "'paths./b0.get.responses'")
-	assert.Contains(t, errs[1].Error(), "'paths./b1.get.responses'")
+	// The check visits a list in order, so the first are the ones listed.
+	assert.Contains(t, errs[0].Error(), "'paths./a.get.parameters[0].name'")
+	assert.Contains(t, errs[1].Error(), "'paths./a.get.parameters[1].name'")
 }
 
 func TestStructureErrorsUnderALongPathAreLimitedBySize(t *testing.T) {
-	// 8 operations under each of 400 paths of 20 KB: 3,200 errors that each keep
-	// their whole path to be matched by, 64 MB in all.
-	long := strings.Repeat("a", 20_000)
+	// 8 operations with 3 faults under each of 20 paths of 200 KB. An error keeps
+	// its whole path to be matched by, twice for a parameter's: 160 MB in all.
+	const length, errorCount = 200_000, 20 * 8 * 3
+	long := strings.Repeat("a", length)
+	const operation = "{parameters: [{in: query}, {in: query}]}"
 	var b strings.Builder
 	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
-	for i := range 400 {
-		fmt.Fprintf(&b, "  /%d%s: {get: {}, put: {}, post: {}, delete: {}, options: {}, head: {}, patch: {}, trace: {}}\n", i, long)
+	for i := range 20 {
+		fmt.Fprintf(&b, "  /%d%s: {", i, long)
+		for _, method := range []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"} {
+			fmt.Fprintf(&b, "%s: %s, ", method, operation)
+		}
+		b.WriteString("}\n")
 	}
 	errs := structureErrorsOf(t, b.String())
 	require.NotEmpty(t, errs)
@@ -134,16 +141,16 @@ func TestStructureErrorsUnderALongPathAreLimitedBySize(t *testing.T) {
 	var omitted int
 	_, err := fmt.Sscanf(last, "parser: %d more", &omitted)
 	require.NoError(t, err)
-	assert.Equal(t, 3200, len(errs)-1+omitted)
+	assert.Equal(t, errorCount, len(errs)-1+omitted)
 
 	held := 0
 	for _, e := range errs {
 		held += structureErrorSize(e)
 	}
 	// The error that reaches the size is kept, so the list is over by one at most.
-	assert.Less(t, held, issuecap.DefaultMaxBytes+25_000)
+	assert.Less(t, held, issuecap.DefaultMaxBytes+2*length+5000)
 	assert.Greater(t, held, issuecap.DefaultMaxBytes/2)
-	assert.Less(t, textOf(errs), 3200*2000)
+	assert.Less(t, textOf(errs), errorCount*2000)
 }
 
 func TestADocumentWithoutStructureErrorsHasAnEmptyList(t *testing.T) {

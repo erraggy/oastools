@@ -10,7 +10,6 @@ import (
 	"github.com/erraggy/oastools/converter"
 	"github.com/erraggy/oastools/differ"
 	"github.com/erraggy/oastools/generator"
-	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/joiner"
 	"github.com/erraggy/oastools/overlay"
@@ -19,28 +18,50 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// overTheLimit is a document of half a megabyte with faults structure errors,
+// which has to be over a hundred for a parse to leave some out: each error holds
+// its long path twice, so they reach the size limit long before the count.
+func overTheLimit(faults int) string {
+	return "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 500_000) +
+		":\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+		strings.TrimSuffix(strings.Repeat("{in: query},", faults), ",") + "]\n"
+}
+
+func parseOf(t *testing.T, doc string) *parser.ParseResult {
+	t.Helper()
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
+	require.NoError(t, err)
+	return parsed
+}
+
+// requireOmission requires that the parse listed only some of its errors.
+func requireOmission(t *testing.T, errs []error) {
+	t.Helper()
+	require.NotEmpty(t, errs)
+	var omitted *parser.OmittedStructureErrors
+	require.ErrorAs(t, errs[len(errs)-1], &omitted)
+}
+
 func TestCount(t *testing.T) {
 	assert.Zero(t, parseerrors.Count(nil))
 
-	for _, faults := range []int{1, issuecap.DefaultMax, issuecap.DefaultMax + 7} {
-		doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /a:\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
-			strings.TrimSuffix(strings.Repeat("{in: query},", faults), ",") + "]\n"
-		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
-		require.NoError(t, err)
-		assert.Equal(t, faults, parseerrors.Count(parsed.Errors))
-	}
+	one := parseOf(t, "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {/a: {get: {}}}\n")
+	assert.Equal(t, 1, parseerrors.Count(one.Errors))
+
+	const faults = 137
+	many := parseOf(t, overTheLimit(faults))
+	requireOmission(t, many.Errors)
+	assert.Equal(t, faults, parseerrors.Count(many.Errors))
 }
 
 func TestARefusalNamesEveryError(t *testing.T) {
-	const faults = issuecap.DefaultMax + 7
-	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /a:\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
-		strings.TrimSuffix(strings.Repeat("{in: query},", faults), ",") + "]\n"
+	const faults = 137
+	doc := overTheLimit(faults)
 	path := filepath.Join(t.TempDir(), "many.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(doc), 0o600))
-	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
-	require.NoError(t, err)
-	clean, err := parser.ParseWithOptions(parser.WithBytes([]byte("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\n")))
-	require.NoError(t, err)
+	parsed := parseOf(t, doc)
+	requireOmission(t, parsed.Errors)
+	clean := parseOf(t, "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\n")
 
 	refusals := map[string]func() error{
 		"converter": func() error {

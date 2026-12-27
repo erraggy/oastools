@@ -57,7 +57,7 @@ func (e *StructureError) Error() string {
 
 // OmittedStructureErrors is the last of the structure errors in
 // [ParseResult.Errors] when a document has more than are listed: the first
-// 10,000 the check finds, and about 16 MiB of text. An error that a value of the
+// 100,000 the check finds, and about 64 MiB of text. An error that a value of the
 // wrong type explains is neither listed nor counted. Match it with errors.As.
 type OmittedStructureErrors struct {
 	// Total is how many errors are not listed.
