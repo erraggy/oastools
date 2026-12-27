@@ -786,6 +786,13 @@ func TestDryRunReturnsForAnUpdateThatHoldsItself(t *testing.T) {
 		{"far below the top", late, top},
 	}
 	for _, u := range updates {
+		// The scan ranges maps, so one run covers one order of the keys.
+		for range 50 {
+			var scan updateScan
+			scan.object(u.update, true)
+			require.True(t, scan.holdsItself, u.name)
+			require.True(t, scan.null, u.name)
+		}
 		t.Run(u.name+" at $.components", func(t *testing.T) {
 			o := &Overlay{
 				Version: "1.0.0",
@@ -945,6 +952,12 @@ func TestDryRunReturnsForAnUpdateThatHoldsItselfThroughADocument(t *testing.T) {
 	older := map[string]any{"schemas": nil}
 	older["x-document"] = []any{&parser.OAS2Document{Swagger: "2.0", Extra: map[string]any{"x-update": older}}}
 	for name, u := range map[string]map[string]any{"OAS 3": update, "OAS 2.0 in a list": older} {
+		for range 50 {
+			var scan updateScan
+			scan.object(u, true)
+			require.True(t, scan.typed, name)
+			require.False(t, scan.copies(u), name)
+		}
 		for _, target := range []string{"$..components", "$..*"} {
 			t.Run(name+" at "+target, func(t *testing.T) {
 				o := &Overlay{
@@ -992,12 +1005,15 @@ func TestDryRunOfAnUpdateThatSharesObjectsReadsEachOnce(t *testing.T) {
 		Info:    Info{Title: "t", Version: "1"},
 		Actions: []Action{{Target: "$.components", Update: map[string]any{"schemas": nil, "x-tree": level, "x-wide": many}}},
 	}
-	var scan updateScan
-	scan.object(o.Actions[0].Update.(map[string]any), true)
 	// The count takes in the members read: the wide object's and the list's
-	// once each, and no more.
-	assert.Greater(t, scan.visits, 4*updateScanBudget)
-	assert.Less(t, scan.visits, 6*updateScanBudget)
+	// once each, and no more. It is higher when the tree is read first, since
+	// the scan reads the tree without remembering until the budget is spent.
+	for range 50 {
+		var scan updateScan
+		scan.object(o.Actions[0].Update.(map[string]any), true)
+		require.Greater(t, scan.visits, 4*updateScanBudget)
+		require.Less(t, scan.visits, 6*updateScanBudget)
+	}
 	result, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
 	require.NoError(t, err)
 	assert.Equal(t, []string{
