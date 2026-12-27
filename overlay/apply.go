@@ -206,12 +206,13 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 		change.Operation = "remove"
 	} else if action.Update != nil {
 		// Under a recursive descent the nulls are found by applying the action
-		// to a copy, and a copy of an update that holds itself has no end
-		// (#865), so no kept null is previewed for one there.
+		// to a copy. A copy of an update that holds itself has no end (#865),
+		// and a copy writes a typed document as JSON, which a dry run leaves
+		// to the apply, so no kept null is previewed for either there.
 		if update, ok := action.Update.(map[string]any); ok && len(matches) > 0 {
 			var scan updateScan
 			scan.object(update, true)
-			if scan.null && (!scan.holdsItself || !path.Recursive()) {
+			if scan.null && (!path.Recursive() || !scan.holdsItself && !scan.typed) {
 				kept = a.previewKeptNulls(doc, path, matches, update, action, index)
 			}
 		}
@@ -549,8 +550,8 @@ func containerKind(v any) targetKind {
 	return 0
 }
 
-// updateScanBudget is how many objects and lists a scan of an update goes
-// into before it starts to remember them. An update read from a file is a
+// updateScanBudget is how many objects, lists and members of them a scan of an
+// update reads before it starts to remember the objects and lists. An update read from a file is a
 // tree, in which nothing is reached twice, so remembering is cost for nothing.
 // An update built in Go can hold itself, and a scan of one never ends unless
 // it remembers.
@@ -566,7 +567,8 @@ type scanNode struct {
 // updateScan reads an update for what the merge and its preview need to know
 // before they start. Both answers are the same whatever order a map is ranged
 // in: every member is read, and past the budget each object or list is gone
-// into once more at most, which leaves out only what an earlier visit read.
+// into once more at most for each way it is reached (through objects alone, or
+// below a list), which leaves out only what an earlier visit read.
 type updateScan struct {
 	// null is set when the update holds a null where merge can meet a value
 	// of the target: as a member, at any depth of its objects. A null in a
@@ -576,9 +578,13 @@ type updateScan struct {
 	// again from inside itself, so that a copy of the update has no end. An
 	// object reached twice from two places outside itself is only shared.
 	holdsItself bool
-	visits      int
-	// state is nil until the budget is spent. An entry is true while the scan
-	// is inside that object or list and false once it has read all of it.
+	// typed is set when the update holds a typed parser document, which a
+	// copy writes as JSON and the scan does not read.
+	typed  bool
+	visits int
+	// state is nil until the budget is spent. From then on an entry is true
+	// while the scan is inside an object or list it went into, and false
+	// once it has read all of one.
 	state map[scanNode]bool
 }
 
@@ -586,7 +592,7 @@ type updateScan struct {
 // it, which it cannot below a list.
 func (s *updateScan) object(update map[string]any, merged bool) {
 	node := scanNode{pointer: reflect.ValueOf(update).Pointer(), length: -1, merged: merged}
-	if !s.enter(node) {
+	if !s.enter(node, len(update)) {
 		return
 	}
 	for _, v := range update {
@@ -610,33 +616,34 @@ func (s *updateScan) value(v any, merged bool) {
 		// The address of the first element, since handing the list itself to
 		// reflect would allocate.
 		node := scanNode{pointer: reflect.ValueOf(&member[0]).Pointer(), length: len(member)}
-		if !s.enter(node) {
+		if !s.enter(node, len(member)) {
 			return
 		}
 		for _, element := range member {
 			s.value(element, false)
 		}
 		s.leave(node)
+	case *parser.OAS3Document, *parser.OAS2Document:
+		s.typed = true
 	}
 }
 
-// enter reports whether the scan should go into node.
-func (s *updateScan) enter(node scanNode) bool {
-	s.visits++
-	if s.state == nil {
-		if s.visits <= updateScanBudget {
-			return true
-		}
+// enter reports whether the scan should go into node, which holds the given
+// number of members.
+func (s *updateScan) enter(node scanNode, members int) bool {
+	if s.state == nil && s.visits > updateScanBudget {
 		s.state = make(map[scanNode]bool)
 	}
-	inside, seen := s.state[node]
-	if seen {
-		if inside {
-			s.holdsItself = true
+	if s.state != nil {
+		if inside, seen := s.state[node]; seen {
+			if inside {
+				s.holdsItself = true
+			}
+			return false
 		}
-		return false
+		s.state[node] = true
 	}
-	s.state[node] = true
+	s.visits += 1 + members
 	return true
 }
 

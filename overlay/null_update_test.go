@@ -930,3 +930,61 @@ func TestScanOfAnUpdateAllocatesNothing(t *testing.T) {
 	})
 	assert.Zero(t, allocations)
 }
+
+// An update can hold itself through a typed document as well, and a copy of
+// one writes the document as JSON. A dry run under a recursive descent does
+// neither, so it returns.
+func TestDryRunReturnsForAnUpdateThatHoldsItselfThroughADocument(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(16 << 20))
+	update := map[string]any{"schemas": nil}
+	update["x-document"] = &parser.OAS3Document{OpenAPI: "3.0.3", Extra: map[string]any{"x-update": update}}
+	older := map[string]any{"schemas": nil}
+	older["x-document"] = []any{&parser.OAS2Document{Swagger: "2.0", Extra: map[string]any{"x-update": older}}}
+	for name, u := range map[string]map[string]any{"OAS 3": update, "OAS 2.0 in a list": older} {
+		for _, target := range []string{"$..components", "$..*"} {
+			t.Run(name+" at "+target, func(t *testing.T) {
+				o := &Overlay{
+					Version: "1.0.0",
+					Info:    Info{Title: "t", Version: "1"},
+					Actions: []Action{{Target: target, Update: u}},
+				}
+				result, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
+				require.NoError(t, err)
+				assert.Equal(t, 1, result.WouldApply)
+			})
+		}
+	}
+}
+
+// A scan reads an update that shares objects once, however many ways lead to
+// each: this one has 2^40 of them.
+func TestDryRunOfAnUpdateThatSharesObjectsReadsEachOnce(t *testing.T) {
+	level := map[string]any{"x-n": 1}
+	for range 40 {
+		level = map[string]any{"x-l": level, "x-r": level}
+	}
+	wide := map[string]any{}
+	for i := range 2 * updateScanBudget {
+		wide[fmt.Sprintf("x-%d", i)] = i
+	}
+	many := make([]any, 2*updateScanBudget)
+	for i := range many {
+		many[i] = wide
+	}
+	o := &Overlay{
+		Version: "1.0.0",
+		Info:    Info{Title: "t", Version: "1"},
+		Actions: []Action{{Target: "$.components", Update: map[string]any{"schemas": nil, "x-tree": level, "x-wide": many}}},
+	}
+	var scan updateScan
+	scan.object(o.Actions[0].Update.(map[string]any), true)
+	// The count takes in the members read: the wide object's and the list's
+	// once each, and no more.
+	assert.Greater(t, scan.visits, 4*updateScanBudget)
+	assert.Less(t, scan.visits, 6*updateScanBudget)
+	result, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		`action[0] target "$.components": update['schemas'] is null where the target holds an object, so the target's value is kept`,
+	}, result.Warnings)
+}
