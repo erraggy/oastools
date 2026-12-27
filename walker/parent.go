@@ -8,7 +8,8 @@ type ParentInfo struct {
 	// Node is the parent node (*parser.Schema, *parser.Operation, etc.)
 	Node any
 
-	// JSONPath is the JSON path to this parent node
+	// JSONPath is the JSON path to this parent node.
+	// Empty in a walk that uses [WithLazyPaths].
 	JSONPath string
 
 	// Parent is the grandparent, enabling ancestor chain traversal.

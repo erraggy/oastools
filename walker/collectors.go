@@ -43,6 +43,10 @@ type SchemaCollector struct {
 
 // CollectSchemas walks the document and collects all schemas.
 // It returns a SchemaCollector containing all schemas organized by various criteria.
+//
+// The text of every schema's path is kept, so one very long name above many
+// schemas costs its length for each of them. A handler with [WithLazyPaths] and
+// [WalkContext.Path] keeps the places without the text.
 func CollectSchemas(result *parser.ParseResult) (*SchemaCollector, error) {
 	collector := &SchemaCollector{
 		All:        make([]*SchemaInfo, 0),

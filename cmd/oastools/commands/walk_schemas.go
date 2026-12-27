@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
-	"github.com/erraggy/oastools/walker"
 )
 
 // schemaDetailView wraps a schema with its walker context for serialization.
@@ -78,20 +78,12 @@ func handleWalkSchemas(args []string) error {
 		return fmt.Errorf("walk schemas: %w", err)
 	}
 
-	collector, err := walker.CollectSchemas(result)
+	schemas, err := walkcollect.Schemas(result)
 	if err != nil {
 		return fmt.Errorf("walk schemas: collecting schemas: %w", err)
 	}
 
-	// Choose base set based on component/inline filter
-	schemas := collector.All
-	if flags.Component {
-		schemas = collector.Components
-	} else if flags.Inline {
-		schemas = collector.Inline
-	}
-
-	// 2. Filter: apply name, type, and extension filters
+	// 2. Filter: apply component, inline, name, type, and extension filters
 	var extFilter *ExtensionFilter
 	if flags.Extension != "" {
 		ef, err := ParseExtensionFilter(flags.Extension)
@@ -107,8 +99,11 @@ func handleWalkSchemas(args []string) error {
 		return nil
 	}
 
-	filtered := make([]*walker.SchemaInfo, 0, len(schemas))
+	filtered := make([]*walkcollect.Schema, 0, len(schemas))
 	for _, info := range schemas {
+		if (flags.Component && !info.IsComponent) || (flags.Inline && info.IsComponent) {
+			continue
+		}
 		if flags.Name != "" && !strings.EqualFold(info.Name, flags.Name) {
 			continue
 		}
@@ -131,7 +126,7 @@ func handleWalkSchemas(args []string) error {
 		for _, info := range filtered {
 			view := schemaDetailView{
 				Name:        info.Name,
-				JSONPath:    info.JSONPath,
+				JSONPath:    info.Path.String(),
 				IsComponent: info.IsComponent,
 				Schema:      info.Schema,
 			}
@@ -147,7 +142,7 @@ func handleWalkSchemas(args []string) error {
 	for _, info := range filtered {
 		displayName := info.Name
 		if displayName == "" {
-			displayName = info.JSONPath
+			displayName = info.Path.String()
 		}
 
 		schemaType := ""

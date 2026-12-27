@@ -19,7 +19,8 @@ var contextPool = sync.Pool{
 // own data structures before the handler returns.
 type WalkContext struct {
 	// JSONPath is the full JSON path to the current node.
-	// Always populated. Example: "$.paths['/pets'].get.responses['200']"
+	// Always populated, unless the walk uses [WithLazyPaths].
+	// Example: "$.paths['/pets'].get.responses['200']"
 	JSONPath string
 
 	// PathTemplate is the URL path template when walking within $.paths scope.
@@ -52,6 +53,24 @@ type WalkContext struct {
 	Parent *ParentInfo
 
 	ctx context.Context
+
+	// Where the walk stands, for Path.
+	paths *pathStack
+	at    pathID
+}
+
+// Path returns where the current node is, in a form that costs little to keep
+// for many nodes. Its text is what JSONPath holds, or would hold in a walk with
+// [WithLazyPaths].
+//
+// The Path may be kept. Like everything else on a WalkContext, this method may
+// be called only until the handler returns, on a copy as well.
+func (wc *WalkContext) Path() Path {
+	if wc.paths == nil {
+		// Not from a walk: a context a caller built, to test a handler.
+		return Path{node: &pathNode{step: pathStep{field: wc.JSONPath, at: stepText}}}
+	}
+	return wc.paths.path(wc.at)
 }
 
 // Context returns the context.Context for cancellation and deadline propagation.
@@ -104,9 +123,13 @@ type walkState struct {
 // buildContext creates a WalkContext from the current walk state.
 // The returned WalkContext is obtained from a sync.Pool and must be
 // released with releaseContext after use.
-func (s *walkState) buildContext(jsonPath string) *WalkContext {
+func (s *walkState) buildContext(at pathID) *WalkContext {
 	wc := contextPool.Get().(*WalkContext)
-	wc.JSONPath = jsonPath
+	wc.paths = s.walker.paths
+	wc.at = at
+	if !s.walker.lazyPaths {
+		wc.JSONPath = wc.paths.text(at)
+	}
 	wc.PathTemplate = s.pathTemplate
 	wc.Method = s.method
 	wc.StatusCode = s.statusCode
@@ -125,7 +148,7 @@ func releaseContext(wc *WalkContext) {
 }
 
 // pushParent adds a parent to the stack. No-op if parent tracking is disabled.
-func (s *walkState) pushParent(node any, jsonPath string) {
+func (s *walkState) pushParent(node any, at pathID) {
 	if s.walker == nil || !s.walker.trackParent || s.parentStack == nil {
 		return
 	}
@@ -133,11 +156,11 @@ func (s *walkState) pushParent(node any, jsonPath string) {
 	if len(*s.parentStack) > 0 {
 		parent = (*s.parentStack)[len(*s.parentStack)-1]
 	}
-	*s.parentStack = append(*s.parentStack, &ParentInfo{
-		Node:     node,
-		JSONPath: jsonPath,
-		Parent:   parent,
-	})
+	info := &ParentInfo{Node: node, Parent: parent}
+	if !s.walker.lazyPaths {
+		info.JSONPath = s.walker.paths.text(at)
+	}
+	*s.parentStack = append(*s.parentStack, info)
 }
 
 // popParent removes the most recent parent from the stack. No-op if parent tracking is disabled.

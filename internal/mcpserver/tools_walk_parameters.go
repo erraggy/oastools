@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -66,13 +67,13 @@ func handleWalkParameters(_ context.Context, _ *mcp.CallToolRequest, input walkP
 		return errResult(err), nil, nil
 	}
 
-	collector, err := walker.CollectParameters(result)
+	all, err := walkcollect.Parameters(result)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
 
 	// Filter parameters.
-	matched, err := filterWalkParameters(collector.All, input)
+	matched, err := filterWalkParameters(all, input)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
@@ -95,7 +96,7 @@ func handleWalkParameters(_ context.Context, _ *mcp.CallToolRequest, input walkP
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkParametersOutput{
 			TypeErrors: typeErrors(result),
-			Total:      len(collector.All),
+			Total:      len(all),
 			Matched:    len(matched),
 			Returned:   len(paged),
 			Groups:     paged,
@@ -112,7 +113,7 @@ func handleWalkParameters(_ context.Context, _ *mcp.CallToolRequest, input walkP
 
 	output := walkParametersOutput{
 		TypeErrors: typeErrors(result),
-		Total:      len(collector.All),
+		Total:      len(all),
 		Matched:    len(matched),
 		Returned:   len(returned),
 	}

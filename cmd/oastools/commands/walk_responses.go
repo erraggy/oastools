@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -74,13 +75,13 @@ func handleWalkResponses(args []string) error {
 		return fmt.Errorf("walk responses: %w", err)
 	}
 
-	collector, err := walker.CollectResponses(result)
+	all, err := walkcollect.Responses(result)
 	if err != nil {
 		return fmt.Errorf("walk responses: %w", err)
 	}
 
 	// 2. Filter
-	filtered := collector.All
+	filtered := all
 
 	if flags.Status != "" {
 		filtered = filterResponsesByStatus(filtered, flags.Status)

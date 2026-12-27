@@ -60,11 +60,12 @@ func handleWalkRefs(_ context.Context, _ *mcp.CallToolRequest, input walkRefsInp
 	}
 
 	// Collect all refs via the walker.
-	var allRefs []*walker.RefInfo
+	var allRefs []refSite
 	err = walker.Walk(result,
+		walker.WithLazyPaths(),
 		walker.WithMapRefTracking(),
-		walker.WithRefHandler(func(_ *walker.WalkContext, ref *walker.RefInfo) walker.Action {
-			allRefs = append(allRefs, ref)
+		walker.WithRefHandler(func(wc *walker.WalkContext, ref *walker.RefInfo) walker.Action {
+			allRefs = append(allRefs, refSite{Ref: ref.Ref, NodeType: ref.NodeType, Path: wc.Path()})
 			return walker.Continue
 		}),
 	)
@@ -77,7 +78,7 @@ func handleWalkRefs(_ context.Context, _ *mcp.CallToolRequest, input walkRefsInp
 
 	// group_by: aggregate by node type and return counts.
 	if input.GroupBy != "" {
-		groups := groupAndSort(filtered, func(ref *walker.RefInfo) []string {
+		groups := groupAndSort(filtered, func(ref refSite) []string {
 			return []string{string(ref.NodeType)}
 		})
 		paged := paginate(groups, input.Offset, input.Limit)
@@ -105,7 +106,7 @@ func handleWalkRefs(_ context.Context, _ *mcp.CallToolRequest, input walkRefsInp
 		for _, ref := range paged {
 			output.Details = append(output.Details, refDetail{
 				Ref:        ref.Ref,
-				SourcePath: ref.SourcePath,
+				SourcePath: ref.Path.String(),
 				NodeType:   string(ref.NodeType),
 			})
 		}
@@ -140,8 +141,15 @@ func handleWalkRefs(_ context.Context, _ *mcp.CallToolRequest, input walkRefsInp
 	return nil, output, nil
 }
 
+// refSite is a $ref of the document and where it is written.
+type refSite struct {
+	Ref      string
+	NodeType walker.RefNodeType
+	Path     walker.Path
+}
+
 // filterRefs applies target and node_type filters to refs.
-func filterRefs(refs []*walker.RefInfo, input walkRefsInput) []*walker.RefInfo {
+func filterRefs(refs []refSite, input walkRefsInput) []refSite {
 	if input.Target == "" && input.NodeType == "" {
 		return refs
 	}
@@ -150,7 +158,7 @@ func filterRefs(refs []*walker.RefInfo, input walkRefsInput) []*walker.RefInfo {
 		return nil
 	}
 
-	filtered := make([]*walker.RefInfo, 0, len(refs))
+	filtered := make([]refSite, 0, len(refs))
 	for _, ref := range refs {
 		if input.Target != "" && !matchRefGlob(ref.Ref, input.Target) {
 			continue
@@ -164,7 +172,7 @@ func filterRefs(refs []*walker.RefInfo, input walkRefsInput) []*walker.RefInfo {
 }
 
 // countUniqueRefs returns the number of distinct ref targets.
-func countUniqueRefs(refs []*walker.RefInfo) int {
+func countUniqueRefs(refs []refSite) int {
 	seen := make(map[string]struct{}, len(refs))
 	for _, ref := range refs {
 		seen[ref.Ref] = struct{}{}

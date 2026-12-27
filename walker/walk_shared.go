@@ -1,8 +1,6 @@
 package walker
 
 import (
-	"fmt"
-
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -10,36 +8,33 @@ import (
 
 // handleRef processes a $ref if ref tracking is enabled.
 // It calls the ref handler if set, and returns Stop if the handler requests it.
-func (w *Walker) handleRef(ref string, jsonPath string, nodeType RefNodeType, state *walkState) Action {
+func (w *Walker) handleRef(ref string, jsonPath pathID, nodeType RefNodeType, state *walkState) Action {
 	if w.stopped {
 		return Stop
 	}
-	if !w.trackRefs || ref == "" {
+	if !w.trackRefs || w.onRef == nil || ref == "" {
 		return Continue
 	}
 
+	wc := state.buildContext(jsonPath)
 	refInfo := &RefInfo{
 		Ref:        ref,
-		SourcePath: jsonPath,
+		SourcePath: wc.JSONPath,
 		NodeType:   nodeType,
 	}
-
-	if w.onRef != nil {
-		wc := state.buildContext(jsonPath)
-		wc.CurrentRef = refInfo
-		action := w.onRef(wc, refInfo)
-		releaseContext(wc)
-		if action == Stop {
-			w.stopped = true
-			return Stop
-		}
+	wc.CurrentRef = refInfo
+	action := w.onRef(wc, refInfo)
+	releaseContext(wc)
+	if action == Stop {
+		w.stopped = true
+		return Stop
 	}
 
 	return Continue
 }
 
 // walkParameter walks a Parameter.
-func (w *Walker) walkParameter(param *parser.Parameter, basePath string, state *walkState) error {
+func (w *Walker) walkParameter(param *parser.Parameter, basePath pathID, state *walkState) error {
 	if param == nil || w.stopped {
 		return nil
 	}
@@ -71,35 +66,35 @@ func (w *Walker) walkParameter(param *parser.Parameter, basePath string, state *
 	if param.Schema != nil && w.reaches(reachSchema) {
 		schemaState := state.clone()
 		schemaState.name = "" // Clear name for nested schemas
-		if err := w.walkSchema(param.Schema, basePath+".schema", 0, schemaState); err != nil {
+		if err := w.walkSchema(param.Schema, w.paths.Field(basePath, "schema"), 0, schemaState); err != nil {
 			return err
 		}
 	}
 
 	// Content (OAS 3.x)
 	if param.Content != nil && w.reaches(reachMediaType) {
-		if err := w.walkContent(param.Content, basePath+".content", state); err != nil {
+		if err := w.walkContent(param.Content, w.paths.Field(basePath, "content"), state); err != nil {
 			return err
 		}
 	}
 
 	// Examples
 	if param.Examples != nil && w.reaches(reachExample) {
-		w.walkExamples(param.Examples, basePath+".examples", state)
+		w.walkExamples(param.Examples, w.paths.Field(basePath, "examples"), state)
 	}
 
 	return nil
 }
 
 // walkHeaders walks a map of Headers.
-func (w *Walker) walkHeaders(headers map[string]*parser.Header, basePath string, state *walkState) error {
+func (w *Walker) walkHeaders(headers map[string]*parser.Header, basePath pathID, state *walkState) error {
 	for _, name := range maputil.SortedKeys(headers) {
 		if w.stopped {
 			return nil
 		}
 		header := headers[name]
 		if header != nil {
-			if err := w.walkHeader(name, header, basePath+"['"+name+"']", state); err != nil {
+			if err := w.walkHeader(name, header, w.paths.Key(basePath, "", name), state); err != nil {
 				return err
 			}
 		}
@@ -108,7 +103,7 @@ func (w *Walker) walkHeaders(headers map[string]*parser.Header, basePath string,
 }
 
 // walkHeader walks a single Header.
-func (w *Walker) walkHeader(name string, header *parser.Header, basePath string, state *walkState) error {
+func (w *Walker) walkHeader(name string, header *parser.Header, basePath pathID, state *walkState) error {
 	if w.stopped {
 		return nil
 	}
@@ -143,35 +138,35 @@ func (w *Walker) walkHeader(name string, header *parser.Header, basePath string,
 	if header.Schema != nil && w.reaches(reachSchema) {
 		schemaState := headerState.clone()
 		schemaState.name = "" // Clear name for nested schemas
-		if err := w.walkSchema(header.Schema, basePath+".schema", 0, schemaState); err != nil {
+		if err := w.walkSchema(header.Schema, w.paths.Field(basePath, "schema"), 0, schemaState); err != nil {
 			return err
 		}
 	}
 
 	// Content
 	if header.Content != nil && w.reaches(reachMediaType) {
-		if err := w.walkContent(header.Content, basePath+".content", headerState); err != nil {
+		if err := w.walkContent(header.Content, w.paths.Field(basePath, "content"), headerState); err != nil {
 			return err
 		}
 	}
 
 	// Examples
 	if header.Examples != nil && w.reaches(reachExample) {
-		w.walkExamples(header.Examples, basePath+".examples", headerState)
+		w.walkExamples(header.Examples, w.paths.Field(basePath, "examples"), headerState)
 	}
 
 	return nil
 }
 
 // walkContent walks a map of MediaTypes.
-func (w *Walker) walkContent(content map[string]*parser.MediaType, basePath string, state *walkState) error {
+func (w *Walker) walkContent(content map[string]*parser.MediaType, basePath pathID, state *walkState) error {
 	for _, mtName := range maputil.SortedKeys(content) {
 		if w.stopped {
 			return nil
 		}
 		mt := content[mtName]
 		if mt != nil {
-			if err := w.walkMediaType(mtName, mt, basePath+"['"+mtName+"']", state); err != nil {
+			if err := w.walkMediaType(mtName, mt, w.paths.Key(basePath, "", mtName), state); err != nil {
 				return err
 			}
 		}
@@ -180,7 +175,7 @@ func (w *Walker) walkContent(content map[string]*parser.MediaType, basePath stri
 }
 
 // walkMediaType walks a single MediaType.
-func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath string, state *walkState) error {
+func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath pathID, state *walkState) error {
 	if w.stopped {
 		return nil
 	}
@@ -210,7 +205,7 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 	if mt.Schema != nil && w.reaches(reachSchema) {
 		schemaState := mtState.clone()
 		schemaState.name = "" // Clear name for nested schemas
-		if err := w.walkSchema(mt.Schema, basePath+".schema", 0, schemaState); err != nil {
+		if err := w.walkSchema(mt.Schema, w.paths.Field(basePath, "schema"), 0, schemaState); err != nil {
 			return err
 		}
 	}
@@ -219,7 +214,7 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 	if mt.ItemSchema != nil && w.reaches(reachSchema) {
 		schemaState := mtState.clone()
 		schemaState.name = "" // Clear name for nested schemas
-		if err := w.walkSchema(mt.ItemSchema, basePath+".itemSchema", 0, schemaState); err != nil {
+		if err := w.walkSchema(mt.ItemSchema, w.paths.Field(basePath, "itemSchema"), 0, schemaState); err != nil {
 			return err
 		}
 	}
@@ -233,7 +228,7 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 
 	// Examples
 	if mt.Examples != nil && w.reaches(reachExample) {
-		w.walkExamples(mt.Examples, basePath+".examples", mtState)
+		w.walkExamples(mt.Examples, w.paths.Field(basePath, "examples"), mtState)
 	}
 
 	return nil
@@ -242,7 +237,7 @@ func (w *Walker) walkMediaType(name string, mt *parser.MediaType, basePath strin
 // walkEncodingHeaders walks the headers of mt's Encoding Objects. A document
 // built in Go can hold mt again in the content of one of those headers, so they
 // are not entered a second time on the way down.
-func (w *Walker) walkEncodingHeaders(mt *parser.MediaType, basePath string, state *walkState) error {
+func (w *Walker) walkEncodingHeaders(mt *parser.MediaType, basePath pathID, state *walkState) error {
 	if w.openMediaTypes[mt] {
 		return nil
 	}
@@ -253,7 +248,7 @@ func (w *Walker) walkEncodingHeaders(mt *parser.MediaType, basePath string, stat
 		}
 	}()
 
-	for headersPath, headers := range schemautil.EncodingHeaders(mt, basePath, bracketMember) {
+	for headersPath, headers := range schemautil.EncodingHeadersAt(mt, basePath, w.paths) {
 		if w.stopped {
 			return nil
 		}
@@ -270,13 +265,8 @@ func (w *Walker) walkEncodingHeaders(mt *parser.MediaType, basePath string, stat
 	return nil
 }
 
-// bracketMember joins a map key to a JSONPath.
-func bracketMember(path, name string) string {
-	return path + "['" + name + "']"
-}
-
 // walkExamples walks a map of Examples.
-func (w *Walker) walkExamples(examples map[string]*parser.Example, basePath string, state *walkState) {
+func (w *Walker) walkExamples(examples map[string]*parser.Example, basePath pathID, state *walkState) {
 	for _, name := range maputil.SortedKeys(examples) {
 		if w.stopped {
 			return
@@ -286,7 +276,7 @@ func (w *Walker) walkExamples(examples map[string]*parser.Example, basePath stri
 			continue
 		}
 
-		exPath := basePath + "['" + name + "']"
+		exPath := w.paths.Key(basePath, "", name)
 		exState := state.clone()
 		exState.name = name
 
@@ -304,7 +294,7 @@ func (w *Walker) walkExamples(examples map[string]*parser.Example, basePath stri
 }
 
 // walkSchema walks a Schema and all its nested schemas.
-func (w *Walker) walkSchema(schema *parser.Schema, basePath string, depth int, state *walkState) error {
+func (w *Walker) walkSchema(schema *parser.Schema, basePath pathID, depth int, state *walkState) error {
 	if schema == nil || w.stopped {
 		return nil
 	}
@@ -385,7 +375,7 @@ func (w *Walker) walkSchema(schema *parser.Schema, basePath string, depth int, s
 }
 
 // walkSchemaProperties walks object-related schema keywords.
-func (w *Walker) walkSchemaProperties(schema *parser.Schema, basePath string, depth int, state *walkState) error {
+func (w *Walker) walkSchemaProperties(schema *parser.Schema, basePath pathID, depth int, state *walkState) error {
 	// Properties
 	for _, name := range maputil.SortedKeys(schema.Properties) {
 		if w.stopped {
@@ -394,7 +384,7 @@ func (w *Walker) walkSchemaProperties(schema *parser.Schema, basePath string, de
 		if prop := schema.Properties[name]; prop != nil {
 			propState := state.clone()
 			propState.name = name
-			if err := w.walkSchema(prop, basePath+".properties['"+name+"']", depth+1, propState); err != nil {
+			if err := w.walkSchema(prop, w.paths.Key(basePath, "properties", name), depth+1, propState); err != nil {
 				return err
 			}
 		}
@@ -406,25 +396,25 @@ func (w *Walker) walkSchemaProperties(schema *parser.Schema, basePath string, de
 			return nil
 		}
 		if prop := schema.PatternProperties[pattern]; prop != nil {
-			if err := w.walkSchema(prop, basePath+".patternProperties['"+pattern+"']", depth+1, state); err != nil {
+			if err := w.walkSchema(prop, w.paths.Key(basePath, "patternProperties", pattern), depth+1, state); err != nil {
 				return err
 			}
 		}
 	}
 
 	// AdditionalProperties
-	if err := w.walkSchemaOrBool(schema.AdditionalProperties, basePath+".additionalProperties", depth, state); err != nil {
+	if err := w.walkSchemaOrBool(schema.AdditionalProperties, w.paths.Field(basePath, "additionalProperties"), depth, state); err != nil {
 		return err
 	}
 
 	// UnevaluatedProperties
-	if err := w.walkSchemaOrBool(schema.UnevaluatedProperties, basePath+".unevaluatedProperties", depth, state); err != nil {
+	if err := w.walkSchemaOrBool(schema.UnevaluatedProperties, w.paths.Field(basePath, "unevaluatedProperties"), depth, state); err != nil {
 		return err
 	}
 
 	// PropertyNames
 	if schema.PropertyNames != nil {
-		if err := w.walkSchema(schema.PropertyNames, basePath+".propertyNames", depth+1, state); err != nil {
+		if err := w.walkSchema(schema.PropertyNames, w.paths.Field(basePath, "propertyNames"), depth+1, state); err != nil {
 			return err
 		}
 	}
@@ -435,7 +425,7 @@ func (w *Walker) walkSchemaProperties(schema *parser.Schema, basePath string, de
 			return nil
 		}
 		if ds := schema.DependentSchemas[name]; ds != nil {
-			if err := w.walkSchema(ds, basePath+".dependentSchemas['"+name+"']", depth+1, state); err != nil {
+			if err := w.walkSchema(ds, w.paths.Key(basePath, "dependentSchemas", name), depth+1, state); err != nil {
 				return err
 			}
 		}
@@ -446,7 +436,7 @@ func (w *Walker) walkSchemaProperties(schema *parser.Schema, basePath string, de
 
 // walkSchemaOrBool walks a schema-or-bool field, plus the raw map form that
 // [schemautil.SchemaOrBoolSchemas] does not cover.
-func (w *Walker) walkSchemaOrBool(field any, basePath string, depth int, state *walkState) error {
+func (w *Walker) walkSchemaOrBool(field any, basePath pathID, depth int, state *walkState) error {
 	// Checked on entry as well as per element: the caller walks several of these
 	// fields in a row, so a handler that stopped during an earlier one must not
 	// be reached again through the next.
@@ -458,7 +448,7 @@ func (w *Walker) walkSchemaOrBool(field any, basePath string, depth int, state *
 		if w.stopped {
 			return nil
 		}
-		if err := w.walkSchema(s, basePath+schemautil.IndexSuffix(i), depth+1, state); err != nil {
+		if err := w.walkSchema(s, w.paths.Index(basePath, "", i), depth+1, state); err != nil {
 			return err
 		}
 	}
@@ -475,14 +465,14 @@ func (w *Walker) walkSchemaOrBool(field any, basePath string, depth int, state *
 }
 
 // walkSchemaArrayKeywords walks array-related schema keywords.
-func (w *Walker) walkSchemaArrayKeywords(schema *parser.Schema, basePath string, depth int, state *walkState) error {
+func (w *Walker) walkSchemaArrayKeywords(schema *parser.Schema, basePath pathID, depth int, state *walkState) error {
 	// Items
-	if err := w.walkSchemaOrBool(schema.Items, basePath+".items", depth, state); err != nil {
+	if err := w.walkSchemaOrBool(schema.Items, w.paths.Field(basePath, "items"), depth, state); err != nil {
 		return err
 	}
 
 	// AdditionalItems
-	if err := w.walkSchemaOrBool(schema.AdditionalItems, basePath+".additionalItems", depth, state); err != nil {
+	if err := w.walkSchemaOrBool(schema.AdditionalItems, w.paths.Field(basePath, "additionalItems"), depth, state); err != nil {
 		return err
 	}
 
@@ -492,20 +482,20 @@ func (w *Walker) walkSchemaArrayKeywords(schema *parser.Schema, basePath string,
 			return nil
 		}
 		if prefixItem != nil {
-			if err := w.walkSchema(prefixItem, fmt.Sprintf("%s.prefixItems[%d]", basePath, i), depth+1, state); err != nil {
+			if err := w.walkSchema(prefixItem, w.paths.Index(basePath, "prefixItems", i), depth+1, state); err != nil {
 				return err
 			}
 		}
 	}
 
 	// UnevaluatedItems
-	if err := w.walkSchemaOrBool(schema.UnevaluatedItems, basePath+".unevaluatedItems", depth, state); err != nil {
+	if err := w.walkSchemaOrBool(schema.UnevaluatedItems, w.paths.Field(basePath, "unevaluatedItems"), depth, state); err != nil {
 		return err
 	}
 
 	// Contains
 	if schema.Contains != nil {
-		if err := w.walkSchema(schema.Contains, basePath+".contains", depth+1, state); err != nil {
+		if err := w.walkSchema(schema.Contains, w.paths.Field(basePath, "contains"), depth+1, state); err != nil {
 			return err
 		}
 	}
@@ -514,14 +504,14 @@ func (w *Walker) walkSchemaArrayKeywords(schema *parser.Schema, basePath string,
 }
 
 // walkSchemaComposition walks allOf/anyOf/oneOf/not keywords.
-func (w *Walker) walkSchemaComposition(schema *parser.Schema, basePath string, depth int, state *walkState) error {
+func (w *Walker) walkSchemaComposition(schema *parser.Schema, basePath pathID, depth int, state *walkState) error {
 	// AllOf
 	for i, sub := range schema.AllOf {
 		if w.stopped {
 			return nil
 		}
 		if sub != nil {
-			if err := w.walkSchema(sub, fmt.Sprintf("%s.allOf[%d]", basePath, i), depth+1, state); err != nil {
+			if err := w.walkSchema(sub, w.paths.Index(basePath, "allOf", i), depth+1, state); err != nil {
 				return err
 			}
 		}
@@ -533,7 +523,7 @@ func (w *Walker) walkSchemaComposition(schema *parser.Schema, basePath string, d
 			return nil
 		}
 		if sub != nil {
-			if err := w.walkSchema(sub, fmt.Sprintf("%s.anyOf[%d]", basePath, i), depth+1, state); err != nil {
+			if err := w.walkSchema(sub, w.paths.Index(basePath, "anyOf", i), depth+1, state); err != nil {
 				return err
 			}
 		}
@@ -545,7 +535,7 @@ func (w *Walker) walkSchemaComposition(schema *parser.Schema, basePath string, d
 			return nil
 		}
 		if sub != nil {
-			if err := w.walkSchema(sub, fmt.Sprintf("%s.oneOf[%d]", basePath, i), depth+1, state); err != nil {
+			if err := w.walkSchema(sub, w.paths.Index(basePath, "oneOf", i), depth+1, state); err != nil {
 				return err
 			}
 		}
@@ -553,7 +543,7 @@ func (w *Walker) walkSchemaComposition(schema *parser.Schema, basePath string, d
 
 	// Not
 	if schema.Not != nil {
-		if err := w.walkSchema(schema.Not, basePath+".not", depth+1, state); err != nil {
+		if err := w.walkSchema(schema.Not, w.paths.Field(basePath, "not"), depth+1, state); err != nil {
 			return err
 		}
 	}
@@ -562,19 +552,19 @@ func (w *Walker) walkSchemaComposition(schema *parser.Schema, basePath string, d
 }
 
 // walkSchemaConditionals walks if/then/else keywords.
-func (w *Walker) walkSchemaConditionals(schema *parser.Schema, basePath string, depth int, state *walkState) error {
+func (w *Walker) walkSchemaConditionals(schema *parser.Schema, basePath pathID, depth int, state *walkState) error {
 	if schema.If != nil {
-		if err := w.walkSchema(schema.If, basePath+".if", depth+1, state); err != nil {
+		if err := w.walkSchema(schema.If, w.paths.Field(basePath, "if"), depth+1, state); err != nil {
 			return err
 		}
 	}
 	if schema.Then != nil {
-		if err := w.walkSchema(schema.Then, basePath+".then", depth+1, state); err != nil {
+		if err := w.walkSchema(schema.Then, w.paths.Field(basePath, "then"), depth+1, state); err != nil {
 			return err
 		}
 	}
 	if schema.Else != nil {
-		if err := w.walkSchema(schema.Else, basePath+".else", depth+1, state); err != nil {
+		if err := w.walkSchema(schema.Else, w.paths.Field(basePath, "else"), depth+1, state); err != nil {
 			return err
 		}
 	}
@@ -582,10 +572,10 @@ func (w *Walker) walkSchemaConditionals(schema *parser.Schema, basePath string, 
 }
 
 // walkSchemaMisc walks miscellaneous schema keywords.
-func (w *Walker) walkSchemaMisc(schema *parser.Schema, basePath string, depth int, state *walkState) error {
+func (w *Walker) walkSchemaMisc(schema *parser.Schema, basePath pathID, depth int, state *walkState) error {
 	// ContentSchema
 	if schema.ContentSchema != nil {
-		if err := w.walkSchema(schema.ContentSchema, basePath+".contentSchema", depth+1, state); err != nil {
+		if err := w.walkSchema(schema.ContentSchema, w.paths.Field(basePath, "contentSchema"), depth+1, state); err != nil {
 			return err
 		}
 	}
@@ -598,7 +588,7 @@ func (w *Walker) walkSchemaMisc(schema *parser.Schema, basePath string, depth in
 		if def := schema.Defs[name]; def != nil {
 			defState := state.clone()
 			defState.name = name
-			if err := w.walkSchema(def, basePath+".$defs['"+name+"']", depth+1, defState); err != nil {
+			if err := w.walkSchema(def, w.paths.Key(basePath, "$defs", name), depth+1, defState); err != nil {
 				return err
 			}
 		}

@@ -370,6 +370,7 @@ func CollectAliased(doc any, aliases map[string]string) (*Distinct, error) {
 	d := &Distinct{trees: make(map[string]map[string]struct{})}
 	trees := 0
 	err := walker.Walk(&parser.ParseResult{Document: doc},
+		walker.WithLazyPaths(),
 		walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {
 			// Every schema reaching this handler is a tree root, because
 			// SkipChildren stops the walk from descending into subschemas.

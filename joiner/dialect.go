@@ -145,7 +145,7 @@ func undeclaredSchema(doc *parser.OAS3Document, result *JoinResult) bool {
 	}
 	found := false
 	walked := parser.ParseResult{Document: doc, OASVersion: result.OASVersion, Version: result.Version}
-	_ = walker.Walk(&walked, walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {
+	_ = walker.Walk(&walked, walker.WithLazyPaths(), walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {
 		if schema.Schema != "" {
 			return walker.SkipChildren
 		}

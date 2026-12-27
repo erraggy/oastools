@@ -65,6 +65,7 @@ func handleWalkPaths(_ context.Context, _ *mcp.CallToolRequest, input walkPathsI
 	// Collect path items using the walker.
 	var all []*pathInfo
 	err = walker.Walk(result,
+		walker.WithLazyPaths(),
 		walker.WithPathItemHandler(func(wc *walker.WalkContext, pathItem *parser.PathItem) walker.Action {
 			// Only collect top-level path items (not component pathItems or callbacks).
 			if wc.PathTemplate != "" {

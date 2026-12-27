@@ -45,11 +45,11 @@ func heldByMediaType(ctx *walker.WalkContext) *parser.MediaType {
 // isWebhookPathItemParameter reports whether the current parameter is declared
 // on a webhook's path item itself, not on an operation.
 func isWebhookPathItemParameter(ctx *walker.WalkContext) bool {
-	if ctx.Parent == nil || ctx.Parent.Parent != nil || !strings.HasPrefix(ctx.JSONPath, "$.webhooks[") {
+	if ctx.Parent == nil || ctx.Parent.Parent != nil {
 		return false
 	}
 	_, ok := ctx.Parent.Node.(*parser.PathItem)
-	return ok
+	return ok && strings.HasPrefix(ctx.Path().String(), "$.webhooks[")
 }
 
 // rejectUnrepresentableNames refuses a document that names a property, a query
@@ -63,9 +63,9 @@ func isWebhookPathItemParameter(ctx *walker.WalkContext) bool {
 // the only place they reach a tag.
 func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 	var found []string
-	note := func(kind, name, path string) {
+	note := func(kind, name string, ctx *walker.WalkContext) {
 		if !representableInJSONTag(name) {
-			found = append(found, fmt.Sprintf("%s %q at %s", kind, name, path))
+			found = append(found, fmt.Sprintf("%s %q at %s", kind, name, ctx.Path()))
 		}
 	}
 
@@ -74,6 +74,7 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 	// there reaches no tag.
 	opts := []walker.Option{
 		walker.WithParentTracking(),
+		walker.WithLazyPaths(),
 		walker.WithMediaTypeHandler(func(ctx *walker.WalkContext, _ *parser.MediaType) walker.Action {
 			// Only an entry of components.mediaTypes has no parent.
 			if ctx.Parent == nil {
@@ -92,7 +93,7 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 				return walker.SkipChildren
 			}
 			if client && param.In == "query" {
-				note("query parameter", param.Name, ctx.JSONPath)
+				note("query parameter", param.Name, ctx)
 			}
 			return walker.Continue
 		}),
@@ -101,10 +102,10 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 				return walker.SkipChildren
 			}
 			for name := range schema.Properties {
-				note("property", name, ctx.JSONPath)
+				note("property", name, ctx)
 			}
 			if schema.Discriminator != nil {
-				note("discriminator property", schema.Discriminator.PropertyName, ctx.JSONPath)
+				note("discriminator property", schema.Discriminator.PropertyName, ctx)
 			}
 			return walker.Continue
 		}),

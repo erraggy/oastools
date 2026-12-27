@@ -57,6 +57,20 @@ func WithRefHandler(fn RefHandler) Option {
 	}
 }
 
+// WithLazyPaths leaves the text of paths out of the walk: [WalkContext.JSONPath],
+// [ParentInfo.JSONPath] and [RefInfo.SourcePath] are empty, and a handler that
+// wants to know where it is calls [WalkContext.Path].
+//
+// Without it every node a handler is called for has its whole path written out,
+// which for many nodes under one long name (a path template, a component name)
+// is the length of that name for each of them. Use it for a walk that reads no
+// path or few of them, or that keeps a place for every node.
+func WithLazyPaths() Option {
+	return func(w *Walker) {
+		w.lazyPaths = true
+	}
+}
+
 // WithParentTracking enables tracking of parent nodes during traversal.
 // When enabled, WalkContext.Parent provides access to ancestor nodes,
 // and helper methods like ParentSchema(), ParentOperation(), ParentPathItem(),

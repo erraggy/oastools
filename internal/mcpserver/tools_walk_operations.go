@@ -10,6 +10,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -69,13 +70,13 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 		return errResult(err), nil, nil
 	}
 
-	collector, err := walker.CollectOperations(result)
+	all, err := walkcollect.Operations(result)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
 
 	// Filter operations.
-	matched, err := filterWalkOperations(collector.All, input)
+	matched, err := filterWalkOperations(all, input)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
@@ -98,7 +99,7 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkOperationsOutput{
 			TypeErrors: typeErrors(result),
-			Total:      len(collector.All),
+			Total:      len(all),
 			Matched:    len(matched),
 			Returned:   len(paged),
 			Groups:     paged,
@@ -115,7 +116,7 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 
 	output := walkOperationsOutput{
 		TypeErrors: typeErrors(result),
-		Total:      len(collector.All),
+		Total:      len(all),
 		Matched:    len(matched),
 		Returned:   len(returned),
 	}

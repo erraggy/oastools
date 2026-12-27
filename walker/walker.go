@@ -209,6 +209,7 @@ type Walker struct {
 	trackRefs    bool
 	trackMapRefs bool
 	trackParent  bool
+	lazyPaths    bool
 	userCtx      context.Context
 
 	// Internal state
@@ -218,6 +219,7 @@ type Walker struct {
 	// openMediaTypes holds the media types whose encoding headers are being
 	// walked.
 	openMediaTypes map[*parser.MediaType]bool
+	paths          *pathStack // where the walk stands
 }
 
 // New creates a new Walker with default settings.
@@ -446,6 +448,11 @@ func (w *Walker) walk(result *parser.ParseResult) error {
 	w.stopped = false
 	w.want = w.listening()
 	w.openMediaTypes = nil
+	w.paths = acquirePathStack()
+	defer func() {
+		w.paths.release()
+		w.paths = nil
+	}()
 
 	// Create initial walk state with user context and walker reference
 	state := &walkState{

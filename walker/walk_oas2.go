@@ -1,8 +1,6 @@
 package walker
 
 import (
-	"fmt"
-
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -13,7 +11,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 	// Track whether to continue to children separately from stopping
 	continueToChildren := true
 	if w.onOAS2Document != nil {
-		wc := state.buildContext("$")
+		wc := state.buildContext(rootPath)
 		result := w.handleAction(w.onOAS2Document(wc, doc))
 		releaseContext(wc)
 		if !result {
@@ -26,7 +24,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 	// Generic handler is called even if typed handler returned SkipChildren
 	// but not if it returned Stop
 	if w.onDocument != nil {
-		wc := state.buildContext("$")
+		wc := state.buildContext(rootPath)
 		result := w.handleAction(w.onDocument(wc, doc))
 		releaseContext(wc)
 		if !result {
@@ -43,7 +41,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 
 	// Info
 	if doc.Info != nil && w.onInfo != nil {
-		wc := state.buildContext("$.info")
+		wc := state.buildContext(w.paths.Field(rootPath, "info"))
 		result := w.handleAction(w.onInfo(wc, doc.Info))
 		releaseContext(wc)
 		if !result {
@@ -55,7 +53,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 
 	// ExternalDocs (root level)
 	if doc.ExternalDocs != nil && w.onExternalDocs != nil {
-		wc := state.buildContext("$.externalDocs")
+		wc := state.buildContext(w.paths.Field(rootPath, "externalDocs"))
 		result := w.handleAction(w.onExternalDocs(wc, doc.ExternalDocs))
 		releaseContext(wc)
 		if !result {
@@ -67,7 +65,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 
 	// Paths
 	if doc.Paths != nil && w.reaches(kindPath|reachPathItem) {
-		if err := w.walkOAS2Paths(doc.Paths, "$.paths", state); err != nil {
+		if err := w.walkOAS2Paths(doc.Paths, w.paths.Field(rootPath, "paths"), state); err != nil {
 			return err
 		}
 	}
@@ -85,7 +83,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 			if schema != nil {
 				schemaState := defState.clone()
 				schemaState.name = name
-				if err := w.walkSchema(schema, "$.definitions['"+name+"']", 0, schemaState); err != nil {
+				if err := w.walkSchema(schema, w.paths.Key(rootPath, "definitions", name), 0, schemaState); err != nil {
 					return err
 				}
 			}
@@ -105,7 +103,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 			if param != nil {
 				pState := paramState.clone()
 				pState.name = name
-				if err := w.walkParameter(param, "$.parameters['"+name+"']", pState); err != nil {
+				if err := w.walkParameter(param, w.paths.Key(rootPath, "parameters", name), pState); err != nil {
 					return err
 				}
 			}
@@ -125,7 +123,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 			if resp != nil {
 				rState := respState.clone()
 				rState.name = name
-				if err := w.walkOAS2Response(resp, "$.responses['"+name+"']", rState); err != nil {
+				if err := w.walkOAS2Response(resp, w.paths.Key(rootPath, "responses", name), rState); err != nil {
 					return err
 				}
 			}
@@ -146,7 +144,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 				continue
 			}
 
-			ssPath := "$.securityDefinitions['" + name + "']"
+			ssPath := w.paths.Key(rootPath, "securityDefinitions", name)
 			sState := ssState.clone()
 			sState.name = name
 
@@ -169,7 +167,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 			return nil
 		}
 		if tag != nil && w.onTag != nil {
-			wc := state.buildContext(fmt.Sprintf("$.tags[%d]", i))
+			wc := state.buildContext(w.paths.Index(rootPath, "tags", i))
 			w.handleAction(w.onTag(wc, tag))
 			releaseContext(wc)
 		}
@@ -177,7 +175,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 
 	// Call document post handler after all children have been processed
 	if w.onOAS2DocumentPost != nil && !w.stopped {
-		wc := state.buildContext("$")
+		wc := state.buildContext(rootPath)
 		w.onOAS2DocumentPost(wc, doc)
 		releaseContext(wc)
 	}
@@ -186,7 +184,7 @@ func (w *Walker) walkOAS2(doc *parser.OAS2Document, state *walkState) error {
 }
 
 // walkOAS2Paths walks all paths in sorted order.
-func (w *Walker) walkOAS2Paths(paths parser.Paths, basePath string, state *walkState) error {
+func (w *Walker) walkOAS2Paths(paths parser.Paths, basePath pathID, state *walkState) error {
 	pathKeys := maputil.SortedKeys(paths)
 	for _, pathTemplate := range pathKeys {
 		if w.stopped {
@@ -197,7 +195,7 @@ func (w *Walker) walkOAS2Paths(paths parser.Paths, basePath string, state *walkS
 			continue
 		}
 
-		itemPath := basePath + "['" + pathTemplate + "']"
+		itemPath := w.paths.Key(basePath, "", pathTemplate)
 
 		// Create state with pathTemplate set
 		pathState := state.clone()
@@ -224,7 +222,7 @@ func (w *Walker) walkOAS2Paths(paths parser.Paths, basePath string, state *walkS
 }
 
 // walkOAS2PathItem walks a single PathItem.
-func (w *Walker) walkOAS2PathItem(pathItem *parser.PathItem, basePath string, state *walkState) error {
+func (w *Walker) walkOAS2PathItem(pathItem *parser.PathItem, basePath pathID, state *walkState) error {
 	if w.stopped {
 		return nil
 	}
@@ -259,7 +257,7 @@ func (w *Walker) walkOAS2PathItem(pathItem *parser.PathItem, basePath string, st
 			if w.stopped {
 				return nil
 			}
-			if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
+			if err := w.walkParameter(param, w.paths.Index(basePath, "parameters", i), state); err != nil {
 				return err
 			}
 		}
@@ -286,7 +284,7 @@ func (w *Walker) walkOAS2PathItem(pathItem *parser.PathItem, basePath string, st
 		if item.op != nil {
 			opState := state.clone()
 			opState.method = item.method
-			if err := w.walkOAS2Operation(item.op, basePath+"."+item.method, opState); err != nil {
+			if err := w.walkOAS2Operation(item.op, w.paths.Field(basePath, item.method), opState); err != nil {
 				return err
 			}
 		}
@@ -303,7 +301,7 @@ func (w *Walker) walkOAS2PathItem(pathItem *parser.PathItem, basePath string, st
 }
 
 // walkOAS2Operation walks a single Operation.
-func (w *Walker) walkOAS2Operation(op *parser.Operation, basePath string, state *walkState) error {
+func (w *Walker) walkOAS2Operation(op *parser.Operation, basePath pathID, state *walkState) error {
 	if w.stopped {
 		return nil
 	}
@@ -329,7 +327,7 @@ func (w *Walker) walkOAS2Operation(op *parser.Operation, basePath string, state 
 
 	// ExternalDocs
 	if op.ExternalDocs != nil && w.onExternalDocs != nil {
-		wc := state.buildContext(basePath + ".externalDocs")
+		wc := state.buildContext(w.paths.Field(basePath, "externalDocs"))
 		w.handleAction(w.onExternalDocs(wc, op.ExternalDocs))
 		releaseContext(wc)
 		if w.stopped {
@@ -343,7 +341,7 @@ func (w *Walker) walkOAS2Operation(op *parser.Operation, basePath string, state 
 			if w.stopped {
 				return nil
 			}
-			if err := w.walkParameter(param, fmt.Sprintf("%s.parameters[%d]", basePath, i), state); err != nil {
+			if err := w.walkParameter(param, w.paths.Index(basePath, "parameters", i), state); err != nil {
 				return err
 			}
 		}
@@ -351,7 +349,7 @@ func (w *Walker) walkOAS2Operation(op *parser.Operation, basePath string, state 
 
 	// Responses
 	if op.Responses != nil && w.reaches(reachResponse) {
-		if err := w.walkOAS2Responses(op.Responses, basePath+".responses", state); err != nil {
+		if err := w.walkOAS2Responses(op.Responses, w.paths.Field(basePath, "responses"), state); err != nil {
 			return err
 		}
 	}
@@ -367,12 +365,12 @@ func (w *Walker) walkOAS2Operation(op *parser.Operation, basePath string, state 
 }
 
 // walkOAS2Responses walks Responses.
-func (w *Walker) walkOAS2Responses(responses *parser.Responses, basePath string, state *walkState) error {
+func (w *Walker) walkOAS2Responses(responses *parser.Responses, basePath pathID, state *walkState) error {
 	// Default response
 	if responses.Default != nil {
 		respState := state.clone()
 		respState.statusCode = "default"
-		if err := w.walkOAS2Response(responses.Default, basePath+".default", respState); err != nil {
+		if err := w.walkOAS2Response(responses.Default, w.paths.Field(basePath, "default"), respState); err != nil {
 			return err
 		}
 	}
@@ -387,7 +385,7 @@ func (w *Walker) walkOAS2Responses(responses *parser.Responses, basePath string,
 			if resp != nil {
 				respState := state.clone()
 				respState.statusCode = code
-				if err := w.walkOAS2Response(resp, basePath+"['"+code+"']", respState); err != nil {
+				if err := w.walkOAS2Response(resp, w.paths.Key(basePath, "", code), respState); err != nil {
 					return err
 				}
 			}
@@ -398,7 +396,7 @@ func (w *Walker) walkOAS2Responses(responses *parser.Responses, basePath string,
 }
 
 // walkOAS2Response walks a single Response (OAS 2.0 style).
-func (w *Walker) walkOAS2Response(resp *parser.Response, basePath string, state *walkState) error {
+func (w *Walker) walkOAS2Response(resp *parser.Response, basePath pathID, state *walkState) error {
 	if w.stopped {
 		return nil
 	}
@@ -429,7 +427,7 @@ func (w *Walker) walkOAS2Response(resp *parser.Response, basePath string, state 
 
 	// Headers
 	if resp.Headers != nil && w.reaches(reachHeader) {
-		if err := w.walkHeaders(resp.Headers, basePath+".headers", state); err != nil {
+		if err := w.walkHeaders(resp.Headers, w.paths.Field(basePath, "headers"), state); err != nil {
 			return err
 		}
 	}
@@ -438,7 +436,7 @@ func (w *Walker) walkOAS2Response(resp *parser.Response, basePath string, state 
 	if resp.Schema != nil && w.reaches(reachSchema) {
 		schemaState := state.clone()
 		schemaState.name = "" // Clear name for nested schemas
-		if err := w.walkSchema(resp.Schema, basePath+".schema", 0, schemaState); err != nil {
+		if err := w.walkSchema(resp.Schema, w.paths.Field(basePath, "schema"), 0, schemaState); err != nil {
 			return err
 		}
 	}

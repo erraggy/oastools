@@ -99,6 +99,7 @@ func collectPaths(result *parser.ParseResult) ([]pathInfo, error) {
 	}
 	var paths []pathInfo
 	err := walker.Walk(result,
+		walker.WithLazyPaths(),
 		walker.WithPathHandler(func(wc *walker.WalkContext, pi *parser.PathItem) walker.Action {
 			paths = append(paths, pathInfo{pathTemplate: wc.PathTemplate, pathItem: pi})
 			return walker.Continue
