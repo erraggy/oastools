@@ -368,7 +368,7 @@ Every handler receives a `*WalkContext` as its first parameter, providing contex
 
 | Field | Description |
 |-------|-------------|
-| `JSONPath` | Full JSON path to the node (always populated) |
+| `JSONPath` | Full JSON path to the node (always populated, unless the walk uses `WithLazyPaths`) |
 | `PathTemplate` | URL path template when in $.paths scope |
 | `Method` | HTTP method when in operation scope (e.g., "get", "post") |
 | `StatusCode` | Status code when in response scope (e.g., "200", "default") |
@@ -386,6 +386,30 @@ $.paths['/pets'].get.parameters[0]   # Parameter
 $.components.schemas['Pet']          # Schema
 $.components.schemas['Pet'].properties['name']  # Nested schema
 ```
+
+#### Paths Without Their Text
+
+`JSONPath` is the whole path as text, written for every node a handler is called for. In a document with a very long path template or component name above many nodes, that is the length of the name for each of them. `WithLazyPaths()` leaves the text out: `JSONPath`, `ParentInfo.JSONPath` and `RefInfo.SourcePath` are empty, and `wc.Path()` gives the place instead. A `Path` costs one small step for each node, may be kept after the walk, and writes the same text when its `String` method is called:
+
+```go
+var untyped []walker.Path
+err := walker.Walk(result,
+    walker.WithLazyPaths(),
+    walker.WithSchemaHandler(func(wc *walker.WalkContext, s *parser.Schema) walker.Action {
+        if s.Type == nil {
+            untyped = append(untyped, wc.Path())
+        }
+        return walker.Continue
+    }),
+)
+if err == nil && len(untyped) > 0 {
+    fmt.Println("first schema with no type:", untyped[0]) // $.components.schemas['Pet']
+}
+```
+
+`wc.Path()` and `wc.Parent.Path()` work with and without the option, but only with it is a `Path` cheap to keep: without it each one holds the text `JSONPath` holds. A copy of a `WalkContext` keeps giving the path of its own node after the handler returns.
+
+A `Path` written as JSON is its text. Two of them cannot be compared with `==` or used as map keys; `a.Compare(b)` orders them as `strings.Compare` orders their texts, without building either.
 
 #### Accessing Context
 
@@ -523,6 +547,7 @@ WithMapRefTracking()
 WithParentTracking()
 
 // Configuration
+WithLazyPaths()                // Leave path text out; use wc.Path() instead of wc.JSONPath
 WithMaxSchemaDepth(depth int)  // Limit schema recursion depth (default: 100)
 WithMaxDepth(depth int)        // Deprecated: use WithMaxSchemaDepth instead
 WithContext(ctx context.Context)
@@ -791,6 +816,7 @@ err := walker.WalkWithOptions(
 
 - **Parse-Once Pattern**: Pass pre-parsed `ParseResult` instead of file paths
 - **Subtree Pruning**: Parts of the document in which no registered handler could be called are not walked, so register only the handlers you need. A ref handler keeps nearly the whole document in the walk
+- **Path Text on Demand**: A path is written only for a node a handler is called for, and with `WithLazyPaths()` only when asked for
 - **Minimal Allocations**: Handler function calls have minimal overhead
 - **Deterministic Order**: Map keys are sorted for consistent traversal
 - **Early Exit**: Use `Stop` to terminate as soon as you find what you need
@@ -874,7 +900,7 @@ The `RefInfo` struct contains:
 | Field | Description |
 |-------|-------------|
 | `Ref` | The $ref value (e.g., `#/components/schemas/User`) |
-| `SourcePath` | JSON path where the ref was encountered |
+| `SourcePath` | JSON path where the ref was encountered (empty with `WithLazyPaths`) |
 | `NodeType` | Type of node containing the ref |
 
 ### Supported Node Types
@@ -1080,6 +1106,7 @@ Five collectors are available: `CollectSchemas`, `CollectOperations`, `CollectPa
 - You need to filter during collection (e.g., only deprecated operations)
 - You want to collect multiple node types in a single pass
 - You need custom organization or aggregation logic
+- The document may come from someone you do not trust. The collectors keep the text of the path of every item, so a document with one very long name above many items costs the length of the name for each. A handler with `WithLazyPaths()` and `wc.Path()` does not (see [Paths Without Their Text](#paths-without-their-text))
 
 ### SchemaCollector
 
@@ -1319,10 +1346,14 @@ The `wc.Parent` field provides a linked list of ancestors:
 ```go
 type ParentInfo struct {
     Node     any         // The parent node (*parser.Schema, *parser.Operation, etc.)
-    JSONPath string      // JSON path to this parent
+    JSONPath string      // JSON path to this parent (empty with WithLazyPaths)
     Parent   *ParentInfo // Grandparent (or nil at root)
 }
+
+func (p *ParentInfo) Path() Path // The same place, also with WithLazyPaths
 ```
+
+`ParentInfo` also has an unexported field since `WithLazyPaths` was added, so a literal has to name its fields (`walker.ParentInfo{Node: n}`), and a struct of your own with the same exported fields can no longer be converted to it.
 
 ### Helper Methods
 

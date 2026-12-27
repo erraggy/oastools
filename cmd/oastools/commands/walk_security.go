@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -69,13 +70,13 @@ func handleWalkSecurity(args []string) error {
 		return fmt.Errorf("walk security: %w", err)
 	}
 
-	collector, err := walker.CollectSecuritySchemes(result)
+	all, err := walkcollect.SecuritySchemes(result)
 	if err != nil {
 		return fmt.Errorf("walk security: collecting security schemes: %w", err)
 	}
 
 	// 2. Filter
-	matched, err := filterSecuritySchemes(collector.All, flags.Name, flags.Type, flags.Extension)
+	matched, err := filterSecuritySchemes(all, flags.Name, flags.Type, flags.Extension)
 	if err != nil {
 		return err
 	}

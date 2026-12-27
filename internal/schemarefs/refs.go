@@ -53,13 +53,10 @@ func firstToken(suffix string) string {
 }
 
 // EachRef calls visit for every reference to a component schema within schema,
-// with the location inside schema where it sits. base names where schema
-// itself sits, and is empty for a schema that is not nested in another.
-func EachRef(schema *parser.Schema, base string, visit func(name, location string)) {
-	eachRef(schema, base, visit)
-}
-
-func eachRef(schema *parser.Schema, location string, visit func(name, location string)) {
+// with the name it refers to. It does not say where in schema the reference
+// sits, which no caller asks: written out for each subschema, a long property
+// name above many of them costs its length every time.
+func EachRef(schema *parser.Schema, visit func(name string)) {
 	if schema == nil {
 		return
 	}
@@ -67,128 +64,115 @@ func eachRef(schema *parser.Schema, location string, visit func(name, location s
 	// Check direct $ref
 	if schema.Ref != "" {
 		if name := SchemaName(schema.Ref); name != "" {
-			at := location
-			if at == "" {
-				at = "$ref"
-			}
-			visit(name, at)
+			visit(name)
 		}
 	}
 
 	// Check properties
-	for propName, propSchema := range schema.Properties {
+	for _, propSchema := range schema.Properties {
 		if propSchema != nil {
-			propLoc := joinLocation(location, "properties."+propName)
-			eachRef(propSchema, propLoc, visit)
+			EachRef(propSchema, visit)
 		}
 	}
 
 	// Check items
-	for i, itemsSchema := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		eachRef(itemsSchema, joinLocation(location, "items"+schemautil.IndexSuffix(i)), visit)
+	for _, itemsSchema := range schemautil.SchemaOrBoolSchemas(schema.Items) {
+		EachRef(itemsSchema, visit)
 	}
 
 	// Check additionalProperties
-	for i, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		eachRef(addProps, joinLocation(location, "additionalProperties"+schemautil.IndexSuffix(i)), visit)
+	for _, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
+		EachRef(addProps, visit)
 	}
 
 	// Check composition keywords
-	for i, s := range schema.AllOf {
+	for _, s := range schema.AllOf {
 		if s != nil {
-			eachRef(s, joinLocation(location, "allOf["+strconv.Itoa(i)+"]"), visit)
+			EachRef(s, visit)
 		}
 	}
-	for i, s := range schema.AnyOf {
+	for _, s := range schema.AnyOf {
 		if s != nil {
-			eachRef(s, joinLocation(location, "anyOf["+strconv.Itoa(i)+"]"), visit)
+			EachRef(s, visit)
 		}
 	}
-	for i, s := range schema.OneOf {
+	for _, s := range schema.OneOf {
 		if s != nil {
-			eachRef(s, joinLocation(location, "oneOf["+strconv.Itoa(i)+"]"), visit)
+			EachRef(s, visit)
 		}
 	}
 	if schema.Not != nil {
-		eachRef(schema.Not, joinLocation(location, "not"), visit)
+		EachRef(schema.Not, visit)
 	}
 
 	// Check patternProperties
-	for pattern, patternSchema := range schema.PatternProperties {
+	for _, patternSchema := range schema.PatternProperties {
 		if patternSchema != nil {
-			eachRef(patternSchema, joinLocation(location, "patternProperties["+pattern+"]"), visit)
+			EachRef(patternSchema, visit)
 		}
 	}
 
 	// Check prefixItems (JSON Schema 2020-12)
-	for i, s := range schema.PrefixItems {
+	for _, s := range schema.PrefixItems {
 		if s != nil {
-			eachRef(s, joinLocation(location, "prefixItems["+strconv.Itoa(i)+"]"), visit)
+			EachRef(s, visit)
 		}
 	}
 
 	// Check additionalItems
-	for i, addItems := range schemautil.SchemaOrBoolSchemas(schema.AdditionalItems) {
-		eachRef(addItems, joinLocation(location, "additionalItems"+schemautil.IndexSuffix(i)), visit)
+	for _, addItems := range schemautil.SchemaOrBoolSchemas(schema.AdditionalItems) {
+		EachRef(addItems, visit)
 	}
 
 	// Check contains
 	if schema.Contains != nil {
-		eachRef(schema.Contains, joinLocation(location, "contains"), visit)
+		EachRef(schema.Contains, visit)
 	}
 
 	// Check propertyNames
 	if schema.PropertyNames != nil {
-		eachRef(schema.PropertyNames, joinLocation(location, "propertyNames"), visit)
+		EachRef(schema.PropertyNames, visit)
 	}
 
 	// Check dependentSchemas
-	for depName, depSchema := range schema.DependentSchemas {
+	for _, depSchema := range schema.DependentSchemas {
 		if depSchema != nil {
-			eachRef(depSchema, joinLocation(location, "dependentSchemas."+depName), visit)
+			EachRef(depSchema, visit)
 		}
 	}
 
 	// Check conditional schemas (if/then/else)
 	if schema.If != nil {
-		eachRef(schema.If, joinLocation(location, "if"), visit)
+		EachRef(schema.If, visit)
 	}
 	if schema.Then != nil {
-		eachRef(schema.Then, joinLocation(location, "then"), visit)
+		EachRef(schema.Then, visit)
 	}
 	if schema.Else != nil {
-		eachRef(schema.Else, joinLocation(location, "else"), visit)
+		EachRef(schema.Else, visit)
 	}
 
 	// Check contentSchema
 	if schema.ContentSchema != nil {
-		eachRef(schema.ContentSchema, joinLocation(location, "contentSchema"), visit)
+		EachRef(schema.ContentSchema, visit)
 	}
 
 	// Check $defs
-	for defName, defSchema := range schema.Defs {
+	for _, defSchema := range schema.Defs {
 		if defSchema != nil {
-			eachRef(defSchema, joinLocation(location, "$defs."+defName), visit)
+			EachRef(defSchema, visit)
 		}
 	}
 
 	// Check unevaluatedProperties
-	for i, unevProps := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedProperties) {
-		eachRef(unevProps, joinLocation(location, "unevaluatedProperties"+schemautil.IndexSuffix(i)), visit)
+	for _, unevProps := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedProperties) {
+		EachRef(unevProps, visit)
 	}
 
 	// Check unevaluatedItems
-	for i, unevItems := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedItems) {
-		eachRef(unevItems, joinLocation(location, "unevaluatedItems"+schemautil.IndexSuffix(i)), visit)
+	for _, unevItems := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedItems) {
+		EachRef(unevItems, visit)
 	}
-}
-
-// joinLocation joins location path segments.
-func joinLocation(base, segment string) string {
-	if base == "" {
-		return segment
-	}
-	return base + "." + segment
 }
 
 // Distinct records which schema trees reference each component
@@ -340,7 +324,7 @@ func ResolveName(token string, keys map[string]struct{}) string {
 // unnamed parent loses the distinction just as a named one does.
 //
 // The per-tree walk is EachRef, which reads every keyword a subschema can
-// hide under. Its reference locations go unused here.
+// hide under.
 func Collect(doc any) (*Distinct, error) {
 	return CollectAliased(doc, nil)
 }
@@ -370,11 +354,12 @@ func CollectAliased(doc any, aliases map[string]string) (*Distinct, error) {
 	d := &Distinct{trees: make(map[string]map[string]struct{})}
 	trees := 0
 	err := walker.Walk(&parser.ParseResult{Document: doc},
+		walker.WithLazyPaths(),
 		walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {
 			// Every schema reaching this handler is a tree root, because
 			// SkipChildren stops the walk from descending into subschemas.
 			tree := strconv.Itoa(trees)
-			EachRef(schema, "", func(token, _ string) {
+			EachRef(schema, func(token string) {
 				name := ResolveName(token, keys)
 				if target, ok := follow[name]; ok {
 					name = target

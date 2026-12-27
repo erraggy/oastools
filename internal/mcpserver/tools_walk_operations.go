@@ -10,6 +10,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -69,13 +70,13 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 		return errResult(err), nil, nil
 	}
 
-	collector, err := walker.CollectOperations(result)
+	all, err := walkcollect.Operations(result)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
 
 	// Filter operations.
-	matched, err := filterWalkOperations(collector.All, input)
+	matched, err := filterWalkOperations(all, input)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
@@ -98,7 +99,7 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkOperationsOutput{
 			TypeErrors: typeErrors(result),
-			Total:      len(collector.All),
+			Total:      len(all),
 			Matched:    len(matched),
 			Returned:   len(paged),
 			Groups:     paged,
@@ -115,7 +116,7 @@ func handleWalkOperations(_ context.Context, _ *mcp.CallToolRequest, input walkO
 
 	output := walkOperationsOutput{
 		TypeErrors: typeErrors(result),
-		Total:      len(collector.All),
+		Total:      len(all),
 		Matched:    len(matched),
 		Returned:   len(returned),
 	}
@@ -166,12 +167,13 @@ func filterWalkOperations(ops []*walker.OperationInfo, input walkOperationsInput
 		return nil, nil
 	}
 
+	matchPath := walkPathMatcher(input.Path)
 	matched := make([]*walker.OperationInfo, 0, len(ops))
 	for _, op := range ops {
 		if input.Method != "" && !strings.EqualFold(op.Method, input.Method) {
 			continue
 		}
-		if input.Path != "" && !matchWalkPath(op.PathTemplate, input.Path) {
+		if !matchPath(op.PathTemplate) {
 			continue
 		}
 		if input.Tag != "" && !slices.Contains(op.Operation.Tags, input.Tag) {
@@ -191,15 +193,17 @@ func filterWalkOperations(ops []*walker.OperationInfo, input walkOperationsInput
 	return matched, nil
 }
 
-// matchWalkPath checks if a path template matches a pattern.
+// walkPathMatcher returns a function that checks if a path template matches a
+// pattern. Every template matches an empty one.
 // Supports glob matching: * matches one path segment, ** matches zero or more segments.
-func matchWalkPath(pathTemplate, pattern string) bool {
+func walkPathMatcher(pattern string) func(pathTemplate string) bool {
 	if pattern == "" {
-		return true
+		return func(string) bool { return true }
 	}
 	patternParts := strings.Split(pattern, "/")
-	pathParts := strings.Split(pathTemplate, "/")
-	return matchPathParts(pathParts, patternParts)
+	return walkcollect.OncePerText(func(pathTemplate string) bool {
+		return matchPathParts(strings.Split(pathTemplate, "/"), patternParts)
+	})
 }
 
 // matchPathParts matches path segments against pattern segments.

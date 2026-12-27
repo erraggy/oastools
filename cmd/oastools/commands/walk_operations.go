@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -71,15 +72,13 @@ func handleWalkOperations(args []string) error {
 		return fmt.Errorf("walk operations: %w", err)
 	}
 
-	collector, err := walker.CollectOperations(result)
+	all, err := walkcollect.Operations(result)
 	if err != nil {
 		return fmt.Errorf("walk operations: collecting operations: %w", err)
 	}
 
 	// 2. Filter
-	matched := collector.All
-
-	matched, err = filterOperations(matched, flags.Method, flags.Path, flags.Tag, flags.Deprecated, flags.OperationID, flags.Extension)
+	matched, err := filterOperations(all, flags.Method, flags.Path, flags.Tag, flags.Deprecated, flags.OperationID, flags.Extension)
 	if err != nil {
 		return err
 	}
@@ -118,12 +117,13 @@ func filterOperations(
 		return nil, nil
 	}
 
+	matchPath := pathMatcher(path)
 	matched := make([]*walker.OperationInfo, 0, len(ops))
 	for _, op := range ops {
 		if !matchOperationMethod(op.Method, method) {
 			continue
 		}
-		if !matchPath(op.PathTemplate, path) {
+		if !matchPath(op.PathTemplate) {
 			continue
 		}
 		if !matchOperationTag(op.Operation.Tags, tag) {

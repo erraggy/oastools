@@ -85,19 +85,9 @@ func TestTupleItemsRefsAreRecordedInTheRefGraph(t *testing.T) {
 		},
 	})
 
-	locationsFor := func(name string) []string {
-		out := make([]string, 0, len(g.schemaRefs[name]))
-		for _, ref := range g.schemaRefs[name] {
-			assert.Equal(t, "PetTuple", ref.FromSchema)
-			out = append(out, ref.RefLocation)
-		}
-		return out
-	}
-
-	assert.Equal(t, []string{"items[0]"}, locationsFor("First"),
-		"a $ref in the first tuple element was not recorded at its position")
-	assert.Equal(t, []string{"items[2]"}, locationsFor("Third"),
-		"a $ref in a later tuple element was not recorded at its position")
+	want := []SchemaRef{{FromSchema: "PetTuple"}}
+	assert.Equal(t, want, g.schemaRefs["First"], "a $ref in the first tuple element was not recorded")
+	assert.Equal(t, want, g.schemaRefs["Third"], "a $ref in a later tuple element was not recorded")
 }
 
 // TestTupleItemsRefsAreRecordedForAdditionalItems covers the other schema-or-bool
@@ -109,8 +99,7 @@ func TestTupleItemsRefsAreRecordedForAdditionalItems(t *testing.T) {
 		AdditionalItems: []*parser.Schema{{Ref: "#/definitions/Extra"}},
 	})
 
-	require.Len(t, g.schemaRefs["Extra"], 1)
-	assert.Equal(t, "additionalItems[0]", g.schemaRefs["Extra"][0].RefLocation)
+	assert.Equal(t, []SchemaRef{{FromSchema: "PetTuple"}}, g.schemaRefs["Extra"])
 }
 
 // TestNewlyTraversedFieldsAreRecordedInTheRefGraph covers the positions the ref
@@ -125,16 +114,8 @@ func TestNewlyTraversedFieldsAreRecordedInTheRefGraph(t *testing.T) {
 		UnevaluatedItems:      []*parser.Schema{{Ref: "#/definitions/UnevItems"}},
 	})
 
-	for name, wantLocation := range map[string]string{
-		"AddProps":  "additionalProperties[0]",
-		"AddItems":  "additionalItems[0]",
-		"UnevProps": "unevaluatedProperties",
-		"UnevItems": "unevaluatedItems[0]",
-	} {
-		refs := g.schemaRefs[name]
-		require.Len(t, refs, 1, "%s was not recorded", name)
-		assert.Equal(t, wantLocation, refs[0].RefLocation)
-		assert.Equal(t, "Holder", refs[0].FromSchema)
+	for _, name := range []string{"AddProps", "AddItems", "UnevProps", "UnevItems"} {
+		assert.Equal(t, []SchemaRef{{FromSchema: "Holder"}}, g.schemaRefs[name], "%s was not recorded", name)
 	}
 }
 

@@ -2,6 +2,8 @@ package mcpserver
 
 import (
 	"context"
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -454,4 +456,65 @@ func TestWalkSchemas_GroupByInvalid(t *testing.T) {
 	result, _ := callWalkSchemas(t, input)
 	require.NotNil(t, result)
 	assert.True(t, result.IsError)
+}
+
+// A page of one result costs the text of one path, not of every schema under
+// the long one.
+func TestWalkTools_ALongPathIsWrittenOnlyForWhatIsReturned(t *testing.T) {
+	const length, items = 100_000, 500
+	var headers strings.Builder
+	for i := range items {
+		fmt.Fprintf(&headers, "X-%d: {description: d}, ", i)
+	}
+	spec := specInput{Content: `openapi: 3.0.3
+info: {title: t, version: '1'}
+paths:
+  /` + strings.Repeat("a", length) + `:
+    get:
+      responses:
+        '200':
+          description: d
+          headers: {` + headers.String() + `}
+          content: {a: {schema: {anyOf: [` + strings.Repeat("{$ref: '#/components/schemas/Pet'},", items) + `{type: string}]}}}
+components: {schemas: {Pet: {type: object}}}
+`}
+	_, err := spec.resolve() // the parse is not what is measured
+	require.NoError(t, err)
+
+	tools := map[string]func() (*mcp.CallToolResult, any, error){
+		"schemas": func() (*mcp.CallToolResult, any, error) {
+			return handleWalkSchemas(context.Background(), nil, walkSchemasInput{Spec: spec, Inline: true, Offset: items, Limit: 1})
+		},
+		"refs": func() (*mcp.CallToolResult, any, error) {
+			return handleWalkRefs(context.Background(), nil, walkRefsInput{Spec: spec, Detail: true, Offset: items - 1, Limit: 1})
+		},
+	}
+	tools["headers"] = func() (*mcp.CallToolResult, any, error) {
+		return handleWalkHeaders(context.Background(), nil, walkHeadersInput{Spec: spec, Offset: items - 1, Limit: 1})
+	}
+	want := "$.paths['/" + strings.Repeat("a", length) + "'].get.responses['200'].content['a'].schema.anyOf[499]"
+	for name, call := range tools {
+		t.Run(name, func(t *testing.T) {
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			_, output, err := call()
+			runtime.ReadMemStats(&after)
+			require.NoError(t, err)
+
+			switch output := output.(type) {
+			case walkSchemasOutput:
+				require.Len(t, output.Summaries, 1)
+				assert.True(t, output.Summaries[0].Name == want, "the path of the last $ref")
+			case walkRefsOutput:
+				require.Len(t, output.Details, 1)
+				assert.True(t, output.Details[0].SourcePath == want, "the path of the last $ref")
+			case walkHeadersOutput:
+				assert.Equal(t, items, output.Total)
+			default:
+				t.Fatalf("unexpected output %T", output)
+			}
+			// The text of every path would be 50 MB.
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(5_000_000))
+		})
+	}
 }

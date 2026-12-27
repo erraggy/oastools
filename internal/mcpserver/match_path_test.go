@@ -54,3 +54,44 @@ func TestMatchPathPartsRepeatedDoubleStar(t *testing.T) {
 	assert.False(t, matchPathParts(path, pattern))
 	assert.True(t, matchPathParts(path, pattern[:len(pattern)-1]))
 }
+
+// matchWalkPath asks a new walkPathMatcher about one path template.
+func matchWalkPath(pathTemplate, pattern string) bool {
+	return walkPathMatcher(pattern)(pathTemplate)
+}
+
+func TestWalkPathMatcherSegments(t *testing.T) {
+	tests := []struct {
+		path, pattern string
+		want          bool
+	}{
+		{"/pets/", "/pets/*", true},
+		{"/pets", "/pets/*", false},
+		{"/pets/", "/pets", false},
+		{"/pets", "/pets/", false},
+		{"/pets/", "/pets/", true},
+		{"/pets/", "/pets/**", true},
+		{"/a//b", "/a/*/b", true},
+		{"/a//b", "/*/b", false},
+		{"/a//b", "/a//b", true},
+		{"/a//b", "/a/**/b", true},
+		{"/a/b", "/a//b", false},
+		{"/a/b/c", "*/a/b/c", true},
+		{"/a/b/c", "/*/b/c", true},
+		{"/a/b/c", "/a/*/c", true},
+		{"/a/b/c", "/a/b/*", true},
+		{"/a/b/c", "*/*/*/*", true},
+		{"/a/b/c", "*/*/*", false},
+		{"/a/b/c", "/*/x/c", false},
+		{"/pets", "/p*", false},
+		{"newPet", "*", true},
+		{"/pets", "*", false},
+		{"", "*", true},
+		{"", "**", true},
+		{"", "/*", false},
+		{"", "", true},
+	}
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, matchWalkPath(tt.path, tt.pattern), "path %q pattern %q", tt.path, tt.pattern)
+	}
+}

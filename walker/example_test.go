@@ -807,3 +807,42 @@ func ExampleWalk_callbacks() {
 	// callback object at $.components.callbacks['shipped']: http://notifications.example.com
 	// callback reference at $.components.callbacks['delivered']: #/components/callbacks/shipped
 }
+
+// Keeping where every node is, without the text of each path, and writing the
+// text of the ones that are shown.
+func ExampleWithLazyPaths() {
+	result, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.0.3
+info: {title: Pets, version: '1'}
+paths: {}
+components:
+  schemas:
+    Pet:
+      type: object
+      properties:
+        name: {type: string}
+        anything: {}
+`)))
+	if err != nil {
+		fmt.Println("Error:", err)
+		return
+	}
+
+	var untyped []walker.Path
+	err = walker.Walk(result,
+		walker.WithLazyPaths(),
+		walker.WithSchemaHandler(func(wc *walker.WalkContext, s *parser.Schema) walker.Action {
+			if s.Type == nil {
+				untyped = append(untyped, wc.Path())
+			}
+			return walker.Continue
+		}),
+	)
+	if err != nil {
+		fmt.Println("Error:", err)
+		return
+	}
+	for _, path := range untyped {
+		fmt.Println(path)
+	}
+	// Output: $.components.schemas['Pet'].properties['anything']
+}
