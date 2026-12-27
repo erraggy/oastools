@@ -355,7 +355,7 @@ f: {enum: [null]}
 g: {type: string}                                                        # warning
 ```
 
-- **Where `nullable` goes.** In the words of OAS 3.0.4, `nullable` "only takes effect if `type` is explicitly defined within the same Schema Object", so beside an `anyOf` it would say nothing and null would be refused. It goes on the first member with a `type` and nothing else that can refuse null, whose `enum`, if it has one, gains null.
+- **Where `nullable` goes.** In the words of OAS 3.0.4, `nullable` "only takes effect if `type` is explicitly defined within the same Schema Object", so beside an `anyOf` it would say nothing, and null would be refused unless a member admits it. It goes on the first member with a `type` and nothing else that can refuse null, whose `enum`, if it has one, gains null.
 - **One member left.** The schema becomes that member, as in `b`, unless both write one keyword, the schema has another keyword that constrains a value, one of the two is `readOnly` and the other `writeOnly` (OAS 3.0 forbids both on one schema), or the member has an `xml`, a `discriminator` or an identifier such as `$id`, which are read by where they stand; then the `anyOf` or `oneOf` stays with its one member.
 - **No member that can take it.** A `$ref`, or a member with a composition or a `const`, cannot be given `nullable`, so the null member stays as `enum: [null]`, as the builder writes it. So does one a `$ref` points to or that has a keyword of its own (a `description`). A `oneOf` refuses null where two members admit it, so its null member is replaced only by a member that refuses null, and stays where each member with a `type` admits null already, or where two members are null alone:
 
@@ -402,7 +402,7 @@ g: {type: string}                                                        # warni
   d: {const: x, oneOf: [{type: string, nullable: true}, {enum: [null]}]}
   ```
 
-- **`unevaluatedItems`.** It constrains only the elements no `items` describes, so beside a written `items: {}`, including the one that replaces the positions of a `prefixItems`, it refuses nothing, in the output or converted back to 3.1. That is a Warning at the schema holding it, which may have the array in its `allOf`, `anyOf` or another keyword applying to the same value. Behind a `$ref` it is not reported:
+- **`unevaluatedItems`.** It constrains only the elements no `items` describes, so beside a written `items: {}`, including the one that replaces the positions of a `prefixItems`, it refuses nothing, in the output or converted back to 3.1. That is a Warning at the schema holding it, which may have the array in its `allOf`, `anyOf` or another keyword applying to the same value. An `unevaluatedItems` of `true`, or of a schema holding only keywords that describe (`description`, `title`, an `x-` extension), refused nothing in the source and gets none. Behind a `$ref` it is not reported:
 
   ```yaml
   # OAS 3.1

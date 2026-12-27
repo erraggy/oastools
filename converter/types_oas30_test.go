@@ -1188,6 +1188,8 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 	}{
 		{"a list of types", `{type: [string, array], unevaluatedItems: false}`, []string{""}},
 		{"a schema of elements", `{type: [string, array], unevaluatedItems: {type: string}}`, []string{""}},
+		{"a schema of elements with a description", `{type: [string, array], unevaluatedItems: {description: d, minLength: 1}}`, []string{""}},
+		{"a schema with a keyword the converter does not know, which may refuse", `{type: [string, array], unevaluatedItems: {x-a: 1, format-maximum: b}}`, []string{""}},
 		{"a list of one", `{type: [array], unevaluatedItems: false}`, []string{""}},
 		{"a list of one and null", `{type: [array, "null"], unevaluatedItems: false}`, []string{""}},
 		{"a tuple in a list of types", `{type: [string, array], prefixItems: [{type: string}], unevaluatedItems: false}`, []string{""}},
@@ -1209,6 +1211,9 @@ func TestUnevaluatedItemsBesideTheItemsWrittenForOAS30(t *testing.T) {
 
 		{"true refuses nothing", `{type: [string, array], unevaluatedItems: true}`, nil},
 		{"nor does an empty schema", `{type: [string, array], unevaluatedItems: {}}`, nil},
+		{"nor a schema that only describes", `{type: [array], unevaluatedItems: {description: Any value}}`, nil},
+		{"nor one of every keyword that refuses nothing", `{type: [string, array], unevaluatedItems: {title: t, description: d, $comment: c, default: 1, example: 1, examples: [1], deprecated: true, readOnly: true, writeOnly: true, externalDocs: {url: 'https://example.com'}, xml: {name: n}, x-a: 1}}`, nil},
+		{"an array in a member with a describing schema of its own", `{unevaluatedItems: false, allOf: [{type: [string, array], unevaluatedItems: {description: d}}]}`, nil},
 		{"items in the source", `{type: [string, array], items: {type: string}, unevaluatedItems: false}`, nil},
 		{"items after a tuple", `{type: array, prefixItems: [{type: string}], items: {type: integer}, unevaluatedItems: false}`, nil},
 		{"no element past the tuple", `{type: [string, array], prefixItems: [{type: string}, {type: integer}], maxItems: 2, unevaluatedItems: false}`, nil},

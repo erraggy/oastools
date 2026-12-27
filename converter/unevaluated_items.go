@@ -6,6 +6,7 @@ package converter
 import (
 	"reflect"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -36,11 +37,31 @@ func unevaluatedItemsApply(s *parser.Schema) bool {
 			return false
 		}
 	case *parser.Schema:
-		if u == nil || reflect.ValueOf(*u).IsZero() {
+		if u == nil || onlyDescribes(u) {
 			return false
 		}
 	}
 	return s.Items == nil && holdsMoreThan(s, len(s.PrefixItems))
+}
+
+// onlyDescribes reports whether s holds nothing but keywords that refuse no
+// value: none at all, or those that describe (title, description, $comment,
+// default, example, examples, deprecated, readOnly, writeOnly, externalDocs, xml)
+// and extensions. A keyword the converter has no field for may refuse a value, so
+// it is not among them.
+func onlyDescribes(s *parser.Schema) bool {
+	rest := *s
+	rest.Title, rest.Description, rest.Comment = "", "", ""
+	rest.Default, rest.Example, rest.Examples = nil, nil, nil
+	rest.Deprecated, rest.ReadOnly, rest.WriteOnly = false, false, false
+	rest.ExternalDocs, rest.XML = nil, nil
+	for key := range rest.Extra {
+		if !httputil.IsExtensionKey(key) {
+			return false
+		}
+	}
+	rest.Extra = nil
+	return reflect.ValueOf(rest).IsZero()
 }
 
 // describesEveryItem reports whether each element of an array s accepts is one
