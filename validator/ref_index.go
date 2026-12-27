@@ -231,6 +231,12 @@ func writtenTree(doc any, asJSON, asYAML bool) (tree any, err error) {
 // One parser value is short by a few bytes as well, and no parse builds it: an
 // Operation or a Components given CallbackRefs and no Callbacks, whose
 // "callbacks" key the count does not add.
+//
+// The count also reads two things no encoder writes, so a value there that
+// holds itself, which only a document built in Go can have, leaves a reference
+// unconfirmed that the JSON would have answered: an Extra entry of a Responses
+// under the name of one of its codes, and what a boolean schema held by value
+// in a list holds besides its boolean. Both err toward not writing.
 func countWritten(doc any, limit int) *writtenCount {
 	most := math.MaxInt
 	if limit <= math.MaxInt/writtenCopies {
