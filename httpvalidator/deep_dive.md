@@ -198,6 +198,7 @@ package main
 
 import (
     "bytes"
+    "log"
     "net/http"
 
     "github.com/erraggy/oastools/httpvalidator"
@@ -401,7 +402,6 @@ package main
 
 import (
     "fmt"
-    "log"
     "net/http"
 
     "github.com/erraggy/oastools/httpvalidator"

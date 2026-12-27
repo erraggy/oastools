@@ -1075,7 +1075,7 @@ func TestPathsDifferingOnlyInTemplateNamesAreEquivalent(t *testing.T) {
 		},
 		{
 			name:       "2.0 two paths that differ in the template name",
-			spec:       doc(oas2, path("/pets/{petId}", "petId"), path("/pets/{name}", "name")),
+			spec:       strings.ReplaceAll(doc(oas2, path("/pets/{petId}", "petId"), path("/pets/{name}", "name")), "schema: {type: string}", "type: string"),
 			wantErrors: []string{"Equivalent templated path '/pets/{petId}' conflicts with '/pets/{name}'"},
 		},
 		{

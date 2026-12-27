@@ -278,6 +278,25 @@ type Response struct {
 	// extensions (keys starting with "x-") and any key the specification does not
 	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
+
+	// EmptyDescription records that the document wrote the description as "". The
+	// field is required before OAS 3.2 and "" is a valid value for it, which
+	// Description alone cannot tell from a missing one. Every decoder sets it, and
+	// it is written back as `description: ""`. It says nothing where Description
+	// holds text. Use [Response.HasDescription] rather than reading this directly.
+	EmptyDescription bool `yaml:"-" json:"-"`
+}
+
+// HasDescription reports whether the response has a description, "" included. A
+// response built in Go with neither field set has none.
+func (r *Response) HasDescription() bool {
+	return r.Description != "" || r.EmptyDescription
+}
+
+// writesEmptyDescription reports whether r is written with `description: ""`,
+// which omitempty would drop.
+func (r *Response) writesEmptyDescription() bool {
+	return r.Description == "" && r.EmptyDescription
 }
 
 // Link represents a possible design-time link for a response (OAS 3.0+)
@@ -372,6 +391,42 @@ type Encoding struct {
 	// extensions (keys starting with "x-") and any key the specification does not
 	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
+
+	// AllowReservedFalse records that the document wrote `allowReserved: false`.
+	// From OAS 3.2 a value written there, false included, means that ContentType is
+	// ignored in a form, and AllowReserved alone cannot tell false from a missing
+	// field. Every decoder sets it, and it is written back as `allowReserved: false`.
+	// It says nothing where AllowReserved is true. Use [Encoding.HasAllowReserved]
+	// rather than reading this directly.
+	AllowReservedFalse bool `yaml:"-" json:"-"`
+}
+
+// HasAllowReserved reports whether the encoding has a value for allowReserved,
+// false included. An encoding built in Go with neither field set has none.
+func (e *Encoding) HasAllowReserved() bool {
+	return e.AllowReserved || e.AllowReservedFalse
+}
+
+// withAllowReservedWritten returns e as a type that writes allowReserved when it is
+// false too, which omitempty drops. The type is declared here because the decoder
+// generator takes every type of the package with an Extra field for one a document
+// holds. The conversion
+// compiles only while the type has the fields of Encoding in the same order, and
+// TestEncodingWithAllowReservedWrittenHasTheSameTags compares the tags.
+func (e *Encoding) withAllowReservedWritten() any {
+	type written struct {
+		ContentType        string               `yaml:"contentType,omitempty" json:"contentType,omitempty"`
+		Headers            map[string]*Header   `yaml:"headers,omitempty" json:"headers,omitempty"`
+		Style              string               `yaml:"style,omitempty" json:"style,omitempty"`
+		Explode            *bool                `yaml:"explode,omitempty" json:"explode,omitempty"`
+		AllowReserved      bool                 `yaml:"allowReserved" json:"allowReserved"`
+		Encoding           map[string]*Encoding `yaml:"encoding,omitempty" json:"encoding,omitempty"`
+		ItemEncoding       *Encoding            `yaml:"itemEncoding,omitempty" json:"itemEncoding,omitempty"`
+		PrefixEncoding     []*Encoding          `yaml:"prefixEncoding,omitempty" json:"prefixEncoding,omitempty"`
+		Extra              map[string]any       `yaml:",inline" json:"-"`
+		AllowReservedFalse bool                 `yaml:"-" json:"-"`
+	}
+	return (*written)(e)
 }
 
 // yamlMarshalValue marshals a value to YAML bytes for re-parsing

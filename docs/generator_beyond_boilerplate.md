@@ -2,7 +2,7 @@
 
 ## Introduction
 
-Most of us have used an OpenAPI code generator. They're great for saving time on tedious tasks, creating basic data models and boilerplate clients from a specification. But typically, that's where their utility ends. The genuinely hard parts of API development—implementing robust authentication, structuring server-side logic, or managing credentials across environments—are left entirely up to the developer.
+Most of us have used an OpenAPI code generator. They're great for saving time on tedious tasks, creating basic data models and boilerplate clients from a specification. But typically, that's where their utility ends. The genuinely hard parts of API development (implementing robust authentication, structuring server-side logic, or managing credentials across environments) are left entirely up to the developer.
 
 However, some tools go much further. The Go-based [`oastools`](https://erraggy.github.io/oastools/) suite includes a code generator with some surprisingly powerful and thoughtful features designed to solve these exact real-world challenges. This article explores the top five most impactful features of the `oastools` generator that set it apart from the crowd.
 
@@ -17,7 +17,7 @@ Using a command-line flag like [`--server-all`](https://pkg.go.dev/github.com/er
 **Key Generated Components:**
 
 - **Server Router ([`server_router.go`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithServerRouter)):** A complete `http.Handler` implementation that wires up your API endpoints. It performs automatic path parameter extraction, connecting URL segments directly to your handler logic.
-- **Validation Middleware ([`server_middleware.go`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithServerExtensions)):** A ready-to-use middleware that validates both incoming requests and outgoing responses against your OpenAPI specification at runtime.
+- **Validation Middleware ([`server_middleware.go`](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithServerExtensions)):** A ready-to-use middleware that validates incoming requests against your OpenAPI specification at runtime, and outgoing responses too when `IncludeResponseValidation` is set in its `ValidationConfig`.
 
 **Why It Matters**
 
@@ -33,9 +33,9 @@ When the [`GenerateCredentialMgmt`](https://pkg.go.dev/github.com/erraggy/oastoo
 
 **Core Components:**
 
-- **[`CredentialProvider`](https://pkg.go.dev/github.com/erraggy/oastools/generator#CredentialProvider) Interface:** A standard interface for resolving security credentials.
-- **[`EnvCredentialProvider`](https://pkg.go.dev/github.com/erraggy/oastools/generator#EnvCredentialProvider):** A concrete implementation that sources credentials from environment variables, mapping security scheme names (e.g., `"apiKey"`) to environment variable names (e.g., `"API_KEY"`).
-- **[`CredentialChain`](https://pkg.go.dev/github.com/erraggy/oastools/generator#CredentialChain):** A composite provider that allows you to create a fallback mechanism. You can configure it to try resolving credentials from the environment first, and if that fails, fall back to an in-memory key or another provider.
+- **[`CredentialProvider`](https://pkg.go.dev/github.com/erraggy/oastools/generator#hdr-Credential_Management) Interface:** A standard interface for resolving security credentials.
+- **[`EnvCredentialProvider`](https://pkg.go.dev/github.com/erraggy/oastools/generator#hdr-Credential_Management):** A concrete implementation that sources credentials from environment variables. A credential name is uppercased, with each hyphen replaced by an underscore, and placed after an optional prefix (e.g., `"api-key"` reads `"API_KEY"`).
+- **[`CredentialChain`](https://pkg.go.dev/github.com/erraggy/oastools/generator#hdr-Credential_Management):** A composite provider that allows you to create a fallback mechanism. You can configure it to try resolving credentials from the environment first, and if that fails, fall back to an in-memory key or another provider.
 
 **Why It Matters**
 
@@ -79,7 +79,7 @@ This feature turns your OpenAPI specification into an **executable security poli
 
 ### 5. Taming Monolithic APIs with Intelligent Code Splitting
 
-Working with a massive, monolithic OpenAPI specification—like those for large enterprise services such as Microsoft Graph—can be a challenge. A standard code generator might dump thousands or even tens of thousands of lines of code into a single, unmanageable Go file. `oastools` includes a thoughtful solution to this practical problem.
+Working with a massive, monolithic OpenAPI specification (like those for large enterprise services such as Microsoft Graph) can be a challenge. A standard code generator might dump thousands or even tens of thousands of lines of code into a single, unmanageable Go file. `oastools` includes a thoughtful solution to this practical problem.
 
 **The Feature in Action**
 
@@ -98,7 +98,7 @@ This is more than a quality-of-life feature; it's critical for team scalability.
 
 The `oastools` code generator is a powerful example of how spec-driven development can automate far more than just simple boilerplate. It elevates the role of the OpenAPI specification from mere documentation to a central blueprint that drives the implementation of complex and critical application components.
 
-By embedding solutions for security, credential management, and code organization directly into the generation process, tools like this aren't just writing code for us—they're enforcing architectural best practices directly from the specification.
+By embedding solutions for security, credential management, and code organization directly into the generation process, tools like this aren't just writing code for us: they're enforcing architectural best practices directly from the specification.
 
 ---
 

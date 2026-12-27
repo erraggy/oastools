@@ -43,7 +43,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	c.params3, c.paramEnds = paramutil.NewOAS3Resolver(src), chainEnds[parser.Parameter]{}
 	defer func() {
 		c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep, c.reportedMedia = nil, nil, nil, nil, nil, nil
-		c.sourceSchemas, c.securityDefinitions, c.sourceSecuritySchemes = nil, nil, nil
+		c.sourceSchemas, c.schemaEnds, c.refusesNull, c.securityDefinitions, c.sourceSecuritySchemes = nil, nil, nil, nil, nil
 	}()
 	if c.moved != nil {
 		c.deep = newDeepTargets(c.moved)
@@ -78,7 +78,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	// Convert components
 	if src.Components != nil {
 		c.sourceHeaders = src.Components.Headers
-		c.sourceSchemas = src.Components.Schemas
+		c.sourceSchemas, c.schemaEnds, c.refusesNull = src.Components.Schemas, chainEnds[parser.Schema]{}, map[*parser.Schema]bool{}
 		c.sourceRequestBodies = src.Components.RequestBodies
 		c.sourceSecuritySchemes = src.Components.SecuritySchemes
 

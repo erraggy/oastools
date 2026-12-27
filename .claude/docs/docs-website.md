@@ -42,6 +42,7 @@ These are checked into git and are the canonical source:
 | `docs/developer-guide.md` | Go library usage guide |
 | `docs/why-oastools.md` | Feature depth content |
 | `docs/whitepaper.md` | Technical white paper |
+| `docs/tour.md` | Visual tour (styles in `docs/stylesheets/tour.css`) |
 | `docs/breaking-changes.md` | Breaking change detection guide |
 | `docs/generator_beyond_boilerplate.md` | Generator features guide |
 | `mkdocs.yml` | Site navigation and theme config |

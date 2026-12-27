@@ -122,7 +122,7 @@ var encodingWalks = []struct {
 		name: "validateEncodingSchemas",
 		run: func(mt *parser.MediaType) int {
 			result := &ValidationResult{}
-			New().validateMediaTypeSchemas(mt, "paths./a.get.requestBody.content.x", result)
+			New().validateMediaTypeSchemas(mt, "paths./a.get.requestBody.content.x", encodingApplies, result)
 			return len(result.Warnings)
 		},
 		// The header schema's minLength above its maxLength.

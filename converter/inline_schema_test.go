@@ -334,6 +334,119 @@ components:
 	}
 }
 
+// A 3.0 document says null alone with an enum, as this package writes it there,
+// and an alternative beside that one is read in full too.
+func TestInlineAlternativeBesideAnEnumOfNull(t *testing.T) {
+	const source = `openapi: %[2]s
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: anyOf, in: query, schema: {anyOf: [{$ref: "#/components/schemas/Id"}, %[1]s]}}
+        - {name: oneOf, in: query, schema: {oneOf: [%[1]s, {$ref: "#/components/schemas/Id"}]}}
+        - {name: referenced, in: query, schema: {anyOf: [{$ref: "#/components/schemas/Id"}, {$ref: "#/components/schemas/Nothing"}]}}
+        - {name: composed, in: query, schema: {oneOf: [{allOf: [%[1]s]}, {$ref: "#/components/schemas/Id"}]}}
+        - {name: twice, in: query, schema: {anyOf: [%[1]s, {$ref: "#/components/schemas/Id"}, %[1]s]}}
+      responses:
+        "200":
+          description: ok
+          headers:
+            H: {schema: {anyOf: [{$ref: "#/components/schemas/Id"}, %[1]s]}}
+components:
+  schemas:
+    Id: {type: integer, format: int32, minimum: 1, enum: [1, 2]}
+    Nothing: %[1]s
+`
+
+	check := func(t *testing.T, result *ConversionResult) {
+		doc, ok := result.Document.(*parser.OAS2Document)
+		require.True(t, ok)
+		get := doc.Paths["/a"].Get
+		require.Len(t, get.Parameters, 5)
+		for i, p := range get.Parameters {
+			assert.Equal(t, "integer", p.Type, p.Name)
+			assert.Equal(t, "int32", p.Format, p.Name)
+			assert.Len(t, p.Enum, 2, p.Name)
+			if assert.NotNil(t, p.Minimum, p.Name) {
+				assert.InDelta(t, 1, *p.Minimum, 0, p.Name)
+			}
+			reports := reportsAt(result, fmt.Sprintf("paths./a.get.parameters[%d]", i))
+			require.Len(t, reports, 1, p.Name)
+			assert.Contains(t, reports[0], "alternatives", p.Name)
+		}
+		header := get.Responses.Codes["200"].Headers["H"]
+		require.NotNil(t, header)
+		assert.Equal(t, "integer", header.Type)
+		assert.Len(t, header.Enum, 2)
+	}
+
+	for name, null := range map[string]string{
+		"an enum":              `{enum: [null]}`,
+		"a repeated member":    `{enum: [null, null]}`,
+		"an enum with a title": `{title: none, enum: [null]}`,
+		"an enum with a type":  `{type: string, nullable: true, enum: [null]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			check(t, convertSpec(t, fmt.Sprintf(source, null, "3.0.3"), "2.0"))
+		})
+	}
+	t.Run("converted from 3.1", func(t *testing.T) {
+		older := convertSpec(t, fmt.Sprintf(source, `{type: "null"}`, "3.1.0"), "3.0.3")
+		result, err := ConvertWithOptions(WithParsed(*older.ToParseResult()), WithTargetVersion("2.0"))
+		require.NoError(t, err)
+		check(t, result)
+	})
+}
+
+// Two alternatives that each admit a value other than null leave only a type,
+// whether or not an enum of null stands with them.
+func TestInlineSeveralAlternativesBesideAnEnumOfNull(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: noEnum, in: query, schema: {anyOf: [{type: integer, enum: [1]}, {type: integer, minimum: 5}]}}
+        - {name: noEnumFirst, in: query, schema: {anyOf: [{type: integer, minimum: 5}, {type: integer, enum: [1]}]}}
+        - {name: nullInEnum, in: query, schema: {anyOf: [{type: integer, minimum: 5}, {type: integer, nullable: true, enum: [1, null]}]}}
+        - {name: withNull, in: query, schema: {anyOf: [{enum: [null]}, {type: integer, enum: [1]}, {type: integer, minimum: 5}]}}
+        - {name: withTypedNull, in: query, schema: {anyOf: [{type: string, nullable: true, enum: [null]}, {type: integer, enum: [1]}, {type: integer, minimum: 5}]}}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	for i, p := range doc.Paths["/a"].Get.Parameters {
+		assert.Equal(t, "integer", p.Type, p.Name)
+		assert.Empty(t, p.Enum, p.Name)
+		assert.Nil(t, p.Minimum, p.Name)
+		reports := reportsAt(result, fmt.Sprintf("paths./a.get.parameters[%d]", i))
+		require.Len(t, reports, 1, p.Name)
+		assert.Contains(t, reports[0], "alternatives", p.Name)
+	}
+}
+
+// An enum of null with no other alternative beside it is what the declaration
+// says.
+func TestInlineAlternativeOfOnlyAnEnumOfNull(t *testing.T) {
+	result := convertSpec(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {anyOf: [{enum: [null]}]}}
+        - {name: b, in: query, schema: {enum: [null]}}
+      responses: {"200": {description: ok}}
+`, "2.0")
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	for _, p := range doc.Paths["/a"].Get.Parameters {
+		assert.Equal(t, []any{nil}, p.Enum, p.Name)
+	}
+}
+
 // TestInlineReportsKeywordsBesideRef pins that what OAS 3.1 applies beside a
 // $ref is reported when OAS 2.0 cannot carry it, and what 3.0 ignores is
 // reported only where it is removed.

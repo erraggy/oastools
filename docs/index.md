@@ -4,7 +4,7 @@
 
 # oastools
 
-A complete, self-contained OpenAPI toolkit for Go — parse, validate, fix, convert, diff, join, walk, generate, and build OpenAPI specs (2.0–3.2) with an MCP server for AI-assisted development.
+A complete, self-contained OpenAPI toolkit for Go: parse, validate, fix, convert, diff, join, overlay, walk, generate, and build OpenAPI documents (2.0 to 3.2), with an MCP server for AI-assisted development.
 
 [![CI: Go](https://github.com/erraggy/oastools/actions/workflows/go.yml/badge.svg)](https://github.com/erraggy/oastools/actions/workflows/go.yml)
 [![codecov](https://codecov.io/gh/erraggy/oastools/graph/badge.svg?token=T8768QXQAX)](https://codecov.io/gh/erraggy/oastools)
@@ -15,6 +15,8 @@ A complete, self-contained OpenAPI toolkit for Go — parse, validate, fix, conv
 
 ## Get Started
 
+New here? The **[Visual Tour](tour.md)** shows the three ways in and walks a worked example from broken documents to a gated platform catalog.
+
 ### 📦 Go Library
 
 Import oastools packages into your Go application for parsing, validation, conversion, code generation, and more. All packages use a consistent functional options API.
@@ -24,7 +26,7 @@ result, _ := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
 vResult, _ := validator.ValidateWithOptions(validator.WithParsed(*result))
 ```
 
-→ **[Developer Guide](developer-guide.md)** — Complete library usage with examples for all 12 packages
+→ **[Developer Guide](developer-guide.md)**: Complete library usage with examples for all 12 packages
 
 ### 🖥️ CLI / CI/CD
 
@@ -35,7 +37,7 @@ oastools validate openapi.yaml
 oastools diff --breaking --format json v1.yaml v2.yaml | jq
 ```
 
-→ **[CLI Reference](cli-reference.md)** — All commands, flags, and output formats
+→ **[CLI Reference](cli-reference.md)**: All commands, flags, and output formats
 
 ### 🤖 MCP Server
 
@@ -45,16 +47,17 @@ Connect oastools to Claude Code, Cursor, VS Code, or any MCP-compatible AI agent
 oastools mcp  # Start the MCP server
 ```
 
-→ **[MCP Server Guide](mcp-server.md)** — Setup and tool reference
-→ **[Claude Code Plugin](claude-code-plugin.md)** — One-command setup for Claude Code
+→ **[MCP Server Guide](mcp-server.md)**: Setup and tool reference
+
+→ **[Claude Code Plugin](claude-code-plugin.md)**: One-command setup for Claude Code
 
 ---
 
 ## 🌐 Try it Online
 
-No installation required — use oastools directly in your browser:
+No installation required: use oastools directly in your browser:
 
-**[oastools.robnrob.com](https://oastools.robnrob.com)** — Validate, convert, diff, fix, join, and apply overlays.
+**[oastools.robnrob.com](https://oastools.robnrob.com)**: Validate, convert, diff, fix, join, and apply overlays.
 
 ---
 
@@ -93,7 +96,7 @@ All packages include comprehensive documentation with runnable examples. See ind
 
 ??? note "Performance"
 
-    Pre-parsed workflows are 8–54x faster on a small document. Benchmarks are recorded for every release. See the [whitepaper performance section](whitepaper.md#17-performance-analysis) for detailed analysis.
+    Pre-parsed workflows are 8x to 54x faster on a small document. Benchmarks are recorded for every release. See the [whitepaper performance section](whitepaper.md#17-performance-analysis) for detailed analysis.
 
 ??? note "Enterprise-Ready"
 
@@ -143,9 +146,9 @@ See [all examples](examples/index.md) for the full list.
 | Version        | Specification                                      |
 |----------------|----------------------------------------------------|
 | 2.0 (Swagger)  | [spec](https://spec.openapis.org/oas/v2.0.html)   |
-| 3.0.0 – 3.0.4 | [spec](https://spec.openapis.org/oas/v3.0.4.html) |
-| 3.1.0 – 3.1.2 | [spec](https://spec.openapis.org/oas/v3.1.2.html) |
-| 3.2.0 – 3.2.1  | [spec](https://spec.openapis.org/oas/v3.2.1.html) |
+| 3.0.0 to 3.0.4 | [spec](https://spec.openapis.org/oas/v3.0.4.html) |
+| 3.1.0 to 3.1.2 | [spec](https://spec.openapis.org/oas/v3.1.2.html) |
+| 3.2.0 to 3.2.1 | [spec](https://spec.openapis.org/oas/v3.2.1.html) |
 
 Automatic format detection and preservation (JSON/YAML), external reference resolution, JSON Pointer array index support, and full JSON Schema Draft 2020-12 compliance for OAS 3.1+.
 

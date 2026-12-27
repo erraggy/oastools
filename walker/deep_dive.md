@@ -30,7 +30,7 @@ This provides cleaner flow control than error-based approaches.
 
 #### Continue
 
-`Continue` tells the walker to proceed normally—descend into children, then continue to siblings. This is the default behavior for most handlers.
+`Continue` tells the walker to proceed normally: descend into children, then continue to siblings. This is the default behavior for most handlers.
 
 ```go
 // Count all schemas in the document
@@ -125,7 +125,7 @@ walker.Walk(result,
 
 #### Stop
 
-`Stop` immediately terminates the entire walk. No more nodes are visited—the walker returns immediately.
+`Stop` immediately terminates the entire walk. No more nodes are visited; the walker returns immediately.
 
 ```go
 // Find the first schema with a specific title

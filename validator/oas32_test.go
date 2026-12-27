@@ -450,10 +450,8 @@ paths:
 			},
 		},
 		{
-			// These tests parse with ValidateStructure disabled, so the parser's own
-			// rejection of in: "querystring" below 3.2 does not fire here and the
-			// validator's 3.2 rules are gated off. TestQueryStringLocationVersionGate
-			// covers the version enforcement on the normal parse path.
+			// Below 3.2 the location itself is the fault, and none of the rules about
+			// a querystring parameter applies.
 			name: "the querystring rules do not run below 3.2",
 			spec: `
 openapi: 3.1.0
@@ -469,7 +467,9 @@ paths:
       responses:
         "200": {description: OK}
 `,
-			wantErrors: nil,
+			wantErrors: []string{
+				`paths./search.get.parameters[0]: "querystring" is not a location of a parameter in this version; 'in' must be one of: query, header, path, cookie`,
+			},
 		},
 		{
 			// Plain query parameters must be unaffected — the rule only triggers

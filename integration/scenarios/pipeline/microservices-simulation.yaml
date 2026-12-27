@@ -13,6 +13,11 @@ inputs:
 
 pipeline:
   - step: parse-all
+  # The joined document takes the first one's version, and a join does not
+  # convert schemas, so documents of several versions are converted first.
+  - step: convert-all
+    config:
+      target-version: "3.0.3"
   - step: join
     config:
       schema-strategy: rename-right
