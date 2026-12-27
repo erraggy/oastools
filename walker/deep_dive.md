@@ -1106,7 +1106,20 @@ Five collectors are available: `CollectSchemas`, `CollectOperations`, `CollectPa
 - You need to filter during collection (e.g., only deprecated operations)
 - You want to collect multiple node types in a single pass
 - You need custom organization or aggregation logic
-- The document may come from someone you do not trust. The collectors keep the text of the path of every item, so a document with one very long name above many items costs the length of the name for each. A handler with `WithLazyPaths()` and `wc.Path()` does not (see [Paths Without Their Text](#paths-without-their-text))
+- The paths of the items may hold more text than the collectors' limit allows (see below). A handler with `WithLazyPaths()` and `wc.Path()` keeps the places without the text (see [Paths Without Their Text](#paths-without-their-text))
+
+### The Limit on Path Text
+
+A collector keeps the text of the path of every item in its `JSONPath` field, so a document with one very long name above many items costs the length of the name for each: a document of 115 KB can hold 533 MB of paths. Each collector therefore stops its walk once the paths it keeps hold more than 64 MiB (`walker.DefaultMaxPathBytes`), and returns an `*oaserrors.ResourceLimitError` and no items. The largest document oastools is tested with, Microsoft Graph at 45 MB, comes to 16 MB of schema paths.
+
+`WithMaxPathBytes` sets another limit. Zero is the default and a negative number is no limit:
+
+```go
+collector, err := walker.CollectSchemas(result, walker.WithMaxPathBytes(256<<20))
+if errors.Is(err, oaserrors.ErrResourceLimit) {
+    // The paths hold more than 256 MiB.
+}
+```
 
 ### SchemaCollector
 
@@ -1295,9 +1308,15 @@ if bearer, ok := collector.ByName["bearerAuth"]; ok {
 ### Example: API Coverage Report
 
 ```go
-func generateCoverageReport(result *parser.ParseResult) {
-    schemas, _ := walker.CollectSchemas(result)
-    ops, _ := walker.CollectOperations(result)
+func generateCoverageReport(result *parser.ParseResult) error {
+    schemas, err := walker.CollectSchemas(result)
+    if err != nil {
+        return err
+    }
+    ops, err := walker.CollectOperations(result)
+    if err != nil {
+        return err
+    }
 
     fmt.Printf("API Coverage Report\n")
     fmt.Printf("==================\n\n")
@@ -1316,6 +1335,7 @@ func generateCoverageReport(result *parser.ParseResult) {
     for tag, tagOps := range ops.ByTag {
         fmt.Printf("  %s: %d\n", tag, len(tagOps))
     }
+    return nil
 }
 ```
 

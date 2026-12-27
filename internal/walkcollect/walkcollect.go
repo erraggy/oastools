@@ -4,8 +4,9 @@
 // It gives the lists [walker.CollectSchemas] and its siblings give, without the
 // text of a path for every item. Those hold it in an exported JSONPath field,
 // so a document with one long path template over many nodes costs the length of
-// the template for each node. The commands and tools print the path of a schema
-// alone, and only for the ones they show.
+// the template for each node, and they refuse the document once the paths pass
+// a limit. The commands and tools print the path of a schema alone, and only
+// for the ones they show, so they need no limit.
 //
 // [OncePerText] does the same for the filters that read those lists.
 package walkcollect

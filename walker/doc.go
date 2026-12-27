@@ -198,11 +198,17 @@
 // Example:
 //
 //	schemas, err := walker.CollectSchemas(result)
+//	if err != nil {
+//	    return err
+//	}
 //	for name, info := range schemas.ByName {
 //	    fmt.Printf("Schema %s: %d properties\n", name, len(info.Schema.Properties))
 //	}
 //
 //	ops, err := walker.CollectOperations(result)
+//	if err != nil {
+//	    return err
+//	}
 //	for _, info := range ops.All {
 //	    fmt.Printf("%s %s -> %s\n", info.Method, info.PathTemplate, info.Operation.OperationID)
 //	}
@@ -211,7 +217,9 @@
 //
 // A collector keeps the text of the path of every item, which for a document
 // with one very long name above many items is the length of the name for each.
-// For documents from an untrusted source, use a handler with [WithLazyPaths].
+// It returns an error, and no items, once those paths hold more than 64 MiB
+// ([DefaultMaxPathBytes]); [WithMaxPathBytes] sets another limit or none. To
+// collect from such a document, use a handler with [WithLazyPaths].
 //
 // # Schema Cycle Detection
 //

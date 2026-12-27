@@ -79,6 +79,15 @@ func (p Path) Compare(other Path) int {
 	}
 }
 
+// size is the length of the text [Path.String] writes, without writing it.
+func (p Path) size() int64 {
+	var size int64
+	for n := p.node; n != nil; n = n.parent {
+		size += int64(n.step.size())
+	}
+	return size
+}
+
 // usualDepth is how many steps of a path are listed without an allocation.
 const usualDepth = 32
 
