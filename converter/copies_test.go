@@ -95,6 +95,12 @@ func TestACopyIsNotMadeToBeDropped(t *testing.T) {
 		{"an enum each parameter declares", "2.0", oas30Header +
 			repeatedPaths(300, strings.ReplaceAll(param, "SCHEMA", "{$ref: '#/components/schemas/O'}")) +
 			"components: {schemas: {O: {type: string, enum: [" + members(5000) + "]}}}\n", 40},
+		{"an enum of each position of a tuple", "2.0", oas31Header +
+			repeatedPaths(2, strings.ReplaceAll(param, "SCHEMA", "{type: array, prefixItems: ["+strings.Repeat("{$ref: '#/components/schemas/O'},", 300)+"]}")) +
+			"components: {schemas: {O: {type: string, enum: [" + members(20_000) + "]}}}\n", 24},
+		{"an enum of each position of a draft 4 tuple", "2.0", oas30Header +
+			repeatedPaths(2, strings.ReplaceAll(param, "SCHEMA", "{type: array, items: ["+strings.Repeat("{$ref: '#/components/schemas/O'},", 300)+"]}")) +
+			"components: {schemas: {O: {type: string, enum: [" + members(20_000) + "]}}}\n", 24},
 		{"the root media types of a body reference", "3.0.3", oas2Header + consumes +
 			"parameters:\n  B: {name: b, in: body, schema: {type: string}}\n" +
 			repeatedPaths(1000, "{post: {parameters: [{$ref: '#/parameters/B'}], "+noBody+"}}"), 24},
@@ -197,6 +203,61 @@ func TestACopyOfADeclaredSchemaReportsWhatTheWholeDoes(t *testing.T) {
 		got.Extra["x-f"] = true
 		assert.NotContains(t, s.Extra, "x-f")
 	}
+}
+
+// A declaration keeps the first position of a tuple, and what the others lose is
+// reported all the same.
+func TestTheLaterPositionsOfADeclaredTupleAreReported(t *testing.T) {
+	parsed := parseRepeated(t, oas31Header+`
+paths:
+  /a:
+    get:
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: array
+            prefixItems:
+              - {type: string, enum: [a]}
+              - false
+              - {type: object, properties: {p: {$ref: '#/components/schemas/T', maxLength: 1}}}
+              - {type: array, prefixItems: [{type: string}, false]}
+              - {type: object, not: {discriminator: {propertyName: k, mapping: {a: b}}}}
+              -
+              - {type: object, additionalProperties: [{}]}
+      responses: {'200': {description: d}}
+components:
+  schemas:
+    T: {type: string}
+`)
+	result, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
+	require.NoError(t, err)
+	at := "paths./a.get.parameters[0]"
+	got := make([]string, 0, len(result.Issues))
+	for _, issue := range result.Issues {
+		message, _, _ := strings.Cut(issue.Message, ",")
+		got = append(got, strings.TrimPrefix(issue.Path, at)+" "+message)
+	}
+	for _, want := range []string{
+		".schema.prefixItems[1] Schema uses the boolean schema 'false' at a tuple position",
+		".schema.prefixItems[2].properties.p $ref #/definitions/T moved into 'allOf' with the keywords beside it",
+		".schema Schema discriminator uses 'mapping' which has no OAS 2.0 equivalent; mapping dropped",
+		".schema Schema holds a 1 element array in 'additionalProperties'",
+		" Parameter describes a 6 element tuple",
+	} {
+		assert.Contains(t, got, want)
+	}
+	// Both tuples hold a false in their second position.
+	count := 0
+	for _, issue := range got {
+		if strings.HasPrefix(issue, ".schema.prefixItems[1] Schema uses the boolean") {
+			count++
+		}
+	}
+	assert.Equal(t, 2, count)
+	doc, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Equal(t, &parser.Items{Type: "string", Enum: []any{"a"}}, doc.Paths["/a"].Get.Parameters[0].Items)
 }
 
 // The media types of one document's root list are not those of the next.

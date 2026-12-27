@@ -61,6 +61,9 @@ func (c *Converter) nothingToReport(s *parser.Schema) bool {
 // default, and those of its extensions) are shared with s: no pass changes one,
 // and the declaration is given copies of its own.
 func (c *Converter) copyDeclared(s *parser.Schema) *parser.Schema {
+	if s == nil {
+		return nil
+	}
 	own := *s
 	// Beside a $ref the keywords are part of what a pass reports.
 	if s.Ref == "" && c.nothingToReport(s) {
@@ -68,16 +71,31 @@ func (c *Converter) copyDeclared(s *parser.Schema) *parser.Schema {
 	}
 	own.Enum, own.Const, own.Default, own.Extra = nil, nil, nil, nil
 	own.Example, own.Examples = nil, nil
-	items, single := s.Items.(*parser.Schema)
-	if single {
-		own.Items = nil
-	}
+	own.Items, own.PrefixItems = nil, nil
 	copied := own.DeepCopy()
 	copied.Enum, copied.Const, copied.Default, copied.Extra = s.Enum, s.Const, s.Default, maps.Clone(s.Extra)
-	if single && items != nil {
+	// The elements are declarations too. An array keeps the first position of a
+	// tuple only, and what the others lose is reported from their copies.
+	switch items := s.Items.(type) {
+	case *parser.Schema:
 		copied.Items = c.copyDeclared(items)
-	} else if single {
-		copied.Items = s.Items
+	case []*parser.Schema:
+		copied.Items = c.copyEachDeclared(items)
+	default:
+		copied.Items = items
+	}
+	copied.PrefixItems = c.copyEachDeclared(s.PrefixItems)
+	return copied
+}
+
+// copyEachDeclared is copyDeclared for each of schemas.
+func (c *Converter) copyEachDeclared(schemas []*parser.Schema) []*parser.Schema {
+	if schemas == nil {
+		return nil
+	}
+	copied := make([]*parser.Schema, len(schemas))
+	for i, s := range schemas {
+		copied[i] = c.copyDeclared(s)
 	}
 	return copied
 }
