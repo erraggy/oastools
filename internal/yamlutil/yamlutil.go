@@ -98,8 +98,8 @@ func DecodeMap(root *yaml.Node, out *map[string]any) error {
 }
 
 // TextKey returns the key to decode in place of key so that it is read as the
-// text the document wrote, and whether key is null, which has no text and is
-// returned as it is. Decoding a mapping as written turns the key `0x1F` into 31
+// text the document wrote. A null key with no spelling is returned unchanged
+// and reported as such. Decoding a mapping as written turns the key `0x1F` into 31
 // and `1.10` into 1.1, and gives a mapping with an unquoted `200:` key the type
 // map[any]any.
 //
@@ -128,7 +128,9 @@ func textKey(key *yaml.Node) (text *yaml.Node, null bool) {
 	}
 	switch scalar.ShortTag() {
 	case "!!null":
-		return key, true
+		if scalar.Value == "" {
+			return key, true
+		}
 	case strTag, "!!merge":
 		return key, false
 	}

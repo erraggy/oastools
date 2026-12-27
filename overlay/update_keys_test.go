@@ -319,9 +319,20 @@ x-unread:
 	}
 }
 
-// A null key has no text, so an update holding one is refused: no object could
-// hold the member it names.
-func TestParseOverlayRefusesANullKeyInAnUpdate(t *testing.T) {
+func TestParseOverlayPreservesNullKeySpellings(t *testing.T) {
+	o, err := ParseOverlay([]byte(`
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $
+    update: {null: a, Null: b, NULL: c, ~: d}
+`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"null": "a", "Null": "b", "NULL": "c", "~": "d"}, o.Actions[0].Update)
+}
+
+// An update key with no text is refused.
+func TestParseOverlayRefusesAnEmptyKeyInAnUpdate(t *testing.T) {
 	tests := []struct {
 		name    string
 		overlay string
@@ -335,7 +346,7 @@ actions:
   - target: $.info
     remove: false
   - target: $.paths['/a'].get.responses
-    update: {~: {description: nf}}
+    update: {!!null "": {description: nf}}
 `,
 		},
 		{
@@ -349,7 +360,7 @@ actions:
   - target: $.paths['/a'].get
     update:
       tags:
-        - {null: x}
+        - {!!null "": x}
 `,
 		},
 	}
@@ -363,12 +374,12 @@ actions:
 	}
 }
 
-// A null key outside every update is not read, so it refuses nothing.
-func TestParseOverlayIgnoresANullKeyOutsideAnUpdate(t *testing.T) {
+// A key with no text outside every update is ignored.
+func TestParseOverlayIgnoresAnEmptyKeyOutsideAnUpdate(t *testing.T) {
 	o, err := ParseOverlay([]byte(`
 overlay: 1.0.0
 info: {title: t, version: "1"}
-x-notes: {~: unused}
+x-notes: {!!null "": unused}
 actions:
   - target: $.info
     update: {title: new}

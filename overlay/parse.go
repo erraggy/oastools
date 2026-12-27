@@ -21,7 +21,7 @@ import (
 // An object in an update has each key as the text the overlay wrote, as the
 // parser reads an OpenAPI document, so an unquoted `404:` is the key "404" and
 // `0x1F` is "0x1F". A `!!binary` key is the text it encodes. An update holding
-// a null key is refused.
+// a null key with no spelling is refused.
 func ParseOverlay(data []byte) (*Overlay, error) {
 	var o Overlay
 
@@ -42,7 +42,7 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 	}
 	for i, action := range o.Actions {
 		if !keysAreText(action.Update) {
-			return nil, &ParseError{Cause: fmt.Errorf("actions[%d]: update holds an object with a key that is not text, such as a null key or a `!!binary` key that is not UTF-8", i)}
+			return nil, &ParseError{Cause: fmt.Errorf("actions[%d]: update holds an object with a key that is not text, such as an empty YAML key or a `!!binary` key that is not UTF-8", i)}
 		}
 	}
 
@@ -69,8 +69,8 @@ func firstTypeErrors(err error) error {
 // one that an alias inside the update names. A `!!binary` key becomes the text
 // it encodes, which is what the YAML library reads it as, so in one of the
 // overlay's own objects it still names a field, and is a repeat of a plain key
-// of that name. A null key is left as it is, and so is a `!!binary` key that is
-// not base64, which the library refuses when it reads the key.
+// of that name. A null key with no spelling and an invalid `!!binary` key are
+// left as written for the decoder.
 //
 // A key written as an alias of a scalar becomes a scalar of its own first,
 // whatever its tag. The library compares two alias keys by the anchor's name,
