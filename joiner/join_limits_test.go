@@ -499,7 +499,7 @@ func TestTheTextOfCollisionsHasTheDefaultLimit(t *testing.T) {
 }
 
 // Names of over 128 bytes are found in ordinary documents (Stripe's has schema
-// names of up to 141), and two can differ in their last bytes alone, so a
+// names of up to 136), and two can differ in their last bytes alone, so a
 // message quotes a name of up to 512 bytes whole.
 func TestAJoinMessageQuotesAnOrdinaryLongNameWhole(t *testing.T) {
 	const name = "payment_flows_private_payment_methods_billie_payment_method_options_resource_company_details_resource_company_details_registered_address"
