@@ -7,7 +7,7 @@ description: A visual tour of oastools. Three ways in, one engine, and a worked 
 
 <div class="tour-facts">
   <span>OpenAPI <strong>2.0 to 3.2</strong></span>
-  <span>Current as of <strong>v1.75.0</strong></span>
+  <span>Current as of <strong>v1.76.0</strong></span>
   <span><strong>MIT</strong> license</span>
   <span>Go <strong>1.26</strong> or later</span>
 </div>
@@ -34,8 +34,8 @@ oastools replaces that patchwork with one Go engine that ships three ways: a com
   </div>
   <div class="tour-kpi">
     <span class="tour-kpi__label">Releases</span>
-    <span class="tour-kpi__value">149</span>
-    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.75.0 on December 20, 2026.</span>
+    <span class="tour-kpi__value">150</span>
+    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.76.0 on December 27, 2026.</span>
   </div>
 </div>
 
@@ -910,6 +910,7 @@ The repository was created on November 9, 2025, and v1.0.0 shipped a day later. 
     | Dec 5, 2026 | v1.71.0 | Conversion that keeps what the author wrote |
     | Dec 13, 2026 | v1.74.0 | Join, convert and builder fidelity, and a much faster validate |
     | Dec 20, 2026 | v1.75.0 | Faster on large documents, and one answer on every run |
+    | Dec 27, 2026 | v1.76.0 | Stricter validation, conversions the target version can read, and numbers that keep their digits |
 
 Two rules come up again and again in the release notes.
 
