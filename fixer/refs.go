@@ -144,7 +144,7 @@ type RefCollector struct {
 	visited map[*parser.Schema]bool
 
 	// Warnings contains non-fatal issues encountered during collection,
-	// such as depth limit truncation, sorted. It holds the first 10,000, and
+	// such as depth limit truncation, sorted. It holds the first 100,000, and
 	// OmittedWarnings counts the rest.
 	Warnings []string
 

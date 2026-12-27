@@ -144,19 +144,21 @@ func heapAfter(f func() any) (uint64, any) {
 }
 
 func TestALongPathIsNotKeptForEachFixUnderIt(t *testing.T) {
-	// One path of 100 KB with 2,000 enums to expand under it: each fix is at a
-	// path of its own, which without a limit is 200 MB of fixes.
+	// One path of 100 KB with 5,000 enums to expand under it: each fix is at a
+	// path of its own, which without a limit is 500 MB of fixes.
+	const count = 5000
 	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 100_000) +
 		": {get: {parameters: [{name: q, in: query, schema: {anyOf: [" +
-		strings.Repeat("{type: integer, enum: ['1,2']},", 2000) + "{type: string}]}}], responses: {'200': {description: d}}}}\n"
+		strings.Repeat("{type: integer, enum: ['1,2']},", count) + "{type: string}]}}], responses: {'200': {description: d}}}}\n"
 	parsed := parseText(t, doc)
 	held, kept := heapAfter(func() any {
 		result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(FixTypeEnumCSVExpanded))
 		require.NoError(t, err)
 		return result
 	})
-	assert.Equal(t, 2000, kept.(*FixResult).FixCount)
-	assert.Less(t, held, uint64(48<<20), "the result holds %d MB", held>>20)
+	assert.Equal(t, count, kept.(*FixResult).FixCount)
+	// The default size, with room for what else the run holds.
+	assert.Less(t, held, uint64(2*issuecap.DefaultMaxBytes), "the result holds %d MB", held>>20)
 	runtime.KeepAlive(kept)
 	runtime.KeepAlive(parsed)
 }
@@ -176,7 +178,8 @@ func TestADryRunDoesNotKeepEveryExpandedEnum(t *testing.T) {
 		return result
 	})
 	assert.Equal(t, 500, kept.(*FixResult).FixCount)
-	assert.Less(t, held, uint64(48<<20), "the result holds %d MB", held>>20)
+	// The default size, with room for what else the run holds.
+	assert.Less(t, held, uint64(2*issuecap.DefaultMaxBytes), "the result holds %d MB", held>>20)
 	runtime.KeepAlive(kept)
 	runtime.KeepAlive(parsed)
 }
@@ -312,7 +315,7 @@ func TestTheSizeOfAFixCountsWhatIsMadeForIt(t *testing.T) {
 func TestTheTextOfTheListedFixesIsLimited(t *testing.T) {
 	// One text of 200 KB that 500 enums share by an alias. The fixes cost next to
 	// nothing to hold, but JSON writes the text again for each one.
-	const count = 500
+	const count, limit = 500, 8 << 20
 	long := strings.Repeat("a", 200_000)
 	for name, tt := range map[string]struct{ value, enum string }{
 		"a CSV text":           {"'1," + long + "'", "[*v]"},
@@ -328,22 +331,24 @@ func TestTheTextOfTheListedFixesIsLimited(t *testing.T) {
 				fmt.Fprintf(&b, "    s%d: {type: integer, enum: %s}\n", i, tt.enum)
 			}
 			for _, dryRun := range []bool{false, true} {
-				result := fixWith(t, b.String(), WithEnabledFixes(FixTypeEnumCSVExpanded), WithDryRun(dryRun))
+				result := fixWith(t, b.String(), WithEnabledFixes(FixTypeEnumCSVExpanded), WithDryRun(dryRun), WithMaxFixBytes(limit))
 				require.Equal(t, count, result.FixCount)
 				require.Greater(t, len(result.Fixes), 10)
 				encoded, err := json.Marshal(result.Fixes)
 				require.NoError(t, err)
-				assert.Less(t, len(encoded), 2*issuecap.DefaultMaxBytes, "JSON of %d MB", len(encoded)>>20)
+				assert.Less(t, len(encoded), 2*limit, "JSON of %d MB", len(encoded)>>20)
 			}
 		})
 	}
 }
 
 func TestTheDefaultFixLimitsAreTheSharedOnes(t *testing.T) {
+	// One schema with more enums to expand than the default lists.
 	const extra = 50
-	parsed := parseText(t, sharedOperationID(issuecap.DefaultMax+extra+1))
+	parsed := parseText(t, "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents: {schemas: {s: {anyOf: ["+
+		strings.Repeat("{type: integer, enum: ['1,2']},", issuecap.DefaultMax+extra)+"{type: string}]}}}\n")
 	f := New()
-	f.EnabledFixes = []FixType{FixTypeDuplicateOperationId}
+	f.EnabledFixes = []FixType{FixTypeEnumCSVExpanded}
 	byDefault, err := f.FixParsed(parsed)
 	require.NoError(t, err)
 	assert.Len(t, byDefault.Fixes, issuecap.DefaultMax)
@@ -498,9 +503,13 @@ components:
 }
 
 func TestTheRefCollectorKeepsTheFirstWarnings(t *testing.T) {
+	assert.Equal(t, issuecap.DefaultMax, NewRefCollector().warnings.Max)
+
+	// More warnings than the collector gathers before it first drops some.
+	const limit, count = 100, 2*100 + 50
 	// Maps nested past the depth limit, which only a document built in Go holds.
 	many := map[string]any{}
-	for i := range issuecap.DefaultMax + 5 {
+	for i := range count {
 		many[fmt.Sprintf("p%05d", i)] = map[string]any{}
 	}
 	nested := map[string]any{"properties": many}
@@ -511,11 +520,12 @@ func TestTheRefCollectorKeepsTheFirstWarnings(t *testing.T) {
 	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{long: {Items: nested}}}}
 
 	var first []string
-	for run := range 5 {
+	for run := range 50 {
 		c := NewRefCollector()
+		c.warnings.Max = limit
 		c.CollectOAS3(doc)
-		require.Len(t, c.Warnings, issuecap.DefaultMax)
-		require.Equal(t, 5, c.OmittedWarnings)
+		require.Len(t, c.Warnings, limit)
+		require.Equal(t, count-limit, c.OmittedWarnings)
 		assert.Contains(t, c.Warnings[0], ".properties.p00000)")
 		assert.Less(t, len(c.Warnings[0]), 1000)
 		if run == 0 {

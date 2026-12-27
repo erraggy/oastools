@@ -51,11 +51,14 @@ func TestHandleFix_Help(t *testing.T) {
 }
 
 func TestHandleFix_CountsFixesNotListed(t *testing.T) {
+	// Each fix holds the long path, so 200 of them are over the size limit.
+	const count = 200
 	var doc strings.Builder
-	doc.WriteString("openapi: 3.0.0\ninfo: {title: Many, version: '1'}\npaths:\n")
-	for i := range 1001 {
-		fmt.Fprintf(&doc, "  /p%d/{a}/{b}/{c}/{d}/{e}/{f}/{g}/{h}/{i}/{j}: {get: {responses: {'200': {description: d}}}}\n", i)
+	doc.WriteString("openapi: 3.0.0\ninfo: {title: Many, version: '1'}\npaths:\n  /" + strings.Repeat("a", 500_000))
+	for i := range count {
+		fmt.Fprintf(&doc, "/{v%d}", i)
 	}
+	doc.WriteString(": {get: {responses: {'200': {description: d}}}}\n")
 	dir := t.TempDir()
 	input := filepath.Join(dir, "in.yaml")
 	require.NoError(t, os.WriteFile(input, []byte(doc.String()), 0o600))
@@ -72,8 +75,12 @@ func TestHandleFix_CountsFixesNotListed(t *testing.T) {
 
 	written, err := os.ReadFile(stderr.Name())
 	require.NoError(t, err)
-	assert.Contains(t, string(written), "Fixes Applied (10010):\n")
-	assert.Equal(t, 10_000, strings.Count(string(written), "\n  - ["))
-	assert.Contains(t, string(written), "\n  ... and 10 more fixes, which are not listed\n")
-	assert.Contains(t, string(written), "Applied 10010 fix(es)\n")
+	// Compared as booleans, since a failure would print all of the output.
+	has := func(text string) bool { return strings.Contains(string(written), text) }
+	assert.True(t, has("Fixes Applied (200):\n"))
+	listed := strings.Count(string(written), "\n  - [")
+	require.Positive(t, listed)
+	require.Less(t, listed, count)
+	assert.True(t, has(fmt.Sprintf("\n  ... and %d more fixes, which are not listed\n", count-listed)), "%d listed", listed)
+	assert.True(t, has("Applied 200 fix(es)\n"))
 }

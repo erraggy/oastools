@@ -468,20 +468,24 @@ func TestFixTool_ReturnsDocumentDespiteErrors(t *testing.T) {
 // a result lists: the page is cut from the listed ones, so the caller is told
 // how many no offset reaches.
 func TestFixTool_CountsFixesNotListed(t *testing.T) {
+	// Each fix holds the long path, so 200 of them are over the size limit.
+	const count = 200
 	var sb strings.Builder
-	sb.WriteString("openapi: 3.0.0\ninfo: {title: Many, version: '1'}\npaths:\n")
-	for i := range 1001 {
-		fmt.Fprintf(&sb, "  /p%d/{a}/{b}/{c}/{d}/{e}/{f}/{g}/{h}/{i}/{j}: {get: {responses: {'200': {description: d}}}}\n", i)
+	sb.WriteString("openapi: 3.0.0\ninfo: {title: Many, version: '1'}\npaths:\n  /" + strings.Repeat("a", 500_000))
+	for i := range count {
+		fmt.Fprintf(&sb, "/{v%d}", i)
 	}
+	sb.WriteString(": {get: {responses: {'200': {description: d}}}}\n")
 
 	input := fixInput{Spec: specInput{Content: sb.String()}, Limit: 5}
 	_, output, err := handleFix(context.Background(), &mcp.CallToolRequest{}, input)
 	require.NoError(t, err)
-	assert.Equal(t, 10_010, output.FixCount)
-	assert.Equal(t, 10, output.OmittedFixes)
+	assert.Equal(t, count, output.FixCount)
+	require.Positive(t, output.OmittedFixes)
+	require.Less(t, output.OmittedFixes, count-5)
 	assert.Equal(t, 5, output.Returned)
 
-	input.Offset = 9_998
+	input.Offset = output.FixCount - output.OmittedFixes - 2
 	_, output, err = handleFix(context.Background(), &mcp.CallToolRequest{}, input)
 	require.NoError(t, err)
 	assert.Equal(t, 2, output.Returned, "the last page of the listed fixes")

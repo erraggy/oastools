@@ -306,8 +306,8 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `WithOperationIdNamingConfig(config OperationIdNamingConfig)` | Configuration for duplicate operationId renaming |
 | `WithStubConfig(config StubConfig)` | Configuration for missing reference stub creation |
 | `WithStubResponseDescription(desc string)` | Default description for stubbed responses |
-| `WithMaxFixes(int)` | The most fixes the result lists; the rest are still applied (default: 10,000; negative for no limit) |
-| `WithMaxFixBytes(int)` | About how much the listed fixes may hold (default: 16 MiB; negative for no limit) |
+| `WithMaxFixes(int)` | The most fixes the result lists; the rest are still applied (default: 100,000; negative for no limit) |
+| `WithMaxFixBytes(int)` | About how much the listed fixes may hold (default: 64 MiB; negative for no limit) |
 
 ### Fixer Fields
 
@@ -322,8 +322,8 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `StubConfig` | `StubConfig` | Configuration for missing reference stub creation |
 | `DryRun` | `bool` | Preview mode |
 | `MutableInput` | `bool` | Skip defensive copy |
-| `MaxFixes` | `int` | The most fixes the result lists (0 = 10,000, negative = no limit) |
-| `MaxFixBytes` | `int` | About how much the listed fixes may hold (0 = 16 MiB, negative = no limit) |
+| `MaxFixes` | `int` | The most fixes the result lists (0 = 100,000, negative = no limit) |
+| `MaxFixBytes` | `int` | About how much the listed fixes may hold (0 = 64 MiB, negative = no limit) |
 
 ### FixResult Fields
 
@@ -343,7 +343,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 The author of a document chooses how many fixes it needs and how long each one
 is to write: every fix holds the path it was made at, and a short path template
 with hundreds of variables needs one fix for each of them in every operation. A
-result therefore lists the first 10,000 fixes, and at most about 16 MiB of them,
+result therefore lists the first 100,000 fixes, and at most about 64 MiB of them,
 and counts the rest:
 
 ```go

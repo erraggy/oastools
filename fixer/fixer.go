@@ -195,12 +195,12 @@ type Fixer struct {
 	// author likes. A result lists the first ones made and counts the rest
 	// (FixResult.OmittedFixes). It does not limit what is fixed: a fix that is
 	// not listed is still applied to the document. Zero is the default,
-	// issuecap.DefaultMax (10,000), and a negative number is no limit.
+	// issuecap.DefaultMax (100,000), and a negative number is no limit.
 	MaxFixes int
 	// MaxFixBytes is about how much the listed fixes may hold: their paths and
 	// descriptions, and the names and enum values in Before and After. The fix
 	// that reaches the size is listed, and the rest are counted as for MaxFixes.
-	// Zero is the default, issuecap.DefaultMaxBytes (16 MiB), and a negative
+	// Zero is the default, issuecap.DefaultMaxBytes (64 MiB), and a negative
 	// number is no limit.
 	//
 	// A Before or After of one of the parser's types (a removed path item, an
@@ -469,7 +469,7 @@ func WithMutableInput(mutable bool) Option {
 
 // WithMaxFixes sets the most fixes the result lists. The rest are still applied
 // to the document, and are counted in FixResult.OmittedFixes. Zero is the
-// default (10,000) and a negative number is no limit. See Fixer.MaxFixes.
+// default (100,000) and a negative number is no limit. See Fixer.MaxFixes.
 func WithMaxFixes(n int) Option {
 	return func(cfg *fixConfig) error {
 		cfg.maxFixes = n
@@ -479,7 +479,7 @@ func WithMaxFixes(n int) Option {
 
 // WithMaxFixBytes sets about how much the listed fixes may hold. The rest are
 // still applied to the document, and are counted in FixResult.OmittedFixes. Zero
-// is the default (16 MiB) and a negative number is no limit. See
+// is the default (64 MiB) and a negative number is no limit. See
 // Fixer.MaxFixBytes, also for what the size leaves out.
 func WithMaxFixBytes(n int) Option {
 	return func(cfg *fixConfig) error {
