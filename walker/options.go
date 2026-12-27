@@ -59,7 +59,8 @@ func WithRefHandler(fn RefHandler) Option {
 
 // WithLazyPaths leaves the text of paths out of the walk: [WalkContext.JSONPath],
 // [ParentInfo.JSONPath] and [RefInfo.SourcePath] are empty, and a handler that
-// wants to know where it is calls [WalkContext.Path].
+// wants to know where it is calls [WalkContext.Path], or [ParentInfo.Path] for a
+// parent.
 //
 // Without it every node a handler is called for has its whole path written out,
 // which for many nodes under one long name (a path template, a component name)

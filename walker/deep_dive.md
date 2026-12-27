@@ -407,7 +407,9 @@ if err == nil && len(untyped) > 0 {
 }
 ```
 
-`wc.Path()` works with and without the option. Call it before the handler returns.
+`wc.Path()` and `wc.Parent.Path()` work with and without the option, but only with it is a `Path` cheap to keep: without it each one holds the text `JSONPath` holds. A copy of a `WalkContext` keeps giving the path of its own node after the handler returns.
+
+A `Path` written as JSON is its text. Two of them cannot be compared with `==` or used as map keys; `a.Compare(b)` orders them as `strings.Compare` orders their texts, without building either.
 
 #### Accessing Context
 
@@ -1347,6 +1349,8 @@ type ParentInfo struct {
     JSONPath string      // JSON path to this parent (empty with WithLazyPaths)
     Parent   *ParentInfo // Grandparent (or nil at root)
 }
+
+func (p *ParentInfo) Path() Path // The same place, also with WithLazyPaths
 ```
 
 ### Helper Methods

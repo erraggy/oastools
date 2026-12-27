@@ -54,23 +54,20 @@ type WalkContext struct {
 
 	ctx context.Context
 
-	// Where the walk stands, for Path.
-	paths *pathStack
-	at    pathID
+	// Where the node is, in a walk with lazy paths. Not a Path, which would
+	// make a WalkContext impossible to compare.
+	node *pathNode
 }
 
-// Path returns where the current node is, in a form that costs little to keep
-// for many nodes. Its text is what JSONPath holds, or would hold in a walk with
-// [WithLazyPaths].
+// Path returns where the current node is. Its text is what JSONPath holds, or
+// would hold in a walk with [WithLazyPaths]. In such a walk a Path costs little
+// to keep for many nodes; in any other it holds the text JSONPath holds.
 //
-// The Path may be kept. Like everything else on a WalkContext, this method may
-// be called only until the handler returns, on a copy as well.
+// The Path may be kept. A copy of the WalkContext gives the Path of the same
+// node for as long as the copy is kept, and several goroutines may ask one
+// context at once.
 func (wc *WalkContext) Path() Path {
-	if wc.paths == nil {
-		// Not from a walk: a context a caller built, to test a handler.
-		return Path{node: &pathNode{step: pathStep{field: wc.JSONPath, at: stepText}}}
-	}
-	return wc.paths.path(wc.at)
+	return pathOf(wc.node, wc.JSONPath)
 }
 
 // Context returns the context.Context for cancellation and deadline propagation.
@@ -125,10 +122,10 @@ type walkState struct {
 // released with releaseContext after use.
 func (s *walkState) buildContext(at pathID) *WalkContext {
 	wc := contextPool.Get().(*WalkContext)
-	wc.paths = s.walker.paths
-	wc.at = at
-	if !s.walker.lazyPaths {
-		wc.JSONPath = wc.paths.text(at)
+	if s.walker.lazyPaths {
+		wc.node = s.walker.paths.node(at)
+	} else {
+		wc.JSONPath = s.walker.paths.text(at)
 	}
 	wc.PathTemplate = s.pathTemplate
 	wc.Method = s.method
@@ -157,7 +154,9 @@ func (s *walkState) pushParent(node any, at pathID) {
 		parent = (*s.parentStack)[len(*s.parentStack)-1]
 	}
 	info := &ParentInfo{Node: node, Parent: parent}
-	if !s.walker.lazyPaths {
+	if s.walker.lazyPaths {
+		info.node = s.walker.paths.node(at)
+	} else {
 		info.JSONPath = s.walker.paths.text(at)
 	}
 	*s.parentStack = append(*s.parentStack, info)

@@ -9,12 +9,20 @@ type ParentInfo struct {
 	Node any
 
 	// JSONPath is the JSON path to this parent node.
-	// Empty in a walk that uses [WithLazyPaths].
+	// Empty in a walk that uses [WithLazyPaths]; see [ParentInfo.Path].
 	JSONPath string
 
 	// Parent is the grandparent, enabling ancestor chain traversal.
 	// nil for the root-level parent.
 	Parent *ParentInfo
+
+	node *pathNode // where the node is, in a walk with lazy paths
+}
+
+// Path returns where this parent node is, as [WalkContext.Path] does for the
+// current node.
+func (p *ParentInfo) Path() Path {
+	return pathOf(p.node, p.JSONPath)
 }
 
 // ParentSchema returns the nearest ancestor that is a Schema, if any.

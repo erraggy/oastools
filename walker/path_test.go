@@ -139,6 +139,7 @@ func TestEveryPathIsTheOneStringsJoinedStepByStepMake(t *testing.T) {
 			require.Equal(t, wc.JSONPath, wc.Path().String(), file)
 			for p := wc.Parent; p != nil; p = p.Parent {
 				require.Contains(t, joined[reflect.ValueOf(p.Node).Pointer()], p.JSONPath, "%s: parent %T", file, p.Node)
+				require.Equal(t, p.JSONPath, p.Path().String(), file)
 			}
 			eager = append(eager, wc.JSONPath)
 			kinds[reflect.TypeOf(node).String()]++
@@ -189,6 +190,7 @@ components:
 			assert.Same(t, ref, wc.CurrentRef)
 			assert.Equal(t, wantPet, wc.Parent.JSONPath)
 			assert.Equal(t, owner, wc.Path().String())
+			assert.Equal(t, "$.components.schemas['Pet']", wc.Parent.Path().String())
 			return Continue
 		}))...))
 		assert.Equal(t, 1, calls)
@@ -255,7 +257,7 @@ func TestPathSteps(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			id := tt.at()
-			assert.Equal(t, tt.want, p.path(id).String())
+			assert.Equal(t, tt.want, (Path{node: p.node(id)}).String())
 			assert.Equal(t, tt.want, p.text(id))
 			// The size asked for is the size written, so the text costs one
 			// allocation.
@@ -272,7 +274,7 @@ func TestATextIsWrittenInOneAllocation(t *testing.T) {
 	p := acquirePathStack()
 	defer p.release()
 	id := p.Index(p.Key(rootPath, "paths", strings.Repeat("a", 200)), "tags", 12)
-	path := p.path(id)
+	path := Path{node: p.node(id)}
 	assert.InDelta(t, 1, testing.AllocsPerRun(100, func() { _ = path.String() }), 0)
 	assert.InDelta(t, 1, testing.AllocsPerRun(100, func() {
 		p.places[id].text = ""
@@ -284,8 +286,8 @@ func TestPathsShareTheStepsAboveThem(t *testing.T) {
 	p := acquirePathStack()
 	defer p.release()
 	parent := p.Field(rootPath, "tags")
-	first := p.path(p.Index(parent, "", 0))
-	second := p.path(p.Index(parent, "", 1))
+	first := Path{node: p.node(p.Index(parent, "", 0))}
+	second := Path{node: p.node(p.Index(parent, "", 1))}
 	assert.Equal(t, "$.tags[0]", first.String())
 	assert.Equal(t, "$.tags[1]", second.String())
 	assert.Same(t, first.node.parent, second.node.parent)
@@ -307,12 +309,13 @@ components: {schemas: {S: ` + strings.Repeat("{not: ", 60) + "{type: string}" + 
 func TestAReleasedStackHoldsNothingOfTheDocument(t *testing.T) {
 	p := acquirePathStack()
 	p.text(p.Key(p.Field(rootPath, "paths"), "", "/pets"))
-	p.path(p.Field(rootPath, "info")) // the key above is now past the end
+	p.node(p.Field(rootPath, "info")) // the key above is now past the end
 	places := p.places[:cap(p.places)]
 	p.release()
 	for _, place := range places {
 		assert.Equal(t, pathPlace{}, place)
 	}
+	assert.Nil(t, p.taken)
 }
 
 func parseText(t *testing.T, doc string) *parser.ParseResult {
