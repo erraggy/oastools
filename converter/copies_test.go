@@ -208,7 +208,7 @@ func TestALongTextIsWrittenOnceForEachForm(t *testing.T) {
 func TestALongRefIsWrittenAnewForEachDocument(t *testing.T) {
 	long := strings.Repeat("n", longText)
 	c := New()
-	for _, other := range []string{"T", long + "_"} {
+	for _, other := range []string{"T", long} {
 		parsed := parseRepeated(t, oas2Header+"paths: {}\ndefinitions:\n  '"+long+"*': {type: string}\n  "+other+": {type: integer}\n  R: {allOf: [{$ref: '#/definitions/"+long+"*'}]}\n")
 		want, err := New().ConvertParsed(*parsed, "3.0.3")
 		require.NoError(t, err)
