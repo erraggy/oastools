@@ -1,8 +1,10 @@
 package yamlutil
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
+	"math/rand/v2"
 	"runtime"
 	"strings"
 	"testing"
@@ -56,7 +58,7 @@ null: {[a]: 1}
 `, 2, 8},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var out any
+			var out map[string]any
 			want := fmt.Sprintf("yaml: line %d, column %d: a list or an object is used as a key, and a key must be a scalar", tt.line, tt.column)
 			assert.EqualError(t, Unmarshal([]byte(tt.doc), &out), want)
 			assert.Nil(t, out)
@@ -118,43 +120,49 @@ func TestUnmarshalRefusesALongTagPrefix(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal([]byte(doc), &root))
 			require.Greater(t, len(root.Content[0].Content[1].Tag), maxTagLength, "the library applies the prefix")
 
-			var out any
+			var out map[string]any
 			assert.EqualError(t, Unmarshal([]byte(doc), &out),
-				"yaml: a %TAG directive declares a prefix of 257 bytes, and a tag may have at most 256")
+				"yaml: a %TAG directive declares a prefix of 129 bytes, and a tag may have at most 128")
 			assert.Nil(t, out)
 		})
 	}
 
 	// The length is that of the prefix a tag gets, with its escapes read.
-	var out any
+	var out map[string]any
 	assert.EqualError(t, Unmarshal([]byte("%TAG !e! "+strings.Repeat("%61", 300)+body), &out),
-		"yaml: a %TAG directive declares a prefix of 300 bytes, and a tag may have at most 256")
-	assert.NoError(t, Unmarshal([]byte("%TAG !e! "+strings.Repeat("%61", 200)+body), &out))
+		"yaml: a %TAG directive declares a prefix of 300 bytes, and a tag may have at most 128")
+	assert.NoError(t, Unmarshal([]byte("%TAG !e! "+strings.Repeat("%61", 100)+body), &out))
 }
 
 // What a document may declare, and text that only looks like a directive, is
 // read as the library reads it.
-func TestUnmarshalReadsShortTagPrefixesAndTextThatLooksLikeOne(t *testing.T) {
+func TestReadNodeReadsShortTagPrefixesAndTextThatLooksLikeOne(t *testing.T) {
 	directive := "%TAG !e! " + longPrefix
 	manyLines := strings.Repeat("\n%TAG !e! x", maxTagDirectives+1)
 	for name, doc := range map[string]string{
-		"a short prefix":                "%TAG !e! tag:example.com,2026:\n---\na: !e!b 1\n",
-		"the prefix of the core tags":   "%TAG !y! tag:yaml.org,2002:\n---\na: !y!str 1\n",
-		"a tag of the longest length":   "%TAG !e! " + longPrefix[2:] + "\n---\na: !e!b 1\n",
-		"as many directives as allowed": manyTagDirectives(maxTagDirectives) + "---\na: !h0!b 1\n",
-		"text":                          "a: '" + directive + "'\n",
-		"a block":                       "a: |\n" + strings.Repeat("  "+directive+"\n", maxTagDirectives+1),
-		"a comment":                     strings.Repeat("# "+directive+"\n", maxTagDirectives+1) + "a: 1\n",
-		"a comment in UTF-16":           asUTF16("# "+directive+"\na: \U0001F600\n", binary.BigEndian),
-		"JSON":                          `{"a": "` + directive + `"}`,
-		"lines of quoted text":          "a: '" + manyLines + "'\n",
-		"a second document":             "a: 1\n...\n" + directive + "\n---\nb: !e!c 1\n",
+		"a short prefix":                 "%TAG !e! tag:example.com,2026:\n---\na: !e!b 1\n",
+		"the prefix of the core tags":    "%TAG !y! tag:yaml.org,2002:\n---\na: !y!str 1\n",
+		"a tag of the longest length":    "%TAG !e! " + longPrefix[2:] + "\n---\na: !e!b 1\n",
+		"as many directives as allowed":  manyTagDirectives(maxTagDirectives) + "---\na: !h0!b 1\n",
+		"text":                           "a: '" + directive + "'\n",
+		"a block":                        "a: |\n" + strings.Repeat("  "+directive+"\n", maxTagDirectives+1),
+		"a comment":                      strings.Repeat("# "+directive+"\n", maxTagDirectives+1) + "a: 1\n",
+		"lines of text in double quotes": "{a: \"" + manyLines + "\"}",
+		"lines of text in an object":     "{a: '" + manyLines + "'}",
+		"lines of text in a list":        "['" + manyLines + "']",
+		"lines of text in a block list":  "- '" + manyLines + "'",
+		"lines of text in UTF-16":        asUTF16("{\U0001F600: '"+manyLines+"'}", binary.LittleEndian),
+		"lines of text after directives": manyTagDirectives(maxTagDirectives) + "--- '" + manyLines + "'\n",
+		"a comment in UTF-16":            asUTF16("# "+directive+"\na: \U0001F600\n", binary.BigEndian),
+		"JSON":                           `{"a": "` + directive + `"}`,
+		"lines of quoted text":           "a: '" + manyLines + "'\n",
+		"a second document":              "a: 1\n...\n" + directive + "\n---\nb: !e!c 1\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			var got, want any
+			var got, want yaml.Node
 			require.NoError(t, yaml.Unmarshal([]byte(doc), &want))
-			require.NotNil(t, want)
-			require.NoError(t, Unmarshal([]byte(doc), &got))
+			require.NotZero(t, want.Kind)
+			require.NoError(t, ReadNode([]byte(doc), &got))
 			assert.Equal(t, want, got)
 		})
 	}
@@ -176,7 +184,7 @@ func TestUnmarshalReportsWhatTheLibraryRefuses(t *testing.T) {
 			var root yaml.Node
 			want := yaml.Unmarshal([]byte(doc), &root)
 			require.Error(t, want)
-			var out any
+			var out map[string]any
 			assert.EqualError(t, Unmarshal([]byte(doc), &out), want.Error())
 		})
 	}
@@ -196,23 +204,180 @@ func manyTagDirectives(n int) string {
 func TestUnmarshalRefusesManyTagDirectives(t *testing.T) {
 	doc := manyTagDirectives(maxTagDirectives+1) + "---\na: 1\n"
 	for name, doc := range map[string]string{
-		"one more than allowed": doc,
-		"after a comment":       strings.Repeat("# %TAG !e! x\n", 2*maxTagDirectives) + doc,
-		"after a mark":          "\ufeff" + doc,
-		"in UTF-16":             asUTF16(doc, binary.LittleEndian),
-		"ended by CR":           strings.ReplaceAll(doc, "\n", "\r"),
-		"ended by NEL":          strings.ReplaceAll(doc, "\n", "\u0085"),
-		"ended by LS":           strings.ReplaceAll(doc, "\n", "\u2028"),
-		"ended by PS":           strings.ReplaceAll(doc, "\n", "\u2029"),
+		"one more than allowed":                    doc,
+		"after a comment":                          strings.Repeat("# %TAG !e! x\n", 2*maxTagDirectives) + doc,
+		"after a mark":                             "\ufeff" + doc,
+		"above a line of text":                     manyTagDirectives(maxTagDirectives+1) + "--- {a: '\n%TAG'}\n",
+		"above lines of text":                      manyTagDirectives(maxTagDirectives+1) + "--- '\n%TAG'\n",
+		"in UTF-16":                                asUTF16(doc, binary.LittleEndian),
+		"in big endian UTF-16":                     asUTF16(doc, binary.BigEndian),
+		"in UTF-16 after a character of two units": asUTF16("# \U0001F600\U0001F600\n"+doc, binary.LittleEndian),
+		"ended by CR":                              strings.ReplaceAll(doc, "\n", "\r"),
+		"ended by NEL":                             strings.ReplaceAll(doc, "\n", "\u0085"),
+		"ended by LS":                              strings.ReplaceAll(doc, "\n", "\u2028"),
+		"ended by PS":                              strings.ReplaceAll(doc, "\n", "\u2029"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			var root yaml.Node
 			require.NoError(t, yaml.Unmarshal([]byte(doc), &root))
-			var out any
+			var out map[string]any
 			assert.EqualError(t, Unmarshal([]byte(doc), &out), "yaml: the document begins with more than 64 %TAG directives")
 			assert.Nil(t, out)
 		})
 	}
+}
+
+// Of a great many directives the library is shown those that are enough to refuse
+// them, since its time for all of them is the square of their number.
+func TestManyTagDirectivesAreRefusedCheaply(t *testing.T) {
+	doc := manyTagDirectives(20_000) + "---\na: 1\n"
+	for name, doc := range map[string]string{
+		"in UTF-8":                                doc,
+		"in little endian UTF-16":                 asUTF16(doc, binary.LittleEndian),
+		"in big endian UTF-16":                    asUTF16(doc, binary.BigEndian),
+		"in UTF-16 after characters of two units": asUTF16("# "+strings.Repeat("\U0001F600", 10_000)+"\n"+doc, binary.LittleEndian),
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := []byte(doc)
+			var root yaml.Node
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			err := ReadNode(data, &root)
+			runtime.ReadMemStats(&after)
+			require.EqualError(t, err, "yaml: the document begins with more than 64 %TAG directives")
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(2*len(data)))
+		})
+	}
+}
+
+// behindTwoMarks returns text in UTF-16 behind two byte order marks and a comment
+// line that begins with an "x". The library takes the first mark for the encoding
+// and keeps the second in its buffer, and while it is there it drops the first
+// character of each line, so that it reads the "x# c" as a comment.
+func behindTwoMarks(text string, order binary.AppendByteOrder) string {
+	return asUTF16("\ufeff#\nx# c\n"+strings.Repeat("# pad pad pad\n", 60)+text, order)
+}
+
+func TestDirectivesBehindTwoByteOrderMarksAreFound(t *testing.T) {
+	for name, order := range map[string]binary.AppendByteOrder{"little endian": binary.LittleEndian, "big endian": binary.BigEndian} {
+		for refusal, doc := range map[string]string{
+			"yaml: a %TAG directive declares a prefix of 129 bytes, and a tag may have at most 128": "%TAG !e! " + longPrefix + "\n---\na: !e!b 1\n",
+			"yaml: the document begins with more than 64 %TAG directives":                           manyTagDirectives(maxTagDirectives+1) + "---\na: 1\n",
+		} {
+			t.Run(name, func(t *testing.T) {
+				data := []byte(behindTwoMarks(doc, order))
+				var root yaml.Node
+				require.NoError(t, yaml.Unmarshal(data, &root), "the library reads the directives")
+				assert.EqualError(t, ReadNode(data, &root), refusal)
+			})
+		}
+	}
+}
+
+// randomDocument returns text made of what decides where a document begins and
+// which lines above it are directives.
+func randomDocument(r *rand.Rand) []byte {
+	breaks := []string{"\n", "\n", "\n", "\r", "\r\n", "\u0085", "\u2028", "\u2029"}
+	br := breaks[r.IntN(len(breaks))]
+	directives := 0
+	declare := func(n, prefix int) string {
+		var b strings.Builder
+		for range n {
+			directives++
+			fmt.Fprintf(&b, "%%TAG !h%d! %s%s", directives, strings.Repeat("p", prefix), br)
+		}
+		return b.String()
+	}
+	var b strings.Builder
+	for range r.IntN(3) {
+		b.WriteString("\ufeff")
+	}
+	for range 1 + r.IntN(9) {
+		switch r.IntN(24) {
+		case 0, 1, 2:
+			b.WriteString(declare(1+r.IntN(3), 1+r.IntN(5)))
+		case 3, 4:
+			b.WriteString(declare(maxTagDirectives-2+r.IntN(5), 1))
+		case 5:
+			b.WriteString(declare(1, maxTagLength+r.IntN(2)))
+		case 6:
+			b.WriteString("%YAML 1.1" + br)
+		case 7, 8:
+			b.WriteString("# c \U0001F600" + br)
+		case 9:
+			b.WriteString(strings.Repeat("# pad pad pad"+br, r.IntN(100)))
+		case 10:
+			b.WriteString("x# c" + br)
+		case 11:
+			b.WriteString("#" + br + "x# c" + br)
+		case 12:
+			b.WriteString("---" + br)
+		case 13:
+			b.WriteString("..." + br)
+		case 14:
+			b.WriteString([]string{"'", "\"", "{a: '", "{a: \"", "['", "- '"}[r.IntN(6)])
+		case 15:
+			b.WriteString([]string{"'", "\"", "'}", "\"}", "']"}[r.IntN(5)] + br)
+		case 16:
+			b.WriteString([]string{"{", "[", "}", "]", "a: |", "- >", "? ", "a:"}[r.IntN(8)] + br)
+		case 17:
+			b.WriteString([]string{" ", "\t", "\ufeff", "x", "%", "\U0001F600", "\u00e9"}[r.IntN(7)])
+		case 18:
+			b.WriteString("a: 1" + br)
+		case 19:
+			br = breaks[r.IntN(len(breaks))]
+			b.WriteString(br)
+		case 20:
+			b.WriteString("# %TAG !c! x" + br)
+		case 21:
+			b.WriteString("%TAG !h1! x" + br)
+		case 22:
+			b.WriteString("%TAG !e! x # c" + br + "%TAG!" + br)
+		case 23:
+			b.WriteString("---" + br + "a: !h1!b 1" + br)
+		}
+	}
+	switch r.IntN(4) {
+	case 0:
+		return []byte(asUTF16(b.String(), binary.LittleEndian))
+	case 1:
+		return []byte(asUTF16(b.String(), binary.BigEndian))
+	}
+	return []byte(b.String())
+}
+
+// What is refused above a document is what the library would read there: no more,
+// so that a document is refused only for directives it declares, and no less.
+// Each seed stands for a thousand documents, and go test -fuzz tries others.
+func FuzzTagDirectivesAreThoseTheLibraryReads(f *testing.F) {
+	for seed := range uint64(10) {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, seed uint64) {
+		r := rand.New(rand.NewPCG(seed, 0))
+		refused := 0
+		for range 1000 {
+			data := randomDocument(r)
+			err := checkTagDirectives(data)
+			if err != nil {
+				refused++
+			}
+			loader, loaderErr := yaml.NewLoader(bytes.NewReader(data), yaml.WithStreamNodes())
+			require.NoError(t, loaderErr)
+			var stream yaml.Node
+			if loader.Load(&stream) != nil {
+				var root yaml.Node
+				require.Error(t, ReadNode(data, &root), "%q", data)
+				continue
+			}
+			costly := len(stream.TagDirectives) > maxTagDirectives
+			for _, directive := range stream.TagDirectives {
+				costly = costly || len(directive.Prefix) > maxTagLength
+			}
+			require.Equal(t, costly, err != nil, "%v for %q", err, data)
+		}
+		require.Positive(t, refused)
+	})
 }
 
 // A tag written in full is written once, but the library puts it into the error
@@ -223,21 +388,21 @@ func TestUnmarshalRefusesALongTag(t *testing.T) {
 		doc            string
 		column, length int
 	}{
-		"in full":        {"a: !<" + long + "a> 1\n", 4, 257},
-		"as a local tag": {"a: !" + long + " 1\n", 4, 257},
-		"on a list":      {"a: !" + long + " [1]\n", 4, 257},
-		"on a key":       {"!" + long + " a: 1\n", 1, 257},
-		"by its prefix":  {"%TAG !e! " + long + "\n---\na: !e!bc 1\n", 4, 258},
+		"in full":        {"a: !<" + long + "a> 1\n", 4, 129},
+		"as a local tag": {"a: !" + long + " 1\n", 4, 129},
+		"on a list":      {"a: !" + long + " [1]\n", 4, 129},
+		"on a key":       {"!" + long + " a: 1\n", 1, 129},
+		"by its prefix":  {"%TAG !e! " + long + "\n---\na: !e!bc 1\n", 4, 130},
 	} {
 		t.Run(name, func(t *testing.T) {
 			line := 1 + strings.Count(tt.doc, "\n") - 1
-			var out any
+			var out map[string]any
 			assert.EqualError(t, Unmarshal([]byte(tt.doc), &out),
-				fmt.Sprintf("yaml: line %d, column %d: a tag is %d bytes long, and may have at most 256", line, tt.column, tt.length))
+				fmt.Sprintf("yaml: line %d, column %d: a tag is %d bytes long, and may have at most 128", line, tt.column, tt.length))
 			assert.Nil(t, out)
 		})
 	}
-	var out any
+	var out map[string]any
 	assert.NoError(t, Unmarshal([]byte("a: !<"+long+"> 1\n"), &out))
 }
 
@@ -258,10 +423,7 @@ func TestHostileDocumentsAreRefusedCheaply(t *testing.T) {
 	for name, doc := range hostileDocuments() {
 		t.Run(name, func(t *testing.T) {
 			data := []byte(doc)
-			var out struct {
-				K any
-				A []struct{ B int }
-			}
+			var out map[string]any
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
 			err := Unmarshal(data, &out)
@@ -269,6 +431,29 @@ func TestHostileDocumentsAreRefusedCheaply(t *testing.T) {
 			require.Error(t, err)
 			assert.Less(t, len(err.Error()), 300)
 			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(20*len(data)))
+		})
+	}
+}
+
+// The library reads ahead to the end of the line when a document is all on one,
+// so asking it about the directives would double what such a document costs.
+func TestTextThatHoldsTAGCostsNoSecondReading(t *testing.T) {
+	list := `[` + strings.Repeat(`{"b": 1},`, 20_000) + `1]`
+	for name, tt := range map[string]struct{ doc, plain string }{
+		"JSON that mentions it": {`{"x": "%TAG", "a": ` + list + `}`, `{"x": "%TAX", "a": ` + list + `}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			read := func(doc string) uint64 {
+				data := []byte(doc)
+				var before, after runtime.MemStats
+				runtime.ReadMemStats(&before)
+				var root yaml.Node
+				err := ReadNode(data, &root)
+				runtime.ReadMemStats(&after)
+				require.NoError(t, err)
+				return after.TotalAlloc - before.TotalAlloc
+			}
+			assert.InEpsilon(t, read(tt.plain), read(tt.doc), 0.1)
 		})
 	}
 }

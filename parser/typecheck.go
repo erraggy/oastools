@@ -397,7 +397,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 		// value stays what the decoder made it.
 		retagTimestampsAsText(root, dates)
 		var again map[string]any
-		if yamlutil.DecodeTextKeys(root, &again) == nil {
+		if yamlutil.DecodeMap(root, &again) == nil {
 			data = again
 			f = faults{segs: f.segs[:0], datesRead: true}
 			readInfoVersionAsText(data, root, raw)
@@ -499,7 +499,7 @@ func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	}
 	retagKeysAsText(&root)
 	var out map[string]any
-	if err := yamlutil.DecodeTextKeys(&root, &out); err != nil {
+	if err := yamlutil.DecodeMap(&root, &out); err != nil {
 		return nil, nil, err
 	}
 	return out, &root, nil

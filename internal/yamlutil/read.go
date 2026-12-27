@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"regexp"
+	"strings"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
@@ -12,9 +14,11 @@ import (
 
 // maxTagLength is the longest tag a document may hold, and the longest prefix a
 // %TAG directive may declare. The library writes the prefix into each node that
-// uses it. At this length a list of tagged values costs it no more than a list
-// of plain ones that is as long to write.
-const maxTagLength = 256
+// uses it. At this length a 2 MB list of tagged entries cost no more to read than
+// the costliest list of plain ones that is as large: 219 MB for lines of "- !a"
+// against 239 MB for lines of "-", and 1,148 MB for "!a ," against 1,988 MB for
+// "a," in brackets on one line. At twice the length the first was 321 MB.
+const maxTagLength = 128
 
 // maxTagDirectives is how many %TAG directives a document may begin with. The
 // library compares each with those before it, and each tag with all of them.
@@ -53,32 +57,38 @@ func ReadNode(data []byte, root *yaml.Node) error {
 // is no error here, since the library reports it when it reads the document.
 //
 // The library itself says what the directives are: asked for stream nodes, it
-// returns one holding them before it reads the document below. It is asked only
-// about text that holds "%TAG", so other documents are searched and no more.
+// returns one holding them before it reads the document below. It is given the
+// bytes as they were written, since what it makes of a line can depend on how the
+// text began (it drops the first character of a line while a second byte order
+// mark is at the start of its buffer). It is asked only about text with a line
+// that may be a directive: a document that has none is read as far as the end of
+// its first line, which for one written on a single line is all of it.
 func checkTagDirectives(data []byte) error {
-	data = decodedUTF16(data)
-	if !bytes.Contains(data, []byte("%TAG")) {
+	text, order := decodedUTF16(data)
+	if !bytes.Contains(text, []byte("%TAG")) {
 		return nil
 	}
-	// The library is shown the text up to the first line too many. Where it
-	// finds the document begun by then, that line is text and no directive. A
-	// document that is one quoted text holding all those lines is refused too,
-	// and no mapping can begin with such a text.
-	lines := tagDirectiveLine.FindAllIndex(data, maxTagDirectives+1)
-	tooMany := len(lines) > maxTagDirectives
-	if tooMany {
-		data = data[:lines[maxTagDirectives][0]]
-	}
-	loader, err := yaml.NewLoader(bytes.NewReader(data), yaml.WithStreamNodes())
-	if err != nil {
-		return err
-	}
-	var stream yaml.Node
-	if err := loader.Load(&stream); err != nil {
-		if tooMany {
-			return fmt.Errorf("yaml: the document begins with more than %d %%TAG directives", maxTagDirectives)
-		}
+	// The library compares each directive with those before it, so it is shown one
+	// more than allowed, as the start of a document of its own. Where the document
+	// begins above some of the lines found, those are text.
+	lines := tagDirectiveLine.FindAllIndex(text, maxTagDirectives+2)
+	if len(lines) == 0 {
 		return nil
+	}
+	var stream *yaml.Node
+	if len(lines) == maxTagDirectives+2 {
+		stream = streamNode(documentBelow(data, text[:lines[maxTagDirectives+1][0]], order))
+	}
+	if stream == nil {
+		// Also when the cut text cannot be read: the cut may be inside a quoted
+		// text that begins the document, which may be below too many directives.
+		stream = streamNode(bytes.NewReader(data))
+	}
+	if stream == nil {
+		return nil
+	}
+	if len(stream.TagDirectives) > maxTagDirectives {
+		return fmt.Errorf("yaml: the document begins with more than %d %%TAG directives", maxTagDirectives)
 	}
 	for _, directive := range stream.TagDirectives {
 		if len(directive.Prefix) > maxTagLength {
@@ -89,11 +99,42 @@ func checkTagDirectives(data []byte) error {
 	return nil
 }
 
+// streamNode returns the node in which the library holds the directives above
+// the first document in r, or nil when it cannot read as far as that document.
+func streamNode(r io.Reader) *yaml.Node {
+	loader, err := yaml.NewLoader(r, yaml.WithStreamNodes())
+	if err != nil {
+		return nil
+	}
+	var stream yaml.Node
+	if loader.Load(&stream) != nil {
+		return nil
+	}
+	return &stream
+}
+
+// documentBelow reads the part of data that decodedUTF16 returned as head, and
+// below it a line that begins a document.
+func documentBelow(data, head []byte, order binary.ByteOrder) io.Reader {
+	const begin = "\n---\n"
+	if order == nil {
+		return io.MultiReader(bytes.NewReader(head), strings.NewReader(begin))
+	}
+	below := make([]byte, 2*len(begin))
+	for i := range len(begin) {
+		order.PutUint16(below[2*i:], uint16(begin[i]))
+	}
+	// Each two bytes after the byte order mark became one character of head.
+	written := 2 + 2*utf8.RuneCount(head)
+	return io.MultiReader(bytes.NewReader(data[:written]), bytes.NewReader(below))
+}
+
 // decodedUTF16 returns data that begins with a UTF-16 byte order mark, which is
-// how the library knows UTF-16, as UTF-8 to look for directives in, and other
-// data as it is. Half of a surrogate pair becomes U+FFFD, since no directive or
+// how the library knows UTF-16, as UTF-8 to look for directives in, and its byte
+// order. It returns other data as it is, and no order. Each two bytes become one
+// character, so that half of a surrogate pair is U+FFFD, since no directive or
 // line break holds one, and an odd byte at the end is left out.
-func decodedUTF16(data []byte) []byte {
+func decodedUTF16(data []byte) ([]byte, binary.ByteOrder) {
 	var order binary.ByteOrder
 	switch {
 	case bytes.HasPrefix(data, []byte{0xFF, 0xFE}):
@@ -101,13 +142,13 @@ func decodedUTF16(data []byte) []byte {
 	case bytes.HasPrefix(data, []byte{0xFE, 0xFF}):
 		order = binary.BigEndian
 	default:
-		return data
+		return data, nil
 	}
 	decoded := make([]byte, 0, len(data)/2)
 	for data = data[2:]; len(data) >= 2; data = data[2:] {
 		decoded = utf8.AppendRune(decoded, rune(order.Uint16(data)))
 	}
-	return decoded
+	return decoded, order
 }
 
 // checkNodes refuses a key under n that is no scalar and a tag that is too long,

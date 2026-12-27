@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 )
 
 // An overlay the YAML library would spend the product of two of its parts on is
@@ -50,5 +52,45 @@ func TestCostlyOverlayIsRefused(t *testing.T) {
 				assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(8<<20), entry)
 			}
 		})
+	}
+}
+
+// A `!!binary` value in an update is decoded once however many aliases name it,
+// and one the overlay has no field for need not be base64.
+func TestParseOverlayDecodesBinaryOnceForItsAliases(t *testing.T) {
+	long := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", 75_000)))
+	list := "[" + strings.Repeat("*l,", 500) + "]"
+	doc := []byte("overlay: 1.0.0\ninfo: {title: t, version: '1'}\nx-bad: &bad !!binary " + long + "!\nx-unread: " +
+		strings.ReplaceAll(list, "*l", "*bad") + "\nx-l: &l !!binary " + long + "\nactions: [{target: $, update: " + list + "}]\n")
+	var o *Overlay
+	var err error
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	o, err = ParseOverlay(doc)
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(20*len(doc)))
+	assert.Equal(t, strings.Repeat("a", 75_000), o.Actions[0].Update.([]any)[499])
+}
+
+// The error for a value that fits no field names the first ten places, each of
+// which can be an alias of three bytes, and counts the rest.
+func TestParseOverlayNamesTheFirstTypeErrors(t *testing.T) {
+	const head = "overlay: 1.0.0\ninfo: {title: t, version: '1'}\nx-b: &b zzzzzzzzzz\nactions: ["
+	message := func(n int) string {
+		return "overlay: failed to parse: yaml: construct errors:" +
+			strings.Repeat("\n  line 3: cannot construct !!str `zzzzzzzzzz` into overlay.Action", n)
+	}
+	for aliases, want := range map[int]string{
+		1:      message(1),
+		10:     message(10),
+		11:     message(10) + "\n  and 1 more",
+		10_000: message(10) + "\n  and 9990 more",
+	} {
+		_, err := ParseOverlay([]byte(head + strings.Repeat("*b,", aliases) + "]\n"))
+		require.EqualError(t, err, want)
+		var all *yaml.LoadErrors
+		require.ErrorAs(t, err, &all)
+		assert.Len(t, all.Errors, min(aliases, 10))
 	}
 }
