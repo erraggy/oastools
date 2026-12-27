@@ -1,6 +1,7 @@
 package inforules
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -106,4 +107,29 @@ func TestCheck_ProblemDetails(t *testing.T) {
 		{Path: "info.license.name", Field: "name", Object: ObjectLicense, Message: "License object must have a name"},
 		{Path: "info.license.url", Field: "url", Object: ObjectLicense, Value: "https://", Message: "Invalid URL format: https://"},
 	}, got)
+}
+
+func TestCheck_AMessageQuotesALongValueInPart(t *testing.T) {
+	long := strings.Repeat("a", 5000) + " x"
+	shortName := long[:128] + "..."
+	shortURL := long[:256] + "..." + long[len(long)-256:]
+	info := valid()
+	info.TermsOfService = long
+	info.Contact = &parser.Contact{URL: long, Email: long}
+	info.License = &parser.License{Name: "n", URL: long, Identifier: long}
+
+	want := map[string]string{
+		"info.termsOfService": "Invalid URL format: " + shortURL,
+		"info.contact.url":    "Invalid URL format: " + shortURL,
+		"info.contact.email":  "Invalid email format: " + shortName,
+		"info.license.url":    "Invalid URL format: " + shortURL,
+		// The last of the two about the identifier.
+		"info.license.identifier": "Invalid SPDX license identifier format: " + shortName,
+	}
+	got := map[string]string{}
+	for _, p := range Check(info, parser.OASVersion320) {
+		got[p.Path] = p.Message
+		assert.Equal(t, long, p.Value, p.Path)
+	}
+	assert.Equal(t, want, got)
 }
