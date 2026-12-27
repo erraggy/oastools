@@ -136,6 +136,7 @@ This is the most common conversion scenario - upgrading legacy Swagger specs:
 package main
 
 import (
+    "encoding/json"
     "fmt"
     "log"
     "os"

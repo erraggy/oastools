@@ -8,7 +8,7 @@ oastools is designed around three principles: **minimal dependencies**, **produc
 github.com/erraggy/oastools
 ├── go.yaml.in/yaml/v4                    (YAML parsing)
 ├── golang.org/x/text                     (Title casing)
-├── golang.org/x/tools                    (Code generation — imports analysis)
+├── golang.org/x/tools                    (Code generation: imports analysis)
 └── github.com/modelcontextprotocol/go-sdk (MCP server)
 ```
 
@@ -46,10 +46,10 @@ See the [whitepaper performance section](whitepaper.md#17-performance-analysis) 
 
 All parser types include generated `DeepCopy()` methods for safe document mutation. Unlike JSON marshal/unmarshal approaches used by other tools, oastools provides:
 
-- **Type preservation** — Polymorphic fields maintain their actual types (e.g., `Schema.Type` as `string` vs `[]string` for OAS 3.1)
-- **Version-aware copying** — Handles OAS version differences correctly (`ExclusiveMinimum` as bool in 3.0 vs number in 3.1)
-- **Extension preservation** — All `x-*` extension fields are deep copied
-- **Performance** — Direct struct copying without serialization overhead
+- **Type preservation**: Polymorphic fields maintain their actual types (e.g., `Schema.Type` as `string` vs `[]string` for OAS 3.1)
+- **Version-aware copying**: Handles OAS version differences correctly (`ExclusiveMinimum` as bool in 3.0 vs number in 3.1)
+- **Extension preservation**: All `x-*` extension fields are deep copied
+- **Performance**: Direct struct copying without serialization overhead
 
 ```go
 // Safe mutation without affecting the original
@@ -134,4 +134,4 @@ result, _ := parser.ParseWithOptions(
 )
 ```
 
-When a custom client is provided, `InsecureSkipVerify` is ignored — configure TLS on your client's transport instead.
+When a custom client is provided, `InsecureSkipVerify` is ignored; configure TLS on your client's transport instead.

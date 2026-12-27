@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "oastools",
-      "description": "15 MCP tools and 5 guided skills for working with OpenAPI specs — validate, fix, convert, diff, join, overlay, generate, and walk operations/schemas/parameters/responses/security/paths",
+      "description": "17 MCP tools and 5 guided skills for working with OpenAPI specs: validate, parse, fix, convert, diff, join, overlay, generate, and walk operations/schemas/parameters/responses/security/paths/refs/headers",
       "version": "1.75.0",
       "author": {
         "name": "erraggy",

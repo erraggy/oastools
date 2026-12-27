@@ -153,7 +153,7 @@ fixer.FixTypeStubMissingRef             // "stub-missing-ref"
 ### Enabling Specific Fixes
 
 By default, only the two path parameter fixes are enabled (`DefaultEnabledFixes()`:
-`FixTypeMissingPathParameter` and `FixTypePathParameterNotRequired`) — both are
+`FixTypeMissingPathParameter` and `FixTypePathParameterNotRequired`); both are
 mechanical repairs the spec leaves no room to interpret. Every other fix type
 renames or removes content, so it stays opt-in:
 
@@ -218,7 +218,7 @@ validation, _ := v.ValidateParsed(*fixResult.ToParseResult())
 Automatically fix specs before committing:
 
 ```bash
-oastools fix --all spec.yaml -o spec.yaml
+oastools fix --fix-schema-names --fix-duplicate-operationids --stub-missing-refs --prune-all -o spec.yaml spec.yaml
 ```
 
 ### Spec Cleanup
