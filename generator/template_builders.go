@@ -505,13 +505,15 @@ func enumTexts(enum []any, limit *outputLimit) []string {
 	for _, member := range enum {
 		text, isText := member.(string)
 		if !isText {
-			limit.holdValue(size, member)
+			// By itself first, as it may be one the enum repeats.
+			limit.holdValue(0, member)
 			text = equalutil.Text(member)
 		}
 		if _, repeated := seen[text]; repeated {
 			continue
 		}
 		size += len(text)
+		limit.hold(size)
 		seen[text] = struct{}{}
 		texts = append(texts, text)
 	}

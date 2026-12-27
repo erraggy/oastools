@@ -179,7 +179,7 @@
 // times its size. A document whose output is over MaxOutputBytes
 // (WithMaxOutputBytes) is refused with an error that matches
 // oaserrors.ErrResourceLimit. The default is 64 MiB, or 32 times the size of the
-// source when that is more.
+// source when that is more, and 512 MiB for a parse result with no SourceSize.
 //
 // # README Generation
 //

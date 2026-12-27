@@ -20,13 +20,17 @@ import (
 
 const (
 	// minMountedBytes is the limit for documents of up to
-	// minMountedBytes / mountedRatio bytes together, 2 MiB, and for ones that do
-	// not say how large their sources were. A server path of 100 bytes reaches it
-	// at over 600,000 paths.
+	// minMountedBytes / mountedRatio bytes together, 2 MiB. A server path of 100
+	// bytes reaches it at over 600,000 paths.
 	minMountedBytes = 64 << 20
 	// mountedRatio is how many bytes the limit allows for each byte of larger
 	// documents.
 	mountedRatio = 32
+	// unsizedMountedBytes is the least limit for a join in which a document does
+	// not say how large its source was, such as one built in Go or an overlay's
+	// result. It is what the generator allows such a document, and it is for the
+	// join and not for each of them, so their number does not multiply it.
+	unsizedMountedBytes = 512 << 20
 	// valueBytes is what a mountSize counts for a value besides its text.
 	valueBytes = 16
 	// mapSlots is how many entries a map that holds any has room for at the least.
@@ -34,8 +38,11 @@ const (
 )
 
 // mountSize counts what stating where the paths of each document are served adds
-// to a join, as text, valueBytes for each value and the room of each map. A nil
-// one has no limit.
+// to a join, as text, valueBytes for each value and the room of each map, with
+// the copy of each operation that is given schemes. The copies of path items,
+// and of the operations and extension maps an x-servers list is changed on, are
+// not counted. They take a fixed room for each path item and operation, about what
+// the document itself takes for it. A nil mountSize has no limit.
 type mountSize struct {
 	added, max int64
 	// before is what the documents before the one being placed added.
@@ -44,10 +51,15 @@ type mountSize struct {
 
 func newMountSize(docs []parser.ParseResult) *mountSize {
 	var sources int64
+	least := int64(minMountedBytes)
 	for i := range docs {
+		if docs[i].SourceSize <= 0 {
+			least = unsizedMountedBytes
+			continue
+		}
 		sources += docs[i].SourceSize
 	}
-	return &mountSize{max: max(minMountedBytes, mountedRatio*sources)}
+	return &mountSize{max: max(least, mountedRatio*sources)}
 }
 
 // next begins the count of another document.
@@ -96,7 +108,8 @@ func (s *mountSize) refusal(sourceFile string) error {
 
 // schemesAdded returns what withSchemes adds to item: how many operations take
 // the schemes, and the size of what each of them takes, given that of the
-// schemes.
+// schemes: the copy of the operation, and the path item's x-servers list with
+// the map that holds it.
 func schemesAdded(item *parser.PathItem, schemesSize int) (count, size int) {
 	if item == nil || schemesSize == 0 {
 		return 0, 0
@@ -106,9 +119,9 @@ func schemesAdded(item *parser.PathItem, schemesSize int) (count, size int) {
 			count++
 		}
 	}
-	size = schemesSize
+	size = schemesSize + int(reflect.TypeFor[parser.Operation]().Size())
 	if inherited, held := item.Extra[serverurl.Extension]; held && count > 0 {
-		size += sizeOf(inherited)
+		size += slotBytes(reflect.TypeFor[map[string]any](), 1) + sizeOf(inherited)
 	}
 	return count, size
 }
