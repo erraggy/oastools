@@ -64,6 +64,29 @@ func TestDiscriminatorMarshalJSONRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDiscriminatorUnmarshalYAMLRoot(t *testing.T) {
+	t.Run("OAS 2.0 string", func(t *testing.T) {
+		var d Discriminator
+		require.NoError(t, yaml.Unmarshal([]byte("petType\n"), &d))
+		assert.Equal(t, "petType", d.PropertyName)
+		assert.True(t, d.StringForm)
+	})
+
+	t.Run("OAS 3.x mapping", func(t *testing.T) {
+		var d Discriminator
+		require.NoError(t, yaml.Unmarshal([]byte("propertyName: petType\nmapping:\n  dog: Dog\n"), &d))
+		assert.Equal(t, "petType", d.PropertyName)
+		assert.False(t, d.StringForm)
+		assert.Equal(t, map[string]string{"dog": "Dog"}, d.Mapping)
+	})
+
+	t.Run("invalid sequence", func(t *testing.T) {
+		var d Discriminator
+		err := yaml.Unmarshal([]byte("- petType\n"), &d)
+		require.ErrorContains(t, err, "but got: SequenceNode")
+	})
+}
+
 func TestDiscriminatorUnmarshalYAMLStringForm(t *testing.T) {
 	var s Schema
 	require.NoError(t, yaml.Unmarshal([]byte("type: object\ndiscriminator: petType\n"), &s))
@@ -95,6 +118,11 @@ func TestDiscriminatorUnmarshalYAMLAnchor(t *testing.T) {
 	require.NotNil(t, s.Discriminator)
 	assert.Equal(t, "petType", s.Discriminator.PropertyName)
 	assert.True(t, s.Discriminator.StringForm)
+}
+
+func TestDiscriminatorUnmarshalYAMLUnresolvedAlias(t *testing.T) {
+	var d Discriminator
+	require.Error(t, d.UnmarshalYAML(&yaml.Node{Kind: yaml.AliasNode}))
 }
 
 func TestDiscriminatorUnmarshalYAMLInvalidForm(t *testing.T) {

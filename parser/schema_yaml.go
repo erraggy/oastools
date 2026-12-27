@@ -131,10 +131,11 @@ func boolSchemaNode(node *yaml.Node) (bool, bool) {
 // for the document's version is the validator's job, since the parser cannot
 // see the version from here.
 func (d *Discriminator) UnmarshalYAML(node *yaml.Node) error {
-	// Follow anchors so `discriminator: *petTypeAnchor` is classified by the
-	// kind of the node it points at rather than always failing the scalar test.
-	for node.Kind == yaml.AliasNode && node.Alias != nil {
-		node = node.Alias
+	// At the document root yaml.Unmarshal passes a DocumentNode. Classify
+	// its value just as we do for an anchored discriminator in a schema.
+	node = unwrapYAMLNode(node)
+	if node == nil {
+		return fmt.Errorf("'discriminator' has no YAML value")
 	}
 
 	switch node.Kind {
