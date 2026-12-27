@@ -456,24 +456,98 @@ func TestSizeOfCountsAllTextOfAServer(t *testing.T) {
 }
 
 // The servers list an operation is given with its document's schemes is counted
-// with them.
+// with them, for the operations withSchemes copies it onto and no other.
 func TestSchemesAddedCountsWhatEachOperationTakes(t *testing.T) {
-	op := func() *parser.Operation { return &parser.Operation{} }
-	item := &parser.PathItem{Get: op(), Put: op(), Post: &parser.Operation{Schemes: []string{"http"}}}
-	count, size := schemesAdded(item, 50)
 	const copied = int(unsafe.Sizeof(parser.Operation{}))
-	assert.Equal(t, []int{2, 50 + copied}, []int{count, size})
+	const extra = int(unsafe.Sizeof("")+unsafe.Sizeof(any(nil))) * mapSlots
+	list := []any{map[string]any{"url": strings.Repeat("a", 1000)}}
+	schemes := []string{"wss"}
+	for name, tt := range map[string]struct {
+		extra             map[string]any
+		operations, lists int
+	}{
+		"no list":        {nil, 3, 0},
+		"a list":         {map[string]any{serversExtension: list}, 3, 2},
+		"an empty list":  {map[string]any{serversExtension: []any{}}, 3, 0},
+		"no list at all": {map[string]any{serversExtension: strings.Repeat("a", 1000)}, 3, 0},
+		"a null":         {map[string]any{serversExtension: nil}, 3, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := &parser.PathItem{
+				Get: &parser.Operation{}, Put: &parser.Operation{},
+				Post:   &parser.Operation{Schemes: []string{"http"}},
+				Delete: &parser.Operation{Extra: map[string]any{serversExtension: []any{}}},
+				Extra:  tt.extra,
+			}
+			inherited := inheritedServers(item)
+			size := &mountSize{max: minMountedBytes}
+			require.True(t, size.addSchemes(item, sizeOf(schemes), inherited))
+			assert.Equal(t, int64(tt.operations*(sizeOf(schemes)+copied)+tt.lists*(extra+sizeOf(list))), size.added)
 
-	inherited := []any{map[string]any{"url": strings.Repeat("a", 1000)}}
-	item.Extra = map[string]any{serversExtension: inherited}
-	count, size = schemesAdded(item, 50)
-	extra := int(unsafe.Sizeof("")+unsafe.Sizeof(any(nil))) * mapSlots
-	assert.Equal(t, []int{2, 50 + copied + extra + sizeOf(inherited)}, []int{count, size})
+			// What was counted is what is made.
+			stated := withSchemes(item, schemes, inherited)
+			operations, lists := 0, 0
+			for i, field := range operationFields(stated) {
+				before := *operationFields(item)[i]
+				if *field == before {
+					continue
+				}
+				operations++
+				if _, had := before.Extra[serversExtension]; !had && (*field).Extra[serversExtension] != nil {
+					lists++
+				}
+			}
+			assert.Equal(t, []int{tt.operations, tt.lists}, []int{operations, lists})
+		})
+	}
+}
 
-	count, size = schemesAdded(item, 0)
-	assert.Equal(t, []int{0, 0}, []int{count, size})
-	count, size = schemesAdded(nil, 50)
-	assert.Equal(t, []int{0, 0}, []int{count, size})
+// The path item's servers list is counted for each operation that is given it,
+// and not for one with a list of its own or where the list is not one that is
+// read, since none is copied there.
+func TestTheMountedLimitCountsTheServersListsThatAreCopied(t *testing.T) {
+	const paths = 1000
+	long := strings.Repeat("a", 2*minMountedBytes/paths)
+	list := "[{url: 'https://h.example/" + long + "'}]"
+	const own = "{x-servers: [], responses: {}}"
+	for name, tt := range map[string]struct {
+		list, get, put string
+		refused        bool
+	}{
+		"copied onto each operation":        {list, "{responses: {}}", "{responses: {}}", true},
+		"copied onto one operation":         {list, own, "{responses: {}}", true},
+		"each operation has its own":        {list, own, own, false},
+		"an operation with its own schemes": {list, own, "{schemes: [http], responses: {}}", false},
+		"a list that is not read":           {"[{description: " + long + "}]", "{responses: {}}", "{responses: {}}", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parsed := limitsParse(t, limitsHead2+"basePath: /elsewhere\nschemes: [https]\nx-shared: &x "+tt.list+"\npaths:\n"+
+				numbered(paths, "  /p%d: {x-servers: *x, get: "+tt.get+", put: "+tt.put+"}\n"), limitsOther2)
+			parsed[0].SourceSize, parsed[1].SourceSize = 1, 1
+			_, err := New(DefaultConfig()).JoinParsed(parsed)
+			if tt.refused {
+				require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+// The copies one path item's operations would take are counted before any of
+// them is made.
+func TestServersListsAreCountedBeforeTheyAreCopied(t *testing.T) {
+	operations := ""
+	for _, method := range operationNames[:7] {
+		operations += ", " + method + ": {responses: {}}"
+	}
+	parsed := limitsParse(t, limitsHead2+"basePath: /elsewhere\nschemes: [https]\npaths:\n  /p: {x-servers: ["+
+		strings.Repeat("{url: /a}, ", 40_000)+"]"+operations+"}\n", limitsOther2)
+	parsed[0].SourceSize, parsed[1].SourceSize = 1, 1
+	var err error
+	allocated := allocatedBy(func() { _, err = New(DefaultConfig()).JoinParsed(parsed) })
+	require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+	assert.Less(t, allocated, uint64(40<<20), "allocated %d MB", allocated>>20)
 }
 
 // warningDocs join with warnings of several kinds: two before the merge, those
