@@ -199,11 +199,13 @@ type Converter struct {
 	// in OAS 2.0, each use of it is written out, so the author of a document
 	// chooses how many times the output holds it. A conversion counts the size of
 	// the source, when the parse result gives it, and each copy before it is made:
-	// its text, and some bytes for each object and value in it. One that comes to
-	// more is refused with an [oaserrors.ResourceLimitError]. Zero is the default,
-	// the largest of 64 MiB, 32 times the size of the source, and 8 times the
-	// size of the document as it is held, which resolving $refs makes larger than
-	// its source. A negative number is no limit.
+	// its text, and the memory its objects, lists and maps take, which is over 800
+	// bytes for a schema however little it says. One that comes to more is refused
+	// with an [oaserrors.ResourceLimitError]. Zero is the default, the largest of
+	// 64 MiB, 32 times the size of the source, and 8 times the size of the document
+	// as it is held, which resolving $refs makes larger than its source. The last
+	// is at most 768 times the size of the source, so it adds nothing where the
+	// parse result does not give that. A negative number is no limit.
 	MaxOutputBytes int
 
 	// output counts what the conversion in progress writes against its limit.
@@ -567,8 +569,8 @@ func WithMaxIssueBytes(bytes int) Option {
 // [Converter.MaxOutputBytes]). A conversion that comes to more is refused with an
 // error that matches [oaserrors.ErrResourceLimit].
 // Default: 0, which is the largest of 64 MiB, 32 times the size of the source,
-// and 8 times the size of the document as it is held. A negative number is no
-// limit.
+// and 8 times the size of the document as it is held, the last being at most 768
+// times the size of the source. A negative number is no limit.
 func WithMaxOutputBytes(bytes int) Option {
 	return func(cfg *convertConfig) error {
 		cfg.maxOutputBytes = bytes
@@ -619,7 +621,14 @@ func (c *Converter) Convert(specPath string, targetVersion string) (*ConversionR
 // with a cycle, or with path items shared without bound, which could not be
 // copied, and one whose conversion would write more than MaxOutputBytes. Every
 // entry point reaches these checks, including Convert.
-func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionStr string) (converted *ConversionResult, err error) {
+func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionStr string) (*ConversionResult, error) {
+	return c.convertParsed(&parseResult, targetVersionStr)
+}
+
+// convertParsed is ConvertParsed, for a parse result it may change. It takes a
+// pointer because it recovers: beside a recover, a large struct passed by value
+// whose address is taken can make the garbage collector end the process.
+func (c *Converter) convertParsed(parseResult *parser.ParseResult, targetVersionStr string) (converted *ConversionResult, err error) {
 	// Parse target version
 	targetVersion, ok := parser.ParseVersion(targetVersionStr)
 	if !ok {
@@ -660,7 +669,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	// says, so in strict mode they are left out once it has passed.
 	c.leaveOutInfo = !c.IncludeInfo && !c.StrictMode
 
-	moved, endless := markDeepRefs(&parseResult, targetVersion)
+	moved, endless := markDeepRefs(parseResult, targetVersion)
 	if endless {
 		// A conversion copies what it keeps, which would not end.
 		return nil, fmt.Errorf("converter: source document holds a cycle, or shares path items without bound, cannot convert")
@@ -669,7 +678,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	c.source, c.refNaming = parseResult.Document, refNamingUnread
 	defer func() { c.moved, c.documentDialect, c.source = nil, "", nil }()
 
-	c.output = outputBudget{max: maxOutput(c.MaxOutputBytes, parseResult.SourceSize)}
+	c.output = outputBudget{max: maxOutput(c.MaxOutputBytes, parseResult.SourceSize), source: parseResult.SourceSize}
 	if c.MaxOutputBytes == 0 {
 		c.output.held = parseResult.Document
 	}
@@ -680,7 +689,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 			converted, err = nil, outputRefusal(reached)
 		}
 	}()
-	c.output.add(1, parseResult.SourceSize)
+	c.output.addSource()
 
 	if doc, ok := parseResult.OAS3Document(); ok {
 		c.documentDialect = doc.JSONSchemaDialect
@@ -731,7 +740,7 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 }
 
 // convertOAS3ToOAS3 handles version updates within OAS 3.x (e.g., 3.0.3 → 3.1.0)
-func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVersion parser.OASVersion, result *ConversionResult) error {
+func (c *Converter) convertOAS3ToOAS3(parseResult *parser.ParseResult, targetVersion parser.OASVersion, result *ConversionResult) error {
 	// For OAS 3.x to 3.y conversions, we primarily just update the version string
 	doc, ok := parseResult.OAS3Document()
 	if !ok {

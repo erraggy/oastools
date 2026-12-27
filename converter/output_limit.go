@@ -6,6 +6,7 @@ import (
 	"reflect"
 
 	"github.com/erraggy/oastools/oaserrors"
+	"github.com/erraggy/oastools/parser"
 )
 
 // output_limit.go bounds the document a conversion writes. Where the target
@@ -16,9 +17,9 @@ import (
 // document came to 632 MB. A document that comes to too much is refused, before
 // the copy that would pass the limit is made.
 //
-// What is counted is the size of the source, for what is written once, and every
-// copy beyond that. A new place that writes something of the source once for
-// each use counts it with outputBudget.add before copying it.
+// What is counted is the size of the source, for what is written once, and what
+// every copy beyond that takes in memory. A new place that writes something of
+// the source once for each use counts it with outputBudget.add before copying it.
 
 const (
 	// minDefaultOutputBytes is the default limit for a document of up to
@@ -33,15 +34,37 @@ const (
 	// parse that resolves $refs writes the target at each, and the 4 MB of the
 	// Kubernetes document come to 139 MB of JSON before they are converted.
 	defaultHeldRatio = 8
-	// valueBytes is what counts for a value besides its text.
+	// maxHeldSourceRatio is how many bytes the size as held allows for each byte
+	// of the source. A Schema Object takes as much memory when its text is "{}",
+	// so the size as held can be 300 times the source with no $ref resolved, and
+	// 8 times that is far more than the author of a small document should have.
+	// Kubernetes with its $refs resolved needs 430 times its source when that is
+	// written without spaces.
+	maxHeldSourceRatio = 768
+	// valueBytes is what a string or a value of any type takes besides its text.
 	valueBytes = 16
-	// objectBytes is what counts for an object of a document besides what it
-	// holds. In memory a Schema Object takes 832 bytes however little it says.
-	objectBytes = 128
-	// mediaTypeBytes is what a media type in a content map counts besides its
-	// name and its schema.
-	mediaTypeBytes = objectBytes + valueBytes
+	// mapSlots is how many entries the smallest table of a map has room for.
+	mapSlots = 8
+	// mapHeadBytes is what a map takes besides its tables.
+	mapHeadBytes = 48
 )
+
+// What the objects a conversion makes take besides what they hold. A Schema
+// Object takes over 800 bytes however little it says.
+var (
+	schemaBytes = bytesOf[parser.Schema]()
+	itemsBytes  = bytesOf[parser.Items]()
+	serverBytes = bytesOf[parser.Server]()
+	// mediaTypeBytes counts the entry of the content map too.
+	mediaTypeBytes = bytesOf[parser.MediaType]() + 2*valueBytes
+)
+
+func bytesOf[T any]() int64 { return typeBytes(reflect.TypeFor[T]()) }
+
+// typeBytes is what a value of type t takes besides what it leads to.
+func typeBytes(t reflect.Type) int64 {
+	return int64(t.Size()) //nolint:gosec // G115: no type is near the largest an int64 holds
+}
 
 // maxOutput reads the MaxOutputBytes a caller set, for a document of sourceSize
 // bytes. Zero in the result is no limit.
@@ -55,6 +78,12 @@ func maxOutput(set int, sourceSize int64) int64 {
 	return max(minDefaultOutputBytes, times(sourceSize, defaultOutputRatio))
 }
 
+// maxHeldOutput is the default limit for a document of sourceSize bytes that
+// takes heldSize bytes as it is held, where that is more than maxOutput gives.
+func maxHeldOutput(heldSize, sourceSize int64) int64 {
+	return min(times(heldSize, defaultHeldRatio), times(sourceSize, maxHeldSourceRatio))
+}
+
 // outputBudget counts what one conversion writes and stops it at a limit. The
 // zero value has no limit.
 //
@@ -65,12 +94,26 @@ type outputBudget struct {
 	// held is the document in conversion where max is the default limit, until
 	// add has read its size. Only a conversion about to be refused needs that.
 	held any
+	// source is the size of the source.
+	source int64
 	// sizes holds the size of each object of the source copied so far, so that
 	// one is read once however often it is copied.
 	sizes map[any]int64
 }
 
-type outputLimitReached struct{ max int64 }
+type outputLimitReached struct {
+	max int64
+	// alone is whether the source came to more before anything was copied.
+	alone bool
+}
+
+// addSource counts the source, for what is written once.
+func (b *outputBudget) addSource() {
+	if b.max != 0 && b.source > b.max {
+		panic(outputLimitReached{max: b.max, alone: true})
+	}
+	b.add(1, b.source)
+}
 
 // add counts count copies of size bytes, before they are made.
 func (b *outputBudget) add(count int, size int64) {
@@ -80,9 +123,9 @@ func (b *outputBudget) add(count int, size int64) {
 	// The product may be more than an int64 holds.
 	if size > (b.max-b.used)/int64(count) {
 		if b.held == nil {
-			panic(outputLimitReached{b.max})
+			panic(outputLimitReached{max: b.max})
 		}
-		b.max, b.held = max(b.max, times(writtenSize(b.held), defaultHeldRatio)), nil
+		b.max, b.held = max(b.max, maxHeldOutput(writtenSize(b.held), b.source)), nil
 		b.add(count, size)
 		return
 	}
@@ -117,47 +160,92 @@ func (b *outputBudget) addNames(names []string, overhead int64) {
 	b.add(1, size)
 }
 
-// writtenSize is about how many bytes writing value takes: its text, and an
-// amount for each object and value in it. It reads every field by reflection, so
-// a field parser adds is counted too.
-func writtenSize(value any) int64 { return reflectedSize(reflect.ValueOf(value)) }
-
-func reflectedSize(v reflect.Value) int64 {
-	switch v.Kind() {
-	case reflect.Invalid:
+// writtenSize is about how many bytes a copy of value takes: the memory of each
+// object, list and map in it, which for a small one is far more than its text,
+// and its texts, which a copy shares but writing it repeats. It reads every field
+// by reflection, so a field parser adds is counted too.
+func writtenSize(value any) int64 {
+	v := reflect.ValueOf(value)
+	if !v.IsValid() {
 		return 0
+	}
+	return plus(typeBytes(v.Type()), contentSize(v))
+}
+
+// contentSize is what v leads to takes, besides the bytes of v itself.
+func contentSize(v reflect.Value) int64 {
+	switch v.Kind() {
 	case reflect.String:
-		return valueBytes + int64(v.Len())
-	case reflect.Pointer, reflect.Interface:
-		// What is pointed to counts for itself.
-		return reflectedSize(v.Elem())
+		return int64(v.Len())
+	case reflect.Pointer:
+		if v.IsNil() {
+			return 0
+		}
+		return plus(typeBytes(v.Type().Elem()), contentSize(v.Elem()))
+	case reflect.Interface:
+		if v.IsNil() {
+			return 0
+		}
+		// What an interface holds is kept beside it, except a pointer or a map.
+		held := v.Elem()
+		size := contentSize(held)
+		if kind := held.Kind(); kind != reflect.Pointer && kind != reflect.Map {
+			size = plus(size, typeBytes(held.Type()))
+		}
+		return size
 	case reflect.Struct:
-		size := int64(objectBytes)
+		var size int64
 		for i := range v.NumField() {
-			if field := v.Field(i); !field.IsZero() {
-				size = plus(size, reflectedSize(field))
+			// A field its type keeps to itself is not written or copied, and may
+			// lead to what the whole process shares: a time.Time in the local zone
+			// leads to every change of that zone. A struct is read all the same,
+			// since one embedded has fields that are written.
+			if field := v.Field(i); field.CanInterface() || field.Kind() == reflect.Struct {
+				size = plus(size, contentSize(field))
 			}
 		}
 		return size
-	case reflect.Slice, reflect.Array:
-		size := int64(valueBytes)
+	case reflect.Slice:
+		size := times(int64(v.Len()), typeBytes(v.Type().Elem()))
 		for i := range v.Len() {
-			size = plus(size, valueBytes+reflectedSize(v.Index(i)))
+			size = plus(size, contentSize(v.Index(i)))
+		}
+		return size
+	case reflect.Array:
+		var size int64
+		for i := range v.Len() {
+			size = plus(size, contentSize(v.Index(i)))
 		}
 		return size
 	case reflect.Map:
-		size := int64(objectBytes)
+		if v.IsNil() {
+			return 0
+		}
+		size := mapSize(v.Len(), typeBytes(v.Type().Key())+typeBytes(v.Type().Elem()))
 		for iter := v.MapRange(); iter.Next(); {
-			size = plus(size, plus(reflectedSize(iter.Key()), reflectedSize(iter.Value())))
+			size = plus(size, plus(contentSize(iter.Key()), contentSize(iter.Value())))
 		}
 		return size
 	}
-	return valueBytes
+	return 0
+}
+
+// mapSize is about what a map of count entries of entryBytes each takes. It has
+// room for a power of two of them, of which it fills seven in eight.
+func mapSize(count int, entryBytes int64) int64 {
+	if count == 0 {
+		return mapHeadBytes
+	}
+	slots := int64(mapSlots)
+	for count > mapSlots && slots*7/8 < int64(count) {
+		slots *= 2
+	}
+	return mapHeadBytes + slots*(entryBytes+1)
 }
 
 // times multiplies a size and stays at the largest an int64 holds.
 func times(size, by int64) int64 {
-	if size > math.MaxInt64/by {
+	if by > 0 && size > math.MaxInt64/by {
 		return math.MaxInt64
 	}
 	return size * by
@@ -179,10 +267,14 @@ func outputRefusal(value any) error {
 	if !ok {
 		panic(value)
 	}
+	message := "the target version has no way to refer to something this document uses many times, " +
+		"and writing it out at each use comes to more bytes than MaxOutputBytes allows"
+	if reached.alone {
+		message = "the source document alone is more bytes than MaxOutputBytes allows"
+	}
 	return fmt.Errorf("converter: %w", &oaserrors.ResourceLimitError{
 		ResourceType: "converted_output",
 		Limit:        reached.max,
-		Message: "the target version has no way to refer to something this document uses many times, " +
-			"and writing it out at each use comes to more bytes than MaxOutputBytes allows",
+		Message:      message,
 	})
 }

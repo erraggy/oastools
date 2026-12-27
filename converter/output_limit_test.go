@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
+	_ "time/tzdata" // the zone a test sets, on a system without a database
 
 	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
@@ -140,6 +143,45 @@ func repeatedTexts() []repeatedText {
 			return oas31Header + repeatedPaths(n, "{get: {parameters: [{$ref: '#/webhooks/w/get/parameters/0'}], "+noBody+"}}") +
 				"webhooks: {w: {get: {parameters: [{name: q, in: query, schema: " + enum(n) + "}], " + noBody + "}}}\n"
 		}},
+		{"path item form definition per method", "3.0.3", func(n int) string {
+			return oas2Header + "parameters:\n  F: {name: f, in: formData, type: string, x-big: [" + strings.Repeat("{a: },", 5*n) + "]}\n" +
+				repeatedPaths(n/7, "{parameters: [{$ref: '#/parameters/F'}], "+sevenMethods+"}")
+		}},
+		{"path item form parameter per method", "3.0.3", func(n int) string {
+			return oas2Header + repeatedPaths(1, "{parameters: [{name: f, in: formData, type: string, x-big: ["+strings.Repeat("{a: },", 25*n)+"]}], "+sevenMethods+"}")
+		}},
+		{"path item body parameter per method", "3.0.3", func(n int) string {
+			return oas2Header + repeatedPaths(1, "{parameters: [{name: b, in: body, schema: {allOf: ["+strings.Repeat("{},", 25*n)+"]}}], "+sevenMethods+"}")
+		}},
+		{"path item deep body reference per method", "3.0.3", func(n int) string {
+			return oas2Header + repeatedPaths(n/7, "{parameters: [{$ref: '#/paths/~1x/post/parameters/0'}], "+sevenMethods+"}") +
+				"  /x: {post: {parameters: [{name: f, in: body, schema: " + enum(n) + "}], " + noBody + "}}\n"
+		}},
+		{"extension beside a path item reference per method", "3.0.3", func(n int) string {
+			return oas2Header + "parameters:\n  F: {name: f, in: formData, type: string}\n  B: {name: b, in: body, schema: {type: string}}\n" +
+				repeatedPaths(1, "{parameters: [{$ref: '#/parameters/F', x-big: ["+strings.Repeat("{a: },", 25*n)+"]}], "+sevenMethods+"}")
+		}},
+		{"extension beside a path item body reference per method", "3.0.3", func(n int) string {
+			return oas2Header + "parameters:\n  B: {name: b, in: body, schema: {type: string}}\n" +
+				repeatedPaths(1, "{parameters: [{$ref: '#/parameters/B', x-big: ["+strings.Repeat("{a: },", 25*n)+"]}], "+sevenMethods+"}")
+		}},
+		{"many form definitions per method", "3.0.3", func(n int) string {
+			var defs, refs strings.Builder
+			for i := range 2 * n {
+				fmt.Fprintf(&defs, "  F%d: {name: f%d, in: formData, type: string}\n", i, i)
+				fmt.Fprintf(&refs, "{$ref: '#/parameters/F%d'},", i)
+			}
+			return oas2Header + "parameters:\n" + defs.String() + repeatedPaths(1, "{parameters: &refs ["+refs.String()+"], "+sevenMethods+"}") +
+				strings.ReplaceAll(strings.TrimPrefix(repeatedPaths(n/200, "{parameters: *refs, "+sevenMethods+"}"), "paths:\n"), "/p", "/q")
+		}},
+		{"empty schemas per produces", "3.0.3", func(n int) string {
+			return oas2Header + "produces: [" + mediaTypeList("a/b", 8) + "]\n" +
+				repeatedPaths(1, "{get: {responses: {'200': {description: d, schema: {allOf: ["+strings.Repeat("{},", 20*n)+"]}}}}}")
+		}},
+		{"nested items of a parameter schema reference", "2.0", func(n int) string {
+			return oas30Header + repeatedPaths(n, "{get: {parameters: [{name: q, in: query, schema: {$ref: '#/components/schemas/E'}}], "+noBody+"}}") +
+				"components: {schemas: {E: " + strings.Repeat("{type: array, x-e: ["+members(60)+"], items: ", 20) + "{type: string}" + strings.Repeat("}", 20) + "}}\n"
+		}},
 		{"security scheme alias", "2.0", func(n int) string {
 			var b, scopes strings.Builder
 			for i := range n {
@@ -153,12 +195,29 @@ func repeatedTexts() []repeatedText {
 	}
 }
 
+// sevenMethods is the operations of a path item, one for each method of OAS 2.0.
+const sevenMethods = "get: {" + noBody + "}, put: {" + noBody + "}, post: {" + noBody + "}, delete: {" + noBody +
+	"}, options: {" + noBody + "}, head: {" + noBody + "}, patch: {" + noBody + "}"
+
 // writtenBytes is the length of doc written as JSON.
 func writtenBytes(t testing.TB, doc any) int {
 	t.Helper()
 	data, err := json.Marshal(doc)
 	require.NoError(t, err)
 	return len(data)
+}
+
+// deepCopied returns a copy of a converted document.
+func deepCopied(t testing.TB, doc any) any {
+	t.Helper()
+	switch doc := doc.(type) {
+	case *parser.OAS2Document:
+		return doc.DeepCopy()
+	case *parser.OAS3Document:
+		return doc.DeepCopy()
+	}
+	require.Failf(t, "not a document", "%T", doc)
+	return nil
 }
 
 func requireRefused(t *testing.T, err error, limit int64) {
@@ -171,7 +230,9 @@ func requireRefused(t *testing.T, err error, limit int64) {
 	assert.True(t, strings.HasPrefix(err.Error(), "converter: "), "%v", err)
 }
 
-// Each document is about 150 KB at most and writes over 100 MB.
+// Each document is 400 KB at most and what is made of it takes over 64 MiB, which
+// is the least a document is allowed by default. Some of these are allowed more,
+// for what they take before they are converted.
 func TestARepeatedTextIsRefusedBeforeItIsWritten(t *testing.T) {
 	for _, tt := range repeatedTexts() {
 		t.Run(tt.name, func(t *testing.T) {
@@ -180,7 +241,7 @@ func TestARepeatedTextIsRefusedBeforeItIsWritten(t *testing.T) {
 			var result *ConversionResult
 			var err error
 			spent := bytesAllocatedBy(func() {
-				result, err = ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target))
+				result, err = ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target), WithMaxOutputBytes(64<<20))
 			})
 			requireRefused(t, err, 64<<20)
 			assert.Nil(t, result)
@@ -199,14 +260,17 @@ func TestWhatIsCountedCoversWhatIsWritten(t *testing.T) {
 			require.NoError(t, err)
 			written := writtenBytes(t, free.Document)
 			require.Greater(t, written, 3*int(parsed.SourceSize)/2, "the document repeats nothing")
+			// A copy shares its texts, which writing it repeats.
+			held := int(bytesAllocatedBy(func() { deepCopied(t, free.Document) }))
 
 			// The refusal is the same on every run, though the passes range maps.
+			low := max(written, held) * 2 / 3
 			for range 20 {
-				_, err = ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target), WithMaxOutputBytes(written*2/3))
-				requireRefused(t, err, int64(written*2/3))
+				_, err = ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target), WithMaxOutputBytes(low))
+				requireRefused(t, err, int64(low))
 			}
-			got, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target), WithMaxOutputBytes(written*20))
-			require.NoError(t, err, "what is counted is over 20 times what is written")
+			got, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion(tt.target), WithMaxOutputBytes(2*(written+held)))
+			require.NoError(t, err, "what is counted is over twice what is written and held")
 			assert.Equal(t, free.Document, got.Document)
 			assert.Equal(t, free.Issues, got.Issues)
 		})
@@ -274,10 +338,10 @@ func TestTheDefaultLimitFollowsTheDocumentHeld(t *testing.T) {
 
 	held := &parser.Schema{Type: "string", Description: strings.Repeat("d", 1000)}
 	size := writtenSize(held)
-	b := outputBudget{max: 100, held: held}
+	b := outputBudget{max: 100, held: held, source: 1000}
 	b.add(1, 8*size)
 	assert.Equal(t, 8*size, b.used)
-	assert.PanicsWithValue(t, outputLimitReached{8 * size}, func() { b.add(1, 1) })
+	assert.PanicsWithValue(t, outputLimitReached{max: 8 * size}, func() { b.add(1, 1) })
 }
 
 // A refused conversion leaves nothing behind in the Converter that a later one
@@ -299,4 +363,182 @@ func TestAConverterConvertsAfterARefusal(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want.Document, got.Document)
 	assert.Equal(t, want.Issues, got.Issues)
+}
+
+// A path item's body parameter is written once for the first operation to take
+// it, and no more where no other does.
+func TestAPathItemParameterOfOneOperationIsNoCopy(t *testing.T) {
+	for _, param := range []string{
+		"{name: b, in: body, schema: {type: string, enum: [" + members(50) + "]}}",
+		"{name: f, in: formData, type: string, enum: [" + members(50) + "]}",
+	} {
+		// The second operation of each has a body parameter of its own.
+		own := strings.Replace(param, members(50), "a", 1)
+		parsed := parseRepeated(t, oas2Header+
+			repeatedPaths(20, "{parameters: ["+param+"], post: {"+noBody+"}, put: {parameters: ["+own+"], "+noBody+"}}"))
+		// Each request body names its media type.
+		limit := int(parsed.SourceSize) + 40*int(mediaTypeBytes+50)
+		_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"), WithMaxOutputBytes(limit))
+		require.NoError(t, err)
+	}
+}
+
+// A date in the zone the process runs in holds that zone, which belongs to the
+// process and not to the document.
+func TestADateIsCountedAlikeInEveryZone(t *testing.T) {
+	zone, err := time.LoadLocation("America/New_York")
+	require.NoError(t, err)
+	local := time.Local
+	t.Cleanup(func() { time.Local = local })
+
+	doc := oas30Header + repeatedPaths(400, "{get: {parameters: [{name: q, in: query, schema: {$ref: '#/components/schemas/E'}}], "+noBody+"}}") +
+		"components: {schemas: {E: {type: string, enum: [" + strings.Repeat("2001-12-14T21:59:43-05:00,", 30) + "]}}}\n"
+	sizes := map[int64]bool{}
+	for _, at := range []*time.Location{time.UTC, zone} {
+		time.Local = at
+		parsed := parseRepeated(t, doc)
+		src, ok := parsed.OAS3Document()
+		require.True(t, ok)
+		date, ok := src.Components.Schemas["E"].Enum[0].(time.Time)
+		require.True(t, ok)
+		require.Equal(t, at == zone, date.Location() == time.Local, "the date is in the local zone")
+		sizes[writtenSize(src.Components.Schemas["E"])] = true
+
+		_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))
+		require.NoError(t, err, "in %s", at)
+	}
+	assert.Len(t, sizes, 1)
+}
+
+// What a type keeps to itself is not written, and may not be the document's.
+func TestOnlyWhatIsWrittenOfAValueIsCounted(t *testing.T) {
+	type embedded struct{ Text string }
+	type value struct {
+		embedded
+		Shown  string
+		hidden *parser.Schema
+		inside struct{ Text string }
+	}
+	plain := writtenSize(&value{})
+	big := strings.Repeat("a", 1000)
+	assert.Equal(t, plain, writtenSize(&value{hidden: &parser.Schema{Description: big}}))
+	assert.Equal(t, plain, writtenSize(&value{inside: struct{ Text string }{big}}))
+	assert.Equal(t, plain+1000, writtenSize(&value{Shown: big}))
+	assert.Equal(t, plain+1000, writtenSize(&value{embedded: embedded{big}}))
+}
+
+// Each part of a value counts at what it takes: a string its text beside the 16
+// bytes it is held by, a map a table with room for 8, 16 and so on entries.
+func TestWhatEachPartOfAValueCounts(t *testing.T) {
+	entries := func(n int) map[string]any {
+		m := make(map[string]any, n)
+		for i := range n {
+			m[string(rune('a'+i))] = nil
+		}
+		return m
+	}
+	const pointer, text, slot = 8, 16, 2*16 + 1
+	schema := int64(reflect.TypeFor[parser.Schema]().Size())
+	for name, tt := range map[string]struct {
+		value any
+		want  int64
+	}{
+		"nothing":                 {nil, 0},
+		"a nil pointer":           {(*parser.Schema)(nil), pointer},
+		"a schema":                {&parser.Schema{}, pointer + schema},
+		"a text":                  {"abc", text + 3},
+		"a nil map":               {map[string]any(nil), pointer},
+		"an empty map":            {entries(0), pointer + 48},
+		"a map of one":            {entries(1), pointer + 48 + 8*slot + 1},
+		"a full map":              {entries(8), pointer + 48 + 8*slot + 8},
+		"a map that has grown":    {entries(9), pointer + 48 + 16*slot + 9},
+		"a list":                  {[]string{"ab", "c"}, 24 + 2*text + 3},
+		"an array":                {[2]string{"ab", "c"}, 2*text + 3},
+		"a list of empty structs": {[]struct{}{{}, {}}, 24},
+		"a list of any value":     {[]any{nil, "ab", entries(0), &parser.Schema{}}, 24 + 4*text + (text + 2) + 48 + schema},
+		"a date":                  {[]any{time.Now()}, 24 + text + 24},
+	} {
+		assert.Equal(t, tt.want, writtenSize(tt.value), name)
+	}
+
+	// An array declares its elements in an Items Object of their own.
+	c := New()
+	c.output.max = 1
+	element := &parser.Schema{Type: "string"}
+	assert.GreaterOrEqual(t, c.declaredSize(&parser.Schema{Type: "array", Items: element})-c.declaredSize(element),
+		int64(reflect.TypeFor[parser.Items]().Size()))
+
+	c.output.max = 1 << 20
+	c.schemeServers(&parser.OAS2Document{Host: "h"}, []string{"http"})
+	assert.Greater(t, c.output.used, int64(reflect.TypeFor[parser.Server]().Size()))
+
+	b := outputBudget{max: 100, source: 60}
+	b.addSource()
+	assert.Equal(t, int64(60), b.used)
+}
+
+// An operation refers to a body parameter that has a component, so a path item
+// gives its operations no copies of it.
+func TestAPathItemReferenceToABodyIsNoCopy(t *testing.T) {
+	for _, beside := range []string{"", ", x-e: 1"} {
+		parsed := parseRepeated(t, oas2Header+"parameters:\n  B: {name: b, in: body, schema: {type: string, enum: ["+members(2000)+"]}}\n"+
+			repeatedPaths(1, "{parameters: [{$ref: '#/parameters/B'"+beside+"}], "+sevenMethods+"}"))
+		_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"), WithMaxOutputBytes(int(parsed.SourceSize)+7000))
+		require.NoError(t, err, beside)
+	}
+}
+
+// A size is near what a copy of the value takes, whatever it is made of.
+func TestASizeIsNearWhatACopyTakes(t *testing.T) {
+	for _, value := range []string{"{}", "[]", "{a: }", "{a: 1.5}", "[1.5]", "[a]", "1.5", "2001-12-14",
+		"{a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, i: 9}"} {
+		for name, list := range map[string]string{
+			"value":  "x-e: [" + strings.Repeat(value+", ", 2000) + "]",
+			"schema": "allOf: [" + strings.Repeat("{x-e: "+value+"}, ", 2000) + "]",
+		} {
+			parsed := parseRepeated(t, oas31Header+"paths: {}\ncomponents: {schemas: {S: {"+list+"}}}\n")
+			doc, ok := parsed.OAS3Document()
+			require.True(t, ok)
+			s := doc.Components.Schemas["S"]
+			held := int64(bytesAllocatedBy(func() { _ = s.DeepCopy() }))
+			assert.Greater(t, writtenSize(s), held*4/5, "%s %s", name, value)
+			assert.Less(t, writtenSize(s), 100_000+held*2, "%s %s", name, value)
+		}
+	}
+}
+
+// Schemas that say nothing take little text and much memory, so the size of the
+// document as held allows only so much for each byte of its source.
+func TestASmallSourceHasACeilingOnItsLimit(t *testing.T) {
+	doc := oas2Header + "produces: [" + mediaTypeList("a/b", 8) + "]\n" +
+		repeatedPaths(1, "{get: {responses: {'200': {description: d, schema: {allOf: ["+strings.Repeat("{},", 160_000)+"]}}}}}")
+	parsed := parseRepeated(t, doc)
+	limit := int64(len(doc)) * maxHeldSourceRatio
+	var err error
+	spent := bytesAllocatedBy(func() {
+		_, err = ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"))
+	})
+	requireRefused(t, err, limit)
+	assert.Less(t, spent, uint64(600<<20), "allocated %d MB", spent>>20)
+
+	// A document that does not say its size has the smallest default.
+	parsed.SourceSize = 0
+	_, err = ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("3.0.3"))
+	requireRefused(t, err, 64<<20)
+}
+
+// The refusal says what is too large: the copies, or the source before any copy.
+func TestARefusalSaysWhatIsTooLarge(t *testing.T) {
+	const copies = "uses many times"
+	small := parseRepeated(t, oas30Header+"paths: {}\n")
+	_, err := ConvertWithOptions(WithParsed(*small), WithTargetVersion("2.0"), WithMaxOutputBytes(10))
+	requireRefused(t, err, 10)
+	assert.NotContains(t, err.Error(), copies)
+	assert.Contains(t, err.Error(), "the source document alone")
+
+	repeated := parseRepeated(t, repeatedTexts()[0].doc(60))
+	_, err = ConvertWithOptions(WithParsed(*repeated), WithTargetVersion("3.0.3"), WithMaxOutputBytes(int(repeated.SourceSize)))
+	requireRefused(t, err, repeated.SourceSize)
+	assert.Contains(t, err.Error(), copies)
+	assert.NotContains(t, err.Error(), "the source document alone")
 }

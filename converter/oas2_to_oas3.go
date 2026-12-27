@@ -11,7 +11,7 @@ import (
 )
 
 // convertOAS2ToOAS3 converts an OAS 2.0 document to OAS 3.x
-func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVersion parser.OASVersion, result *ConversionResult) error {
+func (c *Converter) convertOAS2ToOAS3(parseResult *parser.ParseResult, targetVersion parser.OASVersion, result *ConversionResult) error {
 	src, ok := parseResult.OAS2Document()
 	if !ok {
 		return fmt.Errorf("source document is not an OAS2Document")
@@ -113,13 +113,13 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 	// OAS 3.x has no body or formData parameter location, so a path item's own
 	// belong to each operation under it, which turns them into a request body.
 	params, _ := c.resolveBodyParams(src.Parameters)
-	var remapped []*parser.Parameter
+	var remapped []inheritedParam
 	hasOperation := slices.ContainsFunc(standardHTTPMethods, func(m httpMethod) bool { return m.getter(src) != nil })
 	for i, param := range params {
 		if !isRequestBodyParam(param) {
 			continue
 		}
-		remapped = append(remapped, param)
+		remapped = append(remapped, inheritedParam{param: param})
 		if !hasOperation {
 			c.addIssueWithContext(result, fmt.Sprintf("%s.parameters[%d]", pathPrefix, i),
 				fmt.Sprintf("Path item %s parameter is dropped: the path item has no operation to give a request body", param.In),
@@ -144,7 +144,7 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 			own.Parameters = resolved
 			op = &own
 		}
-		return c.convertOAS2OperationToOAS3(withInheritedBodyParams(op, remapped), doc, result, path)
+		return c.convertOAS2OperationToOAS3(c.withInheritedBodyParams(op, remapped), doc, result, path)
 	})
 
 	return dst
@@ -528,7 +528,10 @@ func (c *Converter) getProduces(op *parser.Operation, doc *parser.OAS2Document) 
 // parameters added to its own, those of the same name and location overridden by
 // the operation's, and a body parameter by any body parameter it declares. op is
 // returned as it is when there is nothing to add.
-func withInheritedBodyParams(op *parser.Operation, inherited []*parser.Parameter) *parser.Operation {
+//
+// Each operation is given a request body of its own, so each after the first to
+// take a parameter is one more copy of it.
+func (c *Converter) withInheritedBodyParams(op *parser.Operation, inherited []inheritedParam) *parser.Operation {
 	if len(inherited) == 0 {
 		return op
 	}
@@ -540,12 +543,43 @@ func withInheritedBodyParams(op *parser.Operation, inherited []*parser.Parameter
 	}
 	merged := *op
 	merged.Parameters = slices.Clone(op.Parameters)
-	for _, param := range inherited {
-		if !own[bodyParamKey(param)] {
-			merged.Parameters = append(merged.Parameters, param)
+	for i := range inherited {
+		given := &inherited[i]
+		param := given.param
+		if own[bodyParamKey(param)] {
+			continue
 		}
+		merged.Parameters = append(merged.Parameters, param)
+		if given.written {
+			c.addInheritedCopy(param)
+		}
+		given.written = true
 	}
 	return &merged
+}
+
+// inheritedParam is a body or formData parameter of a path item.
+type inheritedParam struct {
+	param *parser.Parameter
+	// written is whether an operation of the path item has taken it.
+	written bool
+}
+
+// addInheritedCopy counts what one more operation writes of a path item's
+// parameter.
+func (c *Converter) addInheritedCopy(param *parser.Parameter) {
+	if c.output.max == 0 {
+		return
+	}
+	// convertOAS2RequestBody counts one that has a component, where it is written
+	// out and not referred to.
+	def := c.refs2.original(param)
+	if _, component := c.refs2.bodies[def]; !component {
+		c.addBodyParam(def)
+	}
+	if beside := c.refs2.refExtra[param]; beside != nil {
+		c.output.add(1, writtenSize(beside))
+	}
 }
 
 // bodyParamKey identifies a body or formData parameter for overriding: an

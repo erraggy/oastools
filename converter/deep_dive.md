@@ -1459,7 +1459,7 @@ actions:
 | `WithApplyExtensionsBesideRef(bool)` | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
 | `WithMaxIssues(int)` | The most issues the result keeps (default: 100,000; negative for no limit); see [Limits on What a Result Keeps](#limits-on-what-a-result-keeps) |
 | `WithMaxIssueBytes(int)` | About how much text the kept issues may hold (default: 64 MiB; negative for no limit) |
-| `WithMaxOutputBytes(int)` | About how large the converted document may be (default: the largest of 64 MiB, 32 times the source and 8 times the document as held; negative for no limit); see [A Limit on the Converted Document](#a-limit-on-the-converted-document) |
+| `WithMaxOutputBytes(int)` | About how large the converted document may be (default: the largest of 64 MiB, 32 times the source and 8 times the document as held, up to 768 times the source; negative for no limit); see [A Limit on the Converted Document](#a-limit-on-the-converted-document) |
 | `WithPreConversionOverlayFile(path)` | Overlay to apply before conversion |
 | `WithPostConversionOverlayFile(path)` | Overlay to apply after conversion |
 
@@ -1539,8 +1539,9 @@ The author of a document chooses both the size and the number of uses, so 84 KB
 of document could come to 632 MB. A conversion counts the size of its source and
 every copy it is about to make, and refuses a document that comes to more than
 the largest of 64 MiB, 32 times the size of the source, and 8 times the size of
-the document as it is held (a document parsed with its `$ref`s resolved can be
-far larger than its source):
+the document as it is held in memory (a document parsed with its `$ref`s
+resolved can be far larger than its source). The last is at most 768 times the
+size of the source, since a short text such as `{}` can take hundreds of bytes:
 
 ```go
 _, err := converter.ConvertWithOptions(
@@ -1553,9 +1554,10 @@ if errors.Is(err, oaserrors.ErrResourceLimit) {
 }
 ```
 
-The count is an estimate: the text of each copy, and some bytes for every object
-and value in it, which is mostly more than JSON takes. It counts text as held,
-not as an encoder escapes it. A parse result that does not give its source's size
+The count is an estimate: the text of each copy, and the memory its objects,
+lists and maps take, which is mostly more than JSON takes (over 800 bytes for a
+schema, however little it says). It counts text as held, not as an encoder
+escapes it. A parse result that does not give its source's size
 (`SourceSize` is 0), such as one built in Go, has the 64 MiB limit and counts
 only the copies.
 
