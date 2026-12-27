@@ -973,10 +973,10 @@ func TestDryRunReturnsForAnUpdateThatHoldsItselfThroughADocument(t *testing.T) {
 }
 
 // A scan reads an update that shares objects once, however many ways lead to
-// each: this one has 2^40 of them.
+// each: this one has 2^70 of them, more than an int counts.
 func TestDryRunOfAnUpdateThatSharesObjectsReadsEachOnce(t *testing.T) {
 	level := map[string]any{"x-n": 1}
-	for range 40 {
+	for range 70 {
 		level = map[string]any{"x-l": level, "x-r": level}
 	}
 	wide := map[string]any{}
@@ -1007,13 +1007,14 @@ func TestDryRunOfAnUpdateThatSharesObjectsReadsEachOnce(t *testing.T) {
 	// Under a recursive descent a preview would copy the update, and a copy
 	// holds each object once for each way to it, so the dry run makes none.
 	o.Actions[0].Target = "$..components"
+	o.Actions[0].Update = map[string]any{"schemas": nil, "x-tree": level}
 	result, err = NewApplier().DryRun(parseNullUpdateSpec(t), o)
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.WouldApply)
 
 	// Lists share like objects do.
 	var lists any = "leaf"
-	for range 40 {
+	for range 70 {
 		lists = []any{lists, lists}
 	}
 	o.Actions[0].Update = map[string]any{"schemas": nil, "x-lists": lists}
@@ -1022,50 +1023,20 @@ func TestDryRunOfAnUpdateThatSharesObjectsReadsEachOnce(t *testing.T) {
 	assert.Equal(t, 1, result.WouldApply)
 }
 
-// An update that shares nothing is copied for the preview whatever its size:
-// its copy is no larger than it is.
-func TestDryRunPreviewsALargeUpdateThatSharesNothing(t *testing.T) {
-	update := map[string]any{"schemas": nil}
-	for i := range 1 << 10 {
-		member := make(map[string]any, 1<<10)
-		for j := range 1 << 10 {
-			member[fmt.Sprintf("x-%d", j)] = j
-		}
-		update[fmt.Sprintf("x-%d", i)] = member
+// The bound is on the values a copy would hold, and a copy of this update
+// holds the update and each of its members.
+func TestDryRunCopiesAnUpdateOfUpToTheBound(t *testing.T) {
+	update := make(map[string]any, maxPreviewCopy)
+	update["schemas"] = nil
+	for i := range maxPreviewCopy - 2 {
+		update[strconv.Itoa(i)] = i
 	}
-	o := &Overlay{
-		Version: "1.0.0",
-		Info:    Info{Title: "t", Version: "1"},
-		Actions: []Action{{Target: "$..components", Update: update}},
+	copies := func() bool {
+		var scan updateScan
+		scan.object(update, true)
+		return scan.copies(update)
 	}
-	result, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
-	require.NoError(t, err)
-	assert.Equal(t, []string{
-		`action[0] target "$..components": update['schemas'] is null where the target holds an object, so the target's value is kept`,
-	}, result.Warnings)
-}
-
-// Whether an update is copied for the preview does not depend on which of its
-// members the scan reads last: here the count passes the budget only at the
-// wide object, which may or may not be the last.
-func TestDryRunOfAWideUpdateThatSharesIsTheSameEveryRun(t *testing.T) {
-	wide := make(map[string]any, maxPreviewCopy)
-	for i := range maxPreviewCopy {
-		wide[strconv.Itoa(i)] = i
-	}
-	shared := map[string]any{"x-n": 1}
-	o := &Overlay{
-		Version: "1.0.0",
-		Info:    Info{Title: "t", Version: "1"},
-		Actions: []Action{{Target: "$..components", Update: map[string]any{
-			"schemas": nil, "x-a": shared, "x-b": shared, "x-wide": wide,
-		}}},
-	}
-	first, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
-	require.NoError(t, err)
-	for range 20 {
-		again, err := NewApplier().DryRun(parseNullUpdateSpec(t), o)
-		require.NoError(t, err)
-		require.Equal(t, first.Warnings, again.Warnings)
-	}
+	assert.True(t, copies(), "a copy of %d values", len(update)+1)
+	update["x-one-more"] = 1
+	assert.False(t, copies(), "a copy of %d values", len(update)+1)
 }

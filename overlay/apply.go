@@ -644,39 +644,37 @@ func (s *updateScan) enter(node scanNode, members int) bool {
 }
 
 // copies reports whether a dry run may copy the scanned update to preview it,
-// which it does under a target with a recursive descent. Three updates, which
-// only a caller building one in Go can hand in, are left to the apply: one
-// that holds itself, whose copy has no end (#865); one that holds a typed
-// document, which a copy writes as JSON; and one that shares objects or lists
-// so that its copy would hold more than maxPreviewCopy values.
+// which it does under a target with a recursive descent. Three updates are
+// left to the apply: one that holds itself, whose copy has no end (#865); one
+// that holds a typed document, which a copy writes as JSON; and one whose
+// copy would hold more than maxPreviewCopy values. Only a caller building an
+// update in Go can hand in the first two.
 func (s *updateScan) copies(update map[string]any) bool {
 	if s.holdsItself || s.typed {
 		return false
 	}
 	// Until the scan remembers, it reads a shared object once for each way
-	// to it, so its count is the size of a copy: a small one needs no more.
+	// to it, so its count is at least the size of a copy.
 	if s.state == nil && s.visits <= updateScanBudget {
 		return true
 	}
-	c := copySize{sizes: make(map[scanNode]int)}
-	return c.of(update) <= maxPreviewCopy || !c.shared
+	sizes := make(copySizes)
+	return sizes.of(update) <= maxPreviewCopy
 }
 
-// maxPreviewCopy is how many values a copy of an update that shares objects
-// or lists may hold for a dry run to make one. An update that shares nothing
-// is copied whatever its size, since a copy of it is no larger than it is.
+// maxPreviewCopy is how many values a copy of an update may hold for a dry
+// run to make one. A copy holds an object or a list the update reaches twice
+// as two, so an update of a few objects can have a copy of any size: 40
+// levels of one object held twice are 2^40 objects.
 const maxPreviewCopy = 1 << 20
 
-// copySize counts the values a copy of an update holds, in which an object or
-// a list the update reaches twice is two. The update must not hold itself.
-type copySize struct {
-	sizes  map[scanNode]int // of each object and list counted, at most maxPreviewCopy+1
-	shared bool             // an object or a list was reached a second time
-}
+// copySizes holds, for each object and list of an update counted so far, the
+// number of values a copy of it holds, or maxPreviewCopy+1 for any number
+// above maxPreviewCopy. The update must not hold itself.
+type copySizes map[scanNode]int
 
-// of returns the number of values a copy of v holds, or maxPreviewCopy+1 for
-// any number above maxPreviewCopy.
-func (c *copySize) of(v any) int {
+// of returns that number for v.
+func (c copySizes) of(v any) int {
 	var node scanNode
 	switch member := v.(type) {
 	case map[string]any:
@@ -692,8 +690,7 @@ func (c *copySize) of(v any) int {
 	default:
 		return 1
 	}
-	if size, counted := c.sizes[node]; counted {
-		c.shared = true
+	if size, counted := c[node]; counted {
 		return size
 	}
 	size := 1
@@ -707,7 +704,7 @@ func (c *copySize) of(v any) int {
 			size = min(size+c.of(element), maxPreviewCopy+1)
 		}
 	}
-	c.sizes[node] = size
+	c[node] = size
 	return size
 }
 
