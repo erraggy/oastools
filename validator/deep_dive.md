@@ -598,6 +598,7 @@ by some other check:
 | Reference | Reported as |
 |-----------|-------------|
 | Local, target missing | `$ref '...' does not resolve to a location in the document` |
+| Local, names no component, document too costly to search | `$ref '...' cannot be confirmed: it names no component, and the document is too large or too deeply nested to be written out and searched for it (the limit is 64 MiB written)` |
 | Local, target exists but is not a parameter | `$ref '...' resolves to a component that is not a parameter definition` |
 | Chain that revisits a reference | `$ref '...' leads to a reference cycle between parameter definitions` |
 | Chain longer than 10 hops without repeating | `$ref '...' leads to a parameter reference chain too long to follow` |
@@ -611,6 +612,27 @@ separators (`#%2Fcomponents%2Fschemas%2FPet`), and a pointer that leads nowhere
 is an error in every spelling. A fragment that is not a pointer (`#anchor`) is
 left alone. The parser reads the same references through the same function, so
 the two cannot disagree about a document.
+
+A reference that names a component, spelled as the document spells it, is
+answered from the set of components. Any other is looked for in the document as
+it is written, and the text of a document does not bound what writing it costs:
+a YAML alias is written out at each use, and a value under many nested schemas
+is copied once for each of them. So the validator counts the cost first, without
+writing anything, and does not write a document that
+
+- comes to more than 64 MiB as JSON,
+- copies its own JSON more than 32 times over in being written (1 MiB of JSON
+  may be as deep as it likes, and no document may copy more than 512 MiB), or
+- holds a value JSON cannot carry, such as a NaN, and comes to more than 64 MiB
+  as YAML, which indents each line by its depth.
+
+Each reference it would have looked for there is reported as one that cannot be
+confirmed, which is an error like a dangling one but does not say the target is
+missing. References to components are checked as before. The documents of the
+corpus stay far inside these limits as they are written: the largest comes to
+39 MiB and copies itself 3 times over. With every reference resolved before
+validation (`parser.WithResolveRefs`) two of them pass 64 MiB, so a pointer left
+in such a document that names no component is reported this way.
 
 External references are the only case that stays silent, and only because
 nothing in the document can settle them.

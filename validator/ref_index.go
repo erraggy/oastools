@@ -1,11 +1,19 @@
 package validator
 
 import (
+	"encoding"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
+	"reflect"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/yamlutil"
@@ -22,6 +30,13 @@ import (
 // pointer into a schema, a path or an inline parameter) is followed through the
 // document as it is written, which is built the first time one is asked for, so
 // a document whose references are all component names never pays for it.
+//
+// The written document can be far larger than the one held: a YAML alias, or a
+// value a caller built once and used many times, is one value in memory and is
+// written out at each use. So the written size is counted first, and a document
+// that comes to more than limit is not written. A reference that would have
+// been looked for in it is not confirmed, and the validator says so instead of
+// calling it dangling.
 type refIndex struct {
 	// components holds the canonical reference of every component.
 	components map[string]bool
@@ -34,10 +49,26 @@ type refIndex struct {
 	written  any
 	hasWrite bool
 	tried    bool
+
+	// limit is the most bytes the document may come to, written out, and still
+	// be written. tooLarge records that it came to more.
+	limit    int
+	tooLarge bool
 }
 
+// maxWrittenBytes is the largest written document a reference is looked for
+// in: the limit on the text a result keeps for its issues, since both bound
+// what a small document can make a validation hold.
+const maxWrittenBytes = issuecap.DefaultMaxBytes
+
 func newRefIndex(doc any, capacity int) *refIndex {
-	return &refIndex{components: make(map[string]bool, capacity), doc: doc}
+	return &refIndex{components: make(map[string]bool, capacity), doc: doc, limit: maxWrittenBytes}
+}
+
+// unconfirmed reports whether a lookup failed because the document is too large
+// to write out, which says nothing about where the reference leads.
+func (x *refIndex) unconfirmed() bool {
+	return x.tooLarge
 }
 
 // resolves reports whether ref leads to a value in the document.
@@ -60,7 +91,7 @@ func (x *refIndex) lookup(ref string) (target any, ok bool) {
 		// A document that cannot be written out cannot be walked, so a pointer
 		// into it cannot be confirmed, and an unconfirmed pointer is not accepted.
 		// A parsed document is always writable; this is a document built in Go
-		// around a value neither encoder can carry.
+		// around a value neither encoder can carry, or one too large to write.
 		return nil, false
 	}
 	return pathutil.ResolvePointer(root, ref)
@@ -73,13 +104,23 @@ func (x *refIndex) root() (any, bool) {
 		return x.written, x.hasWrite
 	}
 	x.tried = true
-	tree, err := writtenTree(x.doc)
+	count := countWritten(x.doc, x.limit)
+	if !count.within {
+		x.tooLarge = true
+		return nil, false
+	}
+	tree, err := writtenTree(x.doc, count.asYAML() <= x.limit)
 	if err != nil {
+		x.tooLarge = errors.Is(err, errTooLargeAsYAML)
 		return nil, false
 	}
 	x.written, x.hasWrite = tree, true
 	return tree, true
 }
+
+// errTooLargeAsYAML reports a document JSON cannot carry and whose YAML form
+// is past the limit.
+var errTooLargeAsYAML = errors.New("the document is too large to write as YAML")
 
 // isParameter reports whether a value found by lookup is a Parameter Object:
 // one that names itself and says where it goes, which neither a Schema nor a
@@ -97,8 +138,10 @@ func isParameter(target any) bool {
 // writtenTree encodes doc and decodes it again into maps and slices. JSON is the
 // form a document is read back in; a value JSON cannot carry (a NaN in a number
 // enum, which the validator warns about rather than refuses) is written by the
-// YAML encoder instead, so such a document is still walked.
-func writtenTree(doc any) (tree any, err error) {
+// YAML encoder instead, so such a document is still walked. YAML indents each
+// line by how deep it lies, so the same document is larger as YAML, and
+// asYAML says whether the caller counted that form within its limit too.
+func writtenTree(doc any, asYAML bool) (tree any, err error) {
 	// The YAML encoder panics on a value it cannot represent (a channel or a
 	// function held in an interface field), which JSON reports as an error.
 	defer func() {
@@ -110,12 +153,463 @@ func writtenTree(doc any) (tree any, err error) {
 		err = json.Unmarshal(data, &tree)
 		return tree, err
 	}
+	if !asYAML {
+		return nil, errTooLargeAsYAML
+	}
 	data, err := yamlutil.Marshal(doc)
 	if err != nil {
 		return nil, err
 	}
 	err = yaml.Unmarshal(data, &tree)
 	return tree, err
+}
+
+// writtenSize counts about how many bytes doc comes to as JSON, without writing
+// it, and reports whether writing it is within limit. See [countWritten].
+func writtenSize(doc any, limit int) (size int, within bool) {
+	count := countWritten(doc, limit)
+	return count.written, count.within
+}
+
+// countWritten counts what writing doc out would cost, without writing it. It
+// stops counting once a limit is passed, so it costs no more than the limit
+// allows however large the written document would be.
+//
+// Three things are counted, because the text of a document bounds none of them:
+//
+//   - The bytes of the JSON. A value reached twice is counted twice, as it is
+//     written twice. Maps, lists and texts are counted exactly. A struct is
+//     counted by its json tags, a field holding its zero value left out and a
+//     map tagged "-" (Extra, the codes of a Responses) written into the object,
+//     which is close to what the parser's own MarshalJSON methods write and is
+//     not held to them byte for byte: a required field is written when it is
+//     empty, so an object of nothing but those is counted at about a quarter.
+//   - The bytes copied to write them. Each parser type writes itself through
+//     its own MarshalJSON and hands the result to the type that holds it, so a
+//     byte is copied once for each such type around it, and a text under a
+//     thousand nested schemas is copied a thousand times. The documents of the
+//     corpus copy their JSON 3 to 6 times over, and up to 16 times with every
+//     reference resolved. A document may copy its own JSON, or writtenShallow
+//     bytes if that is more, writtenDepth times over, and never more than
+//     writtenCopies times the limit.
+//   - What YAML adds, should JSON refuse the document: each line indented by
+//     its depth. This is only added up, and asYAML says what it comes to.
+func countWritten(doc any, limit int) *writtenCount {
+	most := math.MaxInt
+	if limit <= math.MaxInt/writtenCopies {
+		most = limit * writtenCopies
+	}
+	c := &writtenCount{left: limit, copies: most}
+	c.value(reflect.ValueOf(doc))
+	c.written = limit - c.left
+	copied := most - c.copies
+	c.within = !c.over() && copied/writtenDepth <= max(c.written, writtenShallow)
+	return c
+}
+
+const (
+	// writtenCopies is how many times over the limit on the written size may
+	// be copied in writing a document.
+	writtenCopies = 8
+
+	// writtenDepth is how many times over a document may copy its own JSON,
+	// and writtenShallow the size below which its depth is not held against it.
+	writtenDepth   = 32
+	writtenShallow = 1 << 20
+)
+
+// yamlIndent is the columns the YAML encoder indents a level by, and yamlLine
+// about how much text it writes before it breaks a line.
+const (
+	yamlIndent = 4
+	yamlLine   = 32
+)
+
+// writtenCount is one count of what writing a value costs.
+type writtenCount struct {
+	// left is what remains of the limit on the JSON, and copies of the limit
+	// on the bytes copied. Either is negative once the count has passed it.
+	left   int
+	copies int
+
+	// written is the size of the JSON, once the count is done, and within
+	// whether writing it is within every limit.
+	written int
+	within  bool
+
+	// indent is what YAML adds to the JSON by indenting its lines.
+	indent int
+
+	// depth is how many maps, lists and structs are open, and levels how many
+	// of them are structs.
+	depth  int
+	levels int
+
+	// open holds the pointers, maps and lists being counted, so that a value
+	// that holds itself is counted once and not forever. encoding/json refuses
+	// such a value, so what it would have come to does not matter.
+	open map[openValue]struct{}
+
+	// types holds what is known of each struct type met.
+	types map[reflect.Type]*writtenType
+}
+
+type openValue struct {
+	at     uintptr
+	length int
+	kind   reflect.Kind
+	typ    reflect.Type
+}
+
+// over reports whether the count has passed a limit.
+func (c *writtenCount) over() bool {
+	return c.left < 0 || c.copies < 0
+}
+
+// asYAML is about what the value comes to as YAML.
+func (c *writtenCount) asYAML() int {
+	return c.written + c.indent
+}
+
+// add counts n bytes written where the count stands.
+func (c *writtenCount) add(n int) {
+	c.left -= n
+	c.copies -= n * c.levels
+}
+
+// line counts the indentation of lines more lines of YAML where the count
+// stands.
+func (c *writtenCount) line(lines int) {
+	c.indent += lines * c.depth * yamlIndent
+}
+
+// enter marks v as being counted and reports whether it was not already. A
+// list is told from a shorter one that begins where it does.
+func (c *writtenCount) enter(v reflect.Value) (openValue, bool) {
+	key := openValue{at: v.Pointer(), kind: v.Kind(), typ: v.Type()}
+	if key.kind == reflect.Slice {
+		key.length = v.Len()
+	}
+	if _, held := c.open[key]; held {
+		return key, false
+	}
+	if c.open == nil {
+		c.open = make(map[openValue]struct{})
+	}
+	c.open[key] = struct{}{}
+	return key, true
+}
+
+const writtenNull = len("null")
+
+var (
+	schemaPointerType   = reflect.TypeFor[*parser.Schema]()
+	jsonNumberType      = reflect.TypeFor[json.Number]()
+	jsonMarshalerType   = reflect.TypeFor[json.Marshaler]()
+	textMarshalerType   = reflect.TypeFor[encoding.TextMarshaler]()
+	parserTypesPackage  = reflect.TypeFor[parser.Schema]().PkgPath()
+	writtenFloatLowest  = 1e-6
+	writtenFloatHighest = 1e21
+)
+
+// value counts v. Past a limit it counts nothing, which is what ends the count
+// early: no value is entered once a limit is passed, so what remains is the
+// rest of the maps and lists already open.
+func (c *writtenCount) value(v reflect.Value) {
+	if c.over() || c.writesItself(v) {
+		return
+	}
+	switch v.Kind() {
+	case reflect.Invalid:
+		c.add(writtenNull)
+	case reflect.Bool:
+		c.add(len(strconv.FormatBool(v.Bool())))
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		c.add(len(strconv.FormatInt(v.Int(), 10)))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		c.add(len(strconv.FormatUint(v.Uint(), 10)))
+	case reflect.Float32, reflect.Float64:
+		c.add(writtenFloatSize(v.Float(), v.Type().Bits()))
+	case reflect.String:
+		if v.Type() == jsonNumberType {
+			c.add(v.Len())
+			return
+		}
+		text := v.String()
+		c.add(writtenTextSize(text))
+		c.line(strings.Count(text, "\n") + len(text)/yamlLine)
+	case reflect.Interface:
+		c.value(v.Elem())
+	case reflect.Pointer:
+		c.pointer(v)
+	case reflect.Map:
+		c.mapValue(v)
+	case reflect.Slice, reflect.Array:
+		c.list(v)
+	case reflect.Struct:
+		c.fields(v)
+	default:
+		// A channel or a function has no written form; the encoders refuse it.
+	}
+}
+
+func (c *writtenCount) pointer(v reflect.Value) {
+	if v.IsNil() {
+		c.add(writtenNull)
+		return
+	}
+	// A boolean schema is written as true or false whatever else it holds.
+	if v.Type() == schemaPointerType {
+		if schema, ok := v.Interface().(*parser.Schema); ok && schema.BoolForm != nil {
+			c.add(len(strconv.FormatBool(*schema.BoolForm)))
+			return
+		}
+	}
+	if key, entered := c.enter(v); entered {
+		c.value(v.Elem())
+		delete(c.open, key)
+	}
+}
+
+func (c *writtenCount) mapValue(v reflect.Value) {
+	if v.IsNil() {
+		c.add(writtenNull)
+		return
+	}
+	c.add(len("{}"))
+	if key, entered := c.enter(v); entered {
+		c.depth++
+		c.entries(v, true)
+		c.depth--
+		delete(c.open, key)
+	}
+}
+
+// entries counts the members of the map v, each with its colon and all but the
+// first with a comma. first says whether the object they are written into is
+// still empty, and the answer for what follows them is returned.
+func (c *writtenCount) entries(v reflect.Value, first bool) bool {
+	iter := v.MapRange()
+	for iter.Next() {
+		key := iter.Key()
+		if key.Kind() == reflect.Interface {
+			key = key.Elem()
+		}
+		if key.Kind() == reflect.String {
+			c.add(writtenTextSize(key.String()))
+		} else {
+			// A number is the only other key the encoders write, as text.
+			c.add(len(`""`))
+			c.value(key)
+		}
+		c.add(len(":"))
+		if !first {
+			c.add(len(","))
+		}
+		first = false
+		c.line(1)
+		c.value(iter.Value())
+	}
+	return first
+}
+
+func (c *writtenCount) list(v reflect.Value) {
+	if v.Kind() == reflect.Slice && v.IsNil() {
+		c.add(writtenNull)
+		return
+	}
+	if v.Type().Elem().Kind() == reflect.Uint8 {
+		// encoding/json writes bytes as base64 text.
+		c.add(len(`""`) + (v.Len()+2)/3*4)
+		return
+	}
+	count := v.Len()
+	c.add(len("[]") + max(count-1, 0))
+	if v.Kind() == reflect.Slice {
+		key, entered := c.enter(v)
+		if !entered {
+			return
+		}
+		defer delete(c.open, key)
+	}
+	c.depth++
+	c.line(count)
+	for i := range count {
+		c.value(v.Index(i))
+	}
+	c.depth--
+}
+
+// writesItself counts v by what its own method writes, when it is of a named
+// type outside the parser that has one, such as a date, and reports whether it
+// did. The parser's types are counted field by field.
+func (c *writtenCount) writesItself(v reflect.Value) bool {
+	if !v.IsValid() {
+		return false
+	}
+	if path := v.Type().PkgPath(); path == "" || path == parserTypesPackage {
+		return false
+	}
+	t := c.writtenType(v.Type())
+	switch {
+	case t.writesItself:
+	case t.pointerWritesItself && v.CanAddr():
+		v = v.Addr()
+	default:
+		return false
+	}
+	c.add(writtenByItself(v))
+	return true
+}
+
+// fields counts the struct v as an object of its written fields.
+func (c *writtenCount) fields(v reflect.Value) {
+	c.add(len("{}"))
+	c.depth++
+	c.levels++
+	first := true
+	for _, field := range c.writtenType(v.Type()).fields {
+		value := v.Field(field.index)
+		if value.IsZero() {
+			continue
+		}
+		if field.inObject {
+			first = c.entries(value, first)
+			continue
+		}
+		c.add(field.name)
+		if !first {
+			c.add(len(","))
+		}
+		first = false
+		c.line(1)
+		c.value(value)
+	}
+	c.levels--
+	c.depth--
+}
+
+// writtenByItself is the size of what v's own MarshalJSON or MarshalText
+// writes. One that fails is refused by the encoder as well.
+func writtenByItself(v reflect.Value) int {
+	switch own := v.Interface().(type) {
+	case json.Marshaler:
+		data, _ := own.MarshalJSON()
+		return len(data)
+	case encoding.TextMarshaler:
+		text, _ := own.MarshalText()
+		return writtenTextSize(string(text))
+	}
+	return 0
+}
+
+// writtenType is what the count needs to know of a named type.
+type writtenType struct {
+	// writesItself marks a type with a MarshalJSON or a MarshalText, and
+	// pointerWritesItself one whose pointer has it, which the encoder calls for
+	// a value it can take the address of. The parser's types have them too and
+	// are not asked.
+	writesItself        bool
+	pointerWritesItself bool
+
+	fields []writtenField
+}
+
+// writtenField is one field of a struct that has a written form.
+type writtenField struct {
+	index int
+
+	// name is the length of the member name as written, quotes and colon
+	// included.
+	name int
+
+	// inObject marks a map whose entries are written into the object itself.
+	inObject bool
+}
+
+// writtenType reads what is written of the type t, once for each type.
+func (c *writtenCount) writtenType(t reflect.Type) *writtenType {
+	if known, ok := c.types[t]; ok {
+		return known
+	}
+	pointer := reflect.PointerTo(t)
+	read := &writtenType{
+		writesItself:        t.Implements(jsonMarshalerType) || t.Implements(textMarshalerType),
+		pointerWritesItself: pointer.Implements(jsonMarshalerType) || pointer.Implements(textMarshalerType),
+	}
+	for i := 0; t.Kind() == reflect.Struct && i < t.NumField(); i++ {
+		field := t.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+		if name == "-" {
+			// Written by the type's own MarshalJSON, into the object itself when
+			// it is a map. A flag that only records how a value was spelled is
+			// not written.
+			if field.Type.Kind() == reflect.Map {
+				read.fields = append(read.fields, writtenField{index: i, inObject: true})
+			}
+			continue
+		}
+		if name == "" {
+			name = field.Name
+		}
+		read.fields = append(read.fields, writtenField{index: i, name: len(`"":`) + len(name)})
+	}
+	if c.types == nil {
+		c.types = make(map[reflect.Type]*writtenType)
+	}
+	c.types[t] = read
+	return read
+}
+
+// writtenFloatSize is the length of a number as encoding/json writes it: in
+// full, and with an exponent only below 1e-6 and from 1e21.
+func writtenFloatSize(number float64, bits int) int {
+	size := math.Abs(number)
+	lowest, highest := writtenFloatLowest, writtenFloatHighest
+	if bits == 32 {
+		lowest, highest = float64(float32(lowest)), float64(float32(highest))
+	}
+	if size == 0 || size >= lowest && size < highest {
+		return len(strconv.FormatFloat(number, 'f', -1, bits))
+	}
+	text := strconv.FormatFloat(number, 'e', -1, bits)
+	if n := len(text); n >= 4 && text[n-4] == 'e' && text[n-2] == '0' {
+		return n - 1 // e-07 is written e-7
+	}
+	return len(text)
+}
+
+// writtenTextSize is the length of text as encoding/json writes it, quotes and
+// escapes included.
+func writtenTextSize(text string) int {
+	size := len(`""`)
+	for i := 0; i < len(text); {
+		b := text[i]
+		if b < utf8.RuneSelf {
+			i++
+			switch {
+			case b == '"' || b == '\\' || b == '\n' || b == '\r' || b == '\t' || b == '\b' || b == '\f':
+				size += len(`\n`)
+			case b < ' ' || b == '<' || b == '>' || b == '&':
+				size += len(`\u0000`)
+			default:
+				size++
+			}
+			continue
+		}
+		r, width := utf8.DecodeRuneInString(text[i:])
+		i += width
+		switch {
+		case r == utf8.RuneError && width == 1, r == '\u2028', r == '\u2029':
+			size += len(`\ufffd`)
+		default:
+			size += width
+		}
+	}
+	return size
 }
 
 // withInlineParameters teaches r the inline Parameter Objects that references in

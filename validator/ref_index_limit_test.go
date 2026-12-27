@@ -1,0 +1,538 @@
+package validator
+
+import (
+	"encoding/json"
+	"io/fs"
+	"math"
+	"math/big"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/parser"
+)
+
+// aliasedText is a document whose text is small and whose written form is not:
+// one long text, named once and used by alias count times. Each $ref in refs
+// becomes a property of the schema H.
+func aliasedText(length, count int, refs ...string) string {
+	var b strings.Builder
+	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\n")
+	b.WriteString("x-text: &text " + strings.Repeat("a", length) + "\n")
+	b.WriteString("x-uses: [" + strings.TrimSuffix(strings.Repeat("*text,", count), ",") + "]\n")
+	b.WriteString("components:\n  schemas:\n    Pet: {type: object, properties: {id: {type: string}}}\n    H:\n      type: object\n      properties:\n")
+	for i, ref := range refs {
+		b.WriteString("        p" + string(rune('a'+i)) + ": {$ref: '" + ref + "'}\n")
+	}
+	return b.String()
+}
+
+// A reference that names no component is looked for in the document as it is
+// written, and a YAML alias is written out at each use. The text of a document
+// does not bound that, so the size is measured first, and a document that
+// passes the limit is not written: each such reference is reported as one that
+// could not be confirmed, and a component named as written still resolves.
+func TestARefThatNamesNoComponentDoesNotWriteOutEveryAlias(t *testing.T) {
+	spec := aliasedText(100_000, 1_000,
+		"#/components/schemas/Pet",
+		"#/components/schemas/Missing",
+		"#/components/schemas/Pet/properties/id",
+	)
+	require.Less(t, len(spec), 200_000)
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	result, err := ValidateWithOptions(WithParsed(*parsed))
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+
+	var unconfirmed []string
+	for _, e := range result.Errors {
+		assert.NotContains(t, e.Message, "does not resolve", "a reference nothing looked for is not known to be dangling")
+		if strings.Contains(e.Message, "cannot be confirmed") {
+			unconfirmed = append(unconfirmed, e.Path+": "+e.Message)
+		}
+	}
+	require.Len(t, unconfirmed, 2, "%v", unconfirmed)
+	assert.Equal(t, "components.schemas.H.properties.pb: $ref '#/components/schemas/Missing' cannot be confirmed: "+
+		"it names no component, and the document is too large or too deeply nested to be written out and searched for it (the limit is 64 MiB written)", unconfirmed[0])
+	assert.Contains(t, unconfirmed[1], "'#/components/schemas/Pet/properties/id' cannot be confirmed")
+
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20), "the document was written out")
+}
+
+// Below the limit nothing changes: the same references, with the text used few
+// enough times, are followed and the dangling one is called dangling.
+func TestARefThatNamesNoComponentIsFollowedBelowTheLimit(t *testing.T) {
+	spec := aliasedText(1_000, 100,
+		"#/components/schemas/Pet",
+		"#/components/schemas/Missing",
+		"#/components/schemas/Pet/properties/id",
+	)
+	errs := validationErrors(t, spec)
+	require.Len(t, errs, 1, "%v", errs)
+	assert.Contains(t, errs[0], "$ref '#/components/schemas/Missing' does not resolve to a location in the document")
+}
+
+// The limit is on the written form: a document one byte within it is written
+// and searched, and one byte past it is not written at all.
+func TestRefIndexWritesNoDocumentPastItsLimit(t *testing.T) {
+	doc := map[string]any{"a": map[string]any{"b": strings.Repeat("x", 100)}}
+	data, err := json.Marshal(doc)
+	require.NoError(t, err)
+
+	within := newRefIndex(doc, 0)
+	within.limit = len(data)
+	assert.True(t, within.resolves("#/a/b"))
+	assert.False(t, within.resolves("#/a/c"))
+	assert.False(t, within.tooLarge)
+
+	past := newRefIndex(doc, 0)
+	past.limit = len(data) - 1
+	past.components["#/c"] = true
+	assert.True(t, past.resolves("#/c"), "a component named as written needs no walk")
+	assert.False(t, past.tooLarge, "nothing has asked for the document yet")
+	assert.False(t, past.resolves("#/a/b"), "an unconfirmed pointer is not accepted")
+	assert.True(t, past.tooLarge)
+	assert.Nil(t, past.written)
+	assert.False(t, past.resolves("#/a/b"))
+
+	// What reads a parameter through the index stands down, as it does for a
+	// document that cannot be written.
+	assert.Nil(t, past.addInlineParameter(nil, "#/a"))
+	assert.False(t, past.namesNonParameter(nil, "#/a"))
+}
+
+// A value held once and used many times is written at each use, so it is
+// counted at each use, and what is not a parser type is counted to the byte.
+func TestWrittenSizeCountsASharedValueAtEachUse(t *testing.T) {
+	text := strings.Repeat("x", 40)
+	shared := map[string]any{"k": text, "": []any{}}
+	var noMap map[string]any
+	var noList []any
+	var noText *string
+	doc := []any{
+		shared, shared, []any{shared}, text, &text, &text,
+		nil, noMap, noList, noText, map[string]any{}, true, false,
+		-12, uint8(7), 1.5, json.Number("12.50"), []byte("abcd"), []byte{}, [2]int{1, 2},
+		map[int]string{12: "a"}, map[any]any{"k": 1},
+		struct {
+			Named   string `json:"named,omitempty"`
+			Plain   int
+			Zero    string `json:"zero,omitempty"`
+			hidden  string
+			Spelled bool           `json:"-"`
+			Extra   map[string]any `json:"-"`
+		}{Named: "n", Plain: 3, hidden: text, Spelled: true},
+	}
+	written := []any{
+		shared, shared, []any{shared}, text, &text, &text,
+		nil, noMap, noList, noText, map[string]any{}, true, false,
+		-12, uint8(7), 1.5, json.Number("12.50"), []byte("abcd"), []byte{}, [2]int{1, 2},
+		map[int]string{12: "a"}, map[string]any{"k": 1},
+		map[string]any{"named": "n", "Plain": 3},
+	}
+	data, err := json.Marshal(written)
+	require.NoError(t, err)
+
+	size, within := writtenSize(doc, math.MaxInt)
+	assert.True(t, within)
+	assert.Equal(t, len(data), size, "%s", data)
+
+	// Whatever the limit, the count is within it only when all of it is: one
+	// that stops on reaching the limit exactly has not counted what follows.
+	for limit := range len(data) + 2 {
+		_, within = writtenSize(doc, limit)
+		require.Equal(t, limit >= len(data), within, "limit %d of %d", limit, len(data))
+	}
+}
+
+// A map tagged "-" is what a parser type keeps its unknown keys in, and its
+// MarshalJSON writes them beside the fields.
+func TestWrittenSizeCountsTheKeysATypeWritesItself(t *testing.T) {
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.1.0",
+		Info:    &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-a": []any{"b", 1}}},
+		Paths: parser.Paths{"/p": &parser.PathItem{Get: &parser.Operation{
+			Responses: &parser.Responses{
+				Codes: map[string]*parser.Response{"200": {Description: "d"}, "404": {Description: "e"}},
+				Extra: map[string]any{"x-r": 1},
+			},
+		}}},
+		Extra: map[string]any{"x-first": "1", "x-second": map[string]any{"k": "v"}},
+	}
+	data, err := json.Marshal(doc)
+	require.NoError(t, err)
+	size, within := writtenSize(doc, math.MaxInt)
+	assert.True(t, within)
+	assert.Equal(t, len(data), size, "%s", data)
+}
+
+// The count stops as soon as the limit is passed, so measuring costs no more
+// than the limit allows whatever the value would come to.
+func TestWrittenSizeStopsAtTheLimit(t *testing.T) {
+	level := any(strings.Repeat("x", 100))
+	for range 60 {
+		level = []any{level, level}
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, within := writtenSize(level, 1<<20)
+	runtime.ReadMemStats(&after)
+	assert.False(t, within)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(1<<20))
+}
+
+// A text is counted as encoding/json writes it, escapes included: a text of
+// control characters is written six times its length.
+func TestWrittenSizeOfATextIsItsJSONLength(t *testing.T) {
+	check := func(text string) {
+		data, err := json.Marshal(text)
+		require.NoError(t, err)
+		if size, _ := writtenSize(text, math.MaxInt); size != len(data) {
+			require.Equal(t, len(data), size, "%q", text)
+		}
+	}
+	for r := rune(0); r < 0x3000; r++ {
+		check("a" + string(r) + "b")
+	}
+	for b := range 256 {
+		check("a" + string([]byte{byte(b)}) + "b")
+		check(string([]byte{0xE2, byte(b), 0xA8}))
+	}
+	check("")
+	check("\uFFFD")
+	check(string(utf8.MaxRune) + "\U0001F600")
+	check(strings.Repeat("\x01", 100))
+}
+
+// A document built in Go may reach itself, through a field its JSON leaves out
+// or one it writes. Neither keeps the count going.
+func TestWrittenSizeEndsOnAValueThatHoldsItself(t *testing.T) {
+	yes := true
+	boolean := &parser.Schema{BoolForm: &yes}
+	boolean.Not = boolean
+	for _, form := range []bool{true, false} {
+		boolean.BoolForm = &form
+		holder := &parser.Schema{Not: boolean}
+		data, err := json.Marshal(holder)
+		require.NoError(t, err)
+		size, within := writtenSize(holder, math.MaxInt)
+		assert.True(t, within)
+		assert.Equal(t, len(data), size, "%s", data)
+	}
+
+	loop := &parser.Schema{Type: "object"}
+	loop.Properties = map[string]*parser.Schema{"self": loop}
+	size, within := writtenSize(loop, math.MaxInt)
+	assert.True(t, within)
+	assert.Less(t, size, 100)
+
+	list := []any{nil}
+	list[0] = list
+	_, within = writtenSize(list, math.MaxInt)
+	assert.True(t, within)
+
+	held := map[string]any{}
+	held["self"] = held
+	_, within = writtenSize(held, math.MaxInt)
+	assert.True(t, within)
+}
+
+// The count is an estimate for a parser type, whose JSON form its own methods
+// decide, and it has to stay near what they write: far under, and a document is
+// written that should not be; far over, and a reference in an ordinary large
+// document is refused. Every committed document is held to it.
+func TestWrittenSizeIsNearTheJSONOfEveryCommittedDocument(t *testing.T) {
+	var files []string
+	require.NoError(t, filepath.WalkDir("../testdata", func(path string, entry fs.DirEntry, err error) error {
+		if ext := filepath.Ext(path); err == nil && !entry.IsDir() && (ext == ".yaml" || ext == ".json") {
+			files = append(files, path)
+		}
+		return err
+	}))
+	checked := 0
+	for _, file := range files {
+		if info, err := os.Stat(file); testing.Short() && (err != nil || info.Size() > 1<<20) {
+			continue // a downloaded corpus document, which takes seconds
+		}
+		parsed, err := parser.ParseWithOptions(parser.WithFilePath(file))
+		if err != nil || parsed.Document == nil {
+			continue
+		}
+		data, err := json.Marshal(parsed.Document)
+		if err != nil {
+			continue
+		}
+		size, within := writtenSize(parsed.Document, math.MaxInt)
+		require.True(t, within)
+		// A required field is written when it is empty, which the count leaves
+		// out, so a document of a few fields is allowed those bytes.
+		assert.InDelta(t, len(data), size, 0.05*float64(len(data))+64, "%s: counted %d, written %d", file, size, len(data))
+		checked++
+	}
+	assert.Greater(t, checked, 150)
+}
+
+// Which fields of a type are written is read from its tags once, not at each
+// value of the type: a document holds thousands of schemas.
+func TestWrittenSizeReadsAStructTypeOnce(t *testing.T) {
+	schemas := make([]*parser.Schema, 10_000)
+	for i := range schemas {
+		schemas[i] = &parser.Schema{Type: "string"}
+	}
+	allocs := testing.AllocsPerRun(5, func() {
+		_, within := writtenSize(schemas, math.MaxInt)
+		require.True(t, within)
+	})
+	assert.Less(t, allocs, 100.0)
+}
+
+// A parser type writes itself through its own MarshalJSON and hands the bytes
+// to the type that holds it, so a long text under many nested schemas is copied
+// once for each of them: the JSON is small and writing it is not. Such a
+// document is not written either.
+func TestARefThatNamesNoComponentDoesNotCopyATextAtEveryDepth(t *testing.T) {
+	const depth = 1_000
+	spec := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n" +
+		"    H: {$ref: '#/components/schemas/Missing'}\n" +
+		"    Deep: " + strings.Repeat("{not: ", depth) + "{description: " + strings.Repeat("a", 200_000) + "}" + strings.Repeat("}", depth) + "\n"
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	result, err := ValidateWithOptions(WithParsed(*parsed))
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	assert.Equal(t, 1, countMessages(result, "'#/components/schemas/Missing' cannot be confirmed"))
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "the document was written out")
+}
+
+// The same text under a few schemas is an ordinary document, and so is a small
+// document however deep: both are written and searched.
+func TestWrittenSizeHoldsDepthAgainstALargeDocumentOnly(t *testing.T) {
+	nested := func(depth, length int) *parser.Schema {
+		schema := &parser.Schema{Description: strings.Repeat("a", length)}
+		for range depth {
+			schema = &parser.Schema{Not: schema}
+		}
+		return schema
+	}
+	within := func(depth, length int) bool {
+		return countWritten(nested(depth, length), maxWrittenBytes).within
+	}
+	assert.True(t, within(writtenDepth-2, 4<<20))
+	assert.False(t, within(writtenDepth+2, 4<<20))
+	assert.True(t, within(500, writtenShallow/20), "a small document may be deep")
+	assert.False(t, within(500, writtenShallow), "32 MiB may be copied for a document under 1 MiB, and this copies 500")
+
+	// Whatever its depth, a document copies no more than the limit allows, and
+	// the count ends there.
+	count := countWritten(nested(writtenCopies+2, maxWrittenBytes-1024), maxWrittenBytes)
+	assert.False(t, count.within)
+	assert.GreaterOrEqual(t, count.left, 0, "the JSON is within its own limit")
+	assert.Negative(t, count.copies)
+	assert.True(t, countWritten(nested(writtenCopies-2, maxWrittenBytes-1024), maxWrittenBytes).within)
+}
+
+// JSON cannot write a NaN, so a document holding one is written as YAML, which
+// indents each line by its depth: a list of short entries a thousand lists deep
+// is a thousand times its JSON. The limit is on the form that is written.
+func TestARefThatNamesNoComponentDoesNotWriteDeepYAML(t *testing.T) {
+	const depth = 1_000
+	deep := func(nan string) string {
+		return "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\n" +
+			"x-deep: " + strings.Repeat("[", depth) + strings.TrimSuffix(strings.Repeat("1,", 30_000), ",") + strings.Repeat("]", depth) + "\n" +
+			"components:\n  schemas:\n    N: {type: number, enum: [" + nan + "]}\n    H: {$ref: '#/components/schemas/Missing'}\n"
+	}
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(deep(".nan"))))
+	require.NoError(t, err)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	result, err := ValidateWithOptions(WithParsed(*parsed))
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	assert.Equal(t, 1, countMessages(result, "'#/components/schemas/Missing' cannot be confirmed"))
+	assert.Equal(t, 0, countMessages(result, "does not resolve"))
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(32<<20), "the document was written out")
+
+	// The same document without the NaN is written as JSON, which has no
+	// indentation, and searched.
+	parsed, err = parser.ParseWithOptions(parser.WithBytes([]byte(deep("1"))))
+	require.NoError(t, err)
+	result, err = ValidateWithOptions(WithParsed(*parsed))
+	require.NoError(t, err)
+	assert.Equal(t, 1, countMessages(result, "'#/components/schemas/Missing' does not resolve"))
+}
+
+// A document JSON refuses is held to the limit as YAML, and one that neither
+// encoder can write is not called too large.
+func TestRefIndexHoldsTheYAMLFormToTheLimit(t *testing.T) {
+	doc := map[string]any{"n": math.NaN(), "a": []any{[]any{[]any{"b", "c"}}}}
+	count := countWritten(doc, math.MaxInt)
+	require.Greater(t, count.asYAML(), count.written)
+
+	within := newRefIndex(doc, 0)
+	within.limit = count.asYAML()
+	assert.True(t, within.resolves("#/a/0/0/1"))
+	assert.False(t, within.tooLarge)
+
+	past := newRefIndex(doc, 0)
+	past.limit = count.asYAML() - 1
+	assert.False(t, past.resolves("#/a/0/0/1"))
+	assert.True(t, past.tooLarge)
+
+	unwritable := newRefIndex(map[string]any{"c": make(chan int)}, 0)
+	assert.False(t, unwritable.resolves("#/c"))
+	assert.False(t, unwritable.tooLarge)
+}
+
+// What YAML adds is counted for each line: one for each member and list entry,
+// and those a text is broken into.
+func TestWrittenCountAddsTheIndentationOfYAML(t *testing.T) {
+	flat := countWritten(map[string]any{"a": 1, "b": "x"}, math.MaxInt)
+	assert.Equal(t, flat.written+2*yamlIndent, flat.asYAML())
+
+	nested := countWritten(map[string]any{"a": []any{1, []any{2, 3}}}, math.MaxInt)
+	assert.Equal(t, nested.written+(1+2*2+2*3)*yamlIndent, nested.asYAML())
+
+	text := countWritten([]any{strings.Repeat("a\n", 10)}, math.MaxInt)
+	assert.Equal(t, text.written+(1+10)*yamlIndent, text.asYAML())
+
+	long := countWritten([]any{strings.Repeat("a ", 10*yamlLine)}, math.MaxInt)
+	assert.Equal(t, long.written+(1+20)*yamlIndent, long.asYAML())
+
+	typed := countWritten(&parser.Schema{Not: &parser.Schema{Type: "string"}}, math.MaxInt)
+	assert.Equal(t, typed.written+(1+2)*yamlIndent, typed.asYAML())
+
+	// What follows a nested value is no deeper than what came before it.
+	after := countWritten([]any{[]any{1}, 2, map[string]any{"k": 1}, 3, parser.Schema{Type: "string"}, 4}, math.MaxInt)
+	assert.Equal(t, after.written+(6+2+2+2)*yamlIndent, after.asYAML())
+	assert.Zero(t, after.depth)
+	assert.Zero(t, after.levels)
+}
+
+// A date written unquoted in YAML is read as a time, which writes itself as
+// text, and so does any other type of a caller's own. Each is counted by what
+// its method writes, not by its fields.
+func TestWrittenSizeCountsWhatATypeWritesItself(t *testing.T) {
+	date := time.Date(2001, 1, 2, 3, 4, 5, 6, time.FixedZone("x", 3600))
+	number := big.NewInt(1).Lsh(big.NewInt(1), 4_000)
+	doc := []any{
+		date, &date, number, *number, []big.Int{*number}, netip.MustParseAddr("192.0.2.1"), []*big.Int{nil},
+		json.RawMessage(`{"a":[1,2]}`), selfJSON{}, &selfJSON{}, selfText{}, []selfText{{}},
+		pointerJSON{Kept: "k"}, &pointerJSON{}, []pointerJSON{{}}, pointerText{Kept: "k"}, &pointerText{}, []pointerText{{}},
+	}
+	data, err := json.Marshal(doc)
+	require.NoError(t, err)
+	require.Greater(t, len(data), 2_000)
+	size, within := writtenSize(doc, math.MaxInt)
+	assert.True(t, within)
+	assert.Equal(t, len(data), size, "%s", data)
+
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+x-dates: [2001-01-02, 2001-01-02T03:04:05.123456789+01:00]
+`)))
+	require.NoError(t, err)
+	data, err = json.Marshal(parsed.Document)
+	require.NoError(t, err)
+	size, _ = writtenSize(parsed.Document, math.MaxInt)
+	assert.Equal(t, len(data), size, "%s", data)
+}
+
+// A number is counted as encoding/json writes it, which is in full between
+// 1e-6 and 1e21.
+func TestWrittenSizeOfANumberIsItsJSONLength(t *testing.T) {
+	for _, number := range []float64{0, 1, -1.5, 1e20, 1e21, 1e22, -1e21, 1e-6, 1e-7, 9.99e-7, 1e-10, 1.5e300, 5e-324, 123456789.125, 1e100} {
+		data, err := json.Marshal(number)
+		require.NoError(t, err)
+		size, _ := writtenSize(number, math.MaxInt)
+		assert.Equal(t, len(data), size, "%s", data)
+
+		narrow := float32(number)
+		if math.IsInf(float64(narrow), 0) {
+			continue
+		}
+		data, err = json.Marshal(narrow)
+		require.NoError(t, err)
+		size, _ = writtenSize(narrow, math.MaxInt)
+		assert.Equal(t, len(data), size, "float32 %s", data)
+	}
+}
+
+// A list that begins where a longer one does is another list: one built from
+// its own beginnings is not a list that holds itself.
+func TestWrittenSizeTellsAListFromItsOwnBeginning(t *testing.T) {
+	list := make([]any, 12)
+	for i := range list {
+		list[i] = list[:i]
+	}
+	data, err := json.Marshal(list)
+	require.NoError(t, err)
+	size, within := writtenSize(list, math.MaxInt)
+	assert.True(t, within)
+	assert.Equal(t, len(data), size)
+}
+
+// A reference that ends in a slash and could not be looked for is unconfirmed
+// like any other: nothing found its name to be empty.
+func TestAnUnconfirmedRefIsNotSaidToNameAnEmptySchema(t *testing.T) {
+	spec := aliasedText(100_000, 1_000, "#/x-named/", "other.yaml#/definitions/") + "x-named: {'': {type: string}}\n"
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	result, err := ValidateWithOptions(WithParsed(*parsed))
+	require.NoError(t, err)
+	assert.Equal(t, 1, countMessages(result, "empty schema name"))
+	assert.Equal(t, 1, countMessages(result, `"other.yaml#/definitions/" references an empty schema name`),
+		"a reference into another document was never one to look for here")
+	assert.Equal(t, 1, countMessages(result, "'#/x-named/' cannot be confirmed"))
+
+	small := aliasedText(10, 1, "#/x-named/", "#/x-other/") + "x-named: {'': {type: string}}\n"
+	parsed, err = parser.ParseWithOptions(parser.WithBytes([]byte(small)))
+	require.NoError(t, err)
+	result, err = ValidateWithOptions(WithParsed(*parsed))
+	require.NoError(t, err)
+	assert.Equal(t, 1, countMessages(result, "empty schema name"))
+	assert.Equal(t, 1, countMessages(result, `"#/x-other/" references an empty schema name`))
+}
+
+// countMessages is how many errors of result hold text.
+func countMessages(result *ValidationResult, text string) int {
+	count := 0
+	for _, e := range result.Errors {
+		if strings.Contains(e.Message, text) {
+			count++
+		}
+	}
+	return count
+}
+
+// selfJSON and selfText write themselves from a value, and pointerJSON and
+// pointerText from a pointer only, which the encoder uses where it can take the
+// address: in a list, and not in an interface.
+type (
+	selfJSON    struct{ Kept string }
+	selfText    struct{ Kept string }
+	pointerJSON struct{ Kept string }
+	pointerText struct{ Kept string }
+)
+
+func (selfJSON) MarshalJSON() ([]byte, error)     { return []byte(`{"self":"json"}`), nil }
+func (selfText) MarshalText() ([]byte, error)     { return []byte(`self "text"`), nil }
+func (*pointerJSON) MarshalJSON() ([]byte, error) { return []byte(`[1,2,3,4,5,6,7,8,9]`), nil }
+func (*pointerText) MarshalText() ([]byte, error) { return []byte(`pointer <text>`), nil }
