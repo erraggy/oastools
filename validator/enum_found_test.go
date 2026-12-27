@@ -92,7 +92,7 @@ components:
 }
 
 // A non-finite number is no JSON number. YAML can write one (.nan, .inf), and
-// the warning for a number enum names it as written.
+// the warning names it as written, for an integer enum and a number enum alike.
 func TestEnumWarningNamesANonFiniteNumber(t *testing.T) {
 	doc := `
 openapi: 3.0.3
@@ -100,13 +100,23 @@ info: {title: t, version: "1"}
 paths: {}
 components:
   schemas:
+    I: {type: integer, enum: [.nan, .inf, -.inf]}
     N: {type: number, enum: [.nan, .inf, -.inf]}
 `
 	assert.Equal(t, []string{
+		"components.schemas.I.enum[0]: Enum value must be an integer (found .nan)",
+		"components.schemas.I.enum[1]: Enum value must be an integer (found .inf)",
+		"components.schemas.I.enum[2]: Enum value must be an integer (found -.inf)",
 		"components.schemas.N.enum[0]: Enum value must be a number (found .nan)",
 		"components.schemas.N.enum[1]: Enum value must be a number (found .inf)",
 		"components.schemas.N.enum[2]: Enum value must be a number (found -.inf)",
 	}, enumFoundMessages(t, doc))
+}
+
+// An object brought in from a YAML file a $ref names can have keys that are not
+// text ({200: a}), which that decode holds as a map[any]any. It is an object.
+func TestEnumMemberKindForAnObjectWithNonTextKeys(t *testing.T) {
+	assert.Equal(t, "object", enumMemberKind(map[any]any{200: "a"}))
 }
 
 // A document built in Go can hold what no parse yields: a float32, and a value

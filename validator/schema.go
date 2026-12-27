@@ -138,7 +138,7 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 				continue
 			}
 			message := "Enum value must be an integer (found " + enumMemberKind(enumVal) + ")"
-			if isNumber {
+			if isNumber && !isNonFiniteFloat(enumVal) {
 				message = fmt.Sprintf("Enum value must be an integer (found %v)", enumVal)
 			}
 			v.addEnumTypeMismatch(result, enumPath, message, enumVal)
@@ -175,7 +175,7 @@ func enumMemberKind(val any) string {
 		return "boolean"
 	case []any:
 		return "array"
-	case map[string]any:
+	case map[string]any, map[any]any:
 		return "object"
 	case time.Time:
 		return "date"
