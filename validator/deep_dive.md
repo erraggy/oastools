@@ -622,9 +622,11 @@ writing anything, and does not write a document that
 
 - comes to more than 64 MiB as JSON,
 - copies its own JSON more than 32 times over in being written (1 MiB of JSON
-  may be as deep as it likes, and no document may copy more than 512 MiB), or
-- holds a value JSON cannot carry, such as a NaN, and comes to more than 64 MiB
-  as YAML, which indents each line by its depth.
+  may be as deep as it likes, and no document may copy more than 256 MiB), or
+- holds a value JSON cannot carry, such as a NaN, and costs more than 256 KiB
+  to write as YAML instead, counting the indentation of each line and the
+  copying, since the YAML encoder takes about fifty times what the JSON one
+  does.
 
 Each reference it would have looked for there is reported as one that cannot be
 confirmed, which is an error like a dangling one but does not say the target is
@@ -633,6 +635,10 @@ corpus stay far inside these limits as they are written: the largest comes to
 39 MiB and copies itself 3 times over. With every reference resolved before
 validation (`parser.WithResolveRefs`) two of them pass 64 MiB, so a pointer left
 in such a document that names no component is reported this way.
+
+A document built in Go that holds itself, or holds a value whose own
+`MarshalJSON` panics, has no written form, so a reference into it that names no
+component does not resolve.
 
 External references are the only case that stays silent, and only because
 nothing in the document can settle them.

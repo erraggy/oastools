@@ -330,7 +330,7 @@ func TestWrittenSizeHoldsDepthAgainstALargeDocumentOnly(t *testing.T) {
 		return schema
 	}
 	within := func(depth, length int) bool {
-		return countWritten(nested(depth, length), maxWrittenBytes).within
+		return counted(t, nested(depth, length), maxWrittenBytes).within
 	}
 	assert.True(t, within(writtenDepth-2, 4<<20))
 	assert.False(t, within(writtenDepth+2, 4<<20))
@@ -339,11 +339,11 @@ func TestWrittenSizeHoldsDepthAgainstALargeDocumentOnly(t *testing.T) {
 
 	// Whatever its depth, a document copies no more than the limit allows, and
 	// the count ends there.
-	count := countWritten(nested(writtenCopies+2, maxWrittenBytes-1024), maxWrittenBytes)
+	count := counted(t, nested(writtenCopies+2, maxWrittenBytes-1024), maxWrittenBytes)
 	assert.False(t, count.within)
 	assert.GreaterOrEqual(t, count.left, 0, "the JSON is within its own limit")
 	assert.Negative(t, count.copies)
-	assert.True(t, countWritten(nested(writtenCopies-2, maxWrittenBytes-1024), maxWrittenBytes).within)
+	assert.True(t, counted(t, nested(writtenCopies-2, maxWrittenBytes-1024), maxWrittenBytes).within)
 }
 
 // JSON cannot write a NaN, so a document holding one is written as YAML, which
@@ -377,20 +377,21 @@ func TestARefThatNamesNoComponentDoesNotWriteDeepYAML(t *testing.T) {
 	assert.Equal(t, 1, countMessages(result, "'#/components/schemas/Missing' does not resolve"))
 }
 
-// A document JSON refuses is held to the limit as YAML, and one that neither
-// encoder can write is not called too large.
-func TestRefIndexHoldsTheYAMLFormToTheLimit(t *testing.T) {
+// A document JSON refuses is written as YAML, which costs far more for the
+// same value, so it is held to a share of the limit. One that neither encoder
+// can write is not called too large.
+func TestRefIndexHoldsTheYAMLFormToAShareOfTheLimit(t *testing.T) {
 	doc := map[string]any{"n": math.NaN(), "a": []any{[]any{[]any{"b", "c"}}}}
-	count := countWritten(doc, math.MaxInt)
+	count := counted(t, doc, math.MaxInt)
 	require.Greater(t, count.asYAML(), count.written)
 
 	within := newRefIndex(doc, 0)
-	within.limit = count.asYAML()
+	within.limit = count.asYAML() * writtenAsYAML
 	assert.True(t, within.resolves("#/a/0/0/1"))
 	assert.False(t, within.tooLarge)
 
 	past := newRefIndex(doc, 0)
-	past.limit = count.asYAML() - 1
+	past.limit = (count.asYAML() - 1) * writtenAsYAML
 	assert.False(t, past.resolves("#/a/0/0/1"))
 	assert.True(t, past.tooLarge)
 
@@ -399,27 +400,114 @@ func TestRefIndexHoldsTheYAMLFormToTheLimit(t *testing.T) {
 	assert.False(t, unwritable.tooLarge)
 }
 
+// A parser type that writes itself as YAML writes everything below it and
+// reads it back, as its JSON form copies it, so the YAML form is counted by
+// the bytes copied: a few kilobytes of text under thirty nested callbacks,
+// whose operations write `security: []` themselves, took 9 s and 3.9 GB.
+func TestARefThatNamesNoComponentDoesNotWriteNestedYAML(t *testing.T) {
+	const depth = 30
+	var b strings.Builder
+	b.WriteString("openapi: 3.1.0\ninfo: {title: t, version: '1'}\n")
+	b.WriteString("x-list: &list [" + strings.TrimSuffix(strings.Repeat("1,", 1_000), ",") + "]\n")
+	b.WriteString("components:\n  schemas:\n    N: {type: number, enum: [.nan]}\n    H: {$ref: '#/components/schemas/Missing'}\n")
+	b.WriteString("paths:\n  /p:\n    post:\n      security: []\n      responses: {'200': {description: d}}\n")
+	indent := "      "
+	for range depth {
+		b.WriteString(indent + "callbacks:\n" + indent + "  cb:\n" + indent + "    '{$request.body#/url}':\n" + indent + "      post:\n")
+		indent += "        "
+		b.WriteString(indent + "security: []\n" + indent + "responses: {'200': {description: d}}\n")
+	}
+	b.WriteString(indent + "x-uses: [" + strings.TrimSuffix(strings.Repeat("*list,", 40), ",") + "]\n")
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(b.String())))
+	require.NoError(t, err)
+	require.Less(t, len(b.String()), 32_000)
+
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	result, err := ValidateWithOptions(WithParsed(*parsed))
+	runtime.ReadMemStats(&after)
+	require.NoError(t, err)
+	assert.Equal(t, 1, countMessages(result, "'#/components/schemas/Missing' cannot be confirmed"))
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "the document was written out")
+}
+
+// A value that holds itself has no written form, and neither encoder is asked
+// for one: each parser type starts an encoder of its own, so nothing notices
+// the cycle and it is followed until the stack is spent, which ends the
+// process. The document is one that cannot be written, and a pointer into it
+// is not confirmed.
+func TestRefIndexGivesNoEncoderAValueThatHoldsItself(t *testing.T) {
+	loop := &parser.Schema{Type: "object"}
+	loop.Properties = map[string]*parser.Schema{"self": loop}
+	doc := &parser.OAS3Document{
+		OpenAPI:    "3.1.0",
+		Info:       &parser.Info{Title: "t", Version: "1"},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Loop": loop, "H": {Ref: "#/components/schemas/Missing"}}},
+	}
+	x := newRefIndex(doc, 0)
+	assert.False(t, x.resolves("#/components/schemas/Loop/properties/self"))
+	assert.False(t, x.tooLarge)
+}
+
+// A caller's own type is free to panic when it is asked to write itself, and
+// the count asks it. The document is then one that cannot be written, as it is
+// when the encoder meets the same panic.
+func TestRefIndexSurvivesAValueThatPanicsWhenWritten(t *testing.T) {
+	for name, value := range map[string]any{"as JSON": panicsAsJSON{}, "as text": panicsAsText{}} {
+		t.Run(name, func(t *testing.T) {
+			x := newRefIndex(map[string]any{"a": 1, "x-p": value}, 0)
+			assert.False(t, x.resolves("#/a"))
+			assert.False(t, x.tooLarge)
+			assert.True(t, x.tried)
+			assert.False(t, x.resolves("#/a"))
+		})
+	}
+}
+
+type (
+	panicsAsJSON struct{}
+	panicsAsText struct{}
+)
+
+func (panicsAsJSON) MarshalJSON() ([]byte, error) { panic("boom") }
+func (panicsAsText) MarshalText() ([]byte, error) { panic("boom") }
+
+// counted is the count of doc, which no value in these tests refuses.
+func counted(t *testing.T, doc any, limit int) *writtenCount {
+	t.Helper()
+	count, ok := countWritten(doc, limit)
+	require.True(t, ok)
+	return count
+}
+
 // What YAML adds is counted for each line: one for each member and list entry,
 // and those a text is broken into.
 func TestWrittenCountAddsTheIndentationOfYAML(t *testing.T) {
-	flat := countWritten(map[string]any{"a": 1, "b": "x"}, math.MaxInt)
+	flat := counted(t, map[string]any{"a": 1, "b": "x"}, math.MaxInt)
 	assert.Equal(t, flat.written+2*yamlIndent, flat.asYAML())
 
-	nested := countWritten(map[string]any{"a": []any{1, []any{2, 3}}}, math.MaxInt)
+	nested := counted(t, map[string]any{"a": []any{1, []any{2, 3}}}, math.MaxInt)
 	assert.Equal(t, nested.written+(1+2*2+2*3)*yamlIndent, nested.asYAML())
 
-	text := countWritten([]any{strings.Repeat("a\n", 10)}, math.MaxInt)
+	text := counted(t, []any{strings.Repeat("a\n", 10)}, math.MaxInt)
 	assert.Equal(t, text.written+(1+10)*yamlIndent, text.asYAML())
 
-	long := countWritten([]any{strings.Repeat("a ", 10*yamlLine)}, math.MaxInt)
+	long := counted(t, []any{strings.Repeat("a ", 10*yamlLine)}, math.MaxInt)
 	assert.Equal(t, long.written+(1+20)*yamlIndent, long.asYAML())
 
-	typed := countWritten(&parser.Schema{Not: &parser.Schema{Type: "string"}}, math.MaxInt)
-	assert.Equal(t, typed.written+(1+2)*yamlIndent, typed.asYAML())
+	// A key is a text like any other, and one of several lines is written as
+	// a block.
+	key := counted(t, []any{map[string]any{strings.Repeat("a\n", 10) + strings.Repeat("b", 2*yamlLine): 1}}, math.MaxInt)
+	assert.Equal(t, key.written+(1+2*(1+10+2))*yamlIndent, key.asYAML())
+
+	// Under parser types the form is counted by the bytes copied.
+	typed := counted(t, &parser.Schema{Not: &parser.Schema{Type: "string"}}, math.MaxInt)
+	assert.Greater(t, typed.copied, typed.written)
+	assert.Equal(t, typed.copied+(1+2)*yamlIndent, typed.asYAML())
 
 	// What follows a nested value is no deeper than what came before it.
-	after := countWritten([]any{[]any{1}, 2, map[string]any{"k": 1}, 3, parser.Schema{Type: "string"}, 4}, math.MaxInt)
-	assert.Equal(t, after.written+(6+2+2+2)*yamlIndent, after.asYAML())
+	after := counted(t, []any{[]any{1}, 2, map[string]any{"k": 1}, 3, parser.Schema{Type: "string"}, 4}, math.MaxInt)
+	assert.Equal(t, after.written+(6+2+2+2)*yamlIndent, after.asYAML()-max(after.copied-after.written, 0))
 	assert.Zero(t, after.depth)
 	assert.Zero(t, after.levels)
 }

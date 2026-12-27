@@ -104,12 +104,18 @@ func (x *refIndex) root() (any, bool) {
 		return x.written, x.hasWrite
 	}
 	x.tried = true
-	count := countWritten(x.doc, x.limit)
+	count, counted := countWritten(x.doc, x.limit)
+	if !counted || count.holdsItself {
+		// No encoder can write it. One that holds itself is not given to them:
+		// each parser type starts an encoder of its own, so nothing notices
+		// the cycle and it is followed until the stack is spent.
+		return nil, false
+	}
 	if !count.within {
 		x.tooLarge = true
 		return nil, false
 	}
-	tree, err := writtenTree(x.doc, count.asYAML() <= x.limit)
+	tree, err := writtenTree(x.doc, count.asYAML() <= x.limit/writtenAsYAML)
 	if err != nil {
 		x.tooLarge = errors.Is(err, errTooLargeAsYAML)
 		return nil, false
@@ -138,9 +144,9 @@ func isParameter(target any) bool {
 // writtenTree encodes doc and decodes it again into maps and slices. JSON is the
 // form a document is read back in; a value JSON cannot carry (a NaN in a number
 // enum, which the validator warns about rather than refuses) is written by the
-// YAML encoder instead, so such a document is still walked. YAML indents each
-// line by how deep it lies, so the same document is larger as YAML, and
-// asYAML says whether the caller counted that form within its limit too.
+// YAML encoder instead, so such a document is still walked. Writing YAML costs
+// far more than writing JSON, so asYAML says whether the caller counted that
+// form within its own limit.
 func writtenTree(doc any, asYAML bool) (tree any, err error) {
 	// The YAML encoder panics on a value it cannot represent (a channel or a
 	// function held in an interface field), which JSON reports as an error.
@@ -167,7 +173,7 @@ func writtenTree(doc any, asYAML bool) (tree any, err error) {
 // writtenSize counts about how many bytes doc comes to as JSON, without writing
 // it, and reports whether writing it is within limit. See [countWritten].
 func writtenSize(doc any, limit int) (size int, within bool) {
-	count := countWritten(doc, limit)
+	count, _ := countWritten(doc, limit)
 	return count.written, count.within
 }
 
@@ -191,26 +197,42 @@ func writtenSize(doc any, limit int) (size int, within bool) {
 //     corpus copy their JSON 3 to 6 times over, and up to 16 times with every
 //     reference resolved. A document may copy its own JSON, or writtenShallow
 //     bytes if that is more, writtenDepth times over, and never more than
-//     writtenCopies times the limit.
+//     writtenCopies times the limit, which is about what the largest document
+//     of the corpus would copy if it came to the limit itself.
 //   - What YAML adds, should JSON refuse the document: each line indented by
 //     its depth. This is only added up, and asYAML says what it comes to.
-func countWritten(doc any, limit int) *writtenCount {
+//
+// A value of a caller's own type is counted by calling the method that writes
+// it. counted is false when one panics, as it is free to: the encoder would
+// meet the same panic, so the value is one that cannot be written.
+func countWritten(doc any, limit int) (c *writtenCount, counted bool) {
+	defer func() {
+		if recover() != nil {
+			counted = false
+		}
+	}()
 	most := math.MaxInt
 	if limit <= math.MaxInt/writtenCopies {
 		most = limit * writtenCopies
 	}
-	c := &writtenCount{left: limit, copies: most}
+	c = &writtenCount{left: limit, copies: most}
 	c.value(reflect.ValueOf(doc))
 	c.written = limit - c.left
-	copied := most - c.copies
-	c.within = !c.over() && copied/writtenDepth <= max(c.written, writtenShallow)
-	return c
+	c.copied = most - c.copies
+	c.within = !c.over() && c.copied/writtenDepth <= max(c.written, writtenShallow)
+	return c, true
 }
 
 const (
 	// writtenCopies is how many times over the limit on the written size may
 	// be copied in writing a document.
-	writtenCopies = 8
+	writtenCopies = 4
+
+	// writtenAsYAML is the share of the limit a document may cost as YAML.
+	// The YAML encoder takes about fifty times what the JSON one does for the
+	// same value, and a parser type that writes itself as YAML writes and
+	// reads back everything below it.
+	writtenAsYAML = 256
 
 	// writtenDepth is how many times over a document may copy its own JSON,
 	// and writtenShallow the size below which its depth is not held against it.
@@ -232,10 +254,15 @@ type writtenCount struct {
 	left   int
 	copies int
 
-	// written is the size of the JSON, once the count is done, and within
-	// whether writing it is within every limit.
+	// written is the size of the JSON, once the count is done, copied the
+	// bytes copied to write it, and within whether writing it is within every
+	// limit.
 	written int
+	copied  int
 	within  bool
+
+	// holdsItself records a value met inside itself.
+	holdsItself bool
 
 	// indent is what YAML adds to the JSON by indenting its lines.
 	indent int
@@ -246,8 +273,8 @@ type writtenCount struct {
 	levels int
 
 	// open holds the pointers, maps and lists being counted, so that a value
-	// that holds itself is counted once and not forever. encoding/json refuses
-	// such a value, so what it would have come to does not matter.
+	// that holds itself is counted once and not forever. Such a value has no
+	// written form, so what it would have come to does not matter.
 	open map[openValue]struct{}
 
 	// types holds what is known of each struct type met.
@@ -266,9 +293,13 @@ func (c *writtenCount) over() bool {
 	return c.left < 0 || c.copies < 0
 }
 
-// asYAML is about what the value comes to as YAML.
+// asYAML is about what writing the value as YAML costs: the bytes copied
+// rather than the bytes written, since the types that copy what is below them
+// as JSON do the same as YAML, and the indentation. It is an estimate from
+// below: YAML writes some characters longer than JSON does (an emoji, a
+// delete character), at most four times as long.
 func (c *writtenCount) asYAML() int {
-	return c.written + c.indent
+	return max(c.written, c.copied) + c.indent
 }
 
 // add counts n bytes written where the count stands.
@@ -291,6 +322,7 @@ func (c *writtenCount) enter(v reflect.Value) (openValue, bool) {
 		key.length = v.Len()
 	}
 	if _, held := c.open[key]; held {
+		c.holdsItself = true
 		return key, false
 	}
 	if c.open == nil {
@@ -395,8 +427,11 @@ func (c *writtenCount) entries(v reflect.Value, first bool) bool {
 		if key.Kind() == reflect.Interface {
 			key = key.Elem()
 		}
+		lines := 1
 		if key.Kind() == reflect.String {
-			c.add(writtenTextSize(key.String()))
+			name := key.String()
+			c.add(writtenTextSize(name))
+			lines += strings.Count(name, "\n") + len(name)/yamlLine
 		} else {
 			// A number is the only other key the encoders write, as text.
 			c.add(len(`""`))
@@ -407,7 +442,7 @@ func (c *writtenCount) entries(v reflect.Value, first bool) bool {
 			c.add(len(","))
 		}
 		first = false
-		c.line(1)
+		c.line(lines)
 		c.value(iter.Value())
 	}
 	return first
