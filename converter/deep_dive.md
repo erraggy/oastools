@@ -1537,11 +1537,13 @@ Some things one version can say once, another has to say at every use:
 
 The author of a document chooses both the size and the number of uses, so 84 KB
 of document could come to 632 MB. A conversion counts the size of its source and
-every copy it is about to make, and refuses a document that comes to more than
-the largest of 64 MiB, 32 times the size of the source, and 8 times the size of
-the document as it is held in memory (a document parsed with its `$ref`s
-resolved can be far larger than its source). The last is at most 768 times the
-size of the source, since a short text such as `{}` can take hundreds of bytes:
+what every copy writes, which is not what OAS 2.0 leaves out of one (the
+properties of a header's schema, or an operation the referring path declares
+itself), and refuses a document that comes to more than the largest of 64 MiB,
+32 times the size of the source, and 8 times the size of the document as it is
+held in memory (a document parsed with its `$ref`s resolved can be far larger
+than its source). The last is at most 768 times the size of the source, since a
+short text such as `{}` can take hundreds of bytes:
 
 ```go
 _, err := converter.ConvertWithOptions(
@@ -1559,7 +1561,8 @@ lists and maps take, which is mostly more than JSON takes (over 800 bytes for a
 schema, however little it says). It counts text as held, not as an encoder
 escapes it. A parse result that does not give its source's size
 (`SourceSize` is 0), such as one built in Go, has the 64 MiB limit and counts
-only the copies.
+only the copies. A source that is of the target version already is returned as it
+is, and is refused like any other where it is over a limit you set.
 
 ### ConversionIssue Fields
 

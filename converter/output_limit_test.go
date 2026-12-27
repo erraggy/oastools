@@ -182,6 +182,9 @@ func repeatedTexts() []repeatedText {
 			return oas30Header + repeatedPaths(n, "{get: {parameters: [{name: q, in: query, schema: {$ref: '#/components/schemas/E'}}], "+noBody+"}}") +
 				"components: {schemas: {E: " + strings.Repeat("{type: array, x-e: ["+members(60)+"], items: ", 20) + "{type: string}" + strings.Repeat("}", 20) + "}}\n"
 		}},
+		{"description of an alias to a parameter", "2.0", describedAliases("parameters", "{name: q, in: query, schema: {type: string}}")},
+		{"description of an alias to a request body", "2.0", describedAliases("requestBodies", "{content: {a/b: {schema: {type: string}}}}")},
+		{"description of an alias to a security scheme", "2.0", describedAliases("securitySchemes", "{type: apiKey, name: k, in: header}")},
 		{"security scheme alias", "2.0", func(n int) string {
 			var b, scopes strings.Builder
 			for i := range n {
@@ -192,6 +195,19 @@ func repeatedTexts() []repeatedText {
 			}
 			return oas30Header + "paths: {}\ncomponents:\n  securitySchemes:\n    S: {type: oauth2, flows: {implicit: {authorizationUrl: 'https://a.example', scopes: {" + scopes.String() + "}}}}\n" + b.String()
 		}},
+	}
+}
+
+// describedAliases returns a document with n references to a reference that gives
+// target, one of components, another description.
+func describedAliases(components, target string) func(n int) string {
+	return func(n int) string {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "    A%d: {$ref: '#/components/%s/M'}\n", i, components)
+		}
+		return oas31Header + "paths: {}\ncomponents:\n  " + components + ":\n    P: " + target +
+			"\n    M: {$ref: '#/components/" + components + "/P', description: " + strings.Repeat("d", 30*n) + "}\n" + b.String()
 	}
 }
 

@@ -2,10 +2,12 @@ package converter
 
 import (
 	"fmt"
+	"hash/maphash"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/issues"
@@ -198,16 +200,25 @@ type Converter struct {
 	// target version has no way to refer to something, such as a component header
 	// in OAS 2.0, each use of it is written out, so the author of a document
 	// chooses how many times the output holds it. A conversion counts the size of
-	// the source, when the parse result gives it, and each copy before it is made:
-	// its text, and the memory its objects, lists and maps take, which is over 800
+	// the source, when the parse result gives it, and what each copy writes: its
+	// text, and the memory its objects, lists and maps take, which is over 800
 	// bytes for a schema however little it says. One that comes to more is refused
-	// with an [oaserrors.ResourceLimitError]. Zero is the default, the largest of
+	// with an [oaserrors.ResourceLimitError], and so is a source over the limit
+	// that is of the target version already and would be returned as it is. Zero is the default, the largest of
 	// 64 MiB, 32 times the size of the source, and 8 times the size of the document
 	// as it is held, which resolving $refs makes larger than its source. The last
 	// is at most 768 times the size of the source, so it adds nothing where the
 	// parse result does not give that. A negative number is no limit.
 	MaxOutputBytes int
 
+	conversion
+}
+
+// conversion is what a Converter holds of the conversion in progress. It is empty
+// between conversions: convertParsed starts one with the zero value and leaves it
+// behind however the conversion ends, so nothing of one document is there for the
+// next, and a field added here needs no reset of its own.
+type conversion struct {
 	// output counts what the conversion in progress writes against its limit.
 	output outputBudget
 	// refRewriter is what oas2RefRewriter or oas3RefRewriter returned for the
@@ -230,8 +241,8 @@ type Converter struct {
 	made madeSchemas
 	// declared copies the inline declarations of the conversion in progress.
 	declared declaredCopier
-	// captured takes the issues added while it is set, in place of the result.
-	captured *[]ConversionIssue
+	// captured is given each issue added while it is set, in place of the result.
+	captured func(ConversionIssue)
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
@@ -277,7 +288,7 @@ type Converter struct {
 	// with a site whose fields are not reported that way; the object, since a
 	// written path does not mark where each key ends, so two media types at
 	// different places can be written the same.
-	reportedMedia map[*parser.MediaType][]reportedMediaAt
+	reportedMedia map[*parser.MediaType]reportedPlaces
 	// deep reads what the deep $refs of the conversion in progress name, nil when
 	// it has none.
 	deep *deepTargets
@@ -656,8 +667,16 @@ func (c *Converter) convertParsed(parseResult *parser.ParseResult, targetVersion
 		Stats:            parseResult.Stats,
 	}
 
-	c.issues = c.newKeeper()
-	defer func() { c.issues, c.leaveOutInfo, c.schemeTexts = issuecap.Keeper[ConversionIssue]{}, false, nil }()
+	c.conversion = conversion{issues: c.newKeeper()}
+	c.output = outputBudget{max: maxOutput(c.MaxOutputBytes, parseResult.SourceSize), source: parseResult.SourceSize}
+	defer func() {
+		c.conversion = conversion{}
+		if reached := recover(); reached != nil {
+			converted, err = nil, outputRefusal(reached)
+		}
+	}()
+	// Whatever the versions, so that a document is held to the limit alike.
+	c.output.addSource()
 
 	// Check if conversion is needed
 	if parseResult.OASVersion == targetVersion {
@@ -679,22 +698,10 @@ func (c *Converter) convertParsed(parseResult *parser.ParseResult, targetVersion
 		return nil, fmt.Errorf("converter: source document holds a cycle, or shares path items without bound, cannot convert")
 	}
 	c.moved = moved
-	c.source, c.refNaming = parseResult.Document, refNamingUnread
-	defer func() { c.moved, c.documentDialect, c.source = nil, "", nil }()
-
-	c.output = outputBudget{max: maxOutput(c.MaxOutputBytes, parseResult.SourceSize), source: parseResult.SourceSize}
+	c.source = parseResult.Document
 	if c.MaxOutputBytes == 0 {
 		c.output.held = parseResult.Document
 	}
-	defer func() {
-		c.output, c.refRewriter, c.texts, c.sourceHeaders = outputBudget{}, nil, nil, nil
-		c.made, c.declared, c.captured = madeSchemas{}, declaredCopier{}, nil
-		c.unreported, c.unreportedAt = nil, ""
-		if reached := recover(); reached != nil {
-			converted, err = nil, outputRefusal(reached)
-		}
-	}()
-	c.output.addSource()
 
 	if doc, ok := parseResult.OAS3Document(); ok {
 		c.documentDialect = doc.JSONSchemaDialect
@@ -798,7 +805,6 @@ func (c *Converter) convertOAS3ToOAS3(parseResult *parser.ParseResult, targetVer
 
 	if doc.Components != nil {
 		c.sourceSchemas, c.schemaEnds, c.refusesNull = doc.Components.Schemas, chainEnds[parser.Schema]{}, map[*parser.Schema]bool{}
-		defer func() { c.sourceSchemas, c.schemaEnds, c.refusesNull = nil, nil, nil }()
 	}
 
 	// Last: the detections above read the document as the caller wrote it, and a
@@ -826,11 +832,57 @@ type reportedMediaAt struct{ body, mediaType string }
 
 const contentSegment = ".content."
 
-// wasReported reports whether the fields of media were reported at path.
-func (c *Converter) wasReported(media *parser.MediaType, path string) bool {
-	return slices.ContainsFunc(c.reportedMedia[media], func(at reportedMediaAt) bool {
-		rest, under := strings.CutPrefix(path, at.body)
-		name, content := strings.CutPrefix(rest, contentSegment)
-		return under && content && name == at.mediaType
-	})
+// writtenAt reports whether path is how at is written.
+func (at reportedMediaAt) writtenAt(path string) bool {
+	rest, under := strings.CutPrefix(path, at.body)
+	name, content := strings.CutPrefix(rest, contentSegment)
+	return under && content && name == at.mediaType
+}
+
+// hash is maphash.String of the path at is written as, which it does not write.
+func (at reportedMediaAt) hash() uint64 {
+	var h maphash.Hash
+	h.SetSeed(placeSeed)
+	for _, part := range [...]string{at.body, contentSegment, at.mediaType} {
+		_, _ = h.WriteString(part) // never fails
+	}
+	return h.Sum64()
+}
+
+var placeSeed = maphash.MakeSeed()
+
+// maxScannedPlaces is how many places reportedPlaces reads through. Most media
+// types are at one, and only a document built in Go has one at more.
+const maxScannedPlaces = 16
+
+// reportedPlaces is the places one media type was reported at.
+type reportedPlaces struct {
+	few []reportedMediaAt
+	// many holds the places by hash once they are more than maxScannedPlaces.
+	many map[uint64][]reportedMediaAt
+}
+
+func (p *reportedPlaces) add(at reportedMediaAt) {
+	if p.many == nil && len(p.few) < maxScannedPlaces {
+		p.few = append(p.few, at)
+		return
+	}
+	if p.many == nil {
+		p.many = make(map[uint64][]reportedMediaAt, 2*maxScannedPlaces)
+	}
+	hash := at.hash()
+	p.many[hash] = append(p.many[hash], at)
+}
+
+func (p *reportedPlaces) holds(path string) bool {
+	writtenAt := func(at reportedMediaAt) bool { return at.writtenAt(path) }
+	return slices.ContainsFunc(p.few, writtenAt) ||
+		p.many != nil && slices.ContainsFunc(p.many[maphash.String(placeSeed, path)], writtenAt)
+}
+
+// wasReported reports whether the fields of media were reported where at stands.
+func (c *Converter) wasReported(media *parser.MediaType, at *docpath.Path) bool {
+	// The path is written out only for a media type that was reported somewhere.
+	places, reported := c.reportedMedia[media]
+	return reported && places.holds(at.String())
 }

@@ -99,7 +99,7 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 		declarations = append(declarations, randomDeclaration(r, 3))
 	}
 	const batch = 50
-	reported := 0
+	reported, chunk := 0, 0
 	dialects := []string{"", "http://json-schema.org/draft-07/schema#", "https://a.example/document"}
 	for some := range slices.Chunk(declarations, batch) {
 		// The chunks take the dialects of the document in turn.
@@ -129,11 +129,15 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 			var all *Converter
 			whole := func(s *parser.Schema, result *ConversionResult, path string) *parser.Schema {
 				copied := s.DeepCopy()
-				all.spellDeclaration(copied, result, path, func(declaredPass) {})
+				all.spellDeclaration(copied, result, path, path, func(declaredPass) {})
 				return copied
 			}
 			kept := newConverter()
 			kept.sourceSchemas, kept.documentDialect = src.Components.Schemas, dialects[0]
+			if chunk++; chunk%4 < 2 {
+				// Nothing more is remembered, so every part is read at each use.
+				kept.declared.remembered = maxRememberedReports
+			}
 			for name, component := range src.Components.Schemas {
 				before := component.DeepCopy()
 				ref := &parser.Schema{Ref: "#/components/schemas/" + name}

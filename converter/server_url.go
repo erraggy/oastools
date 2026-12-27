@@ -85,7 +85,7 @@ func overridingReason(servers []*parser.Server, first int, elsewhere []int) stri
 			}
 		}
 	}
-	return cutList(reasons, "; ")
+	return cutList(reasons, func(reason string) string { return reason }, "; ")
 }
 
 // readServerURL returns what a server's URL writes, with its variables at their

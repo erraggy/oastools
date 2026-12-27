@@ -471,7 +471,7 @@ func TestConvertOAS3PathItemToOAS2_Trace(t *testing.T) {
 	doc := &parser.OAS2Document{}
 	result := &ConversionResult{}
 
-	converted := c.convertOAS3PathItemToOAS2(pathItem, doc, result, "paths./test")
+	converted := c.convertOAS3PathItemToOAS2(pathItem, copiedFields{}, doc, result, "paths./test")
 
 	assert.NotNil(t, converted)
 	assert.Nil(t, converted.Trace, "TRACE should not be in OAS 2.0")
@@ -499,7 +499,7 @@ func TestConvertOAS3PathItemToOAS2_Query(t *testing.T) {
 	doc := &parser.OAS2Document{}
 	result := &ConversionResult{}
 
-	converted := c.convertOAS3PathItemToOAS2(pathItem, doc, result, "paths./search")
+	converted := c.convertOAS3PathItemToOAS2(pathItem, copiedFields{}, doc, result, "paths./search")
 
 	assert.NotNil(t, converted)
 	assert.Nil(t, converted.Query, "QUERY should not be in OAS 2.0")

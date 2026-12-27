@@ -60,12 +60,13 @@ const (
 )
 
 // spellDeclaration writes s, a copy of a declaration or of part of one, in the
-// OAS 2.0 spelling. It calls before with each pass it is about to make.
-func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult, path string, before func(declaredPass)) {
+// OAS 2.0 spelling. s stands at at, and the declaration at path. It calls before
+// with each pass it is about to make.
+func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult, at, path string, before func(declaredPass)) {
 	rewrite := c.oas3RefRewriter()
 	held := surveySchemas(s, result, func(s *parser.Schema) { rewriteOwnRefs(s, rewrite) })
 	before(wrapPass)
-	c.wrapRefsBesideKeywords(s, held, result, path)
+	c.wrapRefsBesideKeywords(s, held, result, at)
 	before(keywordPass)
 	discriminatorToStringForm(c, s, result, path)
 	dropArrayValuedSchemaOrBool(c, s, result, path)
@@ -80,7 +81,7 @@ func (c *Converter) rewriteDeclaredSchema(s *parser.Schema, result *ConversionRe
 	d := &c.declared
 	d.c, d.result, d.path = c, result, path
 	converted := d.copy(s, "", true, true)
-	c.spellDeclaration(converted, result, path, func(declaredPass) {})
+	c.spellDeclaration(converted, result, path, path, func(declaredPass) {})
 	return converted
 }
 
@@ -96,9 +97,16 @@ type declaredCopier struct {
 	// left stands for an element left out, which has to be counted. No pass writes
 	// to it, since it holds nothing.
 	left *parser.Schema
-	// reports holds what each part left out has to report, nil for nothing.
-	reports map[partReading]*declaredReports
+	// reports holds what each part left out has to report, nil for nothing, and
+	// remembered is about how much text that is.
+	reports    map[partReading]*declaredReports
+	remembered int
 }
+
+// maxRememberedReports is about how much text of reports a conversion remembers.
+// The document's author chooses how many reports a part has and how long the path
+// of each is, so a part that has more is read again at each use, which holds none.
+const maxRememberedReports = 16 << 20
 
 // copy returns a copy of s for the passes of spellDeclaration to change. The
 // values s holds (its enum, const and default, and those of its extensions) are
@@ -220,6 +228,8 @@ type declaredReports struct {
 	// naming is the message that names the dialect the part stands in, where that
 	// is not known. It holds another name in its place.
 	naming string
+	// unkept is whether the reports are more than is remembered, and so not here.
+	unkept bool
 }
 
 // report reports what the passes have to say about part, which stands at d.at in
@@ -231,38 +241,51 @@ func (d *declaredCopier) report(part declaredPart, dialect string, tuples bool) 
 	}
 	reading := partReading{part, d.c.refSiblingsUnder(d.result.SourceOASVersion, dialect)}
 	reports, known := d.reports[reading]
-	if !known {
-		reports = d.c.readDeclaredReports(reading, d.result, dialect)
+	if !known || reports != nil && reports.unkept {
+		reports = d.read(reading, dialect, tuples, !known)
 		if d.reports == nil {
 			d.reports = make(map[partReading]*declaredReports)
 		}
 		d.reports[reading] = reports
+		return
 	}
 	if reports == nil {
 		return
 	}
 	for pass, issues := range reports.issues {
-		if len(issues) == 0 || declaredPass(pass) == tuplePass && !tuples {
-			continue
-		}
-		path := d.path
-		if declaredPass(pass) == wrapPass {
-			path = d.at.Under(path)
-		}
 		for _, issue := range issues {
-			issue.Path = path + issue.Path
-			if issue.Message == reports.naming {
-				issue.Message = keptBesideRef(dialect)
-			}
-			d.c.addIssueAt(d.result, issue, true)
+			d.add(declaredPass(pass), issue, reports.naming, dialect, tuples)
 		}
 	}
 }
 
-// readDeclaredReports returns what the passes of spellDeclaration report on part,
-// or nil for nothing. It copies the part only where there may be something to
-// report.
-func (c *Converter) readDeclaredReports(part partReading, result *ConversionResult, dialect string) *declaredReports {
+// add adds issue, which pass reports at a path under where it reports on the part
+// at d.at in a schema of dialect.
+func (d *declaredCopier) add(pass declaredPass, issue ConversionIssue, naming, dialect string, tuples bool) {
+	if pass == tuplePass && !tuples {
+		return
+	}
+	at := d.path
+	if pass == wrapPass {
+		at = d.at.Under(at)
+	}
+	issue.Path = at + issue.Path
+	d.addWhole(issue, naming, dialect)
+}
+
+// addWhole is add for an issue with its whole path.
+func (d *declaredCopier) addWhole(issue ConversionIssue, naming, dialect string) {
+	if issue.Message == naming {
+		issue.Message = keptBesideRef(dialect)
+	}
+	d.c.countIssue(d.result, issue, true)
+}
+
+// read adds what the passes of spellDeclaration report on part, as report does,
+// and returns what to remember of it, nil for nothing. keep is false for a part
+// known to have more than that. It copies the part only where there may be
+// something to report.
+func (d *declaredCopier) read(part partReading, dialect string, tuples, keep bool) *declaredReports {
 	s := part.schema
 	if part.rest {
 		s = onlyUndeclared(s)
@@ -272,13 +295,39 @@ func (c *Converter) readDeclaredReports(part partReading, result *ConversionResu
 	}
 	copied := s.DeepCopy()
 	reports := &declaredReports{}
-	if part.siblings == refSiblingsUnknown {
-		dialect = unnamedDialect(s)
-		reports.naming = keptBesideRef(dialect)
-	}
 	copied.Schema = dialect
-	c.spellDeclaration(copied, result, "", func(pass declaredPass) { c.captured = &reports.issues[pass] })
-	c.captured = nil
+	if part.siblings == refSiblingsUnknown {
+		copied.Schema = unnamedDialect(s)
+		reports.naming = keptBesideRef(copied.Schema)
+	}
+	defer func() { d.c.captured = nil }()
+	if !keep {
+		reports.unkept = true
+		d.c.spellDeclaration(copied, d.result, d.at.Under(d.path), d.path, func(pass declaredPass) {
+			d.c.captured = func(issue ConversionIssue) {
+				if pass != tuplePass || tuples {
+					d.addWhole(issue, reports.naming, dialect)
+				}
+			}
+		})
+		return reports
+	}
+	before := d.remembered
+	d.c.spellDeclaration(copied, d.result, "", "", func(pass declaredPass) {
+		d.c.captured = func(issue ConversionIssue) {
+			d.add(pass, issue, reports.naming, dialect, tuples)
+			if reports.unkept {
+				return
+			}
+			d.remembered += issueSize(issue)
+			if d.remembered > maxRememberedReports {
+				d.remembered = before
+				*reports = declaredReports{naming: reports.naming, unkept: true}
+				return
+			}
+			reports.issues[pass] = append(reports.issues[pass], issue)
+		}
+	})
 	return reports
 }
 

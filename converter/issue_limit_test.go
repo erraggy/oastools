@@ -864,7 +864,7 @@ func TestAnIssueQuotesTheRefAPlaceholderStandsFor(t *testing.T) {
 		moved.originals = append(moved.originals, fmt.Sprintf("#/original/%c", 'a'+i))
 	}
 	moved.originals[2] = long
-	c := &Converter{moved: moved}
+	c := &Converter{conversion: conversion{moved: moved}}
 	result := &ConversionResult{}
 	c.addIssueWithContext(result, "p", "one #/p/1, ten #/p/10", "two #/p/2")
 	require.Len(t, result.Issues, 1)
@@ -874,6 +874,7 @@ func TestAnIssueQuotesTheRefAPlaceholderStandsFor(t *testing.T) {
 }
 
 func TestAListIsQuotedUpToASize(t *testing.T) {
+	whole := func(text string) string { return text }
 	assert.Empty(t, quotedList(nil, ", "))
 	assert.Equal(t, "a, b", quotedList([]string{"a", "b"}, ", "))
 
@@ -893,14 +894,14 @@ func TestAListIsQuotedUpToASize(t *testing.T) {
 	assert.Equal(t, strings.Repeat(long+", ", 5)+"... (cut from a list of 9)", quotedNames(slices.Repeat([]string{long}, 9), ", "))
 
 	// A list of one is whole however long it is, since cutList cuts no part.
-	assert.Equal(t, strings.Repeat(long, 9), cutList([]string{strings.Repeat(long, 9)}, ", "))
+	assert.Equal(t, strings.Repeat(long, 9), cutList([]string{strings.Repeat(long, 9)}, whole, ", "))
 
 	// The separators count: 2,048 bytes are 682 names of one letter with ", ".
-	assert.Equal(t, strings.Repeat("a, ", 683)+"... (cut from a list of 2000)", cutList(slices.Repeat([]string{"a"}, 2000), ", "))
+	assert.Equal(t, strings.Repeat("a, ", 683)+"... (cut from a list of 2000)", cutList(slices.Repeat([]string{"a"}, 2000), whole, ", "))
 
 	hundred := strings.Repeat("m", 98)
 	many := slices.Repeat([]string{hundred}, 1000)
-	cut := cutList(many, ", ")
+	cut := cutList(many, whole, ", ")
 	assert.Equal(t, strings.Repeat(hundred+", ", 21)+"... (cut from a list of 1000)", cut)
-	assert.Equal(t, strings.Join(many[:21], ", "), cutList(many[:21], ", "), "the part that passes the size is the last one")
+	assert.Equal(t, strings.Join(many[:21], ", "), cutList(many[:21], whole, ", "), "the part that passes the size is the last one")
 }

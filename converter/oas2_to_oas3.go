@@ -16,7 +16,6 @@ func (c *Converter) convertOAS2ToOAS3(parseResult *parser.ParseResult, targetVer
 	if !ok {
 		return fmt.Errorf("source document is not an OAS2Document")
 	}
-	c.rootConsumesUsed, c.rootBodyTypes, c.rootFormTypes = false, nil, nil
 
 	// Create the OAS 3.x document
 	dst := &parser.OAS3Document{
@@ -42,7 +41,6 @@ func (c *Converter) convertOAS2ToOAS3(parseResult *parser.ParseResult, targetVer
 	renames := c.planComponentRenames(src, &oas2Refs{params: params, ends: ends, deep: c.deep}, result)
 	c.renames = renames
 	c.refs2 = newOAS2Refs(src, params, ends, c.deep, renames)
-	defer func() { c.renames, c.refs2, c.deep = nil, oas2Refs{}, nil }()
 
 	// Convert components
 	if src.Definitions != nil || src.Parameters != nil || src.Responses != nil || src.SecurityDefinitions != nil {

@@ -41,11 +41,6 @@ func (c *Converter) convertOAS3ToOAS2(parseResult *parser.ParseResult, result *C
 	}
 
 	c.params3, c.paramEnds = paramutil.NewOAS3Resolver(src), chainEnds[parser.Parameter]{}
-	defer func() {
-		c.params3, c.paramEnds, c.sourceRequestBodies, c.bodyDefs, c.deep, c.reportedMedia = nil, nil, nil, nil, nil, nil
-		c.sourceSchemas, c.schemaEnds, c.refusesNull, c.securityDefinitions, c.sourceSecuritySchemes = nil, nil, nil, nil, nil
-		c.rootConsumes, c.rootProduces = mediaTypeNames{}, mediaTypeNames{}
-	}()
 	if c.moved != nil {
 		c.deep = newDeepTargets(c.moved)
 		// The version dispatched on, since a document built in Go may carry none.
@@ -123,8 +118,8 @@ func (c *Converter) convertOAS3ToOAS2(parseResult *parser.ParseResult, result *C
 		}
 
 		path := fmt.Sprintf("paths.%s", pathPattern)
-		pathItem = c.inlinePathItemRef(pathItem, src, written, result, path)
-		dst.Paths[pathPattern] = c.convertOAS3PathItemToOAS2(pathItem, dst, result, path)
+		pathItem, copied := c.inlinePathItemRef(pathItem, src, written, result, path)
+		dst.Paths[pathPattern] = c.convertOAS3PathItemToOAS2(pathItem, copied, dst, result, path)
 	}
 
 	dst.Consumes, dst.Produces = c.rootConsumes.sorted(), c.rootProduces.sorted()
@@ -156,20 +151,33 @@ func (c *Converter) convertOAS3ToOAS2(parseResult *parser.ParseResult, result *C
 	return nil
 }
 
-// convertOAS3PathItemToOAS2 converts an OAS 3.x path item to OAS 2.0
-func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, doc *parser.OAS2Document, result *ConversionResult, pathPrefix string) *parser.PathItem {
+// convertOAS3PathItemToOAS2 converts an OAS 3.x path item to OAS 2.0. copied says
+// what of it another path item holds, which is written once more here.
+func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, copied copiedFields, doc *parser.OAS2Document, result *ConversionResult, pathPrefix string) *parser.PathItem {
 	c.reportExternalPathItemRef(src.Ref, result, pathPrefix)
+	used := c.output.used
 	dst := &parser.PathItem{
 		Ref:        src.Ref,
 		Parameters: c.convertParametersToOAS2(src.Parameters, result, fmt.Sprintf("%s.parameters", pathPrefix)),
 		Extra:      parser.DeepCopyExtensions(src.Extra),
 	}
+	if copied.parameters {
+		c.output.addWritten(&src.Parameters[0], dst.Parameters, used)
+	}
 	c.reportDroppedPathItemFields(src, result, pathPrefix)
 	c.convertOverridingServers(src.Servers, doc, nil, &dst.Extra, result, pathPrefix, "Path item")
+	if copied.servers {
+		c.output.addWritten(&src.Servers[0], dst.Extra[extServers], c.output.used)
+	}
 
 	// Convert each standard operation using the shared helper
 	convertStandardOperations(src, dst, pathPrefix, func(op *parser.Operation, path string) *parser.Operation {
-		return c.convertOAS3OperationToOAS2(op, doc, result, path)
+		used := c.output.used
+		converted := c.convertOAS3OperationToOAS2(op, doc, result, path)
+		if original := copied.operations[op]; original != nil {
+			c.output.addWritten(original, converted, used)
+		}
+		return converted
 	})
 
 	// Trace is OAS 3.x only
@@ -292,9 +300,11 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 		}
 		if holdsReportedOnceField(media) {
 			if c.reportedMedia == nil {
-				c.reportedMedia = make(map[*parser.MediaType][]reportedMediaAt)
+				c.reportedMedia = make(map[*parser.MediaType]reportedPlaces)
 			}
-			c.reportedMedia[media] = append(c.reportedMedia[media], reportedMediaAt{bodyPath, mediaType})
+			places := c.reportedMedia[media]
+			places.add(reportedMediaAt{bodyPath, mediaType})
+			c.reportedMedia[media] = places
 		}
 		for _, field := range [...]struct {
 			name    string
@@ -331,6 +341,7 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 	if requestBody == nil {
 		return nil, nil
 	}
+	used := c.output.used
 	if len(requestBody.Content) == 0 {
 		c.addIssueWithContext(result, bodyPath,
 			"RequestBody has no content; dropped",
@@ -364,9 +375,6 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 		c.leaveOutBodyParameterFields(bodyParam, result, bodyPath)
 	}
 
-	if copied {
-		c.output.addCopy(requestBody)
-	}
 	if firstContent != nil {
 		schemaPath := fmt.Sprintf("%s.content.%s.schema", bodyPath, firstMediaType)
 		bodyParam.Schema = c.convertOAS3SchemaToOAS2(firstContent.Schema, result, schemaPath)
@@ -379,6 +387,9 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 			"RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema",
 			"A Swagger 2.0 body parameter must carry 'schema'. Describe the body in the request body's content to keep the constraint")
 		bodyParam.Schema = &parser.Schema{}
+	}
+	if copied {
+		c.output.addWritten(requestBody, []any{bodyParam, consumes}, used)
 	}
 
 	return bodyParam, consumes
@@ -505,13 +516,16 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 			continue
 		}
 		alias := scheme.Ref != ""
+		var description string
 		if alias {
 			if ends == nil {
 				ends = chainEnds[parser.SecurityScheme]{}
 			}
-			if scheme = c.followSecuritySchemeRef(scheme, src.Components.SecuritySchemes, ends, result, path); scheme == nil {
+			end := c.followSecuritySchemeRef(scheme, src.Components.SecuritySchemes, ends, result, path)
+			if end.target == nil {
 				continue
 			}
+			scheme, description = end.target, end.description
 		}
 
 		secDef := &parser.SecurityScheme{
@@ -589,6 +603,8 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 		}
 
 		if alias {
+			c.output.addWritten(scheme, secDef, c.output.used)
+			c.describeCopy(&secDef.Description, description, result)
 			c.addInfoWithContext(result, path,
 				fmt.Sprintf("Security scheme $ref %s written as a copy of the scheme it names", quotedRef(src.Components.SecuritySchemes[name].Ref)),
 				"An OAS 2.0 security definition cannot be a reference")
@@ -597,13 +613,13 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 	}
 }
 
-// followSecuritySchemeRef returns a shallow copy of what a Security Scheme
-// written as a $ref stands for, to be written in its place, since an OAS 2.0
-// security definition cannot be a reference. It returns nil for one that names no
+// followSecuritySchemeRef returns where the $ref a Security Scheme is written as
+// ends, whose target is to be written in its place, since an OAS 2.0 security
+// definition cannot be a reference. It returns no target for one that names no
 // scheme, names something outside the document's security schemes or leads
 // into a loop of references, which is reported as critical: the scheme it
 // stood for cannot be told. ends remembers the chains followed.
-func (c *Converter) followSecuritySchemeRef(scheme *parser.SecurityScheme, schemes map[string]*parser.SecurityScheme, ends chainEnds[parser.SecurityScheme], result *ConversionResult, path string) *parser.SecurityScheme {
+func (c *Converter) followSecuritySchemeRef(scheme *parser.SecurityScheme, schemes map[string]*parser.SecurityScheme, ends chainEnds[parser.SecurityScheme], result *ConversionResult, path string) chainEnd[parser.SecurityScheme] {
 	end := ends.follow(scheme, securitySchemeLink, func(ref string) (*parser.SecurityScheme, bool) {
 		_, next, found := pathutil.LookupComponent(schemes, ref, pathutil.RefPrefixSecuritySchemes)
 		return next, found && next != nil
@@ -615,20 +631,12 @@ func (c *Converter) followSecuritySchemeRef(scheme *parser.SecurityScheme, schem
 			message = "Security scheme $ref %s names something outside the document's security schemes, which is not followed, so the scheme is not written"
 		}
 		c.addIssue(result, path, fmt.Sprintf(message, quotedRef(end.unfollowed)), SeverityCritical)
-		return nil
 	case end.target == nil:
 		c.addIssue(result, path,
 			fmt.Sprintf("Security scheme $ref %s leads into a loop of references, so the scheme is not written", quotedRef(scheme.Ref)),
 			SeverityCritical)
-		return nil
 	}
-	// The caller copies what it keeps.
-	c.output.addCopy(end.target)
-	target := *end.target
-	if end.description != "" && c.isOAS31OrLater(result.SourceOASVersion) {
-		target.Description = end.description
-	}
-	return &target
+	return end
 }
 
 func securitySchemeLink(scheme *parser.SecurityScheme) (ref, description string) {
