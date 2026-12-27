@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -129,25 +130,25 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 		switch schema.Type {
 		case "string":
 			if _, ok := enumVal.(string); !ok {
-				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a string (found %T)", enumVal), enumVal)
+				v.addEnumTypeMismatch(result, enumPath, "Enum value must be a string (found "+enumMemberKind(enumVal)+")", enumVal)
 			}
 		case "integer":
 			isNumber, isInteger := enumNumberKind(enumVal)
 			if isInteger {
 				continue
 			}
-			message := fmt.Sprintf("Enum value must be an integer (found %T)", enumVal)
+			message := "Enum value must be an integer (found " + enumMemberKind(enumVal) + ")"
 			if isNumber {
 				message = fmt.Sprintf("Enum value must be an integer (found %v)", enumVal)
 			}
 			v.addEnumTypeMismatch(result, enumPath, message, enumVal)
 		case "number":
 			if isNumber, _ := enumNumberKind(enumVal); !isNumber || isNonFiniteFloat(enumVal) {
-				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a number (found %T)", enumVal), enumVal)
+				v.addEnumTypeMismatch(result, enumPath, "Enum value must be a number (found "+enumMemberKind(enumVal)+")", enumVal)
 			}
 		case "boolean":
 			if _, ok := enumVal.(bool); !ok {
-				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a boolean (found %T)", enumVal), enumVal)
+				v.addEnumTypeMismatch(result, enumPath, "Enum value must be a boolean (found "+enumMemberKind(enumVal)+")", enumVal)
 			}
 		case "null":
 			if enumVal != nil {
@@ -155,6 +156,55 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 			}
 		}
 	}
+}
+
+// enumMemberKind names what an enum member is, in the document's terms, for the
+// warning about a member of the wrong type. A parse holds the number 1 as an int
+// when it read YAML and as a float64 when it read JSON, so naming the Go type
+// gave one document two messages.
+//
+// A NaN or an infinity, which only YAML can write, is named as YAML writes it,
+// since it is the one number a number enum warns about.
+func enumMemberKind(val any) string {
+	switch val.(type) {
+	case nil:
+		return "null"
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case []any:
+		return "array"
+	case map[string]any:
+		return "object"
+	case time.Time:
+		return "date"
+	}
+	if isNonFiniteFloat(val) {
+		return nonFiniteText(val)
+	}
+	if isNumber, _ := enumNumberKind(val); isNumber {
+		return "number"
+	}
+	return fmt.Sprintf("%T", val)
+}
+
+// nonFiniteText writes a NaN or an infinity as YAML does.
+func nonFiniteText(val any) string {
+	var f float64
+	switch n := val.(type) {
+	case float32:
+		f = float64(n)
+	case float64:
+		f = n
+	}
+	switch {
+	case math.IsInf(f, 1):
+		return ".inf"
+	case math.IsInf(f, -1):
+		return "-.inf"
+	}
+	return ".nan"
 }
 
 // addEnumTypeMismatch records an enum member that does not match the schema's
