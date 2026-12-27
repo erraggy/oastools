@@ -185,9 +185,10 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 	}
 	c.addIssue(result, path,
 		fmt.Sprintf("Inlined component header ref %s", quotedRef(ref)), SeverityInfo)
-	inlined := header.DeepCopy()
+	// Converting it copies what it holds.
+	inlined := *header
 	inlined.Ref = ""
-	return inlined
+	return &inlined
 }
 
 // convertOAS2ResponseToOAS3Old converts an OAS 2.0 response to OAS 3.x format
@@ -210,27 +211,17 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 
 	// Convert schema to content
 	if response.Schema != nil {
-		converted.Content = make(map[string]*parser.MediaType)
-
 		// Use produces array or default to application/json
 		mediaTypes := produces
 		if len(mediaTypes) == 0 {
 			mediaTypes = []string{getDefaultMediaType()}
 		}
 
-		// Convert schema once; deep-copy per media type to avoid shared mutation.
 		schemaPath := path + ".schema"
 		convertedSchema := c.convertOAS2SchemaToOAS3(c.oas2ResponseSchema(response.Schema, result, schemaPath), targetVersion, result, schemaPath)
-		for _, mediaType := range mediaTypes {
-			converted.Content[mediaType] = &parser.MediaType{
-				Schema: convertedSchema.DeepCopy(),
-			}
-		}
+		converted.Content = c.contentOf(mediaTypes, convertedSchema)
 	} else if response.Ref == "" && len(produces) > 0 && statusAllowsBody(code) {
-		converted.Content = make(map[string]*parser.MediaType, len(produces))
-		for _, mediaType := range produces {
-			converted.Content[mediaType] = &parser.MediaType{}
-		}
+		converted.Content = c.contentOf(produces, nil)
 	}
 
 	return converted
@@ -249,7 +240,7 @@ func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result 
 	}
 
 	converted := &parser.Response{
-		Ref:              response.Ref,
+		Ref:              c.oas3RefRewriter()(response.Ref),
 		Description:      response.Description,
 		EmptyDescription: response.EmptyDescription,
 		Extra:            parser.DeepCopyExtensions(response.Extra),

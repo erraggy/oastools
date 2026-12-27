@@ -110,7 +110,9 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 		}
 		followed[target] = true
 
-		from := target.DeepCopy()
+		// Converting the item copies what it holds, and only what the loop below
+		// changes needs a copy before that.
+		from := *target
 		for _, method := range standardHTTPMethods {
 			original := method.getter(target)
 			if original == nil || original.OperationID == "" || method.getter(&item) != nil {
@@ -120,13 +122,15 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 				c.addIssueWithContext(result, fmt.Sprintf("%s.%s.operationId", path, method.name),
 					fmt.Sprintf("operationId %q is dropped: another path already holds a copy of this operation", quotedName(original.OperationID)),
 					"OAS 2.0 has no reusable path items, so each reference is written out in full")
-				method.getter(from).OperationID = ""
+				unnamed := *original
+				unnamed.OperationID = ""
+				method.setter(&from, &unnamed)
 			}
 			written[original] = true
 		}
 
 		item.Ref = from.Ref
-		for _, field := range overlayPathItem(&item, from) {
+		for _, field := range overlayPathItem(&item, &from) {
 			c.addIssueWithContext(result, path+"."+field,
 				fmt.Sprintf("%s is declared both beside a path item $ref and by its target; the one beside the $ref is kept", field),
 				"The specification leaves this undefined")

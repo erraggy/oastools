@@ -52,7 +52,9 @@ func (c *Converter) addInfoWithContext(result *ConversionResult, path, message, 
 // that says where something is in the output alone, which has no source line.
 func (c *Converter) addIssueAt(result *ConversionResult, issue ConversionIssue, inSource bool) {
 	if c.unreported != nil {
-		delete(c.unreported, inlineReport{issue.Path, issue.Message})
+		if path, under := strings.CutPrefix(issue.Path, c.unreportedAt); under {
+			delete(c.unreported, inlineReport{path, issue.Message})
+		}
 	}
 	switch issue.Severity {
 	case SeverityInfo:

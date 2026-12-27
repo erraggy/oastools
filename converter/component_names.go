@@ -163,11 +163,6 @@ func (r *componentRenames) securityRequirements(reqs []parser.SecurityRequiremen
 	return out
 }
 
-// any reports whether any name was renamed.
-func (r *componentRenames) any() bool {
-	return len(r.schemas)+len(r.params)+len(r.responses)+len(r.security) > 0
-}
-
 // renameOperationSecurity applies the security scheme renames to every
 // operation's own requirements.
 func (r *componentRenames) renameOperationSecurity(doc *parser.OAS3Document) {
@@ -191,10 +186,23 @@ func (r *componentRenames) renameOperationSecurity(doc *parser.OAS3Document) {
 // name the 3.x charset forbids. It is idempotent, so a $ref converted at one
 // point and visited again by the document-wide pass comes out unchanged.
 func (c *Converter) oas2RefRewriter() refRewriter {
-	if c.renames == nil || !c.renames.any() {
-		return rewriteRefOAS2ToOAS3
+	if c.refRewriter == nil {
+		renames := c.renames
+		if renames == nil {
+			renames = &componentRenames{}
+		}
+		c.refRewriter = func(ref string) string { return c.oneText(renames.rewriteRef(rewriteRefOAS2ToOAS3(ref))) }
 	}
-	return func(ref string) string { return c.renames.rewriteRef(rewriteRefOAS2ToOAS3(ref)) }
+	return c.refRewriter
+}
+
+// oas3RefRewriter returns the function that turns an OAS 3.x $ref into its OAS
+// 2.0 spelling.
+func (c *Converter) oas3RefRewriter() refRewriter {
+	if c.refRewriter == nil {
+		c.refRewriter = func(ref string) string { return c.oneText(rewriteRefOAS3ToOAS2(ref)) }
+	}
+	return c.refRewriter
 }
 
 // lookupToken finds the renamed component a reference's remainder starts with
@@ -233,10 +241,11 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 		return
 	}
 	for _, oldName := range maputil.SortedKeys(r.schemas) {
+		ref := kindSchemas.refPrefix + r.schemaName(oldName)
 		// A discriminated schema is also selected by its own name, so a renamed
 		// one keeps its original name as a value too.
 		if self := dst.Components.Schemas[r.schemaName(oldName)]; self != nil {
-			addDiscriminatorMapping(self, oldName, r.schemaName(oldName))
+			addDiscriminatorMapping(self, oldName, ref)
 		}
 
 		child := src.Definitions[oldName]
@@ -259,14 +268,14 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 				}
 			}
 			parent := dst.Components.Schemas[r.schemaName(parentName)]
-			addDiscriminatorMapping(parent, oldName, r.schemaName(oldName))
+			addDiscriminatorMapping(parent, oldName, ref)
 		}
 	}
 }
 
-// addDiscriminatorMapping maps value to the schema newName on schema's
+// addDiscriminatorMapping maps value to the schema ref names on schema's
 // discriminator, unless schema has none or already maps value.
-func addDiscriminatorMapping(schema *parser.Schema, value, newName string) {
+func addDiscriminatorMapping(schema *parser.Schema, value, ref string) {
 	if schema == nil || schema.Discriminator == nil {
 		return
 	}
@@ -276,5 +285,5 @@ func addDiscriminatorMapping(schema *parser.Schema, value, newName string) {
 	if schema.Discriminator.Mapping == nil {
 		schema.Discriminator.Mapping = make(map[string]string)
 	}
-	schema.Discriminator.Mapping[value] = kindSchemas.refPrefix + newName
+	schema.Discriminator.Mapping[value] = ref
 }

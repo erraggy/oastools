@@ -152,8 +152,6 @@ func (c *Converter) convertOAS3ToOAS2(parseResult parser.ParseResult, result *Co
 	c.rewriteAllRefsOAS3ToOAS2(dst)
 	c.reportUnusedRequestBodyMediaTypes(dst, result)
 
-	c.sourceHeaders = nil
-
 	result.Document = dst
 	return nil
 }
@@ -294,9 +292,9 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 		}
 		if holdsReportedOnceField(media) {
 			if c.reportedMedia == nil {
-				c.reportedMedia = make(map[reportedMediaAt]bool)
+				c.reportedMedia = make(map[*parser.MediaType][]reportedMediaAt)
 			}
-			c.reportedMedia[reportedMediaAt{media, bodyPath + ".content." + mediaType}] = true
+			c.reportedMedia[media] = append(c.reportedMedia[media], reportedMediaAt{bodyPath, mediaType})
 		}
 		for _, field := range [...]struct {
 			name    string
@@ -596,9 +594,9 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 	}
 }
 
-// followSecuritySchemeRef returns a copy of what a Security Scheme written as a
-// $ref stands for, to be written in its place, since an OAS 2.0 security
-// definition cannot be a reference. It returns nil for one that names no
+// followSecuritySchemeRef returns a shallow copy of what a Security Scheme
+// written as a $ref stands for, to be written in its place, since an OAS 2.0
+// security definition cannot be a reference. It returns nil for one that names no
 // scheme, names something outside the document's security schemes or leads
 // into a loop of references, which is reported as critical: the scheme it
 // stood for cannot be told. ends remembers the chains followed.
@@ -621,11 +619,12 @@ func (c *Converter) followSecuritySchemeRef(scheme *parser.SecurityScheme, schem
 			SeverityCritical)
 		return nil
 	}
-	target := end.target.DeepCopy()
+	// The caller copies what it keeps.
+	target := *end.target
 	if end.description != "" && c.isOAS31OrLater(result.SourceOASVersion) {
 		target.Description = end.description
 	}
-	return target
+	return &target
 }
 
 func securitySchemeLink(scheme *parser.SecurityScheme) (ref, description string) {

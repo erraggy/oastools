@@ -102,9 +102,16 @@ func requestBodyMediaTypes(consumes []string) []string {
 	return consumes
 }
 
-// sameMediaTypes reports whether two lists name the same media types.
-func sameMediaTypes(a, b []string) bool {
-	return slices.Equal(mediaTypeSet(a), mediaTypeSet(b))
+// takesRootMediaTypes reports whether op consumes the media types the document
+// lists.
+func (c *Converter) takesRootMediaTypes(op *parser.Operation, doc *parser.OAS2Document) bool {
+	if len(op.Consumes) == 0 {
+		return true
+	}
+	if c.rootBodyTypes == nil {
+		c.rootBodyTypes = mediaTypeSet(requestBodyMediaTypes(doc.Consumes))
+	}
+	return slices.Equal(mediaTypeSet(op.Consumes), c.rootBodyTypes)
 }
 
 // mediaTypeSet returns the distinct media types a list names, in a form that
@@ -264,8 +271,8 @@ func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *par
 	mediaTypes := requestBodyMediaTypes(c.getConsumes(src, doc))
 	var body *parser.RequestBody
 	if name, ok := c.refs2.bodies[c.refs2.original(bodyParam)]; ok {
-		if sameMediaTypes(mediaTypes, requestBodyMediaTypes(doc.Consumes)) {
-			body = &parser.RequestBody{Ref: pathutil.RequestBodyRef(name)}
+		if c.takesRootMediaTypes(src, doc) {
+			body = &parser.RequestBody{Ref: c.oneText(pathutil.RequestBodyRef(name))}
 		} else {
 			c.addInfoWithContext(result, opPath+".requestBody",
 				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", quotedName(name)),
@@ -378,7 +385,7 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 	c.reportDroppedRefDescription("parameter", param.Description, result, path)
 	// A reference that resolved names a definition.
 	name, _ := c.params3.Name(param.Ref)
-	return &parser.Parameter{Ref: pathutil.ParameterRef(name, true), Extra: parser.DeepCopyExtensions(param.Extra)}
+	return &parser.Parameter{Ref: c.oneText(pathutil.ParameterRef(name, true)), Extra: parser.DeepCopyExtensions(param.Extra)}
 }
 
 // inlineDroppedParam converts the parameter a reference ends at in the
@@ -538,7 +545,7 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 			return
 		}
 		c.reportDroppedRefDescription("request body", src.Description, result, bodyPath)
-		param, consumes = &parser.Parameter{Ref: pathutil.ParameterRef(def.name, true)}, slices.Clone(def.consumes)
+		param, consumes = &parser.Parameter{Ref: c.oneText(pathutil.ParameterRef(def.name, true))}, slices.Clone(def.consumes)
 	}
 
 	if param != nil {

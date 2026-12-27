@@ -110,7 +110,7 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	declared, from := r.read(schema)
 	flags := declaredFlags(nil, declared, from)
 	at := path + ".schema"
-	c.unreported = unreportedFlags(flags, result, at)
+	c.unreported, c.unreportedAt = unreportedFlags(flags, result), at
 	walkSchemaFeatures(c, schema, result, at, true)
 	c.reportInlineFlags(flags, result, at)
 	for _, u := range r.unread {
@@ -148,22 +148,22 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	return declared
 }
 
-// inlineReport is the path and the message of a report of a keyword an inline
-// declaration loses.
+// inlineReport is the path, under the schema declared, and the message of a
+// report of a keyword an inline declaration loses.
 type inlineReport struct{ path, message string }
 
-// unreportedFlags returns the reports flags, met reading the schema at path,
-// call for, or nil for none. They are gathered before the schema is walked,
-// since the walk reports those no $ref led to, and addIssueAt takes each of
-// them out as it does: the issues kept cannot be asked what was reported.
-func unreportedFlags(flags []flagAt, result *ConversionResult, path string) map[inlineReport]bool {
+// unreportedFlags returns the reports flags call for, at paths under the schema
+// they were met reading, or nil for none. They are gathered before the schema is
+// walked, since the walk reports those no $ref led to, and addIssueAt takes each
+// of them out as it does: the issues kept cannot be asked what was reported.
+func unreportedFlags(flags []flagAt, result *ConversionResult) map[inlineReport]bool {
 	if len(flags) == 0 {
 		return nil
 	}
 	reports := make(map[inlineReport]bool)
 	for _, flag := range flags {
 		for _, f := range inlineFlags(flag.schema, result) {
-			reports[inlineReport{path + flag.path, f.message}] = true
+			reports[inlineReport{flag.path, f.message}] = true
 		}
 	}
 	return reports
@@ -175,8 +175,8 @@ func (c *Converter) reportInlineFlags(flags []flagAt, result *ConversionResult, 
 	for _, flag := range flags {
 		for _, f := range inlineFlags(flag.schema, result) {
 			// Reporting one takes it out, so that it is reported once.
-			if at := path + flag.path; c.unreported[inlineReport{at, f.message}] {
-				c.reportInlineFlag(f, result, at)
+			if c.unreported[inlineReport{flag.path, f.message}] {
+				c.reportInlineFlag(f, result, path+flag.path)
 			}
 		}
 	}

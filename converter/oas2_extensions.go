@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -31,7 +32,7 @@ import (
 // placedSchema is a schema a pass changes, with where it is reported.
 type placedSchema struct {
 	schema *parser.Schema
-	at     string
+	at     docpath.Place
 }
 
 // schemasHolding returns the schemas in schema, and everything nested in it,
@@ -40,8 +41,12 @@ type placedSchema struct {
 // moves has already been reported where the document wrote it.
 func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schema) bool) []placedSchema {
 	var found []placedSchema
-	walkSchemasHolding(schema, path, holds, func(s *parser.Schema, at string) {
-		found = append(found, placedSchema{s, at})
+	var trail docpath.Path
+	places := docpath.PlacesUnder(path)
+	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
+		if holds(s) {
+			found = append(found, placedSchema{s, places.Keep(&trail)})
+		}
 	})
 	return found
 }
@@ -57,14 +62,15 @@ func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, held schem
 	}
 	found := schemasHolding(schema, path, holdsOAS2KeywordExtension)
 	for _, p := range slices.Backward(found) {
+		at := p.at.String()
 		if p.schema.Ref != "" && (!c.ApplyExtensionsBesideRef || !holdsTrueOAS2Extension(p.schema)) {
-			c.reportExtensionsBesideRef(p.schema, result, p.at)
+			c.reportExtensionsBesideRef(p.schema, result, at)
 			continue
 		}
-		c.writeOnlyFromExtension(p.schema, result, p.at)
-		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
-		c.nullFromExtension(p.schema, result, p.at)
-		c.wrapRefBesideFlags(p.schema, held, result, p.at)
+		c.writeOnlyFromExtension(p.schema, result, at)
+		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, at)
+		c.nullFromExtension(p.schema, result, at)
+		c.wrapRefBesideFlags(p.schema, held, result, at)
 	}
 }
 
@@ -246,7 +252,7 @@ func (c *Converter) reportReadOnlyAndWriteOnly(found []placedSchema, result *Con
 		if p.schema.Ref != "" {
 			continue
 		}
-		c.addIssueWithContext(result, p.at,
+		c.addIssueWithContext(result, p.at.String(),
 			"'readOnly: true' and 'writeOnly: true' both left as written, which OAS "+result.TargetVersion+" forbids together",
 			fmt.Sprintf("%s, so neither is dropped. Remove one of them for a valid OAS %s document", reason, result.TargetVersion))
 	}
@@ -360,19 +366,20 @@ func (c *Converter) writeAsExtensions(found []placedSchema, held schemaSurvey, r
 	// nullable alone there is still to be reported: wrapRefsBesideKeywords has
 	// reported every other keyword.
 	for _, p := range slices.Backward(found) {
+		at := p.at.String()
 		if p.schema.Ref != "" {
 			switch unknown := c.refSiblingsIn(result.SourceOASVersion, p.schema, held) == refSiblingsUnknown; {
 			case !unknown:
-				c.dropFlagsBesideRef(p.schema, held, result, p.at)
+				c.dropFlagsBesideRef(p.schema, held, result, at)
 			case p.schema.Nullable && !hasAppliedRefSibling(p.schema):
-				c.reportUnknownNull(c.dialectOf(p.schema, held), result, p.at)
+				c.reportUnknownNull(c.dialectOf(p.schema, held), result, at)
 			}
-			c.reportExtensionsGainedBesideRef(p.schema, result, p.at)
+			c.reportExtensionsGainedBesideRef(p.schema, result, at)
 			continue
 		}
-		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, p.at)
-		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
-		c.nullToExtension(p.schema, c.dialectOf(p.schema, held), result, p.at)
+		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, at)
+		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, at)
+		c.nullToExtension(p.schema, c.dialectOf(p.schema, held), result, at)
 	}
 }
 

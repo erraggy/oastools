@@ -520,11 +520,17 @@ func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject
 // keeps the extensions it was written with, which are carried to the object
 // declaring it, but its nullable, writeOnly and deprecated become none.
 func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string, inline bool) *parser.Schema {
-	// Deep copy to avoid mutations on the returned schema
-	converted := schema.DeepCopy()
+	// A copy, since the passes below write to it
+	var converted *parser.Schema
+	if inline {
+		converted = c.copyDeclared(schema)
+	} else {
+		converted = schema.DeepCopy()
+	}
+	rewrite := c.oas3RefRewriter()
 
 	// Rewrite all $ref paths from OAS 3.x to OAS 2.0 format on the deep copy
-	held := surveySchemas(converted, result, func(s *parser.Schema) { rewriteOwnRefs(s, rewriteRefOAS3ToOAS2) })
+	held := surveySchemas(converted, result, func(s *parser.Schema) { rewriteOwnRefs(s, rewrite) })
 
 	// Before the extensions are written, so a writeOnly, readOnly or deprecated
 	// beside a $ref is moved with it and becomes an extension OAS 2.0 reads,

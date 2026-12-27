@@ -561,7 +561,7 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 			ok = held && value == slot.value
 		}
 		if ok {
-			*n.ref = spell(target)
+			*n.ref = c.oneText(spell(target))
 			return
 		}
 		report(path, moved.originals[number], moved.writtenAt[number])

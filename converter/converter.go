@@ -2,6 +2,8 @@ package converter
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/erraggy/oastools/internal/httputil"
@@ -192,6 +194,12 @@ type Converter struct {
 	// encoder escapes it: JSON can write one byte of it as six.
 	MaxIssueBytes int
 
+	// refRewriter is what oas2RefRewriter or oas3RefRewriter returned for the
+	// conversion in progress.
+	refRewriter refRewriter
+	// texts holds the long texts oneText has returned in the conversion in
+	// progress.
+	texts map[string]string
 	// issues keeps the issues of the conversion in progress within its limits.
 	issues issuecap.Keeper[ConversionIssue]
 	// leaveOutInfo is whether an info message of the conversion in progress is
@@ -199,7 +207,11 @@ type Converter struct {
 	leaveOutInfo bool
 	// unreported holds, while the schema of an inline declaration is walked, the
 	// reports of a keyword it loses that no issue has made yet, nil otherwise.
-	unreported map[inlineReport]bool
+	// Their paths are under unreportedAt, which each would hold a copy of.
+	unreported   map[inlineReport]bool
+	unreportedAt string
+	// quietSchemas holds what nothingToReport answered for each schema.
+	quietSchemas map[*parser.Schema]bool
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
@@ -227,6 +239,9 @@ type Converter struct {
 	// rootConsumesUsed records that an operation of the OAS 2.0 conversion in
 	// progress took the document's consumes list for a request body.
 	rootConsumesUsed bool
+	// rootBodyTypes is the mediaTypeSet of that list, and rootFormTypes the media
+	// types a form takes from it, each nil until an operation asks.
+	rootBodyTypes, rootFormTypes []string
 	// schemeTexts holds what schemeServers wrote for each scheme of the OAS 2.0
 	// conversion in progress, which has one host and one basePath.
 	schemeTexts map[string]serverText
@@ -237,12 +252,12 @@ type Converter struct {
 	// none.
 	moved *movedRefs
 	// reportedMedia holds the request body media types whose OAS 3.2 fields the
-	// conversion to OAS 2.0 in progress has reported as dropped, each as the
-	// object and the path it was reported at. The path, since one built in Go
-	// may be shared with a site whose fields are not reported that way; the
-	// object, since a written path does not mark where each key ends, so two
-	// media types at different places can be written the same.
-	reportedMedia map[reportedMediaAt]bool
+	// conversion to OAS 2.0 in progress has reported as dropped, each with the
+	// places it was reported at. The place, since one built in Go may be shared
+	// with a site whose fields are not reported that way; the object, since a
+	// written path does not mark where each key ends, so two media types at
+	// different places can be written the same.
+	reportedMedia map[*parser.MediaType][]reportedMediaAt
 	// deep reads what the deep $refs of the conversion in progress name, nil when
 	// it has none.
 	deep *deepTargets
@@ -572,8 +587,7 @@ func (c *Converter) Convert(specPath string, targetVersion string) (*ConversionR
 // A document the parser reported errors for is refused, since converting it
 // would describe a source the converter could not read in full. So is one built
 // with a cycle, or with path items shared without bound, which could not be
-// copied. Every entry
-// point reaches this check, including Convert.
+// copied. Every entry point reaches this check, including Convert.
 func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionStr string) (*ConversionResult, error) {
 	// Parse target version
 	targetVersion, ok := parser.ParseVersion(targetVersionStr)
@@ -623,6 +637,12 @@ func (c *Converter) ConvertParsed(parseResult parser.ParseResult, targetVersionS
 	c.moved = moved
 	c.source, c.refNaming = parseResult.Document, refNamingUnread
 	defer func() { c.moved, c.documentDialect, c.source = nil, "", nil }()
+
+	defer func() {
+		c.refRewriter, c.texts, c.quietSchemas, c.sourceHeaders = nil, nil, nil, nil
+		c.unreported, c.unreportedAt = nil, ""
+	}()
+
 	if doc, ok := parseResult.OAS3Document(); ok {
 		c.documentDialect = doc.JSONSchemaDialect
 	}
@@ -748,8 +768,17 @@ func (c *Converter) isOAS31OrLater(v parser.OASVersion) bool {
 	return v >= parser.OASVersion310
 }
 
-// reportedMediaAt is a media type object and the path it is reported at.
-type reportedMediaAt struct {
-	media *parser.MediaType
-	path  string
+// reportedMediaAt is where a media type is reported: the path of the request
+// body holding it, which all of that body's media types share, and its name.
+type reportedMediaAt struct{ body, mediaType string }
+
+const contentSegment = ".content."
+
+// wasReported reports whether the fields of media were reported at path.
+func (c *Converter) wasReported(media *parser.MediaType, path string) bool {
+	return slices.ContainsFunc(c.reportedMedia[media], func(at reportedMediaAt) bool {
+		rest, under := strings.CutPrefix(path, at.body)
+		name, content := strings.CutPrefix(rest, contentSegment)
+		return under && content && name == at.mediaType
+	})
 }
