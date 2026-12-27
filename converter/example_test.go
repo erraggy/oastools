@@ -488,3 +488,56 @@ components:
 	// type: string, enum: [available sold], has schema: false
 	// critical issues: 0
 }
+
+// ExampleWithApplyExtensionsBesideRef demonstrates converting an x-nullable that
+// an OAS 2.0 document writes beside a $ref, as go-swagger does. OAS 2.0 ignores
+// every keyword beside a $ref, so by default the extension is left as written,
+// with a warning. With the option it applies, and null is admitted in OAS 3.1.
+func ExampleWithApplyExtensionsBesideRef() {
+	spec := `
+swagger: "2.0"
+info:
+  title: Pet API
+  version: 1.0.0
+paths: {}
+definitions:
+  Owner:
+    type: object
+  Pet:
+    type: object
+    properties:
+      owner:
+        $ref: '#/definitions/Owner'
+        x-nullable: true
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	for _, apply := range []bool{false, true} {
+		result, err := converter.ConvertWithOptions(
+			converter.WithParsed(*parsed),
+			converter.WithTargetVersion("3.1.0"),
+			converter.WithApplyExtensionsBesideRef(apply),
+		)
+		if err != nil {
+			log.Fatal(err)
+		}
+
+		owner := result.Document.(*parser.OAS3Document).Components.Schemas["Pet"].Properties["owner"]
+		out, err := (&parser.ParseResult{Document: owner}).MarshalOrderedYAML()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("apply: %v, warnings: %d\n%s", apply, result.WarningCount, out)
+	}
+	// Output:
+	// apply: false, warnings: 1
+	// $ref: '#/components/schemas/Owner'
+	// x-nullable: true
+	// apply: true, warnings: 0
+	// anyOf:
+	//     - $ref: '#/components/schemas/Owner'
+	//     - type: "null"
+}
