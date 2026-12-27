@@ -583,16 +583,6 @@ func TestYAMLRefusalsNameTheParserType(t *testing.T) {
 	assert.Less(t, decoding, reading+2000*2048)
 }
 
-// allocatedBy returns the bytes f allocates.
-func allocatedBy(f func()) uint64 {
-	var before, after runtime.MemStats
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	f()
-	runtime.ReadMemStats(&after)
-	return after.TotalAlloc - before.TotalAlloc
-}
-
 // Looking for an anchor that holds itself must not refuse an alias of a value
 // that is merely written earlier, must not take longer than the document is
 // large, and must not trust a tree to say which of its nodes are anchored.
