@@ -13,8 +13,8 @@ import (
 	"text/template"
 
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser"
-	"go.yaml.in/yaml/v4"
 )
 
 // joinerLogger is used for warnings in joiner functions.
@@ -589,7 +589,7 @@ func (j *Joiner) WriteResult(result *JoinResult, outputPath string) error {
 		data, err = marshalJSON(result.Document)
 	} else {
 		// Default to YAML
-		data, err = yaml.Marshal(result.Document)
+		data, err = yamlutil.Marshal(result.Document)
 	}
 
 	if err != nil {

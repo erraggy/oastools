@@ -17,7 +17,8 @@ type responseConfig struct {
 // ResponseOption configures a response.
 type ResponseOption func(*responseConfig)
 
-// WithResponseDescription sets the response description.
+// WithResponseDescription sets the response description. An empty one is written
+// as `description: ""`, which every OAS version accepts.
 func WithResponseDescription(desc string) ResponseOption {
 	return func(cfg *responseConfig) {
 		cfg.description = desc
@@ -69,6 +70,7 @@ func WithResponseExtension(key string, value any) ResponseOption {
 
 // AddResponse adds a reusable response to components.responses (OAS 3.x)
 // or responses (OAS 2.0).
+// An empty description is written as `description: ""`.
 // Use WithResponseContentType to specify a content type other than "application/json".
 func (b *Builder) AddResponse(name string, description string, responseType any, opts ...ResponseOption) *Builder {
 	rCfg := &responseConfig{
@@ -80,9 +82,10 @@ func (b *Builder) AddResponse(name string, description string, responseType any,
 	}
 
 	resp := &parser.Response{
-		Description: rCfg.description,
-		Headers:     rCfg.headers,
-		Extra:       rCfg.extensions,
+		Description:      rCfg.description,
+		EmptyDescription: rCfg.description == "",
+		Headers:          rCfg.headers,
+		Extra:            rCfg.extensions,
 	}
 
 	if b.version == parser.OASVersion20 {

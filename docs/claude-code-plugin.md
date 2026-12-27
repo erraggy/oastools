@@ -140,7 +140,7 @@ Claude will `parse` for an overview, then `walk_operations` with a tag or path f
 
 **Compare API versions:**
 
-> "Compare api-v1.yaml and api-v2.yaml — are there any breaking changes?"
+> "Compare api-v1.yaml and api-v2.yaml. Are there any breaking changes?"
 
 Claude will call `diff` with both specs and categorize changes by severity.
 
@@ -215,9 +215,9 @@ The MCP server requires the `oastools` binary on your PATH. See [Prerequisites](
 2. Check that `oastools mcp` runs without errors: `echo '{}' | oastools mcp`
 3. Restart Claude Code to pick up configuration changes
 
-**"spec input is required" errors**
+**"exactly one of file, url, or content must be provided" errors**
 
-Every tool requires a spec input. Make sure you're providing exactly one of `file`, `url`, or `content` inside the `spec` object:
+Every tool except `overlay_validate` requires a spec input. Make sure you're providing exactly one of `file`, `url`, or `content` inside the `spec` object:
 
 ```json
 {"spec": {"file": "openapi.yaml"}}

@@ -718,9 +718,10 @@ func TestDocReaderDecodesTheWholeDocumentOnce(t *testing.T) {
 
 // A NaN is written as YAML, and an entry holding one is read like any other.
 func TestDecodedValueOfWhatJSONCannotWrite(t *testing.T) {
-	got := decodedValue(&parser.Schema{Type: "number", Example: math.NaN()})
+	got := decodedValue(&parser.Schema{Type: "number", Example: math.NaN(), Description: "\t\na"})
 	require.IsType(t, map[string]any{}, got)
 	assert.Equal(t, "number", got.(map[string]any)["type"])
+	assert.Equal(t, "\t\na", got.(map[string]any)["description"])
 }
 
 // Restoring a deep $ref reads the references to component parameters only when

@@ -63,7 +63,7 @@ oastools validate [flags] <file|url|->
 | `--no-warnings` | Suppress warning messages (only show errors) |
 | `--validate-structure` | Perform basic structure validation during parsing (default: true) |
 | `-s, --source-map` | Include line numbers in output (IDE-friendly format) |
-| `-q, --quiet` | Quiet mode: only output validation result, no diagnostic messages |
+| `-q, --quiet` | Quiet mode: no diagnostic messages. In text format nothing is printed and the exit code is the result |
 | `--format` | Output format: text, json, or yaml (default: "text") |
 | `--include-document` | Include the full OAS document in JSON/YAML output |
 | `-h, --help` | Display help for validate command |
@@ -101,7 +101,7 @@ oastools validate --format yaml openapi.yaml
 # Read from stdin (for pipelines)
 cat openapi.yaml | oastools validate -
 
-# Pipeline with quiet mode
+# Pipeline with quiet mode (prints nothing; the exit code is the result)
 cat openapi.yaml | oastools validate -q -
 ```
 
@@ -110,8 +110,9 @@ cat openapi.yaml | oastools validate -q -
 The validate command supports shell pipelines:
 
 - Use `-` as the file path to read from stdin
-- Use `--quiet/-q` to suppress diagnostic output for clean pipelining
-- Use `--format json/yaml` for structured output that can be parsed by other tools
+- Use `--quiet/-q` to suppress diagnostic output for clean pipelining. With the default text format nothing is printed, so check the exit code
+- Use `--format json/yaml` for structured output that can be parsed by other tools. It is written to stdout; the text report is written to stderr
+- `--source-map` has no effect on a document read from stdin
 
 ```bash
 # Validate and extract just the valid field
@@ -127,13 +128,13 @@ curl -s https://example.com/openapi.yaml | oastools validate -q -
 OpenAPI Specification Validator
 ================================
 
-oastools version: v1.70.1
+oastools version: 1.76.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
-Source Size: 2.5 KiB
-Paths: 5
-Operations: 12
-Schemas: 8
+Source Size: 996 B
+Paths: 3
+Operations: 3
+Schemas: 1
 Load Time: 125ms
 Total Time: 140ms
 
@@ -152,12 +153,22 @@ Warnings (2):
 ✗ Validation failed: 2 error(s), 2 warning(s)
 ```
 
+With `--source-map`, each error and warning that has a position is written as `file:line:column: path: message`:
+
+```text
+Errors (2):
+  openapi.yaml:15:11: paths./users.get.parameters[1]: Duplicate parameter 'limit' in 'query' (first at parameters[0])
+  openapi.yaml:35:5: paths./users/{name}: Equivalent templated path '/users/{name}' conflicts with '/users/{id}'
+```
+
+A valid document ends with `✓ Validation passed`, followed by `with N warning(s)` when there are warnings.
+
 ### Exit Codes
 
 | Code | Meaning |
 |------|---------|
-| 0 | Validation passed |
-| 1 | Validation failed (errors found) |
+| 0 | Validation passed (warnings do not change the exit code) |
+| 1 | Validation failed (errors found), or the document could not be read or parsed |
 
 ---
 
@@ -176,8 +187,8 @@ oastools fix [flags] <file|url|->
 The fix command automatically corrects common validation errors in OpenAPI specifications. Currently supported fixes:
 
 - **Missing path parameters**: Adds missing path parameters (e.g., `{userId}`) that are referenced in the path but not declared in the parameters list
-- **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it — the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters; parameters that are a `$ref` are fixed in the definition they name
-- **Invalid schema names** (`--fix-schema-names`): Renames schemas whose names are illegal for the document's OAS version — OAS 3.x allows only `^[a-zA-Z0-9._-]+$` in Components keys, OAS 2.0 has no charset constraint but still gets bracket/special-character names cleaned up — using configurable naming strategies, then rewrites every `$ref` and discriminator mapping value that pointed to the old name
+- **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it, the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters; parameters that are a `$ref` are fixed in the definition they name
+- **Invalid schema names** (`--fix-schema-names`): Renames schemas whose names are illegal for the document's OAS version (OAS 3.x allows only `^[a-zA-Z0-9._-]+$` in Components keys, OAS 2.0 has no charset constraint but still gets bracket/special-character names cleaned up) using configurable naming strategies, then rewrites every `$ref` and discriminator mapping value that pointed to the old name
 - **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for unresolved local `$ref` pointers. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions
 - **Prune unused schemas** (`--prune-schemas`): Removes schema definitions that are not referenced anywhere in the document
 - **Prune empty paths** (`--prune-paths`): Removes path items that have no HTTP operations defined
@@ -233,9 +244,9 @@ When `--fix-schema-names` is enabled, schemas with names invalid for the documen
 For multi-parameter types like `Map[string,int]`:
 
 - `underscore`: `Map_String_Int_`
-- `of`: `MapOfStringOfInt`
+- `of`: `MapOfString_OfInt` (the `_` is `--generic-param-separator`; pass `--generic-param-separator ""` for `MapOfStringOfInt`)
 
-Path-like qualifiers are folded rather than discarded — `pkg/Pet` becomes `pkg.Pet` — and accented characters are folded to ASCII: `Pét[User]` becomes `PetOfUser` (OAS 3.x) or `PétOfUser` (OAS 2.0, where accents alone don't require renaming).
+In an OAS 3.x document, path-like qualifiers are folded rather than discarded (`pkg/Pet` becomes `pkg.Pet`) and accented characters are folded to ASCII. With `--generic-naming of`, `Pét[User]` becomes `PetOfUser` in OAS 3.x and `PétOfUser` in OAS 2.0, where neither a slash nor an accent alone requires renaming, so `pkg/Pet` is left as written.
 
 ### Duplicate OperationId Templates
 
@@ -331,11 +342,13 @@ curl -s https://example.com/openapi.yaml | oastools fix -q - > fixed.yaml
 
 ### Output Format
 
+The report is written to stderr and the fixed document to stdout or the `-o` file. This one is from a run with `--infer`:
+
 ```
 OpenAPI Specification Fixer
 ===========================
 
-oastools version: v1.70.1
+oastools version: 1.76.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Paths: 3
@@ -350,6 +363,8 @@ Fixes Applied (3):
 
 ✓ Applied 3 fix(es)
 ```
+
+With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. A document that needs no fix ends with `✓ No fixes needed - specification is already valid`.
 
 When the document has problems no fix covers, they are listed on their own and
 the command exits 1, having still written the fixed document:
@@ -390,8 +405,9 @@ it.
 Only the file given is checked. A value of the wrong type reached through a
 `$ref` to another file or URL is not reported.
 
-`parse` and the `walk` commands do not do this: they report on whatever
-document they are given, including a broken one, which is what they are for.
+The `walk` commands do not do this: they report on whatever document they are
+given, including a broken one, with a warning that names the value left out.
+`parse` lists the fault and exits 1 without writing the document.
 
 ---
 
@@ -413,7 +429,7 @@ oastools parse [flags] <file|url|->
 | `--resolve-http-refs` | Resolve HTTP/HTTPS $ref URLs (requires --resolve-refs) |
 | `--insecure` | Disable TLS certificate verification for HTTPS refs |
 | `--validate-structure` | Validate document structure during parsing |
-| `-q, --quiet` | Quiet mode: only output the document, no diagnostic messages |
+| `-q, --quiet` | Quiet mode: only output the document as JSON, no diagnostic messages |
 | `-h, --help` | Display help for parse command |
 
 ### Examples
@@ -433,6 +449,9 @@ oastools parse --validate-structure openapi.yaml
 
 # Combine both options
 oastools parse --resolve-refs --validate-structure openapi.yaml
+
+# Also resolve $ref values that are HTTP(S) URLs (off by default)
+oastools parse --resolve-refs --resolve-http-refs openapi.yaml
 
 # Read from stdin (for pipelines)
 cat openapi.yaml | oastools parse -
@@ -458,17 +477,19 @@ curl -s https://example.com/openapi.yaml | oastools parse -q -
 
 ### Output Format
 
+The document is written to stdout as JSON, whatever the format of the input, with the keys of each object in alphabetical order. Everything else is written to stderr.
+
 ```
 OpenAPI Specification Parser
 ============================
 
-oastools version: v1.70.1
+oastools version: 1.76.0
 Specification: petstore.yaml
 OAS Version: 3.0.3
-Source Size: 15.2 KiB
-Paths: 8
-Operations: 15
-Schemas: 12
+Source Size: 3.2 KiB
+Paths: 2
+Operations: 3
+Schemas: 4
 Load Time: 45ms
 
 Document Type: OpenAPI 3.x
@@ -476,18 +497,32 @@ Title: Petstore API
 Description: A sample API for a pet store
 Version: 1.0.0
 Servers: 2
-Paths: 8
+Paths: 2
 
 Raw Data (JSON):
 {
-  "openapi": "3.0.3",
-  "info": {
-    "title": "Petstore API",
+  "components": {
     ...
-  }
+  },
+  "info": {
+    "description": "A sample API for a pet store",
+    "title": "Petstore API",
+    "version": "1.0.0"
+  },
+  "openapi": "3.0.3",
+  ...
 }
 
 Parsing completed successfully!
+```
+
+An OAS 2.0 document reads `Document Type: OpenAPI 2.0 (Swagger)` and has no `Servers:` line. Parser warnings are listed under `Warnings:` after the statistics.
+
+When the parser reports errors, they are listed and nothing else is written, in quiet mode too:
+
+```text
+Validation Errors:
+  - oas 3.0.3: missing required field 'paths./b.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
 ```
 
 ### Exit Codes
@@ -495,7 +530,7 @@ Parsing completed successfully!
 | Code | Meaning |
 |------|---------|
 | 0 | Parsing succeeded |
-| 1 | Parsing failed (errors found) |
+| 1 | Parsing failed, or the parser reported errors (structure errors are checked only with `--validate-structure`) |
 
 ---
 
@@ -515,22 +550,23 @@ oastools convert [flags] <file|url|->
 |------|-------|-------------|
 | `--target` | `-t` | Target OAS version (required). Examples: "3.0.3", "2.0", "3.1.0" |
 | `--output` | `-o` | Output file path (default: stdout) |
-| `--strict` | | Fail on any conversion issues (even warnings) |
+| `--strict` | | Fail on a warning as well as on a critical issue (info messages do not fail). Nothing is written when it fails |
 | `--no-warnings` | | Suppress warning and info messages |
 | `--source-map` | `-s` | Include line numbers in output (IDE-friendly format) |
 | `--apply-extensions-beside-ref` | | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying, as go-swagger does. OAS 2.0 ignores them there, so by default they are left as written with a warning |
-| `-q, --quiet` | | Quiet mode: only output the document, no diagnostic messages |
-| `-h, --help` | | Display help for convert command |
+| `--quiet` | `-q` | Quiet mode: only output the document, no diagnostic messages |
+| `--help` | `-h` | Display help for convert command |
 
 ### Supported Conversions
 
 | Source | Target | Notes |
 |--------|--------|-------|
-| OAS 2.0 | OAS 3.0.x | Full support |
+| OAS 2.0 | OAS 3.0.x | Full support. A `nullable` in the source, which OAS 2.0 does not have, is dropped with a warning unless the schema's own keywords admit null without it, so `--strict` fails on it; one beside a boolean `x-nullable` is read with it |
 | OAS 2.0 | OAS 3.1.x | Full support |
 | OAS 2.0 | OAS 3.2.x | Full support. A `definitions`, `parameters`, `responses` or `securityDefinitions` key outside `^[a-zA-Z0-9._-]+$` is renamed and every reference to it rewritten; each rename is a warning, so `--strict` fails on it |
-| OAS 3.x | OAS 2.0 | Some features cannot be converted |
+| OAS 3.x | OAS 2.0 | Some features cannot be converted. A `oneOf` of null and a schema known to refuse null becomes an `allOf` with `x-nullable: true`, as an `anyOf` of a schema and null does, reported as info. What else the schema says can stop that: the `oneOf` is then left as written, in most cases with a warning, so `--strict` fails on it, or, where a `const` beside it refuses null, may be written as an `allOf` without `x-nullable`, reported as info. The [converter deep dive](packages/converter.md#keywords-oas-20-lacks) names the cases |
 | OAS 3.x | OAS 3.y (higher) | Version updates supported. From a 3.0 source to 3.1 or later, `nullable: true` beside a `type` adds `"null"` to that type and is otherwise dropped; each rewrite is reported as info. To 3.2.1 or later, a cookie parameter with `explode: false` is reported and preserved |
+| OAS 3.1.x or 3.2.x | OAS 3.0.x | `type: [T, "null"]` becomes `type: T` with `nullable: true`, an `anyOf` or `oneOf` with a null member and a list of several types are rewritten to accept the same values to a reader that applies the `const` the output keeps, an array written this way with no `items` gets `items: {}`, and `type: "null"` becomes `enum: [null]`; each is reported as info. An `unevaluatedItems` beside a written `items: {}` refuses nothing more, which is a warning, so `--strict` fails on it (`{type: [array, "null"], unevaluatedItems: false}`); it is not reported where the array is behind a `$ref`. A `nullable` in the source, where it says nothing, is dropped with a warning unless the schema's own `type`, or an `anyOf` with a null member, admits null without it, so `--strict` fails on it: OAS 3.0 has the keyword, and whoever wrote it may expect null to be accepted (going to 2.0, which has no such keyword, it is dropped with info). A list that is empty or holds anything but strings is left as written with a warning, so `--strict` fails on it |
 | OAS 3.2.x | OAS 3.0.x / 3.1.x | Lossy: each 3.2 field in use is reported and preserved, so the result is not valid for the target until you act on it |
 
 ### Examples
@@ -548,10 +584,10 @@ oastools convert -t 3.0.3 swagger.yaml > openapi.yaml
 # Convert OpenAPI 3.x back to Swagger 2.0
 oastools convert -t 2.0 -o swagger.yaml openapi.yaml
 
-# Strict mode: fail on any conversion issues
+# Strict mode: fail on warnings too
 oastools convert --strict -t 3.0.3 -o openapi.yaml swagger.yaml
 
-# Suppress informational messages
+# Suppress warning and info messages
 oastools convert --no-warnings -t 3.0.3 -o openapi.yaml swagger.yaml
 
 # Convert a go-swagger document, whose x-nullable beside a $ref applies
@@ -589,7 +625,7 @@ curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - > open
 OpenAPI Specification Converter
 ===============================
 
-oastools version: v1.70.1
+oastools version: 1.76.0
 Specification: swagger.yaml
 Source Version: 2.0
 Target Version: 3.0.3
@@ -613,7 +649,7 @@ Output written to: openapi.yaml
 | Code | Meaning |
 |------|---------|
 | 0 | Conversion successful |
-| 1 | Conversion failed (critical issues) |
+| 1 | Conversion failed or reported a critical issue (with `--strict`, a warning too) |
 
 ---
 
@@ -631,10 +667,10 @@ oastools join [flags] <file1> <file2> [file3...]
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `--output` | `-o` | Output file path (required) |
-| `--path-strategy` | | Collision strategy for paths |
-| `--schema-strategy` | | Collision strategy for schemas/definitions |
-| `--component-strategy` | | Collision strategy for other components |
+| `--output` | `-o` | Output file path (default: stdout) |
+| `--path-strategy` | | Collision strategy for paths and webhooks: `accept-left`, `accept-right`, `fail` (default) or `fail-on-paths` |
+| `--schema-strategy` | | Collision strategy for schemas/definitions: `accept-left` (default) or any other strategy in the table below |
+| `--component-strategy` | | Collision strategy for other components: `accept-left` (default), `accept-right`, `fail` or `fail-on-paths` |
 | `--extension-strategy` | | Collision strategy for an `x-` extension that two documents give different values: `accept-left` (default), `accept-right` or `fail`. Covers the document root and components only; no other node |
 | `--rename-template` | | Go template for renamed schemas (default: `{{.Name}}_{{.Source}}`) |
 | `--operation-context` | | Enable operation-aware schema renaming |
@@ -653,21 +689,23 @@ oastools join [flags] <file1> <file2> [file3...]
 | `--pre-overlay` | | Overlay file to apply before joining (can be repeated) |
 | `--post-overlay` | | Overlay file to apply to merged result |
 | `--source-map` | `-s` | Include line numbers in output (IDE-friendly format) |
-| `-q, --quiet` | | Quiet mode: suppress diagnostic messages (for pipelining) |
-| `-h, --help` | | Display help for join command |
+| `--quiet` | `-q` | Quiet mode: suppress diagnostic messages (for pipelining) |
+| `--help` | `-h` | Display help for join command |
 
 ### Collision Strategies
 
-| Strategy | Description |
-|----------|-------------|
-| `accept-left` | Keep the first value when collisions occur |
-| `accept-right` | Keep the last value when collisions occur (overwrite) |
-| `fail` | Fail with an error on any collision |
-| `fail-on-paths` | Fail only on path collisions, allow schema collisions |
-| `rename-left` | Rename left schema, keep right under original name |
-| `rename-right` | Rename right schema, keep left under original name |
-| `deduplicate` | Merge structurally identical schemas, fail on any colliding pair that differs. Needs `--equivalence-mode shallow` or `deep`: under the default `none` every collision fails, identical or not |
-| `deduplicate-or-rename` | Merge schemas that are interchangeable, rename the rest; never fails on a collision |
+| Strategy | Applies to | Description |
+|----------|------------|-------------|
+| `accept-left` | All four strategy flags | Keep the first value when collisions occur |
+| `accept-right` | All four strategy flags | Keep the last value when collisions occur (overwrite) |
+| `fail` | All four strategy flags | Fail with an error on any collision |
+| `fail-on-paths` | `--path-strategy`, `--schema-strategy`, `--component-strategy` | Fail on a path or webhook collision. A schema or component collision keeps the first value, as `accept-left` does, so on `--schema-strategy` and `--component-strategy` it never fails |
+| `rename-left` | `--schema-strategy` | Rename left schema, keep right under original name |
+| `rename-right` | `--schema-strategy` | Rename right schema, keep left under original name |
+| `deduplicate` | `--schema-strategy` | Merge structurally identical schemas, fail on any colliding pair that differs. Needs `--equivalence-mode shallow` or `deep`: under the default `none` every collision fails, identical or not |
+| `deduplicate-or-rename` | `--schema-strategy` | Merge schemas that are interchangeable, rename the rest; never fails on a collision. Add `--semantic-dedup` to also merge schemas that become interchangeable only once the schemas they reference have been merged |
+
+The defaults are `fail` for `--path-strategy` and `accept-left` for `--schema-strategy`, `--component-strategy` and `--extension-strategy`, so two documents that define the same path do not join until `--path-strategy` says which one to keep.
 
 ### Extensions
 
@@ -776,7 +814,7 @@ The following functions are available in rename templates:
 
 | Function | Description | Example |
 |----------|-------------|---------|
-| `default` | Return fallback if value empty | `{{.OperationID \| default "Unknown"}}` |
+| `default` | Return the second argument if the first is empty | `{{default .OperationID "Unknown"}}` |
 | `coalesce` | First non-empty value | `{{coalesce .OperationID .Path .Name}}` |
 
 ### Primary Operation Policy
@@ -794,6 +832,9 @@ When a schema is referenced by multiple operations, the `--primary-operation-pol
 ```bash
 # Basic join of two files
 oastools join -o merged.yaml base.yaml extension.yaml
+
+# Join to stdout (for piping)
+oastools join -q base.yaml extension.yaml | oastools validate -q -
 
 # Join multiple files
 oastools join -o api.yaml users.yaml posts.yaml comments.yaml
@@ -824,6 +865,10 @@ oastools join -o merged.yaml v1.yaml v2.yaml
 
 # Don't deduplicate tags
 oastools join --no-dedup-tags -o merged.yaml base.yaml ext.yaml
+
+# Give every schema of one source a prefix (User becomes Billing_User)
+oastools join --namespace-prefix billing.yaml=Billing --always-prefix \
+  -o merged.yaml users.yaml billing.yaml
 
 # Enable semantic deduplication to consolidate identical schemas
 oastools join --semantic-dedup -o merged.yaml api1.yaml api2.yaml
@@ -858,7 +903,7 @@ oastools join --schema-strategy rename-right --operation-context \
 # Most specific operation policy (prefers operations with operationId)
 oastools join --schema-strategy rename-right --operation-context \
   --primary-operation-policy most-specific \
-  --rename-template "{{.OperationID | default .Name}}" \
+  --rename-template "{{default .OperationID .Name}}" \
   -o merged.yaml api1.yaml api2.yaml
 
 # Apply overlays for pre/post processing
@@ -889,7 +934,7 @@ oastools join --schema-strategy rename-right --operation-context \
 OpenAPI Specification Joiner
 ============================
 
-oastools version: v1.70.1
+oastools version: 1.76.0
 Successfully joined 3 specification files
 Output: merged.yaml
 OAS Version: 3.0.3
@@ -900,11 +945,16 @@ Total Time: 250ms
 
 Collisions resolved: 2
 
-Warnings (1):
-  - Schema 'User' collision resolved with accept-left strategy
+Warnings (2):
+  - path '/pets' kept existing value: base.yaml -> ext.yaml
+  - components.schemas 'User' kept existing value: source ext.yaml
 
 ✓ Join completed successfully!
+
+Output written to: merged.yaml
 ```
+
+Without `-o` the `Output:` line reads `<stdout>` and the last line is left out. The report goes to stderr, so it does not mix with a document written to stdout.
 
 **With Semantic Deduplication:**
 
@@ -912,8 +962,8 @@ When `--semantic-dedup` is enabled, the output includes deduplication informatio
 
 ```
 Warnings (2):
-  - Schema 'User' collision resolved with accept-left strategy
-  - semantic deduplication: consolidated 3 duplicate definition(s)
+  - components.schemas 'User' kept existing value: source ext.yaml
+  - semantic deduplication: consolidated 3 duplicate schema(s)
 ```
 
 `--dedup-scope`, `--dedup-mode`, and `--dedup-report` have no effect without `--semantic-dedup`.
@@ -935,7 +985,7 @@ pointer` a folded name also reads `-> kept as reference`, since the joined docum
 | Code | Meaning |
 |------|---------|
 | 0 | Join successful |
-| 1 | Join failed (collision with fail strategy, version mismatch, etc.) |
+| 1 | Join failed (collision with a `fail` strategy, which is the default for paths, version mismatch, an output path that names an input file, etc.) |
 
 ### Notes
 
@@ -943,8 +993,9 @@ pointer` a folded name also reads `-> kept as reference`, since the joined docum
 - The output uses the version and format (JSON/YAML) of the first input file, and leaves out a field that version does not define (`webhooks` in a 3.0 output), with a warning per field
 - Info section is taken from the first document
 - `components` is written only when an input wrote one
+- The joined document is written to stdout unless `-o` names a file
 - Output file is written with restrictive permissions (0600) for security
-- Warning is displayed if output file already exists (will be overwritten)
+- Warning is displayed if output file already exists (will be overwritten). An output path that is one of the input files is refused
 - Semantic deduplication identifies structurally identical schemas and consolidates them, reducing document size
 - Operation-aware renaming traces schemas back to their originating operations for semantic naming
 - Pre-overlays are applied to each input document before merging; post-overlays are applied to the final result. An overlay action that matches nothing or fails is reported as a warning
@@ -1007,7 +1058,7 @@ The diff output includes document statistics showing paths, operations, and sche
 OpenAPI Specification Diff
 ==========================
 
-oastools version: v1.70.1
+oastools version: 1.76.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1026,7 +1077,7 @@ Changes (5):
   ✗ document.paths./users/{id} [removed] endpoint: endpoint "/users/{id}" removed
 ```
 
-Simple mode assigns no severity, so every change shows the `✗` marker.
+Simple mode assigns no severity, so every change shows the `✗` marker. The report is written to stdout.
 
 ### Output Format (Breaking Mode)
 
@@ -1034,7 +1085,7 @@ Simple mode assigns no severity, so every change shows the `✗` marker.
 OpenAPI Specification Diff
 ==========================
 
-oastools version: v1.70.1
+oastools version: 1.76.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1134,7 +1185,7 @@ Generated code follows Go idioms, includes proper error handling, and is suitabl
 | `--no-security` | Don't generate security helper functions (default: false, security is generated) |
 | `--oauth2-flows` | Generate full OAuth2 token flow helpers |
 | `--credential-mgmt` | Generate credential management interfaces |
-| `--security-enforce` | Generate security enforcement middleware |
+| `--security-enforce` | Generate the operations' security requirements and a `SecurityValidator` (written only with `--client`) |
 | `--oidc-discovery` | Generate OpenID Connect discovery client |
 | `--no-readme` | Don't generate README.md documentation (default: false, README is generated with `--client`) |
 
@@ -1154,11 +1205,23 @@ Generated code follows Go idioms, includes proper error handling, and is suitabl
 
 | Flag | Description |
 |------|-------------|
-| `--max-lines-per-file int` | Maximum lines per generated file (default: 2000) |
-| `--max-types-per-file int` | Maximum types per generated file (default: 200) |
-| `--max-ops-per-file int` | Maximum operations per generated file (default: 100) |
+| `--max-lines-per-file int` | Split the output of a document estimated at more lines than this: 30 for each operation and 15 for each schema (default: 2000, 0 = no limit) |
+| `--max-types-per-file int` | Split the output of a document with more schemas than this (default: 200, 0 = no limit) |
+| `--max-ops-per-file int` | Split the output of a document with more operations than this (default: 100, 0 = no limit) |
 | `--no-split-by-tag` | Disable splitting files by operation tag (splitting is enabled by default) |
 | `--no-split-by-path` | Disable splitting files by path prefix (splitting is enabled by default) |
+
+A document over a limit is split by tag, then by first path segment, and when that gives only one group, into chunks of at most `--max-ops-per-file` operations (100 when it is 0) ordered by operationId. The file of a tag or a path segment holds all of its operations, however many. A chunk is named after the first letters of its first and last operationId, or `misc` when neither is a letter from a to z or a digit, and a name already taken gets a number. Five operations `getApples` to `getFigs` under `/v1` with `--max-ops-per-file 2` give:
+
+```text
+client_g.go          getApples, getBananas
+client_g_2.go        getCherries, getDates
+client_getfigs.go    getFigs
+```
+
+Every operation of a path under `paths` whose method the document's OAS version defines is generated however the files are split, or named in a warning, which `--strict` fails on. One the version does not define, such as `query` in a 3.1 document, gets no code and no warning: `oastools validate` reports it. The operations in `callbacks` and `webhooks` get no code and no warning. `Operations:` in the output counts the generated ones. See [File Splitting for Large APIs](packages/generator.md#file-splitting-for-large-apis) for the other names that get a number, and [Which Operations Get Code](packages/generator.md#which-operations-get-code) for the operations that get none.
+
+The command deletes no files. When the output directory holds files of an earlier run, delete its `client_*.go`, `server_*.go`, `types_*.go`, `oauth2_*.go` and `security_enforce_*.go` first: a file whose name has changed since, such as `client_linux.go`, which is now `client_linux_2.go`, would declare the same methods twice.
 
 ### Examples
 
@@ -1201,14 +1264,14 @@ oastools generate --client --oauth2-flows -o ./client -p api openapi.yaml
 **Generate with all security features:**
 
 ```bash
-oastools generate --client --oauth2-flows --credential-mgmt --oidc-discovery --readme \
+oastools generate --client --oauth2-flows --credential-mgmt --oidc-discovery \
   -o ./client -p api openapi.yaml
 ```
 
-**Generate server with security enforcement:**
+**Generate server with security enforcement** (the file is written only with `--client`):
 
 ```bash
-oastools generate --server --security-enforce -o ./server -p api openapi.yaml
+oastools generate --client --server --security-enforce -o ./server -p api openapi.yaml
 ```
 
 **Generate with file splitting for large APIs:**
@@ -1280,6 +1343,9 @@ The command generates the following files in the output directory:
   - Automatic path parameter extraction
   - Middleware support via `WithMiddleware()` option
 
+- **`param_values.go`** (when `--server-binder`, `--server-router` or `--server-all` is used)
+  - Conversion of parameter values to the request field types, shared by the binder and the router
+
 - **`server_stubs.go`** (when `--server-stubs` or `--server-all` is used)
   - `StubServer` type implementing `ServerInterface`
   - Configurable per-operation function fields
@@ -1292,7 +1358,7 @@ The command generates the following files in the output directory:
   - HTTP basic/bearer authentication helpers
   - OAuth2 token helpers
 
-- **`{scheme}_oauth2.go`** (when `--oauth2-flows` is used)
+- **`oauth2_{scheme}.go`** (when `--oauth2-flows` is used)
   - OAuth2Config and OAuth2Token types
   - OAuth2Client with flow-specific methods
   - Authorization code, client credentials, password flows
@@ -1307,20 +1373,47 @@ The command generates the following files in the output directory:
 
 - **`security_enforce.go`** (when `--security-enforce` is used)
   - SecurityRequirement struct
-  - OperationSecurityRequirements map
-  - SecurityValidator for request validation
-  - RequireSecurityMiddleware
+  - OperationSecurity map, keyed by the name of the operation's Go method
+  - SecurityValidator, whose `ValidateOperation` says whether a scheme the operation lists is configured with the scopes it needs
 
 - **`oidc_discovery.go`** (when `--oidc-discovery` is used)
   - OIDCConfiguration struct
   - OIDCDiscoveryClient for .well-known discovery
-  - NewOAuth2ClientFromOIDC helper
+  - GetOAuth2ConfigFromOIDC helper
 
 - **`README.md`** (generated with `--client`, disable with `--no-readme`)
   - API overview and version info
   - Generated file descriptions
   - Security configuration examples
   - Regeneration command
+
+### Output Format
+
+The report is written to stdout:
+
+```text
+OpenAPI Code Generator
+=====================
+
+oastools version: 1.76.0
+Specification: openapi.yaml
+OAS Version: 3.0.3
+Source Size: 3.2 KiB
+Package: petstore
+Types: 4
+Operations: 3
+Total Time: 12ms
+
+Generated Files (4):
+  - ./client/types.go (614 bytes)
+  - ./client/client.go (5723 bytes)
+  - ./client/security_helpers.go (561 bytes)
+  - ./client/README.md (1250 bytes)
+
+✓ Generation successful
+```
+
+Issues, when there are any, are listed under `Generation Issues (N):` before the files.
 
 ### Type Mapping
 
@@ -1342,8 +1435,7 @@ Optional fields (not in required array) use pointer types when `--no-pointers` i
 
 ### Notes
 
-- **Format Preservation**: Input files determine output format (JSON → JSON, YAML → YAML)
-- **At least one generation mode required**: If none of `--client`, `--server`, or `--types` are specified, types generation is enabled by default
+- **At least one generation mode required**: `--types` is on by default, and types are always generated with `--client` or `--server`. Passing `--types=false` with neither fails
 - **Package naming**: Go package names must be valid identifiers (lowercase, no hyphens)
 - **Schema support**: Generates code for all OAS versions (2.0, 3.0.x, 3.1.x, 3.2.x)
 - **Validation tags**: Generated structs include `validate` struct tags for integration with validation libraries
@@ -1386,12 +1478,12 @@ oastools overlay apply [flags] <overlay-file>
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `--spec` | `-s` | Path to the OpenAPI specification file (required) |
+| `--spec` | `-s` | Base OpenAPI specification: a file, a URL, or `-` for stdin (required) |
 | `--output` | `-o` | Output file path (default: stdout) |
-| `--strict` | | Fail if any target matches nothing |
+| `--strict` | | Fail if any action target matches no nodes. Without it such an action is skipped with a warning |
 | `--dry-run` | `-n` | Preview changes without applying |
-| `--quiet` | `-q` | Suppress diagnostic output |
-| `-h, --help` | | Display help |
+| `--quiet` | `-q` | Quiet mode: only output the document, no diagnostic messages |
+| `--help` | `-h` | Display help |
 
 #### Examples
 
@@ -1421,7 +1513,7 @@ oastools overlay apply -q -s openapi.yaml changes.yaml > result.yaml
 OpenAPI Overlay Application
 ============================
 
-oastools version: v1.46.2
+oastools version: 1.76.0
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.2ms
@@ -1435,18 +1527,38 @@ Changes:
   [2] remove: $.paths[?@.x-internal==true] (2 match(es))
 
 ✓ Overlay applied successfully
+
+Output written to: result.yaml
+```
+
+The report is written to stderr. The last line appears only with `-o`; without it the document is written to stdout. An update is listed as `update` when it merges an object into an object, as `append` when its target is an array, and as `replace` otherwise.
+
+An action whose target matches nothing is skipped and reported, unless `--strict` is set, in which case the command fails and writes nothing:
+
+```text
+Actions applied: 2
+Actions skipped: 1
+
+Warnings:
+  - action[2] target "$.paths[?@.x-internal==true]": target matched no nodes
+
+Changes:
+  [0] update: $.info (1 match(es))
+  [1] update: $.paths.*.get (5 match(es))
+
+✓ Overlay applied with 1 skipped action(s)
 ```
 
 #### Dry-Run Output
 
-When using `--dry-run` / `-n`, no changes are made to the document.
-The output shows what *would* happen:
+When using `--dry-run` / `-n`, no changes are made and no document is written.
+The output shows what *would* happen, naming each action by its `description`, or by its target when it has none:
 
 ```
 OpenAPI Overlay Dry Run
 =======================
 
-oastools version: v1.46.2
+oastools version: 1.76.0
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.1ms
@@ -1456,17 +1568,55 @@ Would skip:  0 action(s)
 
 Proposed Changes:
   [0] update: Update API info (1 match(es))
-       → $.info
   [1] update: Add headers to all GET operations (5 match(es))
-       → $.paths./pets.get
-       → $.paths./users.get
-       ...
   [2] remove: Remove internal endpoints (2 match(es))
-       → $.paths./internal/health
-       → $.paths./internal/metrics
 
 ℹ️  No changes were made (dry-run mode)
 ```
+
+#### Numbers
+
+An integer the overlay does not change is written with the digits `fix` and
+`convert` write for it:
+
+```yaml
+components:
+  schemas:
+    Reading: {type: integer, maxLength: 12345678, example: 9007199254740993}
+```
+
+The YAML spelling differs for some numbers already in the specification. `fix`
+writes a whole number of a million or more, or of minus a million or less, with
+an exponent (`1e+06`, `-1e+06`) when it is a `maximum`, `minimum` or
+`multipleOf`, or when it is in an extension or in a value such as `example`,
+`default` or `enum` and the specification writes it with a fraction or an exponent
+(`1000000.0`). `overlay apply` writes `1000000` or `-1000000` for the same number
+when it is between -2^53 and 2^53.
+
+An integer in an update from -2^63 to below 2^64, written with no fraction and no
+exponent, keeps every digit. Any other number in an update is written as `fix`
+writes one: `maximum: 1000000.0` is `1e+06` in YAML output.
+
+A filter naming an integer finds it by the digits the specification writes. An integer of
+2^53 or more, or of -2^53 or less, is read as the `float64` nearest to it when it is
+a `maximum`, `minimum` or `multipleOf`, and in a JSON specification also when it is
+in an extension or in a value such as `example`, `default` or `enum`. A filter then
+selects any other integer with the same nearest `float64` too:
+
+```json
+"x-tenants": [
+  {"id": 9007199254740992},
+  {"id": 9007199254740993}
+]
+```
+
+`$.x-tenants[?(@.id == 9007199254740992)]` selects both entries here, and only the
+first one when the specification is YAML.
+
+An integer in a filter has to be from -2^63 to below 2^63: any other, such as
+18446744073709551615, is refused as an invalid number. A number written with a
+fraction is compared as a `float64` in every specification, so
+`@.id == 9007199254740993.0` selects both entries in YAML too.
 
 #### Numbers JSON Cannot Write
 
@@ -1493,8 +1643,8 @@ oastools overlay validate [flags] <overlay-file>
 
 | Flag | Short | Description |
 |------|-------|-------------|
-| `--quiet` | `-q` | Suppress diagnostic output |
-| `-h, --help` | | Display help |
+| `--quiet` | `-q` | Quiet mode: print nothing; the exit code is the result |
+| `--help` | `-h` | Display help |
 
 #### Examples
 
@@ -1509,40 +1659,51 @@ oastools overlay validate -q overlay.yaml
 #### Output Format
 
 ```
-OpenAPI Overlay Validator
-=========================
+OpenAPI Overlay Validation
+===========================
 
-oastools version: v1.24.0
+oastools version: 1.76.0
 Overlay: overlay.yaml
-Title: Update API Metadata
-Version: 1.0.0
+Parse Time: 140µs
+Total Time: 150µs
+
+Overlay Version: 1.0.0
+Overlay Title: Update API Metadata
 Actions: 5
 
 ✓ Overlay is valid
 ```
 
+`Overlay Version` is the value of the document's `overlay` field. An `Extends:` line follows `Actions:` when the overlay has an `extends` field.
+
 #### Validation Errors
 
 ```
-OpenAPI Overlay Validator
-=========================
+OpenAPI Overlay Validation
+===========================
 
-oastools version: v1.24.0
+oastools version: 1.76.0
 Overlay: invalid-overlay.yaml
+Parse Time: 100µs
+Total Time: 105µs
 
-Errors (2):
-  ✗ info.version: version is required
-  ✗ actions: at least one action is required
+Overlay Version: 1.0.0
+Overlay Title: Update API Metadata
+Actions: 0
 
-✗ Validation failed: 2 error(s)
+Validation Errors (2):
+  - version is required
+  - at least one action is required
+
+✗ Overlay is invalid
 ```
 
 ### Exit Codes
 
 | Code | Meaning |
 |------|---------|
-| 0 | Success (overlay applied or validated) |
-| 1 | Failure (errors in overlay or application) |
+| 0 | Success (overlay applied, previewed or valid). A skipped action does not change the exit code |
+| 1 | Failure (the overlay is invalid, the specification or overlay cannot be read, or, with `--strict`, a target matched nothing) |
 
 ### JSONPath Support
 
@@ -1568,8 +1729,8 @@ Query and inspect elements within an OpenAPI specification. The walk command pro
 
 ### Synopsis
 
-```
-oastools walk <subcommand> [flags] <spec-file>
+```bash
+oastools walk <subcommand> [flags] <file|url|->
 ```
 
 ### Subcommands
@@ -1589,9 +1750,13 @@ oastools walk <subcommand> [flags] <spec-file>
 |------|-------------|
 | `--format <text\|json\|yaml>` | Output format (default: text) |
 | `-q`, `--quiet` | Suppress headers and decoration for piping |
-| `--detail` | Show full node instead of summary table |
+| `--detail` | Show full node instead of summary table (as YAML when the format is text) |
 | `--extension <expr>` | Filter by extension (e.g., `x-internal=true`) |
 | `--resolve-refs` | Resolve `$ref` pointers in detail output |
+
+A `--path` pattern without `*` must equal the path. In a pattern with `*`, each `*` stands for one whole path segment, so `/pets/*` matches `/pets/{petId}` but not `/pets` or `/pets/{petId}/photos`, and `/pets*` matches nothing. `--method` ignores case. `--status` takes a code, `default`, or a class such as `4xx`.
+
+A filter that matches nothing prints `No operations matched the given filters.` (or the same for the other subcommands) and exits 0. The exit code is 1 when the document cannot be read or a flag value is invalid.
 
 ### Examples
 
@@ -1599,8 +1764,8 @@ oastools walk <subcommand> [flags] <spec-file>
 # List all operations
 oastools walk operations api.yaml
 
-# Filter operations by method and path
-oastools walk operations --method get --path '/pets*' api.yaml
+# Filter operations by method and path (* stands for one path segment)
+oastools walk operations --method get --path '/pets/*' api.yaml
 
 # Show full schema detail in JSON
 oastools walk schemas --name Pet --detail --format json api.yaml
@@ -1633,7 +1798,7 @@ The `--extension` flag supports a mini DSL for filtering by vendor extensions:
 | `x-foo` | Has extension | `--extension x-internal` |
 | `!x-foo` | Does not have extension | `--extension '!x-deprecated'` |
 | `x-foo=val` | Extension equals value | `--extension x-internal=true` |
-| `x-foo!=val` | Extension not equal to value | `--extension 'x-status!=draft'` |
+| `x-foo!=val` | Extension absent or not equal to value | `--extension 'x-status!=draft'` |
 | `a,b` | OR (either matches) | `--extension 'x-public,x-external'` |
 | `a+b` | AND (both match) | `--extension 'x-audited+x-public'` |
 
@@ -1646,7 +1811,7 @@ List or inspect operations with method, path, tag filters.
 | Flag | Description |
 |------|-------------|
 | `--method` | Filter by HTTP method (e.g., get, post) |
-| `--path` | Filter by path pattern (supports glob with *) |
+| `--path` | Filter by path pattern (`*` matches one path segment) |
 | `--tag` | Filter by tag |
 | `--deprecated` | Only show deprecated operations |
 | `--operationId` | Select by operationId |
@@ -1684,7 +1849,7 @@ List or inspect parameters with name, location, path filters.
 |------|-------------|
 | `--in` | Filter by location (path, query, header, cookie) |
 | `--name` | Filter by parameter name |
-| `--path` | Filter by owning path pattern (supports glob with *) |
+| `--path` | Filter by owning path pattern (`*` matches one path segment) |
 | `--method` | Filter by owning operation method |
 | `--format` | Output format: text, json, yaml (default: "text") |
 | `-q, --quiet` | Suppress headers and decoration for piping |
@@ -1701,7 +1866,7 @@ List or inspect responses with status code, path, method filters.
 | Flag | Description |
 |------|-------------|
 | `--status` | Filter by status code (200, 4xx, etc.) |
-| `--path` | Filter by owning path pattern (supports glob) |
+| `--path` | Filter by owning path pattern (`*` matches one path segment) |
 | `--method` | Filter by owning operation method |
 | `--format` | Output format: text, json, yaml (default: "text") |
 | `-q, --quiet` | Suppress headers and decoration for piping |
@@ -1733,7 +1898,7 @@ List or inspect path items with path pattern filters.
 
 | Flag | Description |
 |------|-------------|
-| `--path` | Filter by path pattern (supports glob with *) |
+| `--path` | Filter by path pattern (`*` matches one path segment) |
 | `--format` | Output format: text, json, yaml (default: "text") |
 | `-q, --quiet` | Suppress headers and decoration for piping |
 | `--detail` | Show full path item instead of summary table |
@@ -1760,7 +1925,7 @@ The server is designed for use with MCP-compatible clients such as Claude Code, 
 
 ### Configuration
 
-The MCP server is configured via environment variables. MCP clients typically set these via their `env` field in server configuration.
+The MCP server is configured via environment variables. MCP clients typically set these via their `env` field in server configuration. The most used are listed here; the [MCP Server Guide](mcp-server.md#environment-variables) has the full list.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -1775,12 +1940,13 @@ The MCP server is configured via environment variables. MCP clients typically se
 
 ### Example
 
-Claude Code `mcp_servers` configuration in `~/.claude/settings.json`:
+Claude Code configuration in a project's `.mcp.json`:
 
 ```json
 {
   "mcpServers": {
     "oastools": {
+      "type": "stdio",
       "command": "oastools",
       "args": ["mcp"],
       "env": {
@@ -1793,8 +1959,8 @@ Claude Code `mcp_servers` configuration in `~/.claude/settings.json`:
 
 For complete tool reference and setup guides, see:
 
-- [MCP Server Guide](mcp-server.md) — Full tool reference and configuration
-- [Claude Code Plugin](claude-code-plugin.md) — One-command setup for Claude Code
+- [MCP Server Guide](mcp-server.md): Full tool reference and configuration
+- [Claude Code Plugin](claude-code-plugin.md): One-command setup for Claude Code
 
 ---
 
@@ -1813,10 +1979,10 @@ oastools --version
 ### Output
 
 ```
-oastools v1.17.1
+oastools v1.76.0
 commit: 540e27a
-built: 2025-12-06T20:05:42Z
-go: go1.24.0
+built: 2026-12-28T20:05:42Z
+go: go1.26.12
 ```
 
 The version command displays:
@@ -1825,6 +1991,8 @@ The version command displays:
 - **commit**: The git commit hash of the build
 - **built**: The build timestamp (RFC3339 format)
 - **go**: The Go version used to compile the binary
+
+A binary built from source without release build flags, such as one from `go install`, reports `oastools vdev` with `commit: unknown` and `built: unknown`. The `oastools version:` line in the report of each command shows the same version without the leading `v`.
 
 ---
 
@@ -1841,6 +2009,8 @@ oastools --help
 oastools <command> --help
 ```
 
+Running `oastools` with no command prints the same text and exits 1. An unknown command also exits 1, with a suggestion when its name is close to a command's.
+
 ### Output
 
 ```
@@ -1851,25 +2021,27 @@ Usage:
 
 Commands:
   validate    Validate an OpenAPI specification file or URL
-  fix         Automatically fix common validation errors
+  fix         Apply automatic fixes to common OpenAPI specification issues
   convert     Convert between OpenAPI specification versions
   diff        Compare two OpenAPI specifications and detect changes
   generate    Generate Go client/server code from an OpenAPI specification
   join        Join multiple OpenAPI specification files
-  overlay     Apply OpenAPI Overlay transformations
+  overlay     Apply or validate OpenAPI Overlay documents
   parse       Parse and display an OpenAPI specification file or URL
+  walk        Query and explore OpenAPI specification documents
+  mcp         Start an MCP server over stdio
   version     Show version information
   help        Show this help message
 
 Examples:
   oastools validate openapi.yaml
+  oastools fix api.yaml | oastools validate -q -
   oastools validate https://example.com/api/openapi.yaml
-  oastools fix --infer -o fixed.yaml api.yaml
   oastools convert -t 3.0.3 -o openapi.yaml swagger.yaml
   oastools diff --breaking api-v1.yaml api-v2.yaml
   oastools generate --client -o ./client openapi.yaml
   oastools join -o merged.yaml base.yaml extensions.yaml
-  oastools overlay apply -s openapi.yaml -o result.yaml changes.yaml
+  oastools overlay apply -s openapi.yaml -o production.yaml changes.yaml
   oastools parse https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/examples/v3.0/petstore.yaml
 
 Run 'oastools <command> --help' for more information on a command.
@@ -1890,7 +2062,7 @@ The `mcp` subcommand reads `OASTOOLS_*` environment variables for server configu
 | YAML | `.yaml`, `.yml` | Yes |
 | JSON | `.json` | Yes |
 
-The output format matches the input format (JSON input → JSON output, YAML input → YAML output).
+The format is taken from the file extension (`.json`, `.yaml`, `.yml`), and from the content for stdin and for a file with any other extension. For `fix`, `convert`, `join` and `overlay apply` the output format matches the input format (JSON input → JSON output, YAML input → YAML output), whatever the extension of the `-o` file; `join` uses the format of its first input. `parse` always writes JSON, and `validate`, `diff` and `walk` write what `--format` selects.
 
 ---
 
@@ -1904,13 +2076,16 @@ The following commands support loading specifications from URLs:
 - `convert`
 - `diff`
 - `generate`
+- `join`
+- `walk`
+- `overlay apply`, for the document given with `-s` (the overlay itself is a local file)
 
 Supported URL schemes:
 
 - `http://`
 - `https://`
 
-Note: When loading from URLs, relative `$ref` paths resolve against the current working directory (where the CLI is executed), not relative to the remote URL location.
+Note: A document loaded from a URL has no directory of its own, so a relative file `$ref` in it is not resolved, neither against the working directory nor against the remote location. The reference is left as written and reported as a warning.
 
 ---
 
@@ -1923,6 +2098,10 @@ The following commands support reading from stdin using `-` as the file path:
 - `parse`
 - `convert`
 - `generate`
+- `walk`
+- `overlay apply`, for the document given with `-s`
+
+`diff` and `join` take two or more documents and do not read stdin.
 
 ### Pipeline Usage
 
@@ -1948,14 +2127,18 @@ cat openapi.yaml | oastools generate --client -o ./client -
 
 ### Quiet Mode
 
-Use `-q` or `--quiet` to suppress diagnostic messages for clean pipeline output:
+Use `-q` or `--quiet` to suppress diagnostic messages for clean pipeline output. Errors that stop a command are still written to stderr:
 
 | Command | Quiet Mode Behavior |
 |---------|---------------------|
-| `validate` | Only outputs validation result (no banners/stats) |
+| `validate` | Prints nothing in text format, so the exit code is the result; with `--format json` or `yaml` the result is still written |
 | `fix` | Only outputs the fixed document (no banners/stats) |
 | `parse` | Only outputs the document JSON (no banners/stats) |
 | `convert` | Only outputs the converted document (no banners/issues) |
+| `join` | Only outputs the joined document on stdout (no banners/warnings); a notice that `-o` overwrites an existing file still goes to stderr |
+| `overlay apply` | Only outputs the resulting document (no banners/changes) |
+| `overlay validate` | Prints nothing, so the exit code is the result |
+| `walk` | Outputs the rows without the header line, separated by tabs |
 
 ### Structured Output
 
@@ -1977,6 +2160,6 @@ oastools diff --format json --breaking v1.yaml v2.yaml | jq '.HasBreakingChanges
 
 2. **Path Traversal**: External file references are restricted to the base directory and subdirectories to prevent path traversal attacks.
 
-3. **Output Permissions**: The `join` command writes output files with restrictive permissions (0600).
+3. **Output Permissions**: `fix`, `convert`, `join` and `overlay apply` create the `-o` file with restrictive permissions (0600) and refuse to write through a symbolic link. `join` also sets 0600 on a file that already existed. `generate` writes its files readable by all (0644).
 
 4. **Credential Handling**: URLs may include basic authentication, but this is not recommended. Use environment-specific configuration instead.

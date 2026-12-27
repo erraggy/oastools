@@ -852,6 +852,11 @@ func (p *Parser) validateOAS2Operation(op *Operation, opPath string, operationID
 	return errors
 }
 
+// parameterError builds the error for a fault in the Parameter Object at path.
+func parameterError(kind StructureErrorKind, path, format string, args ...any) error {
+	return &StructureError{Kind: kind, Path: path, Message: fmt.Sprintf(format, args...)}
+}
+
 func (p *Parser) validateOAS2Parameter(param *Parameter, opPath string, index int) []error {
 	errors := make([]error, 0)
 	paramPath := fmt.Sprintf("%s.parameters[%d]", opPath, index)
@@ -862,10 +867,10 @@ func (p *Parser) validateOAS2Parameter(param *Parameter, opPath string, index in
 	}
 
 	if param.Name == "" {
-		errors = append(errors, atField(paramPath+".name", fmt.Errorf("oas 2.0: missing required field '%s.name': Parameter must have a name", paramPath)))
+		errors = append(errors, atField(paramPath+".name", parameterError(StructureParameterName, paramPath, "oas 2.0: missing required field '%s.name': Parameter must have a name", paramPath)))
 	}
 	if param.In == "" {
-		errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas 2.0: missing required field '%s.in': Parameter must specify location (query, header, path, formData, body)", paramPath)))
+		errors = append(errors, atField(paramPath+".in", parameterError(StructureParameterIn, paramPath, "oas 2.0: missing required field '%s.in': Parameter must specify location (query, header, path, formData, body)", paramPath)))
 	} else {
 		validLocations := map[string]bool{
 			ParamInQuery:    true,
@@ -875,7 +880,7 @@ func (p *Parser) validateOAS2Parameter(param *Parameter, opPath string, index in
 			ParamInBody:     true,
 		}
 		if !validLocations[param.In] {
-			errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas 2.0: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be query, header, path, formData, or body)", paramPath, param.In)))
+			errors = append(errors, atField(paramPath+".in", parameterError(StructureParameterIn, paramPath, "oas 2.0: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be query, header, path, formData, or body)", paramPath, param.In)))
 		}
 	}
 
@@ -1051,7 +1056,7 @@ func (p *Parser) validateOAS3Operation(op *Operation, opPath string, operationID
 	if op.RequestBody != nil && op.RequestBody.Ref == "" {
 		rbPath := fmt.Sprintf("%s.requestBody", opPath)
 		if len(op.RequestBody.Content) == 0 {
-			errors = append(errors, atField(rbPath+".content", fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", version, rbPath)))
+			errors = append(errors, &fieldError{field: rbPath + ".content", emptyIn: rbPath, error: fmt.Errorf("oas %s: missing required field '%s.content': RequestBody must have at least one media type", version, rbPath)})
 		}
 	}
 
@@ -1068,10 +1073,10 @@ func (p *Parser) validateOAS3Parameter(param *Parameter, opPath string, index in
 	}
 
 	if param.Name == "" {
-		errors = append(errors, atField(paramPath+".name", fmt.Errorf("oas %s: missing required field '%s.name': Parameter must have a name", version, paramPath)))
+		errors = append(errors, atField(paramPath+".name", parameterError(StructureParameterName, paramPath, "oas %s: missing required field '%s.name': Parameter must have a name", version, paramPath)))
 	}
 	if param.In == "" {
-		errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas %s: missing required field '%s.in': Parameter must specify location (query, header, path, cookie)", version, paramPath)))
+		errors = append(errors, atField(paramPath+".in", parameterError(StructureParameterIn, paramPath, "oas %s: missing required field '%s.in': Parameter must specify location (query, header, path, cookie)", version, paramPath)))
 	} else {
 		validLocations := map[string]bool{
 			ParamInQuery:  true,
@@ -1089,13 +1094,13 @@ func (p *Parser) validateOAS3Parameter(param *Parameter, opPath string, index in
 			locations = "query, querystring, header, path, or cookie"
 		}
 		if !validLocations[param.In] {
-			errors = append(errors, atField(paramPath+".in", fmt.Errorf("oas %s: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be %s)", version, paramPath, param.In, locations)))
+			errors = append(errors, atField(paramPath+".in", parameterError(StructureParameterIn, paramPath, "oas %s: invalid value for '%s.in': \"%s\" is not a valid parameter location (must be %s)", version, paramPath, param.In, locations)))
 		}
 	}
 
 	// Path parameters must be required
 	if param.In == ParamInPath && !param.Required {
-		errors = append(errors, atField(paramPath+".required", fmt.Errorf("oas %s: invalid parameter '%s': path parameters must have 'required: true' per spec", version, paramPath)))
+		errors = append(errors, atField(paramPath+".required", parameterError(StructureParameterRequired, paramPath, "oas %s: invalid parameter '%s': path parameters must have 'required: true' per spec", version, paramPath)))
 	}
 
 	return errors

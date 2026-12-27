@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
@@ -894,7 +897,7 @@ swagger: "2.0"
 info: {title: t, version: "1"}
 paths: {}
 definitions:
-  Odd: {type: number, example: .nan}
+  Odd: {type: number, example: .nan, description: "\t\na"}
   Pair: {type: array, items: [{type: string, x-oastools-ref-target-0: kept}]}
   Flags:
     type: object
@@ -1289,6 +1292,74 @@ components:
     Use: {type: object, properties: {p: {$ref: "#/components/parameters/Q/required"}}}
 `, "2.0")
 	assert.Equal(t, "#/parameters/Q/required", refsOf(t, res)["p"])
+}
+
+// Finding the $refs to a boolean schema of one schema does not read those to
+// every other one, so a conversion does not cost the schemas times the $refs.
+func TestBooleanRefsAreFoundThroughTheirSchema(t *testing.T) {
+	const rounds, calls = 4, 50
+	// The loop allocates nothing, so its time is compared with that of the same
+	// calls in a small document. The quickest of several rounds leaves out what
+	// else the machine was doing.
+	quickest := func(count int, find func(*movedRefs, *parser.Schema)) time.Duration {
+		schemas := make(map[string]*parser.Schema, 2*count)
+		for i := range count {
+			n := strconv.Itoa(i)
+			schemas["L"+n] = &parser.Schema{Type: []any{"array", "string"}, Items: false}
+			schemas["R"+n] = &parser.Schema{Ref: "#/components/schemas/L" + n + "/items"}
+		}
+		parsed := parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+			Info: &parser.Info{Title: "t", Version: "1"}, Components: &parser.Components{Schemas: schemas},
+		}}
+		moved, endless := markDeepRefs(&parsed, parser.OASVersion303)
+		require.False(t, endless)
+		require.Len(t, moved.booleans, count)
+		doc, ok := parsed.Document.(*parser.OAS3Document)
+		require.True(t, ok)
+		best := time.Duration(math.MaxInt64)
+		for round := range rounds {
+			start := time.Now()
+			for i := range calls {
+				find(moved, doc.Components.Schemas["L"+strconv.Itoa(round*calls+i)])
+			}
+			best = min(best, time.Since(start))
+		}
+		return best
+	}
+	for name, find := range map[string]func(*movedRefs, *parser.Schema){
+		"followBooleanItems": func(m *movedRefs, s *parser.Schema) { m.followBooleanItems(s, &parser.Schema{}) },
+		// Under a keyword no $ref names, none ends the search early.
+		"namesBoolean": func(m *movedRefs, s *parser.Schema) { m.namesBoolean(s, fieldAdditionalItems) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Reading every $ref takes 200 times as long in the larger document.
+			assert.Less(t, quickest(200*rounds*calls, find), 20*quickest(rounds*calls, find)+time.Millisecond)
+		})
+	}
+}
+
+// A $ref to a boolean schema that has moved is one to where it went, and no
+// longer to where it was.
+func TestBooleanRefLeavesTheSchemaItMovedFrom(t *testing.T) {
+	const mark = "x-mark-0"
+	moved := &movedRefs{
+		markPrefix: "x-mark-",
+		marks:      map[string]int{mark: 0},
+		targets:    []int{0, 0},
+		booleans:   map[int]booleanSlot{0: {written: fieldItems}, 1: {written: fieldUnevaluatedItems}},
+		booleansIn: map[int][]int{0: {0, 1}},
+	}
+	from, first, second := &parser.Schema{Extra: map[string]any{mark: true}}, &parser.Schema{}, &parser.Schema{}
+	moved.followBooleanItems(from, first)
+	moved.followBooleanItems(from, second)
+
+	assert.False(t, moved.namesBoolean(from, fieldItems))
+	assert.True(t, moved.namesBoolean(from, fieldUnevaluatedItems), "one under another keyword stays")
+	assert.True(t, moved.namesBoolean(first, fieldItems))
+	assert.Empty(t, second.Extra, "nothing was left to follow")
+	unmarked := &parser.Schema{Extra: map[string]any{"x-owner": "a"}}
+	assert.False(t, moved.namesBoolean(unmarked, fieldUnevaluatedItems), "an extension of the document is no mark")
 }
 
 // Only a tuple moves a boolean schema to another keyword.

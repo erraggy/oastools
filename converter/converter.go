@@ -35,8 +35,11 @@ const (
 	mediaTypeJSON   = httputil.MediaTypeJSON
 	schemeHTTPS     = "https"
 	paramInFormData = "formData"
-	// paramTypeFile is the OAS 2.0 type of an uploaded file.
-	paramTypeFile   = "file"
+	// typeFile is the OAS 2.0 type of a file, sent by a formData parameter or
+	// returned by a response.
+	typeFile = "file"
+	// formatBinary is the format OAS 3.0 gives a binary file.
+	formatBinary    = "binary"
 	schemaTypeArray = "array"
 	// The two media types OAS 2.0 describes with formData parameters.
 	mediaTypeURLEncoded    = "application/x-www-form-urlencoded"
@@ -166,9 +169,16 @@ type Converter struct {
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
-	// sourceSchemas holds the OAS 3.x component schemas during a conversion to
-	// 2.0, for the declarations that must be written inline.
+	// sourceSchemas holds the OAS 3.x component schemas during a conversion from
+	// OAS 3.x, for the declarations that OAS 2.0 needs written inline and for what a
+	// $ref says about null.
 	sourceSchemas map[string]*parser.Schema
+	// schemaEnds is where each chain of $refs through sourceSchemas followed so
+	// far ends.
+	schemaEnds chainEnds[parser.Schema]
+	// refusesNull is what componentRefusesNull answered for each of sourceSchemas
+	// asked about so far.
+	refusesNull map[*parser.Schema]bool
 	// documentDialect is the jsonSchemaDialect of the document in conversion, ""
 	// where it names none.
 	documentDialect string
@@ -668,6 +678,11 @@ func (c *Converter) convertOAS3ToOAS3(parseResult parser.ParseResult, targetVers
 	// below it can arrive holding a document the target refuses.
 	if targetVersion >= parser.OASVersion321 && parseResult.OASVersion < parser.OASVersion321 {
 		c.detectOAS321Constraints(converted, result)
+	}
+
+	if doc.Components != nil {
+		c.sourceSchemas, c.schemaEnds, c.refusesNull = doc.Components.Schemas, chainEnds[parser.Schema]{}, map[*parser.Schema]bool{}
+		defer func() { c.sourceSchemas, c.schemaEnds, c.refusesNull = nil, nil, nil }()
 	}
 
 	// Last: the detections above read the document as the caller wrote it, and a

@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.75.0<br>
+**Current as of:** v1.76.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -63,7 +63,7 @@ The [OpenAPI Specification](https://spec.openapis.org/) is the common way to des
 
 - **Parse once.** The [parser](#4-parser-package) returns a `*parser.ParseResult`, and every other package takes one through `WithParsed` or a `*Parsed` method.
 - **One owner per rule.** A rule that more than one package applies lives in one function, usually under `internal/` (see [3.2](#32-shared-rules-in-internal)).
-- **Copy, never share by accident.** Every parser type has a generated `DeepCopy()` method. Packages that build a document from another copy what they take, so a change to the output never changes the input.
+- **Copy, never share by accident.** The parser's document types have generated `DeepCopy()` methods. Packages that build a document from another copy what they take, so a change to the output never changes the input.
 - **Refuse what cannot be written faithfully.** A parse that found a value of the wrong type returns a document without that value. The tools that would write that document back out or enforce it refuse it.
 - **Two API styles.** Every package offers functional options for a single call and a reusable struct for many calls (see [API Design Patterns](#20-api-design-patterns)).
 
@@ -194,7 +194,7 @@ The parser's types (`OAS2Document`, `OAS3Document`, `Schema`, `Operation` and th
 | `internal/serverurl` | Expanding a Server Object's URL with its variable defaults, and splitting it into scheme, host and path. |
 | `internal/uriref` | Reading a URI reference by the RFC 3986 grammar. |
 | `internal/pathutil` | Reading a local `$ref` as a JSON Pointer. |
-| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key before the YAML library's own costly check runs. |
+| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key before the YAML library's own costly check runs, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
 
 ### 3.3 Package Chaining
 
@@ -317,8 +317,6 @@ Limits of the decoder:
 
 ```yaml
 maxLength: 3.00000000000000001   # read as 3: the value is a float64 before anything sees it
-items:
-  type: 7                        # no error: the type of a keyword inside `items` is not checked, and `validate` passes
 ```
 
 ```yaml
@@ -347,9 +345,10 @@ for path, item := range doc.Paths {
 ### 4.5 Working with Documents
 
 - **`DocumentAccessor`** (`result.AsAccessor()`) reads the fields OAS 2.0 and 3.x share without a type switch: `GetInfo`, `GetPaths`, `GetTags`, `GetSecurity`, `GetExternalDocs`, `GetSchemas`, `GetSecuritySchemes`, `GetParameters`, `GetResponses`, `GetVersion`, `GetVersionString` and `SchemaRefPrefix` (`#/definitions/` or `#/components/schemas/`). The maps it returns are the document's own.
-- **`DeepCopy()`** is generated for every parser type and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, every `Extra` key, and a map key written with no value. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
+- **`DeepCopy()`** is generated for the parser's document types and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, every `Extra` key, and a map key written with no value. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
 - **`Equals()`** on `OAS2Document`, `OAS3Document`, `Schema` and `ParseResult` compares structure, reading a number alike from YAML and from JSON (up to 2^53: a JSON parse rounds a larger integer in a value such as `default` or an extension, [#612](https://github.com/erraggy/oastools/issues/612)). `ParseResult.Equals` ignores load metadata (path, format, timing, errors); `DocumentEquals` ignores the version too.
-- **Key order.** With `WithPreserveOrder(true)`, `MarshalOrderedJSON()` and `MarshalOrderedYAML()` write keys in the source's order. Without it they fall back to standard marshaling.
+- **Key order.** With `WithPreserveOrder(true)`, `MarshalOrderedJSON()` and `MarshalOrderedYAML()` write keys in the source's order. Without it they fall back to standard marshaling. With it they write `ParseResult.Data`, not `Document`, so a field set in `Document` afterwards is not in the output, while a change made inside a map or a list that the two share (section 4.1) is.
+- **Writing a document as YAML.** `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` writes any document as it stands, changed or not; it is what `MarshalOrderedYAML()` does on a result parsed without `WithPreserveOrder(true)`. Calling `yaml.Marshal(doc)` instead can write a string whose text begins with a space or a tab so that it is refused or read back as another string, with no error when it is written.
 
 The parse options, besides the inputs (`WithFilePath`, `WithBytes`, `WithReader`) and the limits above, are `WithResolveRefs`, `WithResolveHTTPRefs`, `WithBaseDir`, `WithHTTPClient`, `WithInsecureSkipVerify`, `WithUserAgent`, `WithSourceMap`, `WithPreserveOrder`, `WithSourceName`, `WithValidateStructure` and `WithLogger`. Parsing from bytes with a base directory:
 
@@ -385,7 +384,9 @@ The validator checks a document against the OAS version it declares and returns 
 
 ### 5.2 What It Checks
 
-- **Structure.** Required fields, field types, URL, email and media type formats, status code keys, path templates (unclosed braces, reserved characters, consecutive slashes) and parameter consistency. Schemas are checked wherever they appear, not only under `components`.
+- **Structure.** Required fields, field types, URL, email and media type formats, status code keys, path templates (unclosed braces, reserved characters, consecutive slashes) and parameter consistency. Schemas are checked wherever they appear, not only under `components`, and under every keyword that holds one.
+- **Type names.** `type` must name a type the version has, and at 2.0 and from 3.1 may be a list of one or more of them without repeats. OAS 2.0 parameters, headers and `items` take fewer names (no `object`), and `file` only for a `formData` parameter, the root of a response's schema, and the root of a definition, which a response can reach through a `$ref`.
+- **Parameters, headers and responses.** The fields each must have are checked in every position the object has: `name` and an `in` the version defines, `schema` or `content` and not both, one `content` entry, and a response's `description` before 3.2 (`""` is one). A parameter `style` its location does not take is an error from 3.2 and a warning before that, and a header `style` other than `simple` is an error at every 3.x version. A component is checked where it is declared, not at each `$ref` to it (parsing with `WithResolveRefs(true)` puts a copy at each). What the specification says SHALL be ignored, such as the fields beside a `$ref`, a header parameter named `Accept`, or the `requestBody` of a GET at 3.0, is not held to these rules or to the one for type names.
 - **References.** Every local `$ref` is read as a JSON Pointer by `pathutil.ResolvePointer`, as written first and then percent-decoded, so `#/components/schemas/P%65t` resolves and a dangling reference is an error in every spelling.
 - **Version gating.** A field the declared version does not define is an error: an OAS 3.2 field in a 3.0 or 3.1 document, `info.summary` in 3.0, a string `discriminator` in 3.x. Rules the specification dropped are gated the same way: a missing `responses` is an error at 2.0 and 3.0 and allowed from 3.1. An `additionalOperations` key must be an RFC 9110 token and must not name a fixed-field method in any case.
 - **Names.** OAS 3.x component names must match `^[a-zA-Z0-9._-]+$`; OAS 2.0 `definitions` keys have no charset rule.
@@ -576,7 +577,9 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 
 **Component names.** OAS 2.0 sets no charset on `definitions`, `parameters`, `responses` and `securityDefinitions` keys, while OAS 3.x requires `^[a-zA-Z0-9._-]+$`. Converting 2.0 to 3.x renames each name that fails, with a Warning each, and follows every way the name is reached: a `$ref` (keeping any pointer after the name), a security requirement key, and a discriminator value that relied on the schema name, which gains an explicit `mapping` entry.
 
-**`nullable`.** Converting an OAS 3.0 source to 3.1 or later replaces `nullable: true` beside a `type` with `"null"` in that type, and drops it where there is no type, since it had no effect there; each rewrite is Info. `nullable` means something only in OAS 3.0, so one found in a 3.1 source is left alone between OAS 3.x versions, and dropped with Info going to 2.0.
+**`nullable`.** Converting an OAS 3.0 source to 3.1 or later replaces `nullable: true` beside a `type` with `"null"` in that type, and drops it where there is no type, since it had no effect there; each rewrite is Info. `nullable` means something only in OAS 3.0, so one found in a 3.1 source is left alone from 3.1 up, and dropped going to 3.0 or 2.0. Going to 3.0 that is a Warning, since 3.0 has the keyword and whoever wrote it may expect null to be accepted, or Info where the schema's own keywords admit null without it; one in a 2.0 source, which has no such keyword either, is dropped going to 3.0 in the same way. Going to 2.0, which has no such keyword, it is Info.
+
+**Types at OAS 3.0.** OAS 3.0 takes one name in `type` and has no `"null"`. Going there, `type: [T, "null"]` becomes `type: T` with `nullable: true`, a list of several types becomes an `anyOf` of one schema for each, and `type: "null"` becomes `enum: [null]`. The null member of an `anyOf` or `oneOf` becomes `nullable: true` on a member that has a `type`, since 3.0 applies the keyword nowhere else, and stays as `enum: [null]` where no member can take it, as beside a `$ref`. An array written this way gets `items: {}` where it had no `items`, since 3.0 requires one. A null that a `const` refuses is removed from beside other types or members with no `nullable: true` written, since 3.0 has no `const`; alone it becomes `enum: [null]` all the same, and under a `oneOf` with a member not known to refuse null it is written as without the `const`, since the two together refuse null. Each is Info, and the output accepts the values the source did to a reader that applies the `const` it keeps, but for arrays an `unevaluatedItems` refused: beside `items: {}` it refuses nothing, which is a Warning. A list that is empty or holds anything but strings is left as written, with a Warning.
 
 **Keywords OAS 2.0 lacks.** OAS 2.0 documents say `nullable`, `writeOnly`, `deprecated` and a parameter's `example` with `x-nullable`, `x-write-only`, `x-deprecated` and `x-example`. Converting to OAS 3.x turns each into the target's keyword, and converting to OAS 2.0 writes it back, under the names the builder writes at 2.0, so what the builder writes at 2.0 converts to what it writes at 3.x and back. `x-nullable` beside an `allOf` becomes the builder's `anyOf` of the schema and null, through the same function. Beside a bare `$ref`, which OAS 2.0 ignores, the extensions are left as written with a Warning unless `WithApplyExtensionsBesideRef(true)` (`--apply-extensions-beside-ref`) asks for the go-swagger reading, where they apply. Each change is Info; a value that is not a boolean, or an extension that contradicts its keyword, is left as written with a Warning, as is one of these extensions in a 3.x source, where it means nothing but OAS 2.0 would read it as a keyword.
 
@@ -760,7 +763,7 @@ An action whose target matches nothing is skipped with a `WarnNoMatch` warning; 
 
 ### 9.2 Checking an Overlay Before Applying It
 
-`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
+`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key with no spelling is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
 
 ### 9.3 JSONPath Support
 
@@ -904,13 +907,13 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | `oauth2_<scheme>.go` | `-oauth2-flows` | A client per OAuth2 scheme for its flows, plus `GeneratePKCEChallenge() (*PKCEChallenge, error)`, `GetAuthorizationURLWithPKCE(state, pkce)`, `ExchangeCodeWithPKCE(ctx, code, codeVerifier)` and `RefreshToken` |
 | `credentials.go` | `-credential-mgmt` | `CredentialProvider`, `NewMemoryCredentialProvider()` (filled with `Set(name, value)`), `NewEnvCredentialProvider(prefix)`, `NewCredentialChain(...)`, `WithCredentialProvider(provider, credentialName)` |
 | `oidc_discovery.go` | `-oidc-discovery` | `NewOIDCDiscoveryClient(discoveryURL, ...)` and `GetConfiguration(ctx)` |
-| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that the schemes an operation requires are configured |
+| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that a scheme an operation lists is configured with the scopes it needs |
 | `server.go` | `-server` | `ServerInterface` with one method per operation, a request struct per operation, `UnimplementedServer` |
 | `server_router.go` | `-server-router` | `NewServerRouter` dispatching requests to a `ServerInterface` (`stdlib` or `chi`) |
 | `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |
 | `README.md` | `-client`, unless `-no-readme` | What was generated and how to use it |
 
-`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or by line, type and operation counts (`WithSplitByTag`, `WithMaxLinesPerFile` and related options). The CLI requires `-o` for the output directory.
+`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or into chunks of operations, when the document's lines, types or operations are over a limit (`WithSplitByTag`, `WithMaxLinesPerFile` and related options); whichever way they are split, every operation of a path under `paths` whose method the document's OAS version defines is generated or named in a warning. The CLI requires `-o` for the output directory.
 
 ### 11.2 Type Mapping
 
@@ -940,7 +943,7 @@ Optional fields are pointers unless `-no-pointers` is given; slices and maps are
 
 ### 11.4 Limits
 
-An OAS 3.2 custom method is not generated:
+Nothing is generated from the operations under `webhooks` or in an operation's `callbacks`, with no warning. An OAS 3.2 custom method is not generated either:
 
 ```yaml
 paths:
@@ -948,11 +951,11 @@ paths:
     query:                     # generated: client.QueryKey
       operationId: queryKey
     additionalOperations:
-      PURGE:                   # skipped
+      PURGE:                   # skipped with a warning
         operationId: purgeKey
 ```
 
-The fixed-field methods, `query` included, get client and server methods; an operation under `additionalOperations` gets neither, and no issue is reported.
+The fixed-field methods, `query` included, get client and server methods; an operation under `additionalOperations` gets neither, and a warning names it (`paths./cache/{key}.additionalOperations.PURGE`).
 
 ### 11.5 Example
 
@@ -1028,7 +1031,7 @@ A Go type means the same at every OAS version, but the keyword for it does not, 
 | `writeOnly`, `deprecated` on a schema | `x-write-only`, `x-deprecated` | keyword | keyword |
 | `deprecated`, `example` on a parameter | `x-deprecated`, `x-example` | keyword | keyword |
 
-A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, and carries `x-nullable` at 2.0. The validator and httpvalidator both read `x-nullable` in a 2.0 document. `validate` accepts the wrong version's spelling almost everywhere, so this is a guarantee of the builder, not something validation would catch.
+A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, and carries `x-nullable` at 2.0. The validator and httpvalidator both read `x-nullable` in a 2.0 document. `validate` refuses `"null"` in `type` at 3.0, but it accepts other spellings from the wrong version, such as `nullable: true` at 2.0 or 3.1 and `x-nullable: true` at 3.0. The right spelling is therefore a guarantee of the builder, not something validation would always catch.
 
 ### 12.3 Guarantees
 

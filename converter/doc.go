@@ -80,6 +80,48 @@
 // had no effect there. An enum is left as written. Each rewrite is reported as
 // info.
 //
+// Converting to OAS 3.0, whose type is one name and never "null", writes what
+// admits null, and a list of types, so that the schema accepts the same values,
+// but for arrays an unevaluatedItems refused (#793), each reported as info. That
+// holds for a reader that applies the const the output keeps, which OAS 3.0 does
+// not have:
+//
+//	# OAS 3.1
+//	a: {type: [string, "null"]}
+//	b: {anyOf: [{type: string}, {type: "null"}]}
+//	c: {anyOf: [{type: string}, {type: integer}, {type: "null"}]}
+//	d: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+//	e: {type: [string, integer, "null"], minLength: 2}
+//	f: {type: "null"}
+//	g: {type: [array, "null"]}
+//	# OAS 3.0
+//	a: {type: string, nullable: true}
+//	b: {type: string, nullable: true}
+//	c: {anyOf: [{type: string, nullable: true}, {type: integer}]}
+//	d: {anyOf: [{$ref: '#/components/schemas/Owner'}, {enum: [null]}]}
+//	e: {anyOf: [{type: string, nullable: true}, {type: integer}], minLength: 2}
+//	f: {enum: [null]}
+//	g: {type: array, items: {}, nullable: true}
+//
+// OAS 3.0 applies nullable only beside a type in the same Schema Object, so it
+// goes on a member that has one, and the null member stays, as in d, where none
+// can take it. OAS 3.0 requires items beside a type of array, so an array written
+// this way gets an empty one where it had none, as in g. An unevaluatedItems then
+// has no element left to refuse, which is reported as a warning. Where a const
+// refuses null in the source, a null beside other types or members is removed with
+// no nullable written, since OAS 3.0 has no const to refuse it with. One in a oneOf
+// stays where another member is not known to refuse null, since the two together
+// refuse it. A type of null alone is written as in f all the same, since a schema
+// without it accepts more.
+//
+// A nullable in an OAS 3.1 or later source, where it says nothing, is dropped
+// first, with a warning, since OAS 3.0 has the keyword and whoever wrote it may
+// expect null to be accepted, or with info where the schema's own type, or an
+// anyOf with a null member, admits null without it; going to OAS 2.0, which has no such keyword, it is dropped with info. A type
+// list, a type of null and a nullable in an OAS 2.0 source, which takes type from
+// JSON Schema draft 4 and has no nullable, are treated the same way. A list that
+// is empty or holds anything but strings is left as written, with a warning.
+//
 // # Keywords OAS 2.0 Lacks
 //
 // OAS 2.0 documents say nullable, writeOnly, deprecated and a parameter's
@@ -317,7 +359,7 @@
 //		// convResult is nil here, so check before reading it
 //		return err
 //	}
-//	data, _ := yaml.Marshal(convResult.Document)
+//	data, _ := convResult.ToParseResult().MarshalOrderedYAML()
 //	tmpFile := "temp.yaml"
 //	os.WriteFile(tmpFile, data, 0600)
 //	valResult, _ := validator.ValidateWithOptions(

@@ -33,7 +33,7 @@ Operations (3 total):
   GET:     2
   POST:    1
 
-Schemas by Type (20 total):
+Schemas by Type (21 total):
   array:     1
   integer:   3
   object:    3

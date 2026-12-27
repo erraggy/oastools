@@ -70,6 +70,7 @@ func isSelfReference(propSchema *parser.Schema, parentTypeName string) bool {
 }
 
 // buildTypeGroupMaps builds the shared types set and per-group types map from a split plan.
+// The keys are the names of the schemas in the document.
 // This is shared between OAS 2.0 and OAS 3.x generators for split type generation.
 func buildTypeGroupMaps(splitPlan *SplitPlan) (sharedTypes map[string]bool, groupTypes map[string]map[string]bool) {
 	sharedTypes = make(map[string]bool)

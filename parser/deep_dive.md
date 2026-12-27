@@ -113,6 +113,14 @@ is decoded before the document version is known to it. Rejecting the form that i
 wrong for the version is the validator's job, and re-spelling it for a target
 version is the converter's.
 
+### Response Descriptions
+
+A Response's `description` is REQUIRED before OAS 3.2, and `""` is a valid one. Every decoder sets `Response.EmptyDescription` when the document writes `""`, and the marshalers write it back; call `HasDescription()` and not `Description != ""`. A `Response` built in Go with neither field set has no description.
+
+### Encoding allowReserved
+
+From OAS 3.2 an Encoding Object that writes `allowReserved`, `false` included, has its `contentType` ignored under `multipart/form-data` and `application/x-www-form-urlencoded`. Every decoder sets `Encoding.AllowReservedFalse` when the document writes `false`, and the marshalers write it back; call `HasAllowReserved()` to ask whether the field has a value. A null is no value, and an `Encoding` built in Go with neither field set has none. `Parameter.AllowReserved` has no such flag: there `false` reads as absent and is not written back.
+
 ### Server Variable Defaults
 
 A Server Variable's `default` is REQUIRED and a string, so `""` is a valid default. Every decoder sets `ServerVariable.DefaultAbsent` when the key is missing or is not a string; call `HasDefault()` and not `Default != ""`. A `ServerVariable` built in Go leaves `DefaultAbsent` false, so its default is whatever `Default` holds. `DefaultAbsent` is not a serialized field: the JSON and YAML marshalers leave `default` out when it is absent and write it, even as `""`, when it is present, so a round trip keeps the difference. Copy with `DeepCopy()` as for any parser type.
@@ -529,14 +537,20 @@ nil `err` as "this document is valid" misses every structural fault.
 
 A structure error that names the object it concerns is a `*parser.StructureError`,
 which carries a `Kind`, the dot-joined `Path` and the `Message` (use
-`errors.As`). Today only the empty Responses Object has one; the rest are plain
-errors.
+`errors.As`). The empty Responses Object has one, as does an operation's parameter
+with no `name`, with no `in` or one its version does not define, or (in an OAS 3.x
+document) in `path` without `required: true`. The rest are plain errors.
 
 A value of the wrong type for its field is also reported in `result.Errors`, and
 the document is returned **without** the value. Check
 `result.InvalidTypeError()` before writing the document out or enforcing what it
 says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
-last entry counts the rest.
+last entry counts the rest. To tell a field that was written with the wrong type
+from a missing one, ask `result.InvalidTypePositions().Has(path)`, which knows of
+every such value, listed or not. Under a long path, `Has(path, "name")` asks about
+a field without building the field's path. A key may hold a dot, so two positions can have
+one path: a header named `A.content` is at the path of the `content` of a header
+named `A`.
 
 `info.version` is the exception. `version: 1.10` without quotes is read as the
 string `"1.10"`, with a warning in `result.Warnings`, because nothing in a
@@ -829,6 +843,74 @@ When `PreserveOrder` is not enabled (or for programmatically constructed documen
 - **YAML**: Uses `go.yaml.in/yaml/v4` which also sorts keys alphabetically
 
 This ensures deterministic output in all cases, just without preserving the original order.
+
+### Text With an Indented First Line
+
+`MarshalOrderedYAML` writes such a string so that it is read back as it was, with or without `PreserveOrder`. Most strings that hold a line break are written as a block, and one whose text begins with a space or a tab needs its indentation width in the header of the block:
+
+```yaml
+description: |4-
+
+      an indented first line
+    and a second one
+```
+
+A block written by hand needs the width too when its first line with text begins with a tab. Each value here is the same string, a tab and `text`:
+
+```yaml
+info:
+  x-refused: |-
+    	text
+  x-stated: |2-
+    	text
+  x-quoted: "\ttext"
+```
+
+The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools writes this string in quotes, since it holds no line break. With a line break at its end, `"\ttext\n"`, it is written as a block that states the width.
+
+`yaml.Marshal` writes such a string in quotes when it holds no line break, as `"\ttext"`, which is read back. On a document, or on any object of one, it can write a string that holds a line break without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
+
+```go
+op := &parser.Operation{
+    Description: "\t\nb",
+    Security:    []parser.SecurityRequirement{},
+}
+data, err := yaml.Marshal(op) // err is nil, and data cannot be read back
+```
+
+In earlier versions `yaml.Marshal` returned an error for this operation, because its `Security` is empty and not nil. It returns none now, for this operation or for the other objects it used to refuse with such a string in them:
+
+- a `Responses`
+- an `Operation` whose `Security`, `Consumes` or `Produces` is empty and not nil
+- an `OAS3Document` whose `Webhooks`, or a `SecurityScheme` whose `Scopes`, is empty and not nil
+- an `Operation` or a `Components` with an entry in `CallbackRefs`
+- any object that holds one of these with such a string in it, up to the whole document
+
+Which call to use instead depends on what is to be written:
+
+| To write | Call |
+|---|---|
+| A document that was not changed, in the key order of its source | `result.MarshalOrderedYAML()` with `PreserveOrder`, which writes `result.Data` |
+| A document that was changed, parsed without `PreserveOrder` | `result.MarshalOrderedYAML()`, which writes `result.Document` |
+| A document that was changed, parsed with `PreserveOrder`, or one held on its own | `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` |
+
+With `PreserveOrder`, a field set in `result.Document` is **not** in the output of `result.MarshalOrderedYAML()`. A change made inside a map or a list that `Document` and `Data` share (in an extension, `example`, `default` or `enum`) is:
+
+```go
+doc.Info.Title = "New"                              // not in the output
+doc.Info.Extra["x-a"] = "new"                       // not in the output
+doc.Info.Extra["x-b"].(map[string]any)["k"] = "new" // in the output
+```
+
+One string is not kept by the calls in the table either: that of a `*yaml.Node` with `yaml.FoldedStyle` which you put into an `Extra` map yourself. It is written as the YAML library writes it, with no width added, and the reader refuses this one:
+
+```yaml
+x-note: >-
+    	text
+    more
+```
+
+A document that was parsed holds no such node, whatever style its source was written in.
 
 ### Memory Overhead
 

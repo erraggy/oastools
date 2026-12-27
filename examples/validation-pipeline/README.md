@@ -71,7 +71,7 @@ Demonstrates a complete validation pipeline with source map integration for IDE-
 - `WARNING` - Best practice recommendations
 - `INFO` - Informational notes
 
-**Parse-Once Pattern**: The example parses once with `ParseWithOptions()` then validates with `ValidateParsed()`. This avoids re-parsing the document and provides 9-154x performance improvement for multi-step workflows.
+**Parse-Once Pattern**: The example parses once with `ParseWithOptions()` then validates with `ValidateParsed()`. This avoids re-parsing the document and is 8x to 54x faster per operation in the project's benchmarks (`benchmarks.md`).
 
 **Exit Codes**: The example exits with code 0 for success and code 1 for validation failures, making it suitable for CI/CD pipelines.
 

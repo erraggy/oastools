@@ -404,7 +404,7 @@ func main() {
         builder.WithResponse(http.StatusCreated, Product{}),
     )
     
-    doc, _ := spec.BuildOAS3()
+    _, _ = spec.BuildOAS3()
     // Schema will include all OAS tag constraints
 }
 ```
@@ -564,7 +564,7 @@ func main() {
     )
     
     // Schema will be named "MainUser" instead of "main.User"
-    doc, _ := spec.BuildOAS3()
+    _, _ = spec.BuildOAS3()
 }
 ```
 
@@ -807,7 +807,7 @@ func main() {
     // Apply security to specific operation
     spec.AddOperation(http.MethodGet, "/protected",
         builder.WithOperationID("protectedEndpoint"),
-        builder.WithSecurity([]string{"bearerAuth"}),
+        builder.WithSecurity(builder.SecurityRequirement("bearerAuth")),
         builder.WithResponse(http.StatusOK, struct{}{}),
     )
     
@@ -816,7 +816,7 @@ func main() {
         parser.SecurityRequirement{"apiKey": []string{}},
     )
     
-    doc, _ := spec.BuildOAS3()
+    _, _ = spec.BuildOAS3()
 }
 ```
 
@@ -859,7 +859,7 @@ func main() {
         builder.WithResponse(http.StatusOK, struct{}{}),
     )
     
-    doc, _ := spec.BuildOAS3()
+    _, _ = spec.BuildOAS3()
     // doc.Webhooks will contain the webhook definitions
 }
 ```
@@ -915,7 +915,7 @@ func main() {
         builder.WithResponse(http.StatusOK, struct{}{}),
     )
     
-    doc, _ := spec.BuildOAS3()
+    _, _ = spec.BuildOAS3()
     
     // With deduplication enabled, Address and ShippingAddress
     // are consolidated into a single schema (Address, alphabetically first)
@@ -954,7 +954,7 @@ func main() {
     // Or register with a custom name
     spec.RegisterTypeAs("PaginationInfo", Pagination{})
     
-    doc, _ := spec.BuildOAS3()
+    _, _ = spec.BuildOAS3()
     // Both schemas are available in components/schemas
 }
 ```

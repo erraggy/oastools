@@ -2159,3 +2159,29 @@ func TestJoinResult_ToParseResult(t *testing.T) {
 		assert.Zero(t, parseResult.SourceSize)
 	})
 }
+
+func TestWriteResultKeepsAnIndentedFirstLine(t *testing.T) {
+	parsed := make([]parser.ParseResult, 2)
+	for i, path := range []string{"/a", "/b"} {
+		result, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.1.0
+info: {title: t, version: "1", description: "\t\nb"}
+paths:
+  ` + path + `: {}
+`)))
+		require.NoError(t, err)
+		result.SourcePath = path
+		parsed[i] = *result
+	}
+	j := New(DefaultConfig())
+	joined, err := j.JoinParsed(parsed)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "joined.yaml")
+	require.NoError(t, j.WriteResult(joined, path))
+
+	result, err := parser.ParseWithOptions(parser.WithFilePath(path))
+	require.NoError(t, err)
+	document, ok := result.OAS3Document()
+	require.True(t, ok)
+	assert.Equal(t, "\t\nb", document.Info.Description)
+}

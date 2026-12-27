@@ -30,9 +30,7 @@ To compare two revisions, run `go test -tags=integration ./integration/corpus
 -run '^TestCorpusRecords$' -count=1 -timeout=30m -corpus.full=<dir>` on each,
 with a different absolute `<dir>`, then `diff -r` the two directories: each
 holds every record unabridged and, under `<Name>/`, every output document. The
-generated `README.md`, which holds a timestamp, is not written, but OpenAI's
-full record and its generated files still differ between two runs of the same
-code (#590). The run refuses a `<dir>` that holds files unless an earlier run
-marked it with a `.oastools-corpus-full` file, since it replaces `<Name>.txt`
-and `<Name>/` for every document there, and removes them for a name no manifest
-entry has.
+generated `README.md`, which holds a timestamp, is not written. The run refuses
+a `<dir>` that holds files unless an earlier run marked it with a
+`.oastools-corpus-full` file, since it replaces `<Name>.txt` and `<Name>/` for
+every document there, and removes them for a name no manifest entry has.

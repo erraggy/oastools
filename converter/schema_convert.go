@@ -27,6 +27,37 @@ const (
 	fieldExclusiveMinimum      = "exclusiveMinimum"
 )
 
+// fileToBinaryString rewrites an OAS 2.0 file, a type no OAS 3.x version defines,
+// as type: string with format: binary. That is how OAS 3.0 describes a binary file,
+// and it is written at every 3.x target. A format this replaces is reported at path.
+// Any other schema is left alone.
+func (c *Converter) fileToBinaryString(schema *parser.Schema, result *ConversionResult, path string) {
+	if schema.Type != typeFile {
+		return
+	}
+	if schema.Format != "" && schema.Format != formatBinary {
+		c.addInfoWithContext(result, path,
+			fmt.Sprintf("'format: %s' replaced by 'format: %s'", schema.Format, formatBinary),
+			fmt.Sprintf("OAS %s has no type 'file': it is written as 'type: string' with 'format: %s'", result.TargetVersion, formatBinary))
+	}
+	schema.Type = "string"
+	schema.Format = formatBinary
+}
+
+// oas2ResponseSchema returns the schema of an OAS 2.0 response with a file rewritten
+// by fileToBinaryString. OAS 2.0 allows that type at the root of a response schema
+// and in no other Schema Object. A file is rewritten on a shallow copy, so the
+// source document keeps what it holds, and a type beside a $ref, which OAS 2.0
+// ignores, is left for dropIgnoredRefSiblings.
+func (c *Converter) oas2ResponseSchema(schema *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+	if schema.Type != typeFile || schema.Ref != "" {
+		return schema
+	}
+	file := *schema
+	c.fileToBinaryString(&file, result, path)
+	return &file
+}
+
 // convertOAS2SchemaToOAS3 converts an OAS 2.0 schema to OAS 3.x format
 func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion parser.OASVersion, result *ConversionResult, path string) *parser.Schema {
 	if schema == nil {
@@ -47,9 +78,13 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 	// Before the tuple rewrite, so paths name what was written, and the keywords
 	// beside a $ref first, since an x-nullable rewrite can move the $ref.
 	c.dropIgnoredRefSiblings(converted, held, result, path, c.whyOAS2RefSiblingsApply(held, result))
+	// Found before the extensions, since an x-nullable moves schemas, and written
+	// after them, since one becomes part of the type or the pair.
+	types := c.typesForOAS30(converted, held, result, path)
+	pairs := readAndWriteOnlySchemas(converted, held, path)
 	c.keywordsFromOAS2Extensions(converted, held, result, path)
-	// After both, which can drop a readOnly or write a writeOnly.
-	c.reportReadOnlyAndWriteOnly(converted, held, result, path)
+	c.reportReadOnlyAndWriteOnly(pairs, result)
+	c.spellTypesForOAS30(types, held, nil, result)
 
 	dropArrayValuedSchemaOrBool(c, converted, result, path)
 
@@ -58,7 +93,7 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 		fixSchemaExclusiveMinMaxForOAS31(c, converted, result, path)
 		tupleToPrefixItems(c, converted, result, path)
 	} else {
-		tupleForOAS30(c, converted, result, path, draft4Tuple)
+		tupleForOAS30(c, converted, nil, result, path, draft4Tuple)
 	}
 
 	return converted
@@ -184,7 +219,7 @@ var (
 	}
 )
 
-func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult, path string, src tupleSource) {
+func tupleForOAS30(c *Converter, schema *parser.Schema, holders unevaluatedHolders, result *ConversionResult, path string, src tupleSource) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		tuple, ok := s.Items.([]*parser.Schema)
 		if !ok {
@@ -240,19 +275,24 @@ func tupleForOAS30(c *Converter, schema *parser.Schema, result *ConversionResult
 			c.addIssueWithContext(result, path,
 				fmt.Sprintf("Schema uses '%s' to constrain the elements past a tuple, which OAS 3.0 cannot express; dropped along with the tuple it qualified", src.trailing),
 				src.trailingAdvice)
+		} else {
+			c.reportEveryItem(s, len(tuple), holders, result)
 		}
 
-		// The empty schema, not a missing one: OAS 3.0 says "items MUST be
-		// present if type is 'array'", so removing the keyword would trade a
-		// forbidden tuple for a missing required field. An empty schema accepts
-		// everything, which is what is left once the positions are gone.
-		s.Items = &parser.Schema{}
+		// Not a missing one, which would trade a forbidden tuple for a missing
+		// required field.
+		s.Items = anyItems()
 		s.AdditionalItems = nil
 		c.addIssueWithContext(result, path,
 			fmt.Sprintf("Schema uses a %d element tuple in '%s', which OAS 3.0 forbids; positional element schemas dropped", len(tuple), src.tuple),
 			src.tupleAdvice)
 	})
 }
+
+// anyItems returns the items of an OAS 3.0 array whose elements nothing
+// constrains: the empty schema, which accepts everything. OAS 3.0 says "items
+// MUST be present if type is 'array'".
+func anyItems() *parser.Schema { return &parser.Schema{} }
 
 // uniformTupleElement reports the single schema a tuple is equivalent to, when
 // it has one. A tuple whose positions all carry the same schema says no more

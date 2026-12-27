@@ -49,7 +49,7 @@ Scenario: Both APIs define a 'Transaction' schema with different structures
   Transaction schema kept: payments-api (left)
   Properties: [amount currency id paymentMethod processedAt]
   Warnings:
-    - components.schemas 'Transaction' kept from first document: source .../orders-api.yaml
+    - components.schemas 'Transaction' kept existing value: source .../orders-api.yaml
 
   The orders-api Transaction schema was DROPPED.
   Any code expecting orderId/items/total will break!

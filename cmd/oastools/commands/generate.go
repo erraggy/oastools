@@ -104,14 +104,14 @@ func SetupGenerateFlags() (*flag.FlagSet, *GenerateFlags) {
 	fs.BoolVar(&flags.NoSecurity, "no-security", false, "don't generate security helper functions")
 	fs.BoolVar(&flags.OAuth2Flows, "oauth2-flows", false, "generate OAuth2 token flow helpers")
 	fs.BoolVar(&flags.CredentialMgmt, "credential-mgmt", false, "generate credential management interfaces")
-	fs.BoolVar(&flags.SecurityEnforce, "security-enforce", false, "generate security enforcement middleware")
+	fs.BoolVar(&flags.SecurityEnforce, "security-enforce", false, "generate the operations' security requirements and a validator (with --client)")
 	fs.BoolVar(&flags.OIDCDiscovery, "oidc-discovery", false, "generate OpenID Connect discovery client")
 	fs.BoolVar(&flags.NoReadme, "no-readme", false, "don't generate README.md file")
 
 	// File splitting flags
-	fs.IntVar(&flags.MaxLinesPerFile, "max-lines-per-file", 2000, "maximum lines per generated file (0 = no limit)")
-	fs.IntVar(&flags.MaxTypesPerFile, "max-types-per-file", 200, "maximum types per generated file (0 = no limit)")
-	fs.IntVar(&flags.MaxOpsPerFile, "max-ops-per-file", 100, "maximum operations per generated file (0 = no limit)")
+	fs.IntVar(&flags.MaxLinesPerFile, "max-lines-per-file", 2000, "split the output of a document estimated at more lines than this (0 = no limit)")
+	fs.IntVar(&flags.MaxTypesPerFile, "max-types-per-file", 200, "split the output of a document with more schemas than this (0 = no limit)")
+	fs.IntVar(&flags.MaxOpsPerFile, "max-ops-per-file", 100, "split the output of a document with more operations than this (0 = no limit)")
 	fs.BoolVar(&flags.NoSplitByTag, "no-split-by-tag", false, "don't split files by operation tag")
 	fs.BoolVar(&flags.NoSplitByPath, "no-split-by-path", false, "don't split files by path prefix")
 

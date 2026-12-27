@@ -182,7 +182,7 @@ fixer.FixWithOptions(fixer.WithParsed(*parsed))
 validator.ValidateWithOptions(validator.WithParsed(*parsed))
 ```
 
-This avoids re-parsing the same spec, providing 9-154x performance improvements.
+This avoids re-parsing the same spec, which benchmarks.md measures at 8x to 54x faster per operation.
 
 ### Functional Options
 

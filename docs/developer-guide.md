@@ -25,6 +25,7 @@ This guide provides comprehensive documentation for developers using oastools as
   - [Package Chaining](#package-chaining)
   - [Error Handling](#error-handling)
   - [Working with Different OAS Versions](#working-with-different-oas-versions)
+  - [HTTP Client Configuration](#http-client-configuration)
 - [Troubleshooting](#troubleshooting)
 
 ## Installation
@@ -95,7 +96,7 @@ oastools overlay apply --dry-run -s openapi.yaml changes.yaml
 
 ### Pipeline Support
 
-All commands support stdin (`-`) and quiet mode (`-q`) for shell pipelines:
+The commands that read one document (`validate`, `fix`, `parse`, `convert`, `generate`) take `-` in place of the file to read it from stdin, and `overlay apply` takes `-s -` for the specification. Quiet mode (`-q`) is available on all of these except `generate`, and on `join`. `diff` and `join` read only files or URLs, and `diff` has no quiet mode.
 
 ```bash
 # Fix then validate
@@ -216,7 +217,7 @@ jsonBytes, _ := result.MarshalOrderedJSON()
 yamlBytes, _ := result.MarshalOrderedYAML()
 ```
 
-This is useful for hash-based caching, minimizing diffs, and CI pipelines that compare serialized output.
+This is useful for hash-based caching, minimizing diffs, and CI pipelines that compare serialized output. With order preserved, these methods write `result.Data`, which does not have every change made to `result.Document`: to write a document you have changed, call `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()`.
 
 **OAS 3.2.0 and JSON Schema 2020-12 Features:**
 
@@ -733,22 +734,28 @@ for _, issue := range result.Issues {
 
 ```go
 import (
-    "os"
     "encoding/json"
-    "go.yaml.in/yaml/v4"
+    "log"
+    "os"
+
+    "github.com/erraggy/oastools/converter"
+    "github.com/erraggy/oastools/parser"
 )
 
 result, err := converter.ConvertWithOptions(
     converter.WithFilePath("swagger.yaml"),
     converter.WithTargetVersion("3.0.3"),
 )
+if err != nil {
+    log.Fatal(err)
+}
 
-// Write as YAML (preserves input format by default)
+// Write in the format of the input
 var output []byte
 if result.SourceFormat == parser.SourceFormatJSON {
     output, _ = json.MarshalIndent(result.Document, "", "  ")
 } else {
-    output, _ = yaml.Marshal(result.Document)
+    output, _ = result.ToParseResult().MarshalOrderedYAML()
 }
 
 os.WriteFile("openapi.yaml", output, 0600)
@@ -926,7 +933,7 @@ result, err := j.Join([]string{"users-api.yaml", "orders-api.yaml"})
 
 Template functions available:
 
-- **Path extraction**: `pathResource` (last non-parameter segment), `pathLast` (final segment)
+- **Path extraction**: `pathResource` (first non-parameter segment), `pathLast` (last non-parameter segment)
 - **Case conversion**: `pascalCase`, `camelCase`, `snakeCase`, `kebabCase`
 - **Conditionals**: `default` (fallback value), `coalesce` (first non-empty)
 
@@ -973,12 +980,12 @@ Resolution actions available:
 - `ContinueWithStrategy()` - Defer to the configured collision strategy
 - `AcceptLeft()` - Keep the value from the left (earlier) document
 - `AcceptRight()` - Keep the value from the right (later) document
-- `Rename()` - Rename the right value using the configured template
-- `Deduplicate()` - Merge if structurally equivalent, fail otherwise
+- `Rename()` - Rename the right value using the configured template (schema collisions only)
+- `Deduplicate()` - Treat the two values as equivalent: keep the left one and discard the right, with no comparison
 - `Fail()` - Fail the join operation with an error
-- `UseCustomValue(value)` - Use a custom-provided value
+- `UseCustomValue(value)` - Use a custom-provided value (schema and path collisions only)
 
-The `CollisionContext` provides: Type, Name, JSONPath, LeftSource/RightSource, LeftValue/RightValue, semantic hashes, and `AreEquivalent` for quick equivalence checks.
+The `CollisionContext` provides: Type, Name, JSONPath, LeftSource/RightSource, LeftLocation/RightLocation, LeftValue/RightValue, RenameInfo (the operation context, when enabled), and ConfiguredStrategy (the strategy that applies if the handler defers).
 
 > 📚 **Deep Dive:** For comprehensive examples and advanced patterns, see the [Joiner Deep Dive](packages/joiner.md).
 
@@ -1229,7 +1236,9 @@ result, err := generator.GenerateWithOptions(
     generator.WithSecurity(true),  // Generate security helpers
 )
 
-// The generated security_helpers.go contains ClientOption functions:
+// The generated security_helpers.go contains ClientOption functions. Each name
+// begins with the name of the security scheme, here apiKey, basicAuth,
+// bearerToken, OAuth2 and oidc:
 // - WithApiKeyAPIKey(key string) for apiKey (header) schemes
 // - WithApiKeyAPIKeyQuery(key string) for apiKey (query) schemes
 // - WithApiKeyAPIKeyCookie(key string) for apiKey (cookie) schemes
@@ -1260,7 +1269,7 @@ result, err := generator.GenerateWithOptions(
 // - ExchangeCodeWithPKCE() for token exchange with PKCE
 // - GetClientCredentialsToken() for client credentials
 // - RefreshToken() for token refresh
-// - WithOAuth2AutoRefresh() ClientOption
+// - With{SchemeName}OAuth2AutoRefresh() ClientOption
 ```
 
 **Credential Management:**
@@ -1285,19 +1294,21 @@ result, err := generator.GenerateWithOptions(
 **Security Enforcement (Server-Side):**
 
 ```go
-// Generate security validation middleware
+// Generate the operations' security requirements and a validator.
+// The file is written only when a client is generated too.
 result, err := generator.GenerateWithOptions(
     generator.WithFilePath("openapi.yaml"),
     generator.WithPackageName("api"),
+    generator.WithClient(true),
     generator.WithServer(true),
     generator.WithSecurityEnforce(true),
 )
 
 // Generated enforcement code includes:
 // - SecurityRequirement struct
-// - OperationSecurityRequirements map
-// - SecurityValidator for validating requests
-// - RequireSecurityMiddleware for enforcement
+// - OperationSecurity map, keyed by the name of the operation's Go method
+// - SecurityValidator, whose ValidateOperation says whether a scheme the
+//   operation lists is configured with the scopes it needs
 ```
 
 **OpenID Connect Discovery:**
@@ -1314,7 +1325,7 @@ result, err := generator.GenerateWithOptions(
 // Generated OIDC code includes:
 // - OIDCConfiguration struct
 // - OIDCDiscoveryClient for .well-known discovery
-// - NewOAuth2ClientFromOIDC() helper
+// - GetOAuth2ConfigFromOIDC() helper
 ```
 
 **File Splitting for Large APIs:**
@@ -1333,9 +1344,10 @@ result, err := generator.GenerateWithOptions(
 )
 
 // Files will be split based on:
-// 1. Operation tags (e.g., users_client.go, orders_client.go)
-// 2. Path prefixes (e.g., api_v1_client.go, api_v2_client.go)
-// 3. Shared types in types.go
+// 1. Operation tags (e.g., client_users.go, client_orders.go)
+// 2. Path prefixes, when the tags give one group (e.g., client_v1.go, client_v2.go)
+// 3. Letter ranges of operationIds, when the path prefixes do too (e.g., client_a_f.go)
+// Types used by several groups are in types.go
 ```
 
 **README Generation:**
@@ -1379,7 +1391,7 @@ Server extension options:
 - `WithServerMiddleware(true)`: Validation middleware for request/response validation
 - `WithServerRouter("stdlib")` or `WithServerRouter("chi")`: HTTP router generation with path matching
 - `WithServerStubs(true)`: Configurable stub implementations for testing
-- `WithServerEmbedSpec(true)`: Embed OpenAPI spec for runtime validation
+- `WithServerEmbedSpec(true)`: Accepted, but it currently changes nothing in the generated code; the router, binder and middleware take the parsed specification as an argument
 
 Generated server extension files:
 
@@ -1460,14 +1472,11 @@ spec := builder.New(parser.OASVersion300).
         builder.WithResponse(http.StatusBadRequest, Error{}),
     )
 
-// Build the document
-doc, err := spec.BuildOAS3()
+// Build the document as YAML (or as JSON with MarshalJSON)
+data, err := spec.MarshalYAML()
 if err != nil {
     log.Fatal(err)
 }
-
-// Convert to YAML/JSON
-data, _ := yaml.Marshal(doc)
 fmt.Println(string(data))
 ```
 
@@ -1503,7 +1512,7 @@ type Product struct {
     CreatedAt   time.Time `json:"created_at" oas:"format=date-time"`
 }
 
-// Builder generates appropriate OpenAPI 3.0 schema:
+// Builder generates the schema, spelled for the OAS version it was created with:
 // - Infers types from struct field types
 // - Applies constraints from oas tags
 // - Handles nested structs, arrays, and time.Time
@@ -1839,7 +1848,7 @@ The walker package also supports:
 
 - **Parent Tracking**: Access ancestor nodes with `WithParentTracking()` and helper methods like `ParentSchema()`, `ParentOperation()`
 - **Post-Visit Handlers**: Process nodes after their children with `WithSchemaPostHandler()`, `WithOperationPostHandler()`, etc.
-- **Reference Tracking**: Track `$ref` values with `WithRefHandler()` for reference analysis. Use `WithMapRefTracking()` to also detect refs in `map[string]any` structures within polymorphic schema fields — needed only for hand-constructed or externally produced documents, since the parser promotes these fields to `*parser.Schema`
+- **Reference Tracking**: Track `$ref` values with `WithRefHandler()` for reference analysis. Use `WithMapRefTracking()` to also detect refs in `map[string]any` structures within polymorphic schema fields (needed only for hand-constructed or externally produced documents, since the parser promotes these fields to `*parser.Schema`)
 
 ## Advanced Patterns
 
@@ -2114,7 +2123,7 @@ if err != nil {
     case strings.Contains(err.Error(), "collision"):
         fmt.Println("Path or schema collision detected")
         fmt.Println("Use a different collision strategy or resolve conflicts manually")
-    case strings.Contains(err.Error(), "version mismatch"):
+    case strings.Contains(err.Error(), "incompatible versions"):
         fmt.Println("Cannot join OAS 2.0 with OAS 3.x documents")
     default:
         log.Fatalf("Join failed: %v", err)
@@ -2131,8 +2140,8 @@ result, _ := parser.ParseWithOptions(
     parser.WithFilePath("spec.yaml"),
 )
 
-fmt.Printf("Version: %s\n", result.Version)      // e.g., "3.0.3"
-fmt.Printf("OAS Version: %d\n", result.OASVersion) // 2 or 3
+fmt.Printf("Version: %s\n", result.Version)        // the text the document declares, e.g., "3.0.3"
+fmt.Printf("OAS Version: %s\n", result.OASVersion) // the parser.OASVersion constant, e.g., parser.OASVersion303; prints "3.0.3"
 
 switch doc := result.Document.(type) {
 case *parser.OAS2Document:
@@ -2157,7 +2166,8 @@ result, _ := validator.ValidateWithOptions(
 
 // Validation automatically applies version-specific rules
 // OAS 2.0: validates against Swagger 2.0 specification
-// OAS 3.x: validates against OpenAPI 3.x specification
+// OAS 3.x: validates against the 3.0, 3.1 or 3.2 specification the document declares.
+// For example `type: [string, "null"]` is an error at 3.0 and valid from 3.1.
 ```
 
 ### HTTP Client Configuration
@@ -2251,22 +2261,22 @@ client := &http.Client{
 
 ### Common Issues
 
-**"missing required field 'openapi' or 'swagger'"**
+**"unable to detect OpenAPI version"**
 
 The document doesn't specify a version. Add either:
 
 - `openapi: "3.0.0"` (or another 3.x version) for OpenAPI 3.x
 - `swagger: "2.0"` for Swagger 2.0
 
-**"$ref resolution failed: access denied"**
+**"failed to resolve $ref ...: path traversal detected"**
 
-External references are restricted to the base directory and subdirectories. Ensure referenced files are within the allowed path.
+File references resolve only inside the directory of the parsed file and its subdirectories. The reference is left as written and the message is added to `result.Warnings`. Ensure referenced files are within that directory.
 
-**"cannot join OAS 2.0 with OAS 3.x documents"**
+**"incompatible versions: ... cannot be joined"**
 
-All documents in a join operation must be the same major version. Convert documents to a common version first.
+An OAS 2.0 document joins only with other OAS 2.0 documents. OAS 3.x documents of different minor versions join with a warning, and the result declares the version of the first. Convert documents to a common version first.
 
-**"collision at path '/users'"**
+**"collision in paths: '/users'"**
 
 Two documents define the same path. Choose a collision strategy:
 

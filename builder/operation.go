@@ -380,8 +380,9 @@ func WithResponse(statusCode int, responseType any, opts ...ResponseOption) Oper
 		code := strconv.Itoa(statusCode)
 		cfg.responses[code] = &responseBuilder{
 			response: &parser.Response{
-				Description: rCfg.description,
-				Headers:     rCfg.headers,
+				Description:      rCfg.description,
+				EmptyDescription: rCfg.description == "",
+				Headers:          rCfg.headers,
 				Content: map[string]*parser.MediaType{
 					rCfg.contentType: {
 						// Schema will be populated by AddOperation
@@ -420,8 +421,9 @@ func WithResponseRawSchema(statusCode int, contentType string, schema *parser.Sc
 		code := strconv.Itoa(statusCode)
 		cfg.responses[code] = &responseBuilder{
 			response: &parser.Response{
-				Description: rCfg.description,
-				Headers:     rCfg.headers,
+				Description:      rCfg.description,
+				EmptyDescription: rCfg.description == "",
+				Headers:          rCfg.headers,
 				Content: map[string]*parser.MediaType{
 					contentType: {
 						Schema:  schema,
@@ -461,8 +463,9 @@ func WithDefaultResponse(responseType any, opts ...ResponseOption) OperationOpti
 
 		cfg.responses[defaultKeyword] = &responseBuilder{
 			response: &parser.Response{
-				Description: rCfg.description,
-				Headers:     rCfg.headers,
+				Description:      rCfg.description,
+				EmptyDescription: rCfg.description == "",
+				Headers:          rCfg.headers,
 				Content: map[string]*parser.MediaType{
 					rCfg.contentType: {
 						Example: rCfg.example,
@@ -516,10 +519,11 @@ func WithResponseContentTypes(statusCode int, contentTypes []string, responseTyp
 		code := strconv.Itoa(statusCode)
 		cfg.responses[code] = &responseBuilder{
 			response: &parser.Response{
-				Description: rCfg.description,
-				Headers:     rCfg.headers,
-				Content:     content,
-				Extra:       rCfg.extensions,
+				Description:      rCfg.description,
+				EmptyDescription: rCfg.description == "",
+				Headers:          rCfg.headers,
+				Content:          content,
+				Extra:            rCfg.extensions,
 			},
 			rType: responseType,
 		}

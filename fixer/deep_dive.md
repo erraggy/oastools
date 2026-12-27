@@ -80,7 +80,7 @@ It runs at the three sites the validator reports the defect:
 | Path item and operation, both versions | `paths.{path}[.{method}].parameters[{i}]` |
 
 Parameters that are a `$ref` are skipped. The defect belongs to the definition
-being referenced, not to the reference — writing `required` beside a `$ref` would
+being referenced, not to the reference: writing `required` beside a `$ref` would
 add a sibling the spec does not allow there. Fixing the definition clears the
 error for every use site at once.
 

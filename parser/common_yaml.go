@@ -94,3 +94,91 @@ func (sv ServerVariable) MarshalYAML() (any, error) {
 	}
 	return out, nil
 }
+
+// UnmarshalYAML implements custom YAML unmarshaling for Response. A response left
+// with no description is read a second time, into an any, to tell one written as
+// "" from a missing one or a null.
+func (r *Response) UnmarshalYAML(node *yaml.Node) error {
+	type Alias Response
+	var alias Alias
+	if err := node.Decode(&alias); err != nil {
+		return err
+	}
+	*r = Response(alias)
+	if r.Description != "" {
+		return nil
+	}
+	var written struct {
+		Description any `yaml:"description"`
+	}
+	if err := node.Decode(&written); err != nil {
+		return err
+	}
+	_, r.EmptyDescription = written.Description.(string)
+	return nil
+}
+
+// MarshalYAML writes the response as its fields say, with `description: ""` where
+// the document wrote it.
+func (r *Response) MarshalYAML() (any, error) {
+	if r == nil {
+		return nil, nil
+	}
+	type Alias Response
+	if !r.writesEmptyDescription() {
+		return (*Alias)(r), nil
+	}
+	node, err := yamlEncodedMapping((*Alias)(r))
+	if err != nil {
+		return nil, err
+	}
+	insertYAMLKey(node, responseYAMLOrder(), jsonKeyDescription,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: yamlTagStr, Style: yaml.DoubleQuotedStyle})
+	return node, nil
+}
+
+var responseYAMLOrder = yamlFieldOrder[Response]()
+
+// UnmarshalYAML implements custom YAML unmarshaling for Encoding. An encoding left
+// with no allowReserved is read a second time, into a pointer, to tell one written
+// as false from a missing one or a null.
+//
+// It takes the unmarshal function and not the node: an encoding can hold encodings,
+// and decoding the node would start a new decoder at each level, which loses the
+// library's check for an anchor that holds itself and its count of expanded aliases.
+func (e *Encoding) UnmarshalYAML(unmarshal func(any) error) error {
+	type Alias Encoding
+	var alias Alias
+	if err := unmarshal(&alias); err != nil {
+		return err
+	}
+	*e = Encoding(alias)
+	if e.AllowReserved {
+		return nil
+	}
+	// The other keys are taken as nodes, which reads nothing below them, so that a
+	// decoder set to refuse unknown fields does not refuse them here.
+	var written struct {
+		AllowReserved *bool                `yaml:"allowReserved"`
+		Rest          map[string]yaml.Node `yaml:",inline"`
+	}
+	if err := unmarshal(&written); err != nil {
+		return err
+	}
+	e.AllowReservedFalse = written.AllowReserved != nil
+	return nil
+}
+
+// MarshalYAML writes the encoding as its fields say, with `allowReserved: false`
+// where the document wrote it. It returns no node, since encodings nest and each
+// level that built one would write and read back everything below it.
+func (e *Encoding) MarshalYAML() (any, error) {
+	if e == nil {
+		return nil, nil
+	}
+	if e.HasAllowReserved() {
+		return e.withAllowReservedWritten(), nil
+	}
+	type Alias Encoding
+	return (*Alias)(e), nil
+}
