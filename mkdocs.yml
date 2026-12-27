@@ -38,6 +38,9 @@ plugins:
       glob:
         - plans/*
 
+extra_css:
+  - stylesheets/tour.css
+
 markdown_extensions:
   - admonition
   - pymdownx.details
@@ -57,6 +60,7 @@ markdown_extensions:
 
 nav:
   - Home: index.md
+  - Visual Tour: tour.md
   - "🌐 Try Online": https://oastools.robnrob.com
   - Get Started:
     - Go Library: developer-guide.md
