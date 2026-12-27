@@ -71,6 +71,13 @@ validator reads some undefined keys from `Extra` to report them, such as
 A key is matched exactly as written. `MaxLength` is not `maxLength`: it sets no
 field and is kept in `Extra`.
 
+A YAML key is read as the text written, whatever YAML would resolve it to: an
+unquoted `200:` is the key `"200"`, `1.10:` is `"1.10"`, and a key written
+`null`, `Null`, `NULL` or `~` is that word or that tilde. A key with no text at
+all (`? ` with nothing after it, or `!!null ""`) names nothing, so the document
+is refused with an error that gives the key's line and column. Quote the key
+(`"":`) if an empty name is what is meant.
+
 Before moving an `Extra` map onto another parser type, drop each key that type
 has a field for. `parser.Declares[parser.Schema](key)` answers for `OAS2Document`,
 `OAS3Document`, `Parameter` and `Schema`, matching the field's name in any letter
@@ -89,6 +96,12 @@ the values:
   `ParseResult.Errors` and reads the second as 3.
 - The YAML library reads `title: 5` as the text `"5"`, where a parse reports
   it.
+- The YAML library takes a mapping key that it resolves to null (`null`, `Null`,
+  `NULL`, `~`, or a key with no text) as no key at all, so `yaml.Unmarshal`
+  into a parser type leaves that entry out and returns no error, where a parse
+  keeps the key under the text written and refuses a key with no text (#922).
+  Parse the document (`parser.ParseWithOptions`) when such a key may be
+  present, or quote it.
 
 ### Discriminator Dialects
 

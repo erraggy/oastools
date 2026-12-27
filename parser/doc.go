@@ -71,6 +71,13 @@
 // info.version is the exception: a number or boolean written there without quotes
 // is read as the text written, with a warning in ParseResult.Warnings.
 //
+// A YAML mapping key is read as the text written: an unquoted 200 is the key
+// "200", and a key written null, Null, NULL or ~ is that word or that tilde. A
+// key with no text at all (!!null "") is an error returned by the parse, which
+// names its line and column. This is what a parse does: yaml.Unmarshal straight
+// into a type of this package leaves the YAML library to read the keys, and the
+// library drops an entry whose key it resolves to null.
+//
 // Only the document being parsed is checked. A value of the wrong type that $ref
 // resolution brings in from another file or URL is left out with no error.
 //

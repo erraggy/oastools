@@ -301,7 +301,7 @@ Inlining copies a target at every use, so a few kilobytes of references can expa
 
 Every parse follows the same path:
 
-1. The input is read into one generic `map[string]any`. YAML is read through its node tree, with every key taken as the text written, so `1.10:` stays `"1.10"` and an unquoted `200:` is the key `"200"`. A YAML mapping that repeats a key is refused by `internal/yamlutil` before the YAML library's own pairwise comparison runs.
+1. The input is read into one generic `map[string]any`. YAML is read through its node tree, with every key taken as the text written, so `1.10:` stays `"1.10"`, an unquoted `200:` is the key `"200"` and `null:` or `~:` is that word or that tilde. A key with no text at all (`!!null ""`) is an error that names its line and column. A YAML mapping that repeats a key is refused by `internal/yamlutil` before the YAML library's own pairwise comparison runs.
 2. A generated type check reads that map and reports each value of the wrong type once, at its full path (`title: 5` is an error at `info.title`). The check runs before `$ref` resolution, so a fault in a shared schema is reported once and not at each use.
 3. The generated `decodeFromMap` builds the typed document from the same map. A wrong-typed field is left empty and the rest of the document is returned.
 

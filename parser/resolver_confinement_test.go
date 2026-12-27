@@ -1,6 +1,9 @@
 package parser
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/erraggy/oastools/oaserrors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -292,4 +296,92 @@ func TestResolveHTTPRefs_RepeatedKeyIsRefusedCheaply(t *testing.T) {
 	warnings := strings.Join(res.Warnings, "\n")
 	assert.Contains(t, warnings, `mapping key "type" already defined at line 2`)
 	assert.Less(t, len(warnings), 4000)
+}
+
+func TestResolveExternal_DotDotPrefixedFileNameIsInsideBase(t *testing.T) {
+	base := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(base, "..dots.yaml"), []byte(`X:
+  type: string
+`), 0o600))
+
+	r := NewRefResolver(base, 0, 0, 0)
+	got, err := r.ResolveExternal("./..dots.yaml#/X")
+	require.NoError(t, err, "a file whose name begins with two dots is inside the base")
+	assert.Equal(t, "string", got.(map[string]any)["type"])
+}
+
+func TestResolveExternal_SymlinkEscapeIsPathTraversal(t *testing.T) {
+	outside := t.TempDir()
+	writeSecret(t, filepath.Join(outside, "secret.yaml"))
+	base := t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(outside, "secret.yaml"), filepath.Join(base, "link.yaml")))
+
+	r := NewRefResolver(base, 0, 0, 0)
+	_, err := r.ResolveExternal("./link.yaml#/X")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, oaserrors.ErrPathTraversal)
+	assert.ErrorIs(t, err, oaserrors.ErrReference)
+	var refErr *oaserrors.ReferenceError
+	require.ErrorAs(t, err, &refErr)
+	assert.True(t, refErr.IsPathTraversal)
+	assert.NotContains(t, err.Error(), confinementSecret)
+}
+
+// A read that fails for another reason is not an escape, whatever the name of
+// the file says: the name is part of the error's text.
+func TestResolveExternal_OnlyAnEscapeIsPathTraversal(t *testing.T) {
+	outside := t.TempDir()
+	writeSecret(t, filepath.Join(outside, "secret.yaml"))
+	base := t.TempDir()
+	require.NoError(t, os.Symlink(outside, filepath.Join(base, "path escapes from parent")))
+	require.NoError(t, os.Mkdir(filepath.Join(base, "dir.yaml"), 0o700))
+
+	tests := []struct {
+		name      string
+		ref       string
+		traversal bool
+	}{
+		{name: "a missing file named like the escape", ref: "./path escapes from parent.yaml#/X"},
+		{name: "a directory", ref: "./dir.yaml#/X"},
+		{name: "a symlinked directory that leaves the base", ref: "./path escapes from parent/secret.yaml#/X", traversal: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := NewRefResolver(base, 0, 0, 0)
+			_, err := r.ResolveExternal(tt.ref)
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), confinementSecret)
+			if !tt.traversal {
+				assert.NotErrorIs(t, err, oaserrors.ErrPathTraversal)
+				assert.NotErrorIs(t, err, oaserrors.ErrReference)
+				return
+			}
+			var refErr *oaserrors.ReferenceError
+			require.ErrorAs(t, err, &refErr)
+			assert.True(t, refErr.IsPathTraversal)
+			assert.ErrorIs(t, err, oaserrors.ErrPathTraversal)
+			var pathErr *fs.PathError
+			assert.ErrorAs(t, refErr.Cause, &pathErr, "the refused read is kept as the cause")
+		})
+	}
+}
+
+func TestIsConfinedPathEscape(t *testing.T) {
+	escape := errors.New("path escapes from parent")
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "the refusal os.Root returns", err: &fs.PathError{Op: "statat", Path: "link.yaml", Err: escape}, want: true},
+		{name: "the refusal, wrapped", err: fmt.Errorf("read: %w", &fs.PathError{Op: "openat", Path: "a/b.yaml", Err: escape}), want: true},
+		{name: "another failure of a file named like it", err: &fs.PathError{Op: "statat", Path: "path escapes from parent", Err: fs.ErrNotExist}},
+		{name: "the text outside a path error", err: escape},
+		{name: "a path error with no cause", err: &fs.PathError{Op: "statat", Path: "a.yaml"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, isConfinedPathEscape(tt.err))
+		})
+	}
 }
