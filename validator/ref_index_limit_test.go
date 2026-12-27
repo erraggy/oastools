@@ -65,7 +65,8 @@ func TestARefThatNamesNoComponentDoesNotWriteOutEveryAlias(t *testing.T) {
 	}
 	require.Len(t, unconfirmed, 2, "%v", unconfirmed)
 	assert.Equal(t, "components.schemas.H.properties.pb: $ref '#/components/schemas/Missing' cannot be confirmed: "+
-		"it names no component, and the document is too large or too deeply nested to be written out and searched for it (the limit is 64 MiB written)", unconfirmed[0])
+		"it names no component, and the document could not be written out and searched for it: "+
+		"it is too large or too deeply nested (the limit is 64 MiB written), or it holds a value that has no written form", unconfirmed[0])
 	assert.Contains(t, unconfirmed[1], "'#/components/schemas/Pet/properties/id' cannot be confirmed")
 
 	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20), "the document was written out")
@@ -95,15 +96,15 @@ func TestRefIndexWritesNoDocumentPastItsLimit(t *testing.T) {
 	within.limit = len(data)
 	assert.True(t, within.resolves("#/a/b"))
 	assert.False(t, within.resolves("#/a/c"))
-	assert.False(t, within.tooLarge)
+	assert.False(t, within.unconfirmed())
 
 	past := newRefIndex(doc, 0)
 	past.limit = len(data) - 1
 	past.components["#/c"] = true
 	assert.True(t, past.resolves("#/c"), "a component named as written needs no walk")
-	assert.False(t, past.tooLarge, "nothing has asked for the document yet")
+	assert.False(t, past.unconfirmed(), "nothing has asked for the document yet")
 	assert.False(t, past.resolves("#/a/b"), "an unconfirmed pointer is not accepted")
-	assert.True(t, past.tooLarge)
+	assert.True(t, past.unconfirmed())
 	assert.Nil(t, past.written)
 	assert.False(t, past.resolves("#/a/b"))
 
@@ -169,6 +170,9 @@ func TestWrittenSizeCountsTheKeysATypeWritesItself(t *testing.T) {
 				Extra: map[string]any{"x-r": 1},
 			},
 		}}},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"Pet": {Discriminator: &parser.Discriminator{PropertyName: "kind", Mapping: map[string]string{"cat": "#/components/schemas/Cat"}}},
+		}},
 		Extra: map[string]any{"x-first": "1", "x-second": map[string]any{"k": "v"}},
 	}
 	data, err := json.Marshal(doc)
@@ -378,8 +382,7 @@ func TestARefThatNamesNoComponentDoesNotWriteDeepYAML(t *testing.T) {
 }
 
 // A document JSON refuses is written as YAML, which costs far more for the
-// same value, so it is held to a share of the limit. One that neither encoder
-// can write is not called too large.
+// same value, so it is held to a share of the limit.
 func TestRefIndexHoldsTheYAMLFormToAShareOfTheLimit(t *testing.T) {
 	doc := map[string]any{"n": math.NaN(), "a": []any{[]any{[]any{"b", "c"}}}}
 	count := counted(t, doc, math.MaxInt)
@@ -388,16 +391,13 @@ func TestRefIndexHoldsTheYAMLFormToAShareOfTheLimit(t *testing.T) {
 	within := newRefIndex(doc, 0)
 	within.limit = count.asYAML() * writtenAsYAML
 	assert.True(t, within.resolves("#/a/0/0/1"))
-	assert.False(t, within.tooLarge)
+	assert.False(t, within.unconfirmed())
 
 	past := newRefIndex(doc, 0)
 	past.limit = (count.asYAML() - 1) * writtenAsYAML
 	assert.False(t, past.resolves("#/a/0/0/1"))
-	assert.True(t, past.tooLarge)
+	assert.True(t, past.unconfirmed())
 
-	unwritable := newRefIndex(map[string]any{"c": make(chan int)}, 0)
-	assert.False(t, unwritable.resolves("#/c"))
-	assert.False(t, unwritable.tooLarge)
 }
 
 // A parser type that writes itself as YAML writes everything below it and
@@ -446,7 +446,7 @@ func TestRefIndexGivesNoEncoderAValueThatHoldsItself(t *testing.T) {
 	}
 	x := newRefIndex(doc, 0)
 	assert.False(t, x.resolves("#/components/schemas/Loop/properties/self"))
-	assert.False(t, x.tooLarge)
+	assert.True(t, x.unconfirmed())
 }
 
 // A caller's own type is free to panic when it is asked to write itself, and
@@ -457,8 +457,7 @@ func TestRefIndexSurvivesAValueThatPanicsWhenWritten(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			x := newRefIndex(map[string]any{"a": 1, "x-p": value}, 0)
 			assert.False(t, x.resolves("#/a"))
-			assert.False(t, x.tooLarge)
-			assert.True(t, x.tried)
+			assert.True(t, x.unconfirmed())
 			assert.False(t, x.resolves("#/a"))
 		})
 	}
@@ -475,7 +474,7 @@ func (panicsAsText) MarshalText() ([]byte, error) { panic("boom") }
 // writtenSize is about how many bytes doc comes to as JSON, and whether writing
 // it is within limit.
 func writtenSize(doc any, limit int) (size int, within bool) {
-	count, _ := countWritten(doc, limit)
+	count := countWritten(doc, limit)
 	return count.written, count.within
 }
 
@@ -514,7 +513,7 @@ func TestRefIndexDoesNotWriteJSONItKnowsWillBeRefused(t *testing.T) {
 			found := x.resolves("#/uses/0")
 			runtime.ReadMemStats(&after)
 			assert.False(t, found)
-			assert.True(t, x.tooLarge)
+			assert.True(t, x.unconfirmed())
 			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(1<<20))
 		})
 	}
@@ -522,12 +521,9 @@ func TestRefIndexDoesNotWriteJSONItKnowsWillBeRefused(t *testing.T) {
 	assert.True(t, counted(t, []any{math.NaN(), 1.5}, math.MaxInt).notJSON)
 }
 
-// counted is the count of doc, which no value in these tests refuses.
-func counted(t *testing.T, doc any, limit int) *writtenCount {
-	t.Helper()
-	count, ok := countWritten(doc, limit)
-	require.True(t, ok)
-	return count
+// counted is the count of doc.
+func counted(_ *testing.T, doc any, limit int) *writtenCount {
+	return countWritten(doc, limit)
 }
 
 // What YAML adds is counted for each line: one for each member and list entry,
@@ -674,3 +670,91 @@ func (selfJSON) MarshalJSON() ([]byte, error)     { return []byte(`{"self":"json
 func (selfText) MarshalText() ([]byte, error)     { return []byte(`self "text"`), nil }
 func (*pointerJSON) MarshalJSON() ([]byte, error) { return []byte(`[1,2,3,4,5,6,7,8,9]`), nil }
 func (*pointerText) MarshalText() ([]byte, error) { return []byte(`pointer <text>`), nil }
+
+// Why a document was not written is one answer. A count that stops at its limit
+// has not seen what lies past it, so with a value that holds itself beside one
+// too large to write, which it met first is the order a map was ranged in, and
+// the message may not depend on that.
+func TestAnUnwrittenDocumentGivesOneMessageWhateverTheCountMetFirst(t *testing.T) {
+	text := strings.Repeat("a", 1<<20)
+	uses := make([]any, 70)
+	for i := range uses {
+		uses[i] = text
+	}
+	messages := map[string]bool{}
+	for range 50 {
+		loop := map[string]any{}
+		loop["self"] = loop
+		doc := &parser.OAS3Document{
+			OpenAPI:    "3.1.0",
+			Info:       &parser.Info{Title: "t", Version: "1"},
+			Components: &parser.Components{Schemas: map[string]*parser.Schema{"H": {Ref: "#/components/schemas/Missing"}}},
+			Extra:      map[string]any{"x-loop": loop, "x-uses": uses, "x-panics": panicsAsJSON{}},
+		}
+		result, err := ValidateWithOptions(WithParsed(parser.ParseResult{Document: doc, Version: "3.1.0", OASVersion: parser.OASVersion310}))
+		require.NoError(t, err)
+		for _, e := range result.Errors {
+			if strings.Contains(e.Message, "#/components/schemas/Missing") {
+				messages[e.Message] = true
+			}
+		}
+	}
+	require.Len(t, messages, 1, "%v", messages)
+	for message := range messages {
+		assert.Contains(t, message, "cannot be confirmed")
+	}
+}
+
+// A document no encoder can write, for a reason only the encoder finds, is
+// unconfirmed like the others.
+func TestRefIndexDoesNotConfirmWhatNoEncoderWrites(t *testing.T) {
+	x := newRefIndex(map[string]any{"c": make(chan int)}, 0)
+	assert.False(t, x.unconfirmed(), "nothing has asked")
+	assert.False(t, x.resolves("#/c"))
+	assert.True(t, x.unconfirmed())
+}
+
+// The count is of what is written, so a number JSON refuses, or a value that
+// holds itself, in a place that is not written does not stand in the way: a
+// field of a caller's own type tagged "-", or what an OAS 2.0 discriminator
+// holds beside the name it is written as.
+func TestWrittenCountLeavesOutWhatIsNotWritten(t *testing.T) {
+	loop := map[string]any{"nan": math.NaN()}
+	loop["self"] = loop
+	type callers struct {
+		Kept   string         `json:"kept"`
+		Hidden map[string]any `json:"-"`
+	}
+	doc := []any{
+		&callers{Kept: "k", Hidden: loop},
+		&parser.Schema{Discriminator: &parser.Discriminator{PropertyName: "kind", StringForm: true, Extra: loop}},
+	}
+	data, err := json.Marshal(doc)
+	require.NoError(t, err)
+	count := counted(t, doc, math.MaxInt)
+	assert.Equal(t, len(data), count.written, "%s", data)
+	assert.False(t, count.notJSON)
+	assert.False(t, count.noWrittenForm)
+}
+
+// A small document is offered to JSON even when the count met a number JSON
+// refuses, since the count may have met it where JSON does not look, and
+// asking costs little at that size.
+func TestRefIndexStillAsksJSONForASmallDocument(t *testing.T) {
+	x := newRefIndex(map[string]any{"a": 1, "n": math.NaN()}, 0)
+	assert.True(t, x.resolves("#/a"), "written as YAML")
+
+	// A schema held by value is written by the encoder's own rules, which
+	// leave out the keys it has no field for. The count reads them, and the
+	// NaN among them, and JSON writes the document all the same.
+	x = newRefIndex(map[string]any{"a": 1, "s": parser.Schema{Type: "string", Extra: map[string]any{"x-n": math.NaN()}}}, 0)
+	require.True(t, counted(t, x.doc, math.MaxInt).notJSON)
+	assert.True(t, x.resolves("#/s/type"))
+	assert.False(t, x.resolves("#/s/x-n"), "the JSON form has no such key, and it is the one read back")
+
+	tree, err := writtenTree(map[string]any{"a": 1}, true, false)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"a": 1.0}, tree)
+	_, err = writtenTree(map[string]any{"a": 1}, false, false)
+	assert.Error(t, err)
+}

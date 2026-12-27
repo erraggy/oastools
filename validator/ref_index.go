@@ -56,9 +56,8 @@ type refIndex struct {
 	found map[string]foundTarget
 
 	// limit is the most bytes the document may come to, written out, and still
-	// be written. tooLarge records that it came to more.
-	limit    int
-	tooLarge bool
+	// be written.
+	limit int
 }
 
 // maxWrittenBytes is the largest written document a reference is looked for
@@ -70,10 +69,13 @@ func newRefIndex(doc any, capacity int) *refIndex {
 	return &refIndex{components: make(map[string]bool, capacity), doc: doc, limit: maxWrittenBytes}
 }
 
-// unconfirmed reports whether a lookup failed because the document is too large
-// to write out, which says nothing about where the reference leads.
+// unconfirmed reports whether a lookup failed because the document was not
+// written out, which says nothing about where the reference leads. Why it was
+// not is one answer and not several: a count that stops at its limit has not
+// seen what lies past it, so which of two reasons it met first is the order a
+// map was ranged in.
 func (x *refIndex) unconfirmed() bool {
-	return x.tooLarge
+	return x.tried && !x.hasWrite
 }
 
 // resolves reports whether ref leads to a value in the document.
@@ -123,29 +125,24 @@ func (x *refIndex) root() (any, bool) {
 		return x.written, x.hasWrite
 	}
 	x.tried = true
-	count, counted := countWritten(x.doc, x.limit)
-	if !counted || count.holdsItself {
-		// No encoder can write it. One that holds itself is not given to them:
-		// each parser type starts an encoder of its own, so nothing notices
-		// the cycle and it is followed until the stack is spent.
+	count := countWritten(x.doc, x.limit)
+	if count.noWrittenForm || !count.within {
+		// A value that holds itself is not given to an encoder to refuse: each
+		// parser type starts an encoder of its own, so nothing notices the
+		// cycle and it is followed until the stack is spent.
 		return nil, false
 	}
-	if !count.within {
-		x.tooLarge = true
-		return nil, false
-	}
-	tree, err := writtenTree(x.doc, !count.notJSON, count.asYAML() <= x.limit/writtenAsYAML)
+	// JSON is not asked for a document the count knows it refuses, unless the
+	// document is small enough for YAML, where asking costs little and the
+	// count may have met the number in a place JSON does not write.
+	asYAML := count.asYAML() <= x.limit/writtenAsYAML
+	tree, err := writtenTree(x.doc, asYAML || !count.notJSON, asYAML)
 	if err != nil {
-		x.tooLarge = errors.Is(err, errTooLargeAsYAML)
 		return nil, false
 	}
 	x.written, x.hasWrite = tree, true
 	return tree, true
 }
-
-// errTooLargeAsYAML reports a document JSON cannot carry and whose YAML form
-// is past the limit.
-var errTooLargeAsYAML = errors.New("the document is too large to write as YAML")
 
 // isParameter reports whether a value found by lookup is a Parameter Object:
 // one that names itself and says where it goes, which neither a Schema nor a
@@ -182,7 +179,7 @@ func writtenTree(doc any, asJSON, asYAML bool) (tree any, err error) {
 		}
 	}
 	if !asYAML {
-		return nil, errTooLargeAsYAML
+		return nil, errors.New("the document is too large to write as YAML")
 	}
 	data, err := yamlutil.Marshal(doc)
 	if err != nil {
@@ -216,26 +213,17 @@ func writtenTree(doc any, asJSON, asYAML bool) (tree any, err error) {
 //     of the corpus would copy if it came to the limit itself.
 //   - What YAML adds, should JSON refuse the document: each line indented by
 //     its depth. This is only added up, and asYAML says what it comes to.
-//
-// A value of a caller's own type is counted by calling the method that writes
-// it. counted is false when one panics, as it is free to: the encoder would
-// meet the same panic, so the value is one that cannot be written.
-func countWritten(doc any, limit int) (c *writtenCount, counted bool) {
-	defer func() {
-		if recover() != nil {
-			counted = false
-		}
-	}()
+func countWritten(doc any, limit int) *writtenCount {
 	most := math.MaxInt
 	if limit <= math.MaxInt/writtenCopies {
 		most = limit * writtenCopies
 	}
-	c = &writtenCount{left: limit, copies: most}
+	c := &writtenCount{left: limit, copies: most}
 	c.value(reflect.ValueOf(doc))
 	c.written = limit - c.left
 	c.copied = most - c.copies
 	c.within = !c.over() && c.copied/writtenDepth <= max(c.written, writtenShallow)
-	return c, true
+	return c
 }
 
 const (
@@ -276,10 +264,10 @@ type writtenCount struct {
 	copied  int
 	within  bool
 
-	// holdsItself records a value met inside itself, and notJSON a number
+	// noWrittenForm records a value met inside itself, and notJSON a number
 	// JSON has no way to write: a NaN or an infinity.
-	holdsItself bool
-	notJSON     bool
+	noWrittenForm bool
+	notJSON       bool
 
 	// indent is what YAML adds to the JSON by indenting its lines.
 	indent int
@@ -339,7 +327,7 @@ func (c *writtenCount) enter(v reflect.Value) (openValue, bool) {
 		key.length = v.Len()
 	}
 	if _, held := c.open[key]; held {
-		c.holdsItself = true
+		c.noWrittenForm = true
 		return key, false
 	}
 	if c.open == nil {
@@ -352,7 +340,6 @@ func (c *writtenCount) enter(v reflect.Value) (openValue, bool) {
 const writtenNull = len("null")
 
 var (
-	schemaPointerType  = reflect.TypeFor[*parser.Schema]()
 	jsonNumberType     = reflect.TypeFor[json.Number]()
 	jsonMarshalerType  = reflect.TypeFor[json.Marshaler]()
 	textMarshalerType  = reflect.TypeFor[encoding.TextMarshaler]()
@@ -414,10 +401,17 @@ func (c *writtenCount) pointer(v reflect.Value) {
 		c.add(writtenNull)
 		return
 	}
-	// A boolean schema is written as true or false whatever else it holds.
-	if v.Type() == schemaPointerType {
-		if schema, ok := v.Interface().(*parser.Schema); ok && schema.BoolForm != nil {
-			c.add(len(strconv.FormatBool(*schema.BoolForm)))
+	// A boolean schema is written as true or false whatever else it holds,
+	// and an OAS 2.0 discriminator as the name of its property.
+	switch own := v.Interface().(type) {
+	case *parser.Schema:
+		if own.BoolForm != nil {
+			c.add(len(strconv.FormatBool(*own.BoolForm)))
+			return
+		}
+	case *parser.Discriminator:
+		if own.StringForm {
+			c.add(writtenTextSize(own.PropertyName))
 			return
 		}
 	}
@@ -549,8 +543,11 @@ func (c *writtenCount) fields(v reflect.Value) {
 }
 
 // writtenByItself is the size of what v's own MarshalJSON or MarshalText
-// writes. One that fails is refused by the encoder as well.
-func writtenByItself(v reflect.Value) int {
+// writes. One that fails is refused by the encoder as well, and one that
+// panics, as a caller's type is free to, is left to the encoder, which meets
+// the same panic where it is expected.
+func writtenByItself(v reflect.Value) (size int) {
+	defer func() { _ = recover() }()
 	switch own := v.Interface().(type) {
 	case json.Marshaler:
 		data, _ := own.MarshalJSON()
@@ -603,10 +600,10 @@ func (c *writtenCount) writtenType(t reflect.Type) *writtenType {
 		}
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
 		if name == "-" {
-			// Written by the type's own MarshalJSON, into the object itself when
-			// it is a map. A flag that only records how a value was spelled is
-			// not written.
-			if field.Type.Kind() == reflect.Map {
+			// Written by a parser type's own MarshalJSON, into the object itself
+			// when it is a map. A flag that only records how a value was spelled
+			// is not written, and nor is such a field of any other type.
+			if field.Type.Kind() == reflect.Map && t.PkgPath() == parserTypesPackage {
 				read.fields = append(read.fields, writtenField{index: i, inObject: true})
 			}
 			continue

@@ -598,7 +598,7 @@ by some other check:
 | Reference | Reported as |
 |-----------|-------------|
 | Local, target missing | `$ref '...' does not resolve to a location in the document` |
-| Local, names no component, document too costly to search | `$ref '...' cannot be confirmed: it names no component, and the document is too large or too deeply nested to be written out and searched for it (the limit is 64 MiB written)` |
+| Local, names no component, document not written out | `$ref '...' cannot be confirmed: it names no component, and the document could not be written out and searched for it: it is too large or too deeply nested (the limit is 64 MiB written), or it holds a value that has no written form` |
 | Local, target exists but is not a parameter | `$ref '...' resolves to a component that is not a parameter definition` |
 | Chain that revisits a reference | `$ref '...' leads to a reference cycle between parameter definitions` |
 | Chain longer than 10 hops without repeating | `$ref '...' leads to a parameter reference chain too long to follow` |
@@ -637,9 +637,11 @@ validation (`parser.WithResolveRefs`) six of them pass a limit, two by their
 size and four by what they copy, so a pointer left in such a document that names
 no component is reported this way.
 
-A document built in Go that holds itself, or holds a value whose own
-`MarshalJSON` panics, has no written form, so a reference into it that names no
-component does not resolve.
+A document built in Go that holds itself, or holds a value no encoder can
+write or whose own `MarshalJSON` panics, has no written form, and a reference
+into it that names no component is reported the same way: why a document was
+not written is one answer, since a count that stops at its limit has not seen
+what lies past it.
 
 External references are the only case that stays silent, and only because
 nothing in the document can settle them.

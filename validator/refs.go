@@ -44,7 +44,8 @@ func (v *Validator) validateRef(ref, path string, validRefs *refIndex, result *V
 		if validRefs.unconfirmed() {
 			// Nothing looked for it, so it is not known to be dangling. It is
 			// still an error: a pointer that cannot be confirmed is not accepted.
-			message = fmt.Sprintf("$ref '%s' cannot be confirmed: it names no component, and the document is too large or too deeply nested to be written out and searched for it (the limit is %d MiB written)",
+			message = fmt.Sprintf("$ref '%s' cannot be confirmed: it names no component, and the document could not be written out and searched for it: "+
+				"it is too large or too deeply nested (the limit is %d MiB written), or it holds a value that has no written form",
 				stringutil.QuotedPath(ref), maxWrittenBytes>>20)
 		}
 		v.addError(result, path,
