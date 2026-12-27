@@ -507,22 +507,19 @@ func TestJoinTool_ValidStrategiesAccepted(t *testing.T) {
 }
 
 func TestJoinTool_CountsTheWarningsItLeavesOut(t *testing.T) {
-	const head = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\n"
-	var items strings.Builder
-	for i := range 500 {
-		fmt.Fprintf(&items, "  /p%d: {get: {responses: {'200': {description: ok}}}}\n", i)
-	}
-	// Each warning is located by a whole path, so they are too long to keep all.
-	doc := head + "servers: [{url: /" + strings.Repeat("a", 60_000) + "}]\npaths:\n" + items.String()
-	input := joinInput{
-		Specs:        []specInput{{Content: doc}, {Content: doc}, {Content: head + "paths: {/z: {}}\n"}},
-		PathStrategy: "accept-left",
-		Output:       filepath.Join(t.TempDir(), "joined.yaml"),
+	// Each document holds one path of 4 MiB, and each warning is located by the
+	// whole path, so the 19 collisions are over the default limit on their size.
+	const documents, collisions = 20, 19
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 4<<20) +
+		": {get: {responses: {'200': {description: ok}}}}\n"
+	input := joinInput{PathStrategy: "accept-left", Output: filepath.Join(t.TempDir(), "joined.yaml")}
+	for range documents {
+		input.Specs = append(input.Specs, specInput{Content: doc})
 	}
 	_, output, err := handleJoin(context.Background(), &mcp.CallToolRequest{}, input)
 	require.NoError(t, err)
-	assert.Equal(t, 500, output.CollisionCount)
-	assert.Greater(t, output.WarningCount, 500)
+	assert.Equal(t, collisions, output.CollisionCount)
+	assert.GreaterOrEqual(t, output.WarningCount, collisions)
 	assert.Positive(t, output.OmittedWarnings)
 	assert.Len(t, output.Warnings, output.WarningCount-output.OmittedWarnings)
 	assert.Contains(t, output.Summary, fmt.Sprintf("%d warnings", output.WarningCount))

@@ -130,16 +130,11 @@ func reflectedSize(v reflect.Value) int {
 	return size
 }
 
-// defaultMaxWarnings is how many warnings a join keeps when MaxWarnings is not
-// set. It is more than issuecap.DefaultMax because a join of real documents
-// gives more than that: one of Microsoft Graph's with itself gives 17,240.
-const defaultMaxWarnings = 100_000
-
 // newWarningKeeper returns the keeper that holds a join's warnings to the limits
 // of the configuration, in the order the join gives them.
 func newWarningKeeper(config JoinerConfig) issuecap.Keeper[*JoinWarning] {
 	return issuecap.Keeper[*JoinWarning]{
-		Max:      issuecap.Limit(config.MaxWarnings, defaultMaxWarnings),
+		Max:      issuecap.Limit(config.MaxWarnings, issuecap.DefaultMax),
 		MaxBytes: issuecap.Limit(config.MaxWarningBytes, issuecap.DefaultMaxBytes),
 		Size:     func(w *JoinWarning) int { return len(w.Path) + len(w.Message) },
 	}

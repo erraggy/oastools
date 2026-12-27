@@ -2090,7 +2090,7 @@ type JoinerConfig struct {
 
     // Limits on the warnings a result keeps; 0 is the default, negative none
     MaxWarnings     int  // Default 100,000 warnings
-    MaxWarningBytes int  // Default 16 MiB of paths and messages
+    MaxWarningBytes int  // Default 64 MiB of paths and messages
 }
 ```
 
@@ -2110,7 +2110,7 @@ type JoinerConfig struct {
 | `WithDeduplicationMode(DeduplicationMode)` | What becomes of the names folded into the survivor: `remove`, `pointer` |
 | `WithDeduplicationReport(bool)` | Record each consolidation and the provenance of every folded name |
 | `WithMaxWarnings(int)` | The most warnings the result keeps (default 100,000, negative for no limit) |
-| `WithMaxWarningBytes(int)` | About how much text those warnings may hold (default 16 MiB, negative for no limit) |
+| `WithMaxWarningBytes(int)` | About how much text those warnings may hold (default 64 MiB, negative for no limit) |
 | `WithCollisionHandler(handler)` | Register collision handler callback |
 | `WithCollisionHandlerFor(handler, types...)` | Register handler for specific collision types |
 | `WithPreJoinOverlayFile(string)` | Overlay applied to each input |

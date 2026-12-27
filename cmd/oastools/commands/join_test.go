@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -551,30 +552,15 @@ func TestHandleJoin_InvalidExtensionStrategy(t *testing.T) {
 	}
 }
 
-// writeSpecsWithLongWarnings writes three documents whose join gives more text of
-// warnings than a result keeps: the first two hold the same paths under one
-// long server path, and each warning is located by a whole path.
-func writeSpecsWithLongWarnings(t *testing.T) (paths []string) {
-	t.Helper()
-	const head = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\n"
-	var items strings.Builder
-	for i := range 500 {
-		fmt.Fprintf(&items, "  /p%d: {get: {responses: {'200': {description: ok}}}}\n", i)
-	}
-	doc := head + "servers: [{url: /" + strings.Repeat("a", 60_000) + "}]\npaths:\n" + items.String()
-	other := head + "paths: {/z: {get: {responses: {'200': {description: ok}}}}}\n"
-	dir := t.TempDir()
-	for i, text := range []string{doc, doc, other} {
-		path := filepath.Join(dir, fmt.Sprintf("doc%d.yaml", i))
-		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
-		paths = append(paths, path)
-	}
-	return paths
-}
-
 func TestHandleJoin_CountsTheWarningsItDoesNotList(t *testing.T) {
-	output := filepath.Join(t.TempDir(), "joined.yaml")
-	args := append([]string{"--path-strategy", "accept-left", "-o", output}, writeSpecsWithLongWarnings(t)...)
+	// Twenty documents hold one path of 4 MiB, and each warning is located by the
+	// whole path, so the 19 of them are over the default limit on their size.
+	const documents, collisions = 20, 19
+	path := filepath.Join(t.TempDir(), "long.yaml")
+	require.NoError(t, os.WriteFile(path, []byte("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /"+strings.Repeat("a", 4<<20)+
+		": {get: {responses: {'200': {description: ok}}}}\n"), 0o600))
+	args := append([]string{"--path-strategy", "accept-left", "-o", filepath.Join(t.TempDir(), "joined.yaml")},
+		slices.Repeat([]string{path}, documents)...)
 	oldStderr := os.Stderr
 	file, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
 	require.NoError(t, err)
@@ -586,8 +572,6 @@ func TestHandleJoin_CountsTheWarningsItDoesNotList(t *testing.T) {
 	stderr, err := os.ReadFile(file.Name())
 	require.NoError(t, err)
 
-	// One warning for each path both hold, and one each for the two folded
-	// prefixes and the servers.
-	assert.Contains(t, string(stderr), "Warnings (503):")
+	assert.Contains(t, string(stderr), fmt.Sprintf("Warnings (%d):", collisions))
 	assert.Regexp(t, `\n  \.\.\. and \d+ more warnings, which are not listed\n`, string(stderr))
 }

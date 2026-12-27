@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
 )
@@ -404,17 +405,37 @@ func TestALimitedJoinKeepsTheFirstWarnings(t *testing.T) {
 	check(join(WithConfig(config)), 1)
 }
 
+// A join whose configuration sets no limit has the shared ones, of the number of
+// warnings and of their size.
 func TestTheDefaultWarningLimits(t *testing.T) {
-	keeper := newWarningKeeper(DefaultConfig())
-	assert.Equal(t, 100_000, keeper.Max)
-	assert.Equal(t, 16<<20, keeper.MaxBytes)
+	docs := limitsParse(t, limitsOther3)
+	const over = issuecap.DefaultMax + 50
+	many := make(JoinWarnings, over)
+	for i := range many {
+		many[i] = &JoinWarning{Message: "m"}
+	}
+	result := New(DefaultConfig()).newResult(docs, many)
+	assert.Len(t, result.Warnings, issuecap.DefaultMax)
+	assert.Len(t, result.StructuredWarnings, issuecap.DefaultMax)
+	assert.Equal(t, 50, result.OmittedWarnings)
+
+	// Each warning is one MiB, all of them the same text.
+	const size = 1 << 20
+	text := strings.Repeat("a", size)
+	long := make(JoinWarnings, issuecap.DefaultMaxBytes/size+5)
+	for i := range long {
+		long[i] = &JoinWarning{Path: text}
+	}
+	result = New(DefaultConfig()).newResult(docs, long)
+	assert.Len(t, result.Warnings, issuecap.DefaultMaxBytes/size)
+	assert.Equal(t, 5, result.OmittedWarnings)
 
 	// A result that is not a join's has no limit.
-	result := &JoinResult{}
-	for range 100_001 {
-		result.AddWarning(&JoinWarning{Message: "m"})
+	result = &JoinResult{}
+	for _, warning := range many {
+		result.AddWarning(warning)
 	}
-	assert.Len(t, result.Warnings, 100_001)
+	assert.Len(t, result.Warnings, over)
 	assert.Zero(t, result.OmittedWarnings)
 }
 
@@ -423,14 +444,15 @@ func TestLongPathsOfWarningsAreHeldToASize(t *testing.T) {
 	long := strings.Repeat("a", 60_000)
 	doc := limitsHead3 + "servers: [{url: /" + long + "}]\npaths:\n" + numbered(1000, "  /p%d: {get: {responses: {}}}\n")
 	config := DefaultConfig()
-	config.PathStrategy = StrategyAcceptLeft
+	config.PathStrategy, config.MaxWarningBytes = StrategyAcceptLeft, 4<<20
 	result, err := New(config).JoinParsed(limitsParse(t, doc, doc, limitsOther3))
 	require.NoError(t, err)
 	size := 0
 	for _, warning := range result.StructuredWarnings {
 		size += len(warning.Path) + len(warning.Message)
 	}
-	assert.Less(t, size, 17<<20)
+	assert.GreaterOrEqual(t, size, config.MaxWarningBytes)
+	assert.Less(t, size, config.MaxWarningBytes+len(long)+1000)
 	assert.Equal(t, 1000+4, len(result.Warnings)+result.OmittedWarnings)
 	assert.Equal(t, 1000, result.CollisionCount)
 	collision := result.StructuredWarnings.ByCategory(WarnPathCollision)[0]
@@ -459,4 +481,19 @@ func TestTheTextOfManyCollisionsIsLimited(t *testing.T) {
 	assert.Equal(t, "joiner: 40 collisions in paths:\n  '/p0'\n  First defined in:  a.yaml\n  Also defined in:   c.yaml\n  and 39 more\n"+strategy, refused.text(1))
 	limited := refused.text(strings.Index(all, "  '/p21'"))
 	assert.Contains(t, limited, "  '/p20'\n  First defined in:  b.yaml\n  Also defined in:   c.yaml\n  and 19 more\n"+strategy)
+}
+
+// The names of the documents are written whole, so long ones reach the default
+// limit with few collisions.
+func TestTheTextOfCollisionsHasTheDefaultLimit(t *testing.T) {
+	const size = 1 << 20
+	files := []string{strings.Repeat("a", size), strings.Repeat("b", size)}
+	refused := CollisionsError{Collisions: make([]*CollisionError, 2*issuecap.DefaultMaxBytes/size)}
+	for i := range refused.Collisions {
+		refused.Collisions[i] = &CollisionError{Section: "paths", Key: "/p", FirstFile: files[i%2], SecondFile: "c.yaml", Strategy: StrategyFailOnCollision}
+	}
+	text := refused.Error()
+	assert.GreaterOrEqual(t, len(text), issuecap.DefaultMaxBytes)
+	assert.Less(t, len(text), issuecap.DefaultMaxBytes+2*size)
+	assert.Regexp(t, `\n  and \d+ more\n  Strategy: `, text[len(text)-200:])
 }

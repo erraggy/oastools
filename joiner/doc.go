@@ -890,7 +890,7 @@
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.
 //
-// A result keeps the first 100,000 warnings, or about 16 MiB of them, and counts
+// A result keeps the first 100,000 warnings, or about 64 MiB of them, and counts
 // the rest in JoinResult.OmittedWarnings, so a count of the warnings is
 // len(result.Warnings) + result.OmittedWarnings. WithMaxWarnings and
 // WithMaxWarningBytes set other limits. A message quotes a long name or path from

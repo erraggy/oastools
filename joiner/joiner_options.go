@@ -777,7 +777,7 @@ func WithMaxWarnings(count int) Option {
 
 // WithMaxWarningBytes sets about how much text the warnings the result keeps
 // may hold (see JoinerConfig.MaxWarningBytes).
-// Default: 0, which is 16 MiB. A negative number is no limit.
+// Default: 0, which is 64 MiB. A negative number is no limit.
 func WithMaxWarningBytes(bytes int) Option {
 	return func(cfg *joinConfig) error {
 		cfg.maxWarningBytes = bytes

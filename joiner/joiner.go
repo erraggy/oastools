@@ -198,7 +198,7 @@ type JoinerConfig struct {
 	// MaxWarningBytes is about how much text the warnings a result keeps may
 	// hold, counted as the path and the message of each. The warning that
 	// reaches the size is kept, and the rest are counted as for MaxWarnings.
-	// Zero is the default, 16 MiB, and a negative number is no limit.
+	// Zero is the default, 64 MiB, and a negative number is no limit.
 	MaxWarningBytes int
 }
 
@@ -827,7 +827,7 @@ type CollisionsError struct {
 	Collisions []*CollisionError
 }
 
-// Error lists each collision, up to about 16 MiB of text, and counts the rest.
+// Error lists each collision, up to about 64 MiB of text, and counts the rest.
 func (e *CollisionsError) Error() string { return e.text(issuecap.DefaultMaxBytes) }
 
 func (e *CollisionsError) text(maxBytes int) string {
