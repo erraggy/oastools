@@ -1515,7 +1515,8 @@ of every issue found: a critical issue that is not listed still fails the
 conversion. The order is by path and not by severity, so read `CriticalCount`
 to know whether there is one. `ToParseResult()` adds one warning describing the
 issues not listed. `WithMaxIssues(-1)` and `WithMaxIssueBytes(-1)` lift the
-limits for a document you trust. A message quotes a long name, value or `$ref`
+limits for a document you trust. The size limit counts the text as held, not as
+an encoder escapes it: JSON can write one byte of it as six. A message quotes a long name, value or `$ref`
 from the document in part, with `...` where it was cut; the few that say what an
 Info Object field held, once for a document, quote it whole.
 

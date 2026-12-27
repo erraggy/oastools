@@ -188,7 +188,8 @@ type Converter struct {
 	// issues of a result may hold, since the document's author also chooses how
 	// long a path is. The issue that reaches it is the last one kept, whatever
 	// MaxIssues. Zero is the default, issuecap.DefaultMaxBytes (16 MiB), and a
-	// negative number is no limit.
+	// negative number is no limit. The limit counts the text as held, not as an
+	// encoder escapes it: JSON can write one byte of it as six.
 	MaxIssueBytes int
 
 	// issues keeps the issues of the conversion in progress within its limits.

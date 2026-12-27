@@ -1099,11 +1099,15 @@ components:
 func TestUnusedPrefixes(t *testing.T) {
 	for text, want := range map[string]string{
 		``:                         "p-",
-		`p-`:                       "p-x-",
-		`p-x- and p-x-x-x- and p-`: "p-x-x-x-x-",
+		`p-`:                       "p-0-",
+		`p-1-`:                     "p-0-",
+		`p-0`:                      "p-0-",
+		`p-0- and p-2- and p-1-3-`: "p-3-",
+		`p-0-p-1-`:                 "p-2-",
+		`p-0- p-0000000001-`:       "p-1-",
 	} {
 		doc := &parser.OAS3Document{Info: &parser.Info{Description: text}}
-		got := unusedPrefixes(doc, [2]string{"p-", "q/"}, [2]string{"x-", "y/"})
+		got := unusedPrefixes(doc, [2]string{"p-", "q/"}, [2]string{"-", "/"})
 		assert.Equal(t, [2]string{want, "q/"}, got, text)
 	}
 }

@@ -305,7 +305,7 @@ func markDeepRefs(parsed *parser.ParseResult, target parser.OASVersion) (marked 
 	// Neither prefix may be anywhere in the document: an issue can quote any of
 	// its text, and a placeholder found there is replaced.
 	prefixes := unusedPrefixes(parsed.Document,
-		[2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"x-", "x/"})
+		[2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"-", "/"})
 	moved := &movedRefs{
 		markPrefix:   prefixes[0],
 		marks:        make(map[string]int),
