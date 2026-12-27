@@ -351,6 +351,7 @@ actions:
   - target: $
     update:
       info: {x-new: 1}
+      paths: {/pets: {get: {responses: }}}
       components:
       tags:
 `))
@@ -360,6 +361,7 @@ actions:
 	require.NoError(t, err)
 	want := []string{
 		`action[0] target "$": update['components'] is null where the target holds an object, so the target's value is kept`,
+		`action[0] target "$": update['paths']['/pets']['get']['responses'] is null where the target holds an object, so the target's value is kept`,
 		`action[0] target "$": update['tags'] is null where the target holds a list, so the target's value is kept`,
 	}
 	assert.Equal(t, want, result.Warnings)
@@ -441,4 +443,22 @@ func TestReadOnlyMergeChangesNothing(t *testing.T) {
 		`action[0] target "$": update['kept'] is null where the target holds an object, so the target's value is kept`,
 		`action[0] target "$": update['nested']['list'] is null where the target holds a list, so the target's value is kept`,
 	}, ApplyWarnings(m.warnings(0, "$")).Strings())
+}
+
+// A nil map or a nil list in the target is a null, not an object or a list, so
+// a null in the update replaces it like any other value and nothing is reported.
+func TestNullInUpdateMeetingANilMapOrListIsNotReported(t *testing.T) {
+	spec := parser.ParseResult{Document: map[string]any{
+		"object": map[string]any(nil),
+		"list":   []any(nil),
+	}}
+	o := &Overlay{
+		Version: "1.0.0",
+		Info:    Info{Title: "t", Version: "1"},
+		Actions: []Action{{Target: "$", Update: map[string]any{"object": nil, "list": nil}}},
+	}
+	result, err := NewApplier().ApplyParsed(&spec, o)
+	require.NoError(t, err)
+	assert.Empty(t, result.Warnings)
+	assert.Equal(t, map[string]any{"object": nil, "list": nil}, result.Document)
 }
