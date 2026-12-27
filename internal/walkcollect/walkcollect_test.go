@@ -143,3 +143,19 @@ func TestNoDocument(t *testing.T) {
 	_, err := Schemas(nil)
 	assert.EqualError(t, err, "walker: nil ParseResult")
 }
+
+// Each text gets its own answer, worked out the first time it is asked for.
+func TestOncePerText(t *testing.T) {
+	var asked []string
+	match := OncePerText(func(text string) bool {
+		asked = append(asked, text)
+		return strings.HasPrefix(text, "/a")
+	})
+	for range 3 {
+		assert.True(t, match("/a"))
+		assert.False(t, match(""))
+		assert.False(t, match("/b"))
+		assert.True(t, match("/a/b"))
+	}
+	assert.Equal(t, []string{"/a", "", "/b", "/a/b"}, asked)
+}

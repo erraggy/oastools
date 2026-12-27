@@ -1353,6 +1353,8 @@ type ParentInfo struct {
 func (p *ParentInfo) Path() Path // The same place, also with WithLazyPaths
 ```
 
+`ParentInfo` also has an unexported field since `WithLazyPaths` was added, so a literal has to name its fields (`walker.ParentInfo{Node: n}`), and a struct of your own with the same exported fields can no longer be converted to it.
+
 ### Helper Methods
 
 Type-safe helper methods make ancestor access convenient:

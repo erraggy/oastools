@@ -6,6 +6,8 @@
 // so a document with one long path template over many nodes costs the length of
 // the template for each node. The commands and tools print the path of a schema
 // alone, and only for the ones they show.
+//
+// [OncePerText] does the same for the filters that read those lists.
 package walkcollect
 
 import (
@@ -87,4 +89,20 @@ func SecuritySchemes(result *parser.ParseResult) ([]*walker.SecuritySchemeInfo, 
 			return walker.Continue
 		}))
 	return all, err
+}
+
+// OncePerText returns match with its answers remembered, for a filter that asks
+// it about the path template or the method of every item. Many items share one,
+// which the author of the document can make as long as they like, so what match
+// does to read it is done once for each text and not for each item.
+func OncePerText(match func(text string) bool) func(text string) bool {
+	answers := make(map[string]bool)
+	return func(text string) bool {
+		answer, asked := answers[text]
+		if !asked {
+			answer = match(text)
+			answers[text] = answer
+		}
+		return answer
+	}
 }

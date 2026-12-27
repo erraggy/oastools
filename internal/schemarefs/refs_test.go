@@ -62,7 +62,7 @@ func TestEachRefReadsEverySubschemaField(t *testing.T) {
 	found := func(t *testing.T, schema *parser.Schema) bool {
 		t.Helper()
 		seen := false
-		EachRef(schema, "", func(name, _ string) {
+		EachRef(schema, func(name string) {
 			if name == "Target" {
 				seen = true
 			}
@@ -143,50 +143,22 @@ func TestDistinct_SplitMatchesItsDocumentedExample(t *testing.T) {
 		d.Split([]string{"OriginAddress", "DestinationAddress", "BillingAddress"}))
 }
 
-func TestJoinLocation(t *testing.T) {
-	tests := []struct {
-		name    string
-		base    string
-		segment string
-		want    string
-	}{
-		{name: "no base", base: "", segment: "properties.pet", want: "properties.pet"},
-		{name: "base and segment", base: "properties.pet", segment: "items", want: "properties.pet.items"},
-		{name: "empty segment", base: "allOf[0]", segment: "", want: "allOf[0]."},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, joinLocation(tt.base, tt.segment))
-		})
-	}
-}
-
-// EachRef reports where each reference sits, which the reference graph uses to
-// say what a collision is about.
-func TestEachRefReportsLocations(t *testing.T) {
+// A reference is reported each time it is written, on the schema itself too.
+func TestEachRefReportsEveryReference(t *testing.T) {
 	schema := &parser.Schema{
+		Ref: "#/definitions/Self",
 		Properties: map[string]*parser.Schema{
 			"pet": {Ref: "#/definitions/Pet"},
 		},
-		AllOf: []*parser.Schema{{Ref: "#/components/schemas/Base"}},
+		AllOf: []*parser.Schema{{Ref: "#/components/schemas/Base"}, {Ref: "#/definitions/Pet"}, nil},
+		Not:   &parser.Schema{Ref: "other.yaml#/Pet"},
 	}
 
-	got := map[string]string{}
-	EachRef(schema, "", func(name, at string) { got[name] = at })
+	var got []string
+	EachRef(schema, func(name string) { got = append(got, name) })
+	assert.ElementsMatch(t, []string{"Self", "Pet", "Base", "Pet"}, got)
 
-	assert.Equal(t, map[string]string{
-		"Pet":  "properties.pet",
-		"Base": "allOf[0]",
-	}, got)
-}
-
-// A schema that is itself a bare $ref has no location within itself.
-func TestEachRefNamesABareRef(t *testing.T) {
-	got := map[string]string{}
-	EachRef(&parser.Schema{Ref: "#/definitions/Pet"}, "", func(name, at string) { got[name] = at })
-
-	assert.Equal(t, map[string]string{"Pet": "$ref"}, got)
+	EachRef(nil, func(string) { t.Error("a nil schema refers to nothing") })
 }
 
 func TestSchemaName(t *testing.T) {

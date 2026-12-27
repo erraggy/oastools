@@ -61,8 +61,13 @@ type RefGraph struct {
 
 // SchemaRef represents a reference from one schema to another.
 type SchemaRef struct {
-	FromSchema  string // The schema containing the $ref
-	RefLocation string // Where in the schema: "properties.address", "items", "allOf[0]"
+	FromSchema string // The schema containing the $ref
+
+	// RefLocation is not filled in.
+	//
+	// Deprecated: a join never read it, and writing it cost the length of every
+	// property name above a $ref for each one.
+	RefLocation string
 }
 
 // ResolveLineage returns all operations that reference the given schema,

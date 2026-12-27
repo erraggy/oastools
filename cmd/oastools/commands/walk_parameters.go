@@ -97,6 +97,7 @@ func handleWalkParameters(args []string) error {
 		return nil
 	}
 
+	matchPath := pathMatcher(flags.Path)
 	filtered := make([]*walker.ParameterInfo, 0, len(all))
 	for _, info := range all {
 		if flags.In != "" && !strings.EqualFold(info.In, flags.In) {
@@ -105,7 +106,7 @@ func handleWalkParameters(args []string) error {
 		if flags.Name != "" && !strings.EqualFold(info.Name, flags.Name) {
 			continue
 		}
-		if !matchPath(info.PathTemplate, flags.Path) {
+		if !matchPath(info.PathTemplate) {
 			continue
 		}
 		if flags.Method != "" && !strings.EqualFold(info.Method, flags.Method) {

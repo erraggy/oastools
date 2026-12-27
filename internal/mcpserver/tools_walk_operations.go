@@ -167,12 +167,13 @@ func filterWalkOperations(ops []*walker.OperationInfo, input walkOperationsInput
 		return nil, nil
 	}
 
+	matchPath := walkPathMatcher(input.Path)
 	matched := make([]*walker.OperationInfo, 0, len(ops))
 	for _, op := range ops {
 		if input.Method != "" && !strings.EqualFold(op.Method, input.Method) {
 			continue
 		}
-		if input.Path != "" && !matchWalkPath(op.PathTemplate, input.Path) {
+		if !matchPath(op.PathTemplate) {
 			continue
 		}
 		if input.Tag != "" && !slices.Contains(op.Operation.Tags, input.Tag) {
@@ -192,15 +193,17 @@ func filterWalkOperations(ops []*walker.OperationInfo, input walkOperationsInput
 	return matched, nil
 }
 
-// matchWalkPath checks if a path template matches a pattern.
+// walkPathMatcher returns a function that checks if a path template matches a
+// pattern. Every template matches an empty one.
 // Supports glob matching: * matches one path segment, ** matches zero or more segments.
-func matchWalkPath(pathTemplate, pattern string) bool {
+func walkPathMatcher(pattern string) func(pathTemplate string) bool {
 	if pattern == "" {
-		return true
+		return func(string) bool { return true }
 	}
 	patternParts := strings.Split(pattern, "/")
-	pathParts := strings.Split(pathTemplate, "/")
-	return matchPathParts(pathParts, patternParts)
+	return walkcollect.OncePerText(func(pathTemplate string) bool {
+		return matchPathParts(strings.Split(pathTemplate, "/"), patternParts)
+	})
 }
 
 // matchPathParts matches path segments against pattern segments.

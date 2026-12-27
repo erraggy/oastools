@@ -115,8 +115,9 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 		}
 	}
 	// inWebhook says whether the path item met last, of those that are in no
-	// other object, is a webhook. Asked once for each path item, since the
-	// answer takes the text of its path.
+	// other object, is a webhook. One under components never is, and is not
+	// asked for the text of its path: a callback there can hold many of them
+	// under one long name.
 	inWebhook := false
 
 	// Nothing is generated from itemSchema, an encoding's headers,
@@ -140,7 +141,7 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 		}),
 		walker.WithPathItemHandler(func(ctx *walker.WalkContext, _ *parser.PathItem) walker.Action {
 			if ctx.Parent == nil {
-				inWebhook = strings.HasPrefix(ctx.Path().String(), "$.webhooks[")
+				inWebhook = !ctx.IsComponent && strings.HasPrefix(ctx.Path().String(), "$.webhooks[")
 			}
 			return walker.Continue
 		}),
