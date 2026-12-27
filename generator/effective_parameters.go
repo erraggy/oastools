@@ -7,6 +7,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -65,7 +66,7 @@ func effectivePaths(paths parser.Paths, version parser.OASVersion, resolver para
 					why = "points outside the document, which is not followed"
 				}
 				addIssue("paths."+pattern+"."+method,
-					fmt.Sprintf("$ref %q %s: the parameter is left out of the generated code", p.Ref, why),
+					fmt.Sprintf("$ref %q %s: the parameter is left out of the generated code", stringutil.QuotedPath(p.Ref), why),
 					SeverityWarning)
 				return true
 			})

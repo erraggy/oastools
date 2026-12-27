@@ -189,6 +189,7 @@ func (cg *oas3CodeGenerator) buildStructTypeDefinition(typeName, originalName st
 		if addPropsType != "" {
 			structData.HasAdditionalProps = true
 			structData.AdditionalPropsType = addPropsType
+			cg.result.limit.build(len(addPropsType))
 		}
 	}
 
@@ -225,6 +226,7 @@ func (cg *oas3CodeGenerator) buildFieldData(propName string, propSchema *parser.
 	if propSchema.Description != "" {
 		field.Comment = cleanDescription(propSchema.Description)
 	}
+	cg.result.limit.build(len(field.Name) + len(field.Type) + len(field.Tags) + len(field.Comment))
 
 	return field
 }
@@ -243,6 +245,7 @@ func (cg *oas3CodeGenerator) buildEnumTypeDefinition(typeName string, schema *pa
 	// Build enum values
 	for _, enumVal := range enumTexts(schema.Enum) {
 		enumName := typeName + toFieldName(enumVal)
+		cg.result.limit.build(len(enumName) + len(enumVal))
 		enumData.Values = append(enumData.Values, EnumValueData{
 			ConstName: enumName,
 			Type:      typeName,
@@ -282,6 +285,7 @@ func (cg *oas3CodeGenerator) buildArrayAliasTypeDefinition(typeName string, sche
 		TargetType: "[]" + itemType,
 		IsDefined:  true, // Arrays use defined types, not type aliases
 	}
+	cg.result.limit.build(len(itemType))
 
 	if schema.Description != "" {
 		aliasData.Comment = cleanDescription(schema.Description)
@@ -399,6 +403,7 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName string, schema *p
 		if subSchema.Ref != "" {
 			// Embedded type
 			refType := cg.resolveRef(subSchema.Ref)
+			cg.result.limit.build(len(refType))
 			allOfData.EmbeddedTypes = append(allOfData.EmbeddedTypes, refType)
 		} else if subSchema.Properties != nil {
 			// Inline properties
@@ -448,6 +453,7 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		if schema.Discriminator.Mapping != nil {
 			for value, ref := range schema.Discriminator.Mapping {
 				typeName := cg.resolveRef(ref)
+				cg.result.limit.build(len(value) + len(typeName))
 				oneOfData.UnmarshalCases = append(oneOfData.UnmarshalCases, UnmarshalCase{
 					Value:    value,
 					TypeName: typeName,
@@ -467,6 +473,7 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		}
 		if subSchema.Ref != "" {
 			refType := cg.resolveRef(subSchema.Ref)
+			cg.result.limit.build(2 * len(refType))
 			oneOfData.Variants = append(oneOfData.Variants, OneOfVariant{
 				Name: refType,
 				Type: "*" + refType,

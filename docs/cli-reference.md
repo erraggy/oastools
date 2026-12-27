@@ -1249,6 +1249,8 @@ oastools generate --client --server -o ./generated -p myapi openapi.yaml
 oastools generate --types -o ./models openapi.yaml
 ```
 
+A document whose output would be over 64 MiB, and over 32 times the document's own size, is refused and nothing is written: one long name or description used in thousands of places can make a small document come to hundreds of megabytes of code. The limit has no flag; a Go program can change it with `generator.WithMaxOutputBytes`.
+
 **Generate from URL:**
 
 ```bash

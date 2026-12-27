@@ -8,6 +8,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -152,6 +153,25 @@ func documentOperations(paths parser.Paths, version parser.OASVersion, behindRef
 func (l operationList) assignMethodNames() {
 	// The location of the operation that has each name.
 	owners := make(map[string]string, len(l))
+	// The method names of long operationIds: path item $refs can bring one
+	// operation to any number of paths, and each would make the name again.
+	const long = 256
+	var longNames map[string]string
+	nameOf := func(o *documentOperation) string {
+		id := o.op.OperationID
+		if len(id) <= long {
+			return operationToMethodName(o.op, o.path, o.method)
+		}
+		name, made := longNames[id]
+		if !made {
+			name = toTypeName(id)
+			if longNames == nil {
+				longNames = make(map[string]string)
+			}
+			longNames[id] = name
+		}
+		return name
+	}
 	for _, behindRef := range []bool{false, true} {
 		var fromPath []*documentOperation
 		for i := range l {
@@ -159,7 +179,7 @@ func (l operationList) assignMethodNames() {
 			if o.behindRef != behindRef {
 				continue
 			}
-			o.methodName = operationToMethodName(o.op, o.path, o.method)
+			o.methodName = nameOf(o)
 			o.fromPath = o.op.OperationID == ""
 			if o.custom {
 				continue
@@ -205,11 +225,12 @@ func (b *baseCodeGenerator) reportOperations() {
 		case o.misplaced:
 			b.addIssue(o.location(), fmt.Sprintf("additionalOperations cannot hold %s, which is a field of the path item: no code is generated for the operation", o.method), SeverityWarning)
 		case o.custom:
-			b.addIssue(o.location(), fmt.Sprintf("custom method %s is not supported: no code is generated for the operation", o.method), SeverityWarning)
+			b.addIssue(o.location(), fmt.Sprintf("custom method %s is not supported: no code is generated for the operation", stringutil.Quoted(o.method)), SeverityWarning)
 		case o.duplicate:
-			b.addIssue(o.location(), fmt.Sprintf("duplicate method name %s - skipping", o.methodName), SeverityWarning)
+			b.addIssue(o.location(), fmt.Sprintf("duplicate method name %s - skipping", stringutil.Quoted(o.methodName)), SeverityWarning)
 		case o.asked != "":
-			b.addIssue(o.location(), fmt.Sprintf("%s has the method name %s: this one is named %s", o.askedOwner, o.asked, o.methodName), SeverityInfo)
+			b.addIssue(o.location(), fmt.Sprintf("%s has the method name %s: this one is named %s",
+				stringutil.QuotedPath(o.askedOwner), stringutil.Quoted(o.asked), stringutil.Quoted(o.methodName)), SeverityInfo)
 		}
 	}
 }

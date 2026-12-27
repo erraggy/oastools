@@ -13,6 +13,8 @@ import (
 type SecurityEnforceGenerator struct {
 	// PackageName is the Go package name for generated code.
 	PackageName string
+
+	limit *outputLimit
 }
 
 // NewSecurityEnforceGenerator creates a new SecurityEnforceGenerator.
@@ -28,12 +30,13 @@ type OperationSecurityRequirements map[string][]parser.SecurityRequirement
 
 // writeSecurityRequirement writes a single security requirement entry to the buffer.
 // The indent parameter controls the leading tabs (e.g., "\t\t" for nested entries).
-func writeSecurityRequirement(buf *bytes.Buffer, schemeName string, scopes []string, indent string) {
+func (g *SecurityEnforceGenerator) writeSecurityRequirement(buf *bytes.Buffer, schemeName string, scopes []string, indent string) {
 	_, _ = fmt.Fprintf(buf, "%s{Scheme: %q", indent, schemeName)
 	if len(scopes) > 0 {
 		_, _ = fmt.Fprintf(buf, ", Scopes: []string{%s}", quotedStrings(scopes))
 	}
 	buf.WriteString("},\n")
+	g.limit.hold(buf.Len())
 }
 
 // GenerateSecurityEnforceFile generates the security_enforce.go file.
@@ -102,7 +105,7 @@ var GlobalSecurity = []SecurityRequirement{
 		for _, req := range globalSecurity {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t")
 			}
 		}
 		buf.WriteString(`}
@@ -146,7 +149,7 @@ package %s
 		for _, req := range reqs {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
 			}
 		}
 		buf.WriteString("\t}\n")
@@ -194,7 +197,7 @@ var OperationSecurity = map[string][]SecurityRequirement{
 		for _, req := range reqs {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
 			}
 		}
 		buf.WriteString("\t},\n")
@@ -213,7 +216,7 @@ var GlobalSecurity = []SecurityRequirement{
 		for _, req := range globalSecurity {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t")
 			}
 		}
 		buf.WriteString(`}

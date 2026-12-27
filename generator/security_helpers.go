@@ -15,6 +15,8 @@ import (
 type SecurityHelperGenerator struct {
 	// PackageName is the Go package name for generated code.
 	PackageName string
+
+	limit *outputLimit
 }
 
 // NewSecurityHelperGenerator creates a new SecurityHelperGenerator.
@@ -63,6 +65,7 @@ import (
 		if helper != "" {
 			buf.WriteString(helper)
 			buf.WriteString("\n")
+			g.limit.hold(buf.Len())
 		}
 	}
 

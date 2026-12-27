@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -65,7 +66,7 @@ func rejectUnrepresentableNames(pr *parser.ParseResult, client bool) error {
 	var found []string
 	note := func(kind, name, path string) {
 		if !representableInJSONTag(name) {
-			found = append(found, fmt.Sprintf("%s %q at %s", kind, name, path))
+			found = append(found, fmt.Sprintf("%s %q at %s", kind, stringutil.Quoted(name), stringutil.QuotedPath(path)))
 		}
 	}
 

@@ -9,6 +9,7 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -61,7 +62,7 @@ func (cg *oas3CodeGenerator) generateSingleTypes() error {
 	data := cg.buildTypesFileData()
 
 	// Execute template
-	formatted, err := executeTemplate("types.go.tmpl", data)
+	formatted, err := executeTemplate("types.go.tmpl", data, cg.result.limit)
 	if err != nil {
 		cg.addIssue(fileNameTypes, fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -128,7 +129,7 @@ func (cg *oas3CodeGenerator) generateTypesFile(fileName, comment string, allSche
 	data := cg.buildTypesFileDataForSchemas(filteredSchemas, comment)
 
 	// Execute template
-	formatted, err := executeTemplate("types.go.tmpl", data)
+	formatted, err := executeTemplate("types.go.tmpl", data, cg.result.limit)
 	if err != nil {
 		cg.addIssue(fileName, fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -202,7 +203,7 @@ func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 		cg.schemaNames[pathutil.SchemaRef(name)] = typeName
 		if cg.generatedTypes[typeName] {
 			cg.addIssue(fmt.Sprintf("components.schemas.%s", name),
-				fmt.Sprintf("duplicate type name %s - skipping", typeName), SeverityWarning)
+				fmt.Sprintf("duplicate type name %s - skipping", stringutil.Quoted(typeName)), SeverityWarning)
 			skipped = append(skipped, name)
 			continue
 		}
@@ -357,6 +358,7 @@ func (cg *oas3CodeGenerator) generateSingleClient() error {
 			continue
 		}
 		buf.WriteString(code)
+		cg.result.limit.hold(buf.Len())
 		cg.result.GeneratedOperations++
 	}
 
@@ -526,7 +528,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(methodName, path, method strin
 	responseType := cg.getResponseType(op)
 
 	writeClientMethod(&buf, op, methodName, method, path, params, pathParams, queryParams,
-		hasBody, contentType, responseType, cg.paramToGoType)
+		hasBody, contentType, responseType, cg.paramToGoType, cg.result.limit)
 
 	return buf.String(), nil
 }
@@ -652,6 +654,7 @@ func (cg *oas3CodeGenerator) generateSingleServer() {
 func (cg *oas3CodeGenerator) writeRequestTypes(buf *bytes.Buffer) {
 	for o := range cg.operations.named() {
 		buf.WriteString(cg.generateRequestType(o.methodName, o.op))
+		cg.result.limit.hold(buf.Len())
 	}
 }
 
@@ -889,7 +892,9 @@ func (cg *oas3CodeGenerator) generateReadmeFile(schemes map[string]*parser.Secur
 	}
 	ctx := buildReadmeContextShared(builder, secSummaries)
 
+	g.limit = cg.result.limit
 	content := g.GenerateReadme(ctx)
+	cg.result.limit.add(len(content))
 
 	cg.result.Files = append(cg.result.Files, GeneratedFile{
 		Name:    "README.md",

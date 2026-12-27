@@ -71,6 +71,9 @@ type GenerateResult struct {
 	// GeneratedOperations is the count of operations generated. An operation
 	// generated for both the client and the server counts once.
 	GeneratedOperations int
+
+	// limit counts the output while it is generated.
+	limit *outputLimit
 }
 
 // HasCriticalIssues returns true if there are any critical issues
@@ -153,6 +156,16 @@ type Generator struct {
 	// when tags are not available.
 	// Default: true
 	SplitByPathPrefix bool
+
+	// MaxOutputBytes is the most output a document may come to, in bytes: the
+	// generated files, with the spaces that align them, and the text of the
+	// issues. A document over it is refused with an error that matches
+	// oaserrors.ErrResourceLimit, since code with something left out would not
+	// be the document's.
+	// Default: 0, which allows 64 MiB, or 32 times the size of the source when
+	// that is more; 512 MiB when the parse result has no SourceSize. A negative
+	// number is no limit.
+	MaxOutputBytes int
 
 	// Security generation options
 
@@ -284,6 +297,7 @@ type generateConfig struct {
 	maxOperationsPerFile int
 	splitByTag           bool
 	splitByPathPrefix    bool
+	maxOutputBytes       int
 
 	// Security generation options
 	generateSecurity        bool
@@ -338,6 +352,7 @@ func GenerateWithOptions(opts ...Option) (*GenerateResult, error) {
 		MaxOperationsPerFile: cfg.maxOperationsPerFile,
 		SplitByTag:           cfg.splitByTag,
 		SplitByPathPrefix:    cfg.splitByPathPrefix,
+		MaxOutputBytes:       cfg.maxOutputBytes,
 		// Security
 		GenerateSecurity:        cfg.generateSecurity,
 		GenerateOAuth2Flows:     cfg.generateOAuth2Flows,
@@ -601,6 +616,19 @@ func WithSplitByPathPrefix(enabled bool) Option {
 	}
 }
 
+// WithMaxOutputBytes sets the most output a document may come to, in bytes: the
+// generated files, with the spaces that align them, and the text of the issues. A
+// document over it is refused with an error that matches
+// oaserrors.ErrResourceLimit. A negative number is no limit.
+// Default: 0, which allows 64 MiB, or 32 times the size of the source when that is
+// more; 512 MiB when the parse result has no SourceSize.
+func WithMaxOutputBytes(n int) Option {
+	return func(cfg *generateConfig) error {
+		cfg.maxOutputBytes = n
+		return nil
+	}
+}
+
 // Security generation options
 
 // WithGenerateSecurity enables or disables security helper generation.
@@ -790,7 +818,7 @@ func (g *Generator) Generate(specPath string) (*GenerateResult, error) {
 // It refuses a result carrying parse errors. A caller that wants code from a
 // document with structure faults parses it with
 // parser.WithValidateStructure(false).
-func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateResult, error) {
+func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (generated *GenerateResult, err error) {
 	startTime := time.Now()
 
 	// The code would not hold what a value missing from the document said.
@@ -812,7 +840,14 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 		LoadTime:         parseResult.LoadTime,
 		SourceSize:       parseResult.SourceSize,
 		Stats:            parseResult.Stats,
+		limit:            &outputLimit{max: maxOutput(g.MaxOutputBytes, parseResult.SourceSize)},
 	}
+	defer func() {
+		result.limit = nil
+		if reached := recover(); reached != nil {
+			generated, err = nil, recovered(reached)
+		}
+	}()
 
 	// Ensure package name
 	if result.PackageName == "" {

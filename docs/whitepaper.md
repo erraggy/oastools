@@ -1573,6 +1573,8 @@ Text from a specification reaches generated Go as a string literal through `quot
 
 Generated OAuth 2.0 code includes PKCE helpers ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)), and generated clients default to an `http.Client` with a 30-second timeout.
 
+The amount of code is bounded too. A name or a description written once can be used in thousands of places, and `gofmt` pads each struct field to the longest one, so 310 KB of document came to 404 MB of Go. A document whose output is over `MaxOutputBytes` (64 MiB by default, or 32 times the size of the source when that is more) is refused with an error that matches `oaserrors.ErrResourceLimit`.
+
 ### 21.4 Overlays
 
 A value an overlay places into a document is copied at every placement, since a shared map becomes a cycle once a later action edits it, and a cycle would end the process with a stack overflow. Before modifying anything, JSONPath evaluation collects its matches and handles descendants before ancestors, so an update that adds nodes cannot match its own additions. Recursive descent stops at a depth of 500.

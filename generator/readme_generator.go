@@ -19,7 +19,9 @@ const (
 )
 
 // ReadmeGenerator generates README.md files for generated code.
-type ReadmeGenerator struct{}
+type ReadmeGenerator struct {
+	limit *outputLimit
+}
 
 // NewReadmeGenerator creates a new ReadmeGenerator.
 func NewReadmeGenerator() *ReadmeGenerator {
@@ -297,6 +299,7 @@ func (g *ReadmeGenerator) generateSecuritySection(ctx *ReadmeContext) string {
 		}
 
 		buf.WriteString("\n")
+		g.limit.hold(buf.Len())
 	}
 
 	return buf.String()
