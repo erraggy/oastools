@@ -77,6 +77,15 @@ func (k *Keeper[T]) Wants(issue T) bool {
 	return true
 }
 
+// Last returns the last issue of the latest cut, and false while nothing was
+// cut. With Compare set, an issue that sorts after it cannot be among the
+// first, so a caller that can tell as much from a part of an issue calls Omit
+// and never builds the rest of it.
+func (k *Keeper[T]) Last() (last T, cut bool) { return k.last, k.hasCut }
+
+// Omit counts an issue that was found and is not added.
+func (k *Keeper[T]) Omit() { k.omitted++ }
+
 // Offer adds an issue to list if it may still be among the first.
 func (k *Keeper[T]) Offer(list *[]T, issue T) {
 	if k.Wants(issue) {

@@ -247,3 +247,30 @@ func TestLimit(t *testing.T) {
 	assert.Equal(t, 0, Limit(-1, 7))
 	assert.Equal(t, 3, Limit(3, 7))
 }
+
+// TestACallerMayOmitWhatSortsAfterTheLast keeps the same issues, and counts the
+// same number, for a caller that asks Last and never builds an issue past it.
+func TestACallerMayOmitWhatSortsAfterTheLast(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 4))
+	spared := 0
+	for range 1000 {
+		all := randomIssues(r, r.IntN(60))
+		max := 1 + r.IntN(8)
+		want, wantOmitted := firstOf(all, byText, max, 0)
+
+		k := Keeper[issue]{Max: max, Size: size, Compare: byText}
+		var kept []issue
+		for _, one := range all {
+			if last, cut := k.Last(); cut && one.text > last.text {
+				k.Omit()
+				spared++
+				continue
+			}
+			k.Offer(&kept, one)
+		}
+		omitted := k.Finish(&kept)
+		require.Equal(t, want, kept)
+		require.Equal(t, wantOmitted, omitted)
+	}
+	assert.Positive(t, spared)
+}

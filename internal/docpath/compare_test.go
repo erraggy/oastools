@@ -20,6 +20,7 @@ var awkwardPaths = []string{
 	"a2",
 	"a[",
 	"a[-1]",
+	"a[1]",
 	"a[02]",
 	"a[2]",
 	"a[2].b",
@@ -70,8 +71,66 @@ func TestCompareIsATotalOrder(t *testing.T) {
 	}
 }
 
+// A path in a buffer compares as the same path in a string does.
+func TestCompareReadsBytesAsText(t *testing.T) {
+	for _, a := range awkwardPaths {
+		for _, b := range awkwardPaths {
+			want := Compare(a, b)
+			assert.Equal(t, want, Compare([]byte(a), b), "%q against %q", a, b)
+			assert.Equal(t, want, Compare(a, []byte(b)), "%q against %q", a, b)
+		}
+	}
+}
+
+// A beginning two paths share decides nothing, wherever a block of it ends: in
+// an index, before one or after one.
+func TestCompareSkipsWhatTwoPathsShare(t *testing.T) {
+	// Long enough that a block holds the difference.
+	rest := strings.Repeat("s", 100)
+	for _, end := range []string{".", "x", "[", "[1", "[12", "[0", "]", "1", "x1", "[1]"} {
+		for length := 55; length < 140; length++ {
+			shared := strings.Repeat("p", length) + end
+			for _, a := range awkwardPaths {
+				for _, b := range awkwardPaths {
+					// Under 64 bytes nothing is skipped, and only the last two bytes
+					// before the difference and what follows it decide.
+					want := Compare("pp"+end+a+"s", "pp"+end+b+"s")
+					got := Compare(shared+a+rest, shared+b+rest)
+					if cmp.Compare(want, 0) != cmp.Compare(got, 0) {
+						t.Fatalf("%d bytes and %q: %q against %q is %d, want %d", length, end, a, b, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// What a caller knows two paths to share, however much of it, changes no answer.
+func TestCompareFromAKnownBeginning(t *testing.T) {
+	for _, shared := range []string{"", strings.Repeat("p", 63), strings.Repeat("p", 70) + "[1", strings.Repeat("p", 70) + "["} {
+		for _, a := range awkwardPaths {
+			for _, b := range awkwardPaths {
+				a, b := shared+a, shared+b
+				same := 0
+				for same < min(len(a), len(b)) && a[same] == b[same] {
+					same++
+				}
+				for known := range same + 1 {
+					assert.Equal(t, same, Same(a, b, known), "%q against %q from %d", a, b, known)
+				}
+				// Compare reads from the difference, so it is held to the order of
+				// awkwardPaths elsewhere, and here to a reading from the start.
+				assert.Equal(t, cmp.Compare(CompareFrom(a, b, 0), 0), cmp.Compare(CompareFrom(a, b, same), 0), "%q against %q", a, b)
+			}
+		}
+	}
+}
+
 func TestCompareAllocatesNothing(t *testing.T) {
+	long := strings.Repeat("p", 200)
+	buffer := []byte(long + "b")
 	allocs := testing.AllocsPerRun(100, func() {
+		Compare(buffer, long+"")
 		for _, a := range awkwardPaths {
 			for _, b := range awkwardPaths {
 				Compare(a, b)

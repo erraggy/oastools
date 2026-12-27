@@ -91,6 +91,14 @@ func writeValidationResult(w http.ResponseWriter, result *httpvalidator.RequestV
 		"errors": errors,
 	}
 
+	// The list is cut at the validator's limits (see httpvalidator.Validator).
+	if result.OmittedErrors > 0 {
+		response["omitted_errors"] = result.OmittedErrors
+	}
+	if result.OmittedWarnings > 0 {
+		response["omitted_warnings"] = result.OmittedWarnings
+	}
+
 	if len(result.Warnings) > 0 {
 		warnings := make([]map[string]string, 0, len(result.Warnings))
 		for _, warn := range result.Warnings {
