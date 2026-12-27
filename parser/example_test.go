@@ -2,6 +2,7 @@ package parser_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -847,4 +848,192 @@ func ExampleWithMaxResolvedNodes() {
 	// Output:
 	// warnings: 1
 	// L20.a left as a reference: #/components/schemas/L19
+}
+
+// ExampleResponse_HasDescription demonstrates telling an empty description apart
+// from a missing one. A response's description is required before OAS 3.2, and ""
+// is a valid value for it, so Description alone cannot say whether the document
+// wrote one.
+func ExampleResponse_HasDescription() {
+	spec := []byte(`openapi: 3.0.3
+info:
+  title: Pet API
+  version: "1.0"
+paths:
+  /pets:
+    get:
+      responses:
+        "200":
+          description: ""
+        "404": {}
+`)
+
+	result, err := parser.ParseWithOptions(parser.WithBytes(spec))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	doc, ok := result.OAS3Document()
+	if !ok {
+		log.Fatal("expected OAS3 document")
+	}
+
+	responses := doc.Paths["/pets"].Get.Responses.Codes
+	for _, code := range []string{"200", "404"} {
+		response := responses[code]
+		fmt.Printf("%s: description %q, has description: %v\n", code, response.Description, response.HasDescription())
+	}
+
+	// A Response built in Go sets EmptyDescription to have "" written
+	built := &parser.Response{EmptyDescription: true}
+	out, err := (&parser.ParseResult{Document: built}).MarshalOrderedYAML()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Print(string(out))
+	// Output:
+	// 200: description "", has description: true
+	// 404: description "", has description: false
+	// description: ""
+}
+
+// ExampleEncoding_HasAllowReserved demonstrates telling allowReserved: false
+// apart from a missing allowReserved. From OAS 3.2 a value written there, false
+// included, means that contentType is ignored in a form.
+func ExampleEncoding_HasAllowReserved() {
+	spec := []byte(`openapi: 3.2.0
+info:
+  title: Search API
+  version: "1.0"
+paths:
+  /search:
+    post:
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+            encoding:
+              filter:
+                allowReserved: false
+              query:
+                contentType: text/plain
+      responses:
+        "200":
+          description: Results
+`)
+
+	result, err := parser.ParseWithOptions(parser.WithBytes(spec))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	doc, ok := result.OAS3Document()
+	if !ok {
+		log.Fatal("expected OAS3 document")
+	}
+
+	form := doc.Paths["/search"].Post.RequestBody.Content["application/x-www-form-urlencoded"]
+	for _, name := range []string{"filter", "query"} {
+		encoding := form.Encoding[name]
+		fmt.Printf("%s: allowReserved %v, has allowReserved: %v\n", name, encoding.AllowReserved, encoding.HasAllowReserved())
+	}
+	// Output:
+	// filter: allowReserved false, has allowReserved: true
+	// query: allowReserved false, has allowReserved: false
+}
+
+// ExampleParseResult_InvalidTypePositions demonstrates telling a field written
+// with the wrong type apart from a missing one. The document is returned without
+// a value of the wrong type, so both fields are empty in it.
+func ExampleParseResult_InvalidTypePositions() {
+	spec := []byte(`openapi: 3.0.3
+info:
+  title: Pet API
+  version: "1.0"
+paths:
+  /pets:
+    get:
+      operationId: [listPets]
+      tags: [pets, 7]
+      responses:
+        "200":
+          description: OK
+`)
+
+	result, err := parser.ParseWithOptions(parser.WithBytes(spec))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	doc, ok := result.OAS3Document()
+	if !ok {
+		log.Fatal("expected OAS3 document")
+	}
+
+	op := doc.Paths["/pets"].Get
+	fmt.Printf("operationId: %q, summary: %q\n", op.OperationID, op.Summary)
+
+	positions := result.InvalidTypePositions()
+	fmt.Println("operationId has the wrong type:", positions.Has("paths./pets.get.operationId"))
+	fmt.Println("summary has the wrong type:", positions.Has("paths./pets.get", "summary"))
+	fmt.Println("tags of the wrong type:", positions.Entries("paths./pets.get.tags"))
+	// Output:
+	// operationId: "", summary: ""
+	// operationId has the wrong type: true
+	// summary has the wrong type: false
+	// tags of the wrong type: 1
+}
+
+// ExampleStructureError demonstrates finding the structure errors that name the
+// object they concern. Kind says what is wrong without reading the message. The
+// other structure errors in ParseResult.Errors are plain errors.
+func ExampleStructureError() {
+	spec := []byte(`openapi: 3.0.3
+info:
+  title: Pet API
+  version: "1.0"
+paths:
+  /pets/{petId}:
+    get:
+      parameters:
+        - in: query
+          schema:
+            type: string
+        - name: limit
+          in: body
+          schema:
+            type: integer
+        - name: petId
+          in: path
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+`)
+
+	result, err := parser.ParseWithOptions(parser.WithBytes(spec))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	for _, parseErr := range result.Errors {
+		var structureErr *parser.StructureError
+		if !errors.As(parseErr, &structureErr) {
+			continue
+		}
+		switch structureErr.Kind {
+		case parser.StructureParameterName:
+			fmt.Printf("%s: no name\n", structureErr.Path)
+		case parser.StructureParameterIn:
+			fmt.Printf("%s: no valid location\n", structureErr.Path)
+		case parser.StructureParameterRequired:
+			fmt.Printf("%s: path parameter without required: true\n", structureErr.Path)
+		}
+	}
+	// Output:
+	// paths./pets/{petId}.get.parameters[0]: no name
+	// paths./pets/{petId}.get.parameters[1]: no valid location
+	// paths./pets/{petId}.get.parameters[2]: path parameter without required: true
 }

@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.75.0<br>
+**Current as of:** v1.76.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -385,7 +385,7 @@ The validator checks a document against the OAS version it declares and returns 
 ### 5.2 What It Checks
 
 - **Structure.** Required fields, field types, URL, email and media type formats, status code keys, path templates (unclosed braces, reserved characters, consecutive slashes) and parameter consistency. Schemas are checked wherever they appear, not only under `components`, and under every keyword that holds one.
-- **Type names.** `type` must name a type the version has, and at 2.0 and from 3.1 may be a list of one or more of them without repeats. OAS 2.0 parameters, headers and `items` take fewer names (no `object`), and `file` only for a `formData` parameter and a response's schema.
+- **Type names.** `type` must name a type the version has, and at 2.0 and from 3.1 may be a list of one or more of them without repeats. OAS 2.0 parameters, headers and `items` take fewer names (no `object`), and `file` only for a `formData` parameter, the root of a response's schema, and the root of a definition, which a response can reach through a `$ref`.
 - **Parameters, headers and responses.** The fields each must have are checked in every position the object has: `name` and an `in` the version defines, `schema` or `content` and not both, one `content` entry, and a response's `description` before 3.2 (`""` is one). A parameter `style` its location does not take is an error from 3.2 and a warning before that, and a header `style` other than `simple` is an error at every 3.x version. A component is checked where it is declared, not at each `$ref` to it (parsing with `WithResolveRefs(true)` puts a copy at each). What the specification says SHALL be ignored, such as the fields beside a `$ref`, a header parameter named `Accept`, or the `requestBody` of a GET at 3.0, is not held to these rules or to the one for type names.
 - **References.** Every local `$ref` is read as a JSON Pointer by `pathutil.ResolvePointer`, as written first and then percent-decoded, so `#/components/schemas/P%65t` resolves and a dangling reference is an error in every spelling.
 - **Version gating.** A field the declared version does not define is an error: an OAS 3.2 field in a 3.0 or 3.1 document, `info.summary` in 3.0, a string `discriminator` in 3.x. Rules the specification dropped are gated the same way: a missing `responses` is an error at 2.0 and 3.0 and allowed from 3.1. An `additionalOperations` key must be an RFC 9110 token and must not name a fixed-field method in any case.
@@ -763,7 +763,7 @@ An action whose target matches nothing is skipped with a `WarnNoMatch` warning; 
 
 ### 9.2 Checking an Overlay Before Applying It
 
-`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
+`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key with no spelling is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
 
 ### 9.3 JSONPath Support
 
@@ -1031,7 +1031,7 @@ A Go type means the same at every OAS version, but the keyword for it does not, 
 | `writeOnly`, `deprecated` on a schema | `x-write-only`, `x-deprecated` | keyword | keyword |
 | `deprecated`, `example` on a parameter | `x-deprecated`, `x-example` | keyword | keyword |
 
-A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, and carries `x-nullable` at 2.0. The validator and httpvalidator both read `x-nullable` in a 2.0 document. `validate` accepts the wrong version's spelling almost everywhere, so this is a guarantee of the builder, not something validation would catch.
+A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, and carries `x-nullable` at 2.0. The validator and httpvalidator both read `x-nullable` in a 2.0 document. `validate` refuses `"null"` in `type` at 3.0, but it accepts other spellings from the wrong version, such as `nullable: true` at 2.0 or 3.1 and `x-nullable: true` at 3.0. The right spelling is therefore a guarantee of the builder, not something validation would always catch.
 
 ### 12.3 Guarantees
 
