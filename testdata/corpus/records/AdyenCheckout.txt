@@ -62,10 +62,12 @@ output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.0.3
-issues: critical 0  warning 0  info 2
+issues: critical 0  warning 2  info 2
   info components.schemas.PaymentRequest.properties.shopperTaxInfo: $ref #/components/schemas/ShopperTaxInfo moved into 'allOf' with the keywords beside it, which OAS 3.1.0 applies and OAS 3.0.3 ignores beside a $ref (context: An 'allOf' is read in every version, so the keywords keep applying)
   info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 b40c6db9e8df200bed271cec07377ea41ea54f849997a287c173267bec6e2a68
+  warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: 'nullable: true' dropped, where it had no effect (context: OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type')
+  warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: 'nullable: true' dropped, where it had no effect (context: OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type')
+output sha256 5c1ec7daad5ab8afb5f8c65db7777d8bbb6ee355892c41404027cd336fafb7eb
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

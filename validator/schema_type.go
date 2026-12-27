@@ -43,8 +43,7 @@ const maxTypeEntriesChecked = 8
 // type or, at OAS 2.0 and from OAS 3.1, a list of one or more names without
 // repeats. depth is 0 for a schema that no other schema holds.
 //
-// OAS 3.0 gives two of these rules a wording of its own: "null" is reported by
-// validateSchemaTypeConstraints, and a list is not looked into here (#792).
+// At OAS 3.0 "null" and a list are left to validateOAS30Type.
 //
 // Like the validator's other rules for a schema, these do not read `$schema` or
 // `jsonSchemaDialect`.

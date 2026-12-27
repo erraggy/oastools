@@ -562,7 +562,7 @@ func TestPathItemSharedByIgnoredCallbacks(t *testing.T) {
 func TestValidatorForgetsWhatWasIgnored(t *testing.T) {
 	const header = "\ninfo: {title: t, version: \"1\"}\n"
 	const counted = "openapi: 3.0.3" + header + `
-paths: {/a: {post: {summary: s, requestBody: {content: {a/b: {schema: {$ref: '#/components/schemas/A', type: "null"}}}}, responses: {"200": {}}}}}
+paths: {/a: {post: {summary: s, requestBody: {content: {a/b: {schema: {$ref: '#/components/schemas/A', discriminator: p}}}}, responses: {"200": {}}}}}
 components: {schemas: {A: {type: object}}}
 `
 	want := validateSpec(t, counted)

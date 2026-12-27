@@ -94,6 +94,7 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 
 	// Validate that type names types this version has
 	v.validateSchemaType(schema, path, depth, result)
+	v.validateOAS30Type(schema, path, result)
 
 	// `required` is deliberately not checked against `properties`: it constrains
 	// the instance, and allOf siblings, additionalProperties, patternProperties
@@ -247,21 +248,6 @@ func (v *Validator) validateSchemaTypeConstraints(schema *parser.Schema, path st
 		if schema.Minimum != nil && schema.Maximum != nil && *schema.Minimum > *schema.Maximum {
 			v.addSchemaWarning(result, path,
 				fmt.Sprintf("minimum (%v) cannot be greater than maximum (%v), so no number can satisfy this schema", *schema.Minimum, *schema.Maximum),
-			)
-		}
-	case "null":
-		// "null" is only a valid JSON Schema type in OAS 3.1+ (JSON Schema 2020-12).
-		// In OAS 3.0.x, the only valid types are: array, boolean, integer, number,
-		// object, string. Nullability is expressed via "nullable: true".
-		// Note: this only catches the scalar form (schema.Type == "null"). OAS 3.1+
-		// type arrays (e.g. ["string", "null"]) are represented as []any and bypass
-		// this switch entirely, which is the correct behavior.
-		if isOAS30x(v.oasVersion) {
-			v.addError(result, path,
-				`"null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "nullable: true" instead.`,
-				withSpecRef("https://spec.openapis.org/oas/v3.0.0.html#data-types"),
-				withField("type"),
-				withValue("null"),
 			)
 		}
 	}

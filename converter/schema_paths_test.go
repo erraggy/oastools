@@ -259,7 +259,9 @@ var siblingAndExtensionPasses = []struct {
 	{
 		name:   "readOnly with writeOnly from OAS 3.1 to 3.0",
 		source: parser.OASVersion310, target: parser.OASVersion303,
-		pass:        (*Converter).reportReadOnlyAndWriteOnly,
+		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+			c.reportReadOnlyAndWriteOnly(readAndWriteOnlySchemas(schema, held, path), result)
+		},
 		changes:     func() *parser.Schema { return &parser.Schema{ReadOnly: true, WriteOnly: true} },
 		reportsOnly: true,
 	},
