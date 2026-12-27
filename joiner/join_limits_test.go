@@ -497,3 +497,53 @@ func TestTheTextOfCollisionsHasTheDefaultLimit(t *testing.T) {
 	assert.Less(t, len(text), issuecap.DefaultMaxBytes+2*size)
 	assert.Regexp(t, `\n  and \d+ more\n  Strategy: `, text[len(text)-200:])
 }
+
+// Names of over 128 bytes are found in ordinary documents (Stripe's has schema
+// names of up to 141), and two can differ in their last bytes alone, so a
+// message quotes a name of up to 512 bytes whole.
+func TestAJoinMessageQuotesAnOrdinaryLongNameWhole(t *testing.T) {
+	const name = "payment_flows_private_payment_methods_billie_payment_method_options_resource_company_details_resource_company_details_registered_address"
+	require.Greater(t, len(name), 128)
+	schema3 := func(schemaType string) string {
+		return limitsHead3 + "paths: {}\ncomponents: {schemas: {" + name + ": {type: " + schemaType + "}}}\n"
+	}
+	schemas := []string{schema3("string"), schema3("integer")}
+	webhook := "openapi: 3.1.0\npaths: {}\nwebhooks: {" + name + ": {}}\n"
+	for label, tt := range map[string]struct {
+		docs   []string
+		config func(*JoinerConfig)
+		want   string
+	}{
+		"schema": {docs: schemas,
+			want: "components.schemas '" + name + "' kept existing value: source doc1.yaml"},
+		"renamed schema": {docs: schemas, config: func(c *JoinerConfig) { c.SchemaStrategy = StrategyRenameRight },
+			want: "schema '" + name + "' from doc1.yaml renamed to '" + name + "_doc1'"},
+		"deduplicated schema": {docs: []string{schemas[0], schemas[0]},
+			config: func(c *JoinerConfig) {
+				c.SchemaStrategy, c.EquivalenceMode = StrategyDeduplicateEquivalent, "deep"
+			},
+			want: "schema '" + name + "' deduplicated (structurally equivalent): doc1.yaml"},
+		"prefixed schema": {docs: []string{schemas[0], limitsHead3 + "paths: {}\n"},
+			config: func(c *JoinerConfig) {
+				c.AlwaysApplyPrefix, c.NamespacePrefix = true, map[string]string{"doc0.yaml": "A"}
+			},
+			want: "schema '" + name + "' prefixed to 'A_" + name + "' (namespace prefix from doc0.yaml)"},
+		"webhook": {docs: []string{webhook, webhook}, config: func(c *JoinerConfig) { c.PathStrategy = StrategyAcceptLeft },
+			want: "webhook '" + name + "' kept existing value: doc0.yaml -> doc1.yaml"},
+		"extension": {docs: []string{limitsHead3 + "paths: {}\nx-" + name + ": 1\n", limitsHead3 + "paths: {}\nx-" + name + ": 2\n"},
+			want: "extension 'x-" + name + "' on the document root kept existing value: doc0.yaml -> doc1.yaml"},
+		"scheme": {docs: []string{limitsHead2 + "schemes: [" + name + "]\npaths: {/p: {$ref: '#/x-items/a'}}\n", limitsOther2},
+			want: "the schemes of doc0.yaml (" + name + ") are not stated on the operations of path '/p', since it is a $ref to a path item " +
+				"outside the document's paths: those operations are served over the scheme the joined document is fetched with"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			config := DefaultConfig()
+			if tt.config != nil {
+				tt.config(&config)
+			}
+			result, err := New(config).JoinParsed(limitsParse(t, tt.docs...))
+			require.NoError(t, err)
+			assert.Contains(t, result.Warnings, tt.want)
+		})
+	}
+}

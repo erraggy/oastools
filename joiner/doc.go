@@ -893,8 +893,8 @@
 // A result keeps the first 100,000 warnings, or about 64 MiB of them, and counts
 // the rest in JoinResult.OmittedWarnings, so a count of the warnings is
 // len(result.Warnings) + result.OmittedWarnings. WithMaxWarnings and
-// WithMaxWarningBytes set other limits. A message quotes a long name or path from
-// a document in part, and JoinWarning.Path holds it whole.
+// WithMaxWarningBytes set other limits. A message quotes a name or path of over
+// 512 bytes from a document in part, and JoinWarning.Path holds it whole.
 //
 // # Pre-Parsed Documents and Source Names
 //

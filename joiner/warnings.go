@@ -189,7 +189,7 @@ func NewWebhookCollisionWarning(webhookName, resolution, firstFile, secondFile s
 	return &JoinWarning{
 		Category:   WarnWebhookCollision,
 		Path:       fmt.Sprintf("webhooks.%s", webhookName),
-		Message:    fmt.Sprintf("webhook '%s' %s: %s -> %s", stringutil.Quoted(webhookName), resolution, firstFile, secondFile),
+		Message:    fmt.Sprintf("webhook '%s' %s: %s -> %s", stringutil.QuotedPath(webhookName), resolution, firstFile, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -210,7 +210,7 @@ func NewExtensionCollisionWarning(key, object, path, resolution, firstFile, seco
 	return &JoinWarning{
 		Category:   WarnExtensionCollision,
 		Path:       path,
-		Message:    fmt.Sprintf("extension '%s' on %s %s: %s -> %s", stringutil.Quoted(key), object, resolution, firstFile, secondFile),
+		Message:    fmt.Sprintf("extension '%s' on %s %s: %s -> %s", stringutil.QuotedPath(key), object, resolution, firstFile, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -517,7 +517,7 @@ func newSchemesNotStatedWarning(sourceFile string, schemes, keys []string) *Join
 	}
 	quoted := make([]string, len(schemes))
 	for i, scheme := range schemes {
-		quoted[i] = stringutil.Quoted(scheme)
+		quoted[i] = stringutil.QuotedPath(scheme)
 	}
 	return &JoinWarning{
 		Category: WarnSchemesPerOperation,
@@ -536,7 +536,7 @@ func NewSchemaCollisionWarning(schemaName, resolution, section, firstFile, secon
 	return &JoinWarning{
 		Category:   WarnSchemaCollision,
 		Path:       fmt.Sprintf("%s.%s", section, schemaName),
-		Message:    fmt.Sprintf("%s '%s' %s: source %s", section, stringutil.Quoted(schemaName), resolution, secondFile),
+		Message:    fmt.Sprintf("%s '%s' %s: source %s", section, stringutil.QuotedPath(schemaName), resolution, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -555,7 +555,7 @@ func NewSchemaCollisionWarning(schemaName, resolution, section, firstFile, secon
 // sourceFile names the document the renamed schema came from. For keptOriginal
 // (rename-left) that is the document already in the join, not the incoming one.
 func NewSchemaRenamedWarning(originalName, newName, section, sourceFile string, line, col int, keptOriginal bool) *JoinWarning {
-	msg := fmt.Sprintf("%s '%s' from %s renamed to '%s'", section, stringutil.Quoted(originalName), sourceFile, stringutil.Quoted(newName))
+	msg := fmt.Sprintf("%s '%s' from %s renamed to '%s'", section, stringutil.QuotedPath(originalName), sourceFile, stringutil.QuotedPath(newName))
 	if keptOriginal {
 		msg += " (incoming document takes the original name)"
 	}
@@ -581,7 +581,7 @@ func NewSchemaDedupWarning(schemaName, section, sourceFile string, line, col int
 	return &JoinWarning{
 		Category:   WarnSchemaDeduplicated,
 		Path:       fmt.Sprintf("%s.%s", section, schemaName),
-		Message:    fmt.Sprintf("%s '%s' deduplicated (structurally equivalent): %s", section, stringutil.Quoted(schemaName), sourceFile),
+		Message:    fmt.Sprintf("%s '%s' deduplicated (structurally equivalent): %s", section, stringutil.QuotedPath(schemaName), sourceFile),
 		SourceFile: sourceFile,
 		Line:       line,
 		Column:     col,
@@ -597,7 +597,7 @@ func NewNamespacePrefixWarning(originalName, newName, section, sourceFile string
 	return &JoinWarning{
 		Category:   WarnNamespacePrefixed,
 		Path:       fmt.Sprintf("%s.%s", section, originalName),
-		Message:    fmt.Sprintf("%s '%s' prefixed to '%s' (namespace prefix from %s)", section, stringutil.Quoted(originalName), stringutil.Quoted(newName), sourceFile),
+		Message:    fmt.Sprintf("%s '%s' prefixed to '%s' (namespace prefix from %s)", section, stringutil.QuotedPath(originalName), stringutil.QuotedPath(newName), sourceFile),
 		SourceFile: sourceFile,
 		Line:       line,
 		Column:     col,
