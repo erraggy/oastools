@@ -128,7 +128,7 @@ curl -s https://example.com/openapi.yaml | oastools validate -q -
 OpenAPI Specification Validator
 ================================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 996 B
@@ -162,6 +162,8 @@ Errors (2):
 ```
 
 A valid document ends with `✓ Validation passed`, followed by `with N warning(s)` when there are warnings.
+
+The report lists the first 100,000 errors and the first 100,000 warnings, and at most about 64 MiB of each; a line such as `... and 250 more errors, which are not listed` counts the rest. With `--format json` or `yaml` they are counted in `OmittedErrors` and `OmittedWarnings`. The last line and the exit code speak of every one found.
 
 ### Exit Codes
 
@@ -348,7 +350,7 @@ The report is written to stderr and the fixed document to stdout or the `-o` fil
 OpenAPI Specification Fixer
 ===========================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Paths: 3
@@ -483,7 +485,7 @@ The document is written to stdout as JSON, whatever the format of the input, wit
 OpenAPI Specification Parser
 ============================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Specification: petstore.yaml
 OAS Version: 3.0.3
 Source Size: 3.2 KiB
@@ -625,7 +627,7 @@ curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - > open
 OpenAPI Specification Converter
 ===============================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Specification: swagger.yaml
 Source Version: 2.0
 Target Version: 3.0.3
@@ -643,6 +645,10 @@ Conversion Issues (1):
 
 Output written to: openapi.yaml
 ```
+
+The list holds the first 100,000 issues, and at most about 64 MiB of them; a line such as `... and 250 more issues, which are not listed` counts the rest.
+
+A document that would come to far more than its source is refused and nothing is written: the limit is the largest of 64 MiB, 32 times the size of the source and 8 times the size of the document as held in memory, the last being at most 768 times the source. The limit has no flag; a Go program can change it with `converter.WithMaxOutputBytes`.
 
 ### Exit Codes
 
@@ -934,7 +940,7 @@ oastools join --schema-strategy rename-right --operation-context \
 OpenAPI Specification Joiner
 ============================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Successfully joined 3 specification files
 Output: merged.yaml
 OAS Version: 3.0.3
@@ -955,6 +961,8 @@ Output written to: merged.yaml
 ```
 
 Without `-o` the `Output:` line reads `<stdout>` and the last line is left out. The report goes to stderr, so it does not mix with a document written to stdout.
+
+The list holds the first 100,000 warnings, and at most about 64 MiB of them; a line such as `... and 250 more warnings, which are not listed` counts the rest.
 
 **With Semantic Deduplication:**
 
@@ -999,6 +1007,7 @@ pointer` a folded name also reads `-> kept as reference`, since the joined docum
 - Semantic deduplication identifies structurally identical schemas and consolidates them, reducing document size
 - Operation-aware renaming traces schemas back to their originating operations for semantic naming
 - Pre-overlays are applied to each input document before merging; post-overlays are applied to the final result. An overlay action that matches nothing or fails is reported as a warning, and so is a null in an update that left an object or a list as it was
+- When the inputs are served at different URLs, a join is refused if stating the server path, servers or schemes on every path would add more than 64 MiB (512 MiB when a pre-overlay is applied), or 32 times the size of the inputs when that is more
 - For detailed template function documentation, see the [joiner deep dive](packages/joiner.md#template-functions-reference)
 
 ---
@@ -1058,7 +1067,7 @@ The diff output includes document statistics showing paths, operations, and sche
 OpenAPI Specification Diff
 ==========================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1085,7 +1094,7 @@ Simple mode assigns no severity, so every change shows the `✗` marker. The rep
 OpenAPI Specification Diff
 ==========================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1397,7 +1406,7 @@ The report is written to stdout:
 OpenAPI Code Generator
 =====================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 3.2 KiB
@@ -1515,7 +1524,7 @@ oastools overlay apply -q -s openapi.yaml changes.yaml > result.yaml
 OpenAPI Overlay Application
 ============================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.2ms
@@ -1567,7 +1576,7 @@ The output shows what *would* happen, naming each action by its `description`, o
 OpenAPI Overlay Dry Run
 =======================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.1ms
@@ -1671,7 +1680,7 @@ oastools overlay validate -q overlay.yaml
 OpenAPI Overlay Validation
 ===========================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Overlay: overlay.yaml
 Parse Time: 140µs
 Total Time: 150µs
@@ -1691,7 +1700,7 @@ Actions: 5
 OpenAPI Overlay Validation
 ===========================
 
-oastools version: 1.76.0
+oastools version: 1.77.0
 Overlay: invalid-overlay.yaml
 Parse Time: 100µs
 Total Time: 105µs
@@ -1988,7 +1997,7 @@ oastools --version
 ### Output
 
 ```
-oastools v1.76.0
+oastools v1.77.0
 commit: 540e27a
 built: 2026-12-28T20:05:42Z
 go: go1.26.12

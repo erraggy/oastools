@@ -840,7 +840,7 @@ result, err := joiner.JoinWithOptions(
 )
 
 if len(result.Warnings) > 0 {
-    fmt.Printf("Join completed with %d warnings:\n", len(result.Warnings))
+    fmt.Printf("Join completed with %d warnings:\n", len(result.Warnings)+result.OmittedWarnings)
     for _, warning := range result.Warnings {
         fmt.Printf("  - %s\n", warning)
     }
@@ -1849,6 +1849,7 @@ The walker package also supports:
 - **Parent Tracking**: Access ancestor nodes with `WithParentTracking()` and helper methods like `ParentSchema()`, `ParentOperation()`
 - **Post-Visit Handlers**: Process nodes after their children with `WithSchemaPostHandler()`, `WithOperationPostHandler()`, etc.
 - **Reference Tracking**: Track `$ref` values with `WithRefHandler()` for reference analysis. Use `WithMapRefTracking()` to also detect refs in `map[string]any` structures within polymorphic schema fields (needed only for hand-constructed or externally produced documents, since the parser promotes these fields to `*parser.Schema`)
+- **Lazy Paths**: Leave the text of `JSONPath` out with `WithLazyPaths()` and ask for a place with `wc.Path()`, for a document with very long names. The `Collect` functions return an error once the paths they keep hold more than 64 MiB; `WithMaxPathBytes()` sets another limit
 
 ## Advanced Patterns
 
@@ -1964,7 +1965,7 @@ valResult, _ := v.ValidateParsed(*fixResult.ToParseResult())
 // ToParseResult() carries through any errors no fix covers, and the converter
 // and joiner both refuse such a document. Check before chaining into either.
 if fixResult.HasParseErrors() {
-    log.Fatalf("%d error(s) no fix covers", len(fixResult.ParseErrors))
+    log.Fatal("the document has errors no fix covers")
 }
 
 // Or chain to converter
@@ -2081,7 +2082,7 @@ if err != nil {
 
 if len(result.Errors) > 0 {
     // Document parsed but has structural errors
-    fmt.Printf("Document has %d validation errors:\n", len(result.Errors))
+    fmt.Println("Document has structural errors:")
     for _, e := range result.Errors {
         fmt.Printf("  - %s\n", e)
     }

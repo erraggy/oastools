@@ -102,6 +102,14 @@ the values:
   keeps the key under the text written and refuses a key with no text (#922).
   Parse the document (`parser.ParseWithOptions`) when such a key may be
   present, or quote it.
+- An anchor that holds itself is refused, as is a schema, an operation or an
+  encoding nested deeper than 10,000 levels once its aliases are followed.
+
+Every `UnmarshalYAML` of an exported type in the package has the signature
+`UnmarshalYAML(unmarshal func(any) error) error`. Before v1.77.0 those of
+`Schema`, `Operation`, `Components`, `Response`, `Server`, `ServerVariable` and
+`Discriminator` took a `*yaml.Node`. Code that called one of them with a node
+calls `node.Decode(&schema)` instead.
 
 ### Discriminator Dialects
 

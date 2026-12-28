@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.76.0<br>
+**Current as of:** v1.77.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -374,11 +374,11 @@ See the [parser deep dive](packages/parser.md) for discriminator dialects, callb
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/validator) | [Deep Dive](packages/validator.md)
 
-The validator checks a document against the OAS version it declares and returns every problem with its path, a link to the relevant section of the specification, and the operation it affects. A document is valid when it has no errors; warnings do not make it invalid.
+The validator checks a document against the OAS version it declares and returns each problem it finds, up to a limit on how many are listed, with its path, a link to the relevant section of the specification, and the operation it affects. A document is valid when it has no errors; warnings do not make it invalid.
 
 ### 5.1 Results
 
-`ValidationResult` holds `Valid`, `Errors`, `Warnings`, their counts, the version and the validated `Document`. `ValidationError` is an alias for the shared `issues.Issue` type: `Path`, `Message`, `Severity`, `Field`, `Value`, `SpecRef`, `Line`, `Column`, `File`, `Context` and `OperationContext`. Both types live in `internal/` packages, so a caller reads the fields and methods but cannot import them. The severity type has four levels shared across packages (Info, Warning, Error, Critical); the validator reports errors and warnings.
+`ValidationResult` holds `Valid`, `Errors`, `Warnings`, their counts, the version and the validated `Document`. It lists the first 100,000 errors and the first 100,000 warnings, and at most about 64 MiB of text for each; `OmittedErrors` and `OmittedWarnings` count the rest, and `ErrorCount`, `WarningCount` and `Valid` speak of every one found (`WithMaxIssues`, `WithMaxIssueBytes`). `ValidationError` is an alias for the shared `issues.Issue` type: `Path`, `Message`, `Severity`, `Field`, `Value`, `SpecRef`, `Line`, `Column`, `File`, `Context` and `OperationContext`. Both types live in `internal/` packages, so a caller reads the fields and methods but cannot import them. The severity type has four levels shared across packages (Info, Warning, Error, Critical); the validator reports errors and warnings.
 
 `Errors` and `Warnings` are each sorted by path, then message, with list entries in index order (`parameters[2]` before `parameters[10]`), so two runs over the same document print the same report. `OperationContext` names the method, path and operationId an issue belongs to; for an issue in a reusable component it says how many operations reach it, or that none does. Parser errors appear as validation errors at the path `document`.
 
@@ -473,6 +473,8 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds what the parser reported and `HasParseErrors()` says whether there were any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
 
+**The list of fixes has a limit, the fixing has none.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`).
+
 **Duplicate operationIds** are renamed by a template. The default `{operationId}{n}` gives `getUser`, `getUser2`, `getUser3`. Placeholders are `{operationId}`, `{method}`, `{path}`, `{tag}`, `{tags}` and `{n}`, each with optional modifiers such as `:pascal` or `:upper` (`WithOperationIdNamingConfig`, `--operationid-template`).
 
 **Enums and type inference.** The CSV expansion applies only where the declared type is `integer` or `number` (a comma inside a string enum value is legitimate), and it reaches OAS 2.0 parameters, headers and `items` that declare `enum` on the object itself. `WithInferTypes(true)` gives an added path parameter `integer` for a name ending in `id`, `Id` or `ID`, `string` with format `uuid` for one containing `uuid` or `guid`, and `string` otherwise. Both are covered in the deep dive.
@@ -527,7 +529,7 @@ See the [fixer deep dive](packages/fixer.md) for the naming strategies, stub con
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/converter) | [Deep Dive](packages/converter.md)
 
-The converter rewrites a document for another OAS version: OAS 2.0 to any of 3.0.0 through 3.2.1, any OAS 3.x to 2.0, and between OAS 3.x versions in either direction. It returns the converted document with a list of issues sorted by path, then message, each with a path, a message and a severity.
+The converter rewrites a document for another OAS version: OAS 2.0 to any of 3.0.0 through 3.2.1, any OAS 3.x to 2.0, and between OAS 3.x versions in either direction. It returns the converted document with a list of issues sorted by path, then message, each with a path, a message and a severity. The list holds the first 100,000 issues and at most about 64 MiB of text; `OmittedIssues` counts the rest, and the severity counts and `Success` speak of every issue found. Something the target version has to write out at each use can make a small document very large, so a conversion that comes to more than `MaxOutputBytes` is refused with an error that matches `oaserrors.ErrResourceLimit`. The default is the largest of 64 MiB, 32 times the source and 8 times the document as held in memory, the last being at most 768 times the source.
 
 ### 7.1 Reported Losses
 
@@ -1143,7 +1145,7 @@ There are 20 pre-visit handler options, in groups:
 
 Each returns an `Action`: `Continue` visits the children, `SkipChildren` moves on to the next sibling, and `Stop` ends the walk.
 
-Beside them: 8 post-visit handlers (`WithSchemaPostHandler`, `WithOperationPostHandler` and others) run after a node's children, for bottom-up work (a handler that returns `SkipChildren` skips the node's post-visit handler too); `WithRefHandler` with `WithRefTracking` reports each `$ref`; `WithParentTracking` gives typed access to ancestors (`ParentSchema()`, `ParentOperation()`, `Ancestors()`); and `WithSchemaSkippedHandler` reports a schema left out. `CollectSchemas`, `CollectOperations`, `CollectParameters`, `CollectResponses` and `CollectSecuritySchemes` gather one kind of node without a handler.
+Beside them: 8 post-visit handlers (`WithSchemaPostHandler`, `WithOperationPostHandler` and others) run after a node's children, for bottom-up work (a handler that returns `SkipChildren` skips the node's post-visit handler too); `WithRefHandler` with `WithRefTracking` reports each `$ref`; `WithParentTracking` gives typed access to ancestors (`ParentSchema()`, `ParentOperation()`, `Ancestors()`); and `WithSchemaSkippedHandler` reports a schema left out. `CollectSchemas`, `CollectOperations`, `CollectParameters`, `CollectResponses` and `CollectSecuritySchemes` gather one kind of node without a handler. A collector keeps the text of every item's path, so it returns a `ResourceLimitError` and no items once those hold more than 64 MiB (`WithMaxPathBytes`).
 
 ### 14.2 Behavior
 
@@ -1153,7 +1155,7 @@ Beside them: 8 post-visit handlers (`WithSchemaPostHandler`, `WithOperationPostH
 - **Order.** Map entries are visited in sorted key order, so a walk is deterministic.
 - **Context.** `WithContext` hands a `context.Context` to handlers as `wc.Context()`. The walker does not stop when it is cancelled; a handler that checks it returns `Stop`.
 
-A `WalkContext` comes from a `sync.Pool` and is reused once the handler returns. A handler must not keep it; copy the fields it needs.
+A `WalkContext` comes from a `sync.Pool` and is reused once the handler returns. A handler must not keep it; copy the fields it needs. `WithLazyPaths()` leaves the text of the paths out, and `wc.Path()` then gives a place that may be kept after the walk and writes its text when asked.
 
 ### 14.3 Example
 
@@ -1540,7 +1542,7 @@ oastools reads documents it cannot trust. The [security policy](https://github.c
 
 ### 21.1 References
 
-**Files.** A file `$ref` resolves only inside a directory the caller named, and reads go through `os.OpenRoot`, so neither `..` nor a symlink leaves it (`parser/resolver.go`, `readConfined`). `Parse` uses the directory of the file it was given. Bytes, a reader and a URL have no location of their own, so `ParseBytes` and `ParseReader` resolve file refs only under `WithBaseDir` (or `Parser.BaseDir`), an empty `BaseDir` refuses every file ref, and a document fetched by URL resolves none (GitHub security advisory GHSA-g5qm-38v2-7wx4). A ref that names a path outside the base with `..` fails with a `ReferenceError` matching `oaserrors.ErrPathTraversal`. A ref that reaches outside through a symlink is refused by `os.OpenRoot` with a plain read error. During a parse either one is a warning naming the ref.
+**Files.** A file `$ref` resolves only inside a directory the caller named, and reads go through `os.OpenRoot`, so neither `..` nor a symlink leaves it (`parser/resolver.go`, `readConfined`). `Parse` uses the directory of the file it was given. Bytes, a reader and a URL have no location of their own, so `ParseBytes` and `ParseReader` resolve file refs only under `WithBaseDir` (or `Parser.BaseDir`), an empty `BaseDir` refuses every file ref, and a document fetched by URL resolves none (GitHub security advisory GHSA-g5qm-38v2-7wx4). A ref that names a path outside the base with `..`, or reaches outside through a symlink, fails with a `ReferenceError` matching `oaserrors.ErrPathTraversal`. A file whose name only begins with two dots (`..common.yaml`) is a file inside the base. During a parse a refused ref is a warning naming the ref.
 
 ```go
 result, err := parser.ParseWithOptions(
@@ -1564,6 +1566,8 @@ result, err := parser.ParseWithOptions(
 
 When resolution would pass `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocuments`, the document is returned as written with a warning; the values are counted before anything is copied. A file or URL that failed to load is remembered for the rest of the pass, so one dead reference used many times costs one attempt.
 
+**Results.** The author of a document also chooses how many issues it has and how long each is. The validator, fixer, converter and joiner each list the first 100,000, and at most about 64 MiB of text, and count the rest in an `Omitted` field; the parser does the same for its structure errors, with a fixed limit. A converted document, generated code, and what a join states on each path are held to a limit of their own, and past it the call returns an error that matches `oaserrors.ErrResourceLimit`.
+
 ### 21.2 YAML
 
 The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse and a `$ref` file build their maps with the library's own pairwise check switched off. The library also prints a list or an object used as a key in full, with every alias written out, and writes the prefix a `%TAG` directive declares into every value tagged with it, so `yamlutil.ReadNode` refuses such a key, a tag or tag prefix of more than 128 bytes, and more than 64 `%TAG` directives. The library works out a number or a date again at each alias that leads to it, so `ReadNode` also refuses one of more than 1,024 bytes that has an anchor or is part of a list or an object that has one. It decodes a `!!binary` value again for each alias of it, so `yamlutil.ShareBinary` decodes each one once and every alias reads the same text. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
@@ -1582,7 +1586,7 @@ A value an overlay places into a document is copied at every placement, since a 
 
 ### 21.5 HTTP Validator
 
-Request and response bodies are read up to 10 MiB by default (`WithMaxBodySize`), and a larger body is reported as an error. Compiled `pattern` expressions are cached up to 1,000 entries, after which the cache is cleared. Patterns are compiled with Go's `regexp`, whose matching time is linear in the input.
+Request and response bodies are read up to 10 MiB by default (`WithMaxBodySize`), and a larger body is reported as an error. Compiled `pattern` expressions are cached up to 1,000 entries, after which the cache is cleared. Patterns are compiled with Go's `regexp`, whose matching time is linear in the input. A result keeps the first 10,000 errors and about 16 MiB of them, and as many warnings, and counts the rest.
 
 ### 21.6 MCP Server
 

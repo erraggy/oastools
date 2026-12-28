@@ -394,7 +394,7 @@ fmt.Printf("Valid: %v\n", valResult.Valid)
 
 // Or chain to converter, which refuses a document whose problems no fix covers
 if fixResult.HasParseErrors() {
-    log.Fatalf("%d error(s) no fix covers", len(fixResult.ParseErrors))
+    log.Fatal("the document has errors no fix covers")
 }
 c := converter.New()
 convResult, err := c.ConvertParsed(*fixResult.ToParseResult(), "3.1.0")

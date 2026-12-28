@@ -231,7 +231,7 @@
 // a gate:
 //
 //	if fixResult.HasParseErrors() {
-//	    return fmt.Errorf("fixer: %d error(s) no fix covers", len(fixResult.ParseErrors))
+//	    return errors.New("fixer: the document has errors no fix covers")
 //	}
 //
 // # Related Packages
