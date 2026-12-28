@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/erraggy/oastools/internal/stringutil"
 )
 
 // Every UnmarshalYAML in this package takes the unmarshal function and none takes
@@ -108,24 +110,29 @@ const yamlMaxNesting = 10000
 // of expanded aliases runs out. So such an anchor must not be entered at all,
 // and every lap round one passes a value of one of these types.
 //
-// The walk costs a visit to each node below the value. A schema held by a
-// schema is not looked over again (see yamlCheckedSchema), so nesting schemas
-// costs nothing more. What is still visited more than once: what a schema
-// reaches through an alias, once for each schema of its own that reaches it,
-// and what is below an operation under a callback or an encoding under an
-// encoding, once for each level of those. A look allocates only a map of the
-// alias targets it met.
+// The walk costs a visit to each node below the value, so a value held by one
+// that has been looked over is not looked over again, or text that nests would
+// be visited once for every level of it: each type on the way from one of these
+// types back to itself is read there as its yamlChecked type. What is still
+// visited more than once is what lies below a schema or an encoding of an
+// operation, which look for themselves, and what several values reach through an
+// alias, once for each of them.
+//
+// Only a mapping is looked over, since each of these types refuses anything else
+// without going below it.
 func yamlCheckedNodeOf(unmarshal func(any) error) (*yaml.Node, error) {
 	node, err := yamlNodeOf(unmarshal)
-	if err != nil || node == nil {
+	if err != nil || node == nil || node.Kind != yaml.MappingNode {
 		return node, err
 	}
 	var walk yamlWalk
 	walk.height(node, 0)
+	walk.close()
 	switch {
 	case walk.self != nil:
-		// The library's words for it, since a caller may be looking for them.
-		return nil, fmt.Errorf("yaml: anchor '%s' value contains itself", walk.self.Value)
+		// The library's words for it, since a caller may be looking for them. The
+		// name is cut short, because every value that reaches the anchor says it.
+		return nil, fmt.Errorf("yaml: anchor '%s' value contains itself", stringutil.Quoted(walk.self.Value))
 	case walk.deep:
 		return nil, fmt.Errorf("yaml: value is nested deeper than %d levels once its aliases are followed", yamlMaxNesting)
 	}
@@ -138,11 +145,21 @@ func yamlCheckedNodeOf(unmarshal func(any) error) (*yaml.Node, error) {
 type yamlWalk struct {
 	// heights holds each node an alias has led to so far: the height of what is
 	// below it once that is known, and yamlWalkOpen while the walk is inside
-	// it. A value that reaches no alias never allocates it.
-	heights map[*yaml.Node]int
+	// it. A value that reaches no alias never asks for it.
+	heights *yamlHeights
 	self    *yaml.Node // an alias of an anchor that holds it
 	deep    bool
 }
+
+// yamlHeights is the memory of one yamlWalk. It is handed from walk to walk,
+// since many values can each reach the same thousands of aliases, and a map of
+// those for each value came to 5 GB for 226 KB of text.
+type yamlHeights struct {
+	of   map[*yaml.Node]int
+	keys []*yaml.Node // the keys of the map, so that emptying it costs what was put in and not what it has room for
+}
+
+var yamlHeightsPool = sync.Pool{New: func() any { return &yamlHeights{of: make(map[*yaml.Node]int)} }}
 
 const yamlWalkOpen = -1
 
@@ -154,7 +171,7 @@ func (w *yamlWalk) height(node *yaml.Node, depth int) int {
 		if target == nil {
 			return 0
 		}
-		known, met := w.heights[target]
+		known, met := w.known(target)
 		switch {
 		case met && known == yamlWalkOpen:
 			w.self = node
@@ -169,7 +186,7 @@ func (w *yamlWalk) height(node *yaml.Node, depth int) int {
 		w.open(target)
 		height := w.height(target, depth)
 		// After a fault nothing reads this again, so it is kept either way.
-		w.heights[target] = height
+		w.heights.of[target] = height
 		return height
 	}
 	if depth > yamlMaxNesting {
@@ -189,12 +206,36 @@ func (w *yamlWalk) height(node *yaml.Node, depth int) int {
 	return height
 }
 
-// open records that the walk is inside node.
+// known returns what the walk remembers of node, and whether it met it.
+func (w *yamlWalk) known(node *yaml.Node) (height int, met bool) {
+	if w.heights == nil {
+		return 0, false
+	}
+	height, met = w.heights.of[node]
+	return height, met
+}
+
+// open records that the walk is inside node, which it has not met.
 func (w *yamlWalk) open(node *yaml.Node) {
 	if w.heights == nil {
-		w.heights = make(map[*yaml.Node]int)
+		w.heights = yamlHeightsPool.Get().(*yamlHeights)
 	}
-	w.heights[node] = yamlWalkOpen
+	w.heights.of[node] = yamlWalkOpen
+	w.heights.keys = append(w.heights.keys, node)
+}
+
+// close gives the memory of a finished walk to the next one, holding no node.
+func (w *yamlWalk) close() {
+	if w.heights == nil {
+		return
+	}
+	for _, node := range w.heights.keys {
+		delete(w.heights.of, node)
+	}
+	clear(w.heights.keys)
+	w.heights.keys = w.heights.keys[:0]
+	yamlHeightsPool.Put(w.heights)
+	w.heights = nil
 }
 
 // yamlShape decodes a mapping into a parser type with some of its fields read as
@@ -315,6 +356,7 @@ func readAs[R any](name string) yamlShapeField {
 func (s *yamlShape) decode(unmarshal func(any) error, out any) (reflect.Value, error) {
 	aux := reflect.New(s.aux).Elem()
 	if err := unmarshal(aux.Addr().Interface()); err != nil {
+		err = yamlWithEarlierRefusals(unmarshal, err)
 		s.nameShapedType(err)
 		return reflect.Value{}, err
 	}
@@ -322,8 +364,7 @@ func (s *yamlShape) decode(unmarshal func(any) error, out any) (reflect.Value, e
 	for i, replaced := range s.replaced {
 		switch field := target.Field(i); {
 		case s.recast[i]:
-			// The same pointer, slice or map under the type T declares.
-			field.Set(reflect.NewAt(field.Type(), aux.Field(i).Addr().UnsafePointer()).Elem())
+			field.Set(yamlAsType(aux.Field(i), field.Type()))
 		case !replaced:
 			field.Set(aux.Field(i))
 		}
@@ -331,12 +372,37 @@ func (s *yamlShape) decode(unmarshal func(any) error, out any) (reflect.Value, e
 	return aux, nil
 }
 
+// yamlAsType returns value, a pointer, slice or map holding a yamlChecked type,
+// as the type that holds what it stands for: the same one, not a copy. The two
+// are laid out alike (see readHeldAs).
+func yamlAsType(value reflect.Value, as reflect.Type) reflect.Value {
+	return reflect.NewAt(as, value.Addr().UnsafePointer()).Elem()
+}
+
+// yamlWithEarlierRefusals returns err, which unmarshal returned, with the
+// refusals the library recorded before it. Where the library gives up on a value
+// altogether (a collection as a key below it, a merge of something that is no
+// mapping) it returns that error alone and leaves the earlier refusals in its own
+// list, where nameShapedType could not reword them. It hands them over at the
+// next call, and err is put after them, where the library would have put it.
+func yamlWithEarlierRefusals(unmarshal func(any) error, err error) error {
+	var list *yaml.LoadErrors
+	if errors.As(err, &list) {
+		return err
+	}
+	var probe yamlNodeProbe
+	if !errors.As(unmarshal(&probe), &list) {
+		return err
+	}
+	last := *list.Errors[0] // for its type, which the library does not export
+	last.Err, last.Line, last.Column = err, probe.node.Line, probe.node.Column
+	list.Errors = append(list.Errors, &last)
+	return list
+}
+
 // nameShapedType rewords each refusal in err that names a type the shape reads
 // as (the one built above, or one it was given for a field), so that it names
-// the type the document's author would know. A refusal the library recorded
-// before it gave up on the value altogether (a collection as a key below it, a
-// merge of something that is no mapping) is not in the list it hands back, and
-// keeps its wording.
+// the type the document's author would know.
 //
 // Only the end of a message is reworded, from where it says what type the
 // value was to go into, so a key or a value the document wrote is left as
@@ -347,17 +413,22 @@ func (s *yamlShape) decode(unmarshal func(any) error, out any) (reflect.Value, e
 //
 // Each entry is then marked as read, so that the shapes above this one, which
 // are handed the same list, pass over it: a refusal is read once, not once for
-// every level it is under.
+// every level it is under. The mark on the first says how many were read with
+// it, so the shape above steps over all of them at once: looking at each mark
+// came to a billion looks for 289 KB of text. The library keeps what one method
+// returns together and in order, which is what that count relies on.
 func (s *yamlShape) nameShapedType(err error) {
 	var list *yaml.LoadErrors
-	if !errors.As(err, &list) {
+	if !errors.As(err, &list) || len(list.Errors) == 0 {
 		return
 	}
-	for _, refusal := range list.Errors {
-		if _, read := refusal.Err.(yamlReadRefusal); read { //nolint:errorlint // the mark is put outermost, and this runs per refusal per level
+	for at := 0; at < len(list.Errors); {
+		refusal := list.Errors[at]
+		if read, ok := refusal.Err.(yamlReadRefusal); ok { //nolint:errorlint // the mark is put outermost
+			at += read.run
 			continue
 		}
-		read := yamlReadRefusal{refusal.Err}
+		read := yamlReadRefusal{error: refusal.Err, run: 1}
 		message := refusal.Err.Error()
 		if at := max(strings.LastIndex(message, " into "), strings.LastIndex(message, " in type ")); at >= 0 {
 			if reworded := s.names.Replace(message[at:]); reworded != message[at:] {
@@ -365,12 +436,19 @@ func (s *yamlShape) nameShapedType(err error) {
 			}
 		}
 		refusal.Err = read
+		at++
+	}
+	first := list.Errors[0]
+	if read := first.Err.(yamlReadRefusal); read.run != len(list.Errors) { //nolint:errorlint // as above
+		read.run = len(list.Errors)
+		first.Err = read
 	}
 }
 
 // yamlReadRefusal is a refusal a shape has read, and reworded where it had to.
 type yamlReadRefusal struct {
 	error
+	run int // how many refusals from this one on have been read, itself included
 }
 
 // Unwrap returns the refusal as the library made it, or as it was reworded.

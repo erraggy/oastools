@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 
 	"go.yaml.in/yaml/v4"
@@ -71,7 +72,7 @@ var jsonUnicodeEscape = []byte(`\u`)
 
 // UnmarshalYAML implements custom YAML unmarshaling for Operation.
 //
-// The `callbacks` mapping is read as a yamlCallbacks, which tells the
+// The `callbacks` mapping is read as a yamlCheckedCallbacks, which tells the
 // reference-form entries from the rest, because Callback is a map of path items
 // and a `$ref` string is not one.
 func (o *Operation) UnmarshalYAML(unmarshal func(any) error) error {
@@ -81,6 +82,12 @@ func (o *Operation) UnmarshalYAML(unmarshal func(any) error) error {
 	if err != nil {
 		return err
 	}
+	return o.unmarshalYAMLNode(node, unmarshal)
+}
+
+// unmarshalYAMLNode decodes node, which is what unmarshal decodes, into o. The
+// caller has seen that no anchor below it holds itself.
+func (o *Operation) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) error) error {
 	type Alias Operation
 	if node == nil {
 		// Another YAML library: the fields as declared.
@@ -95,12 +102,46 @@ func (o *Operation) UnmarshalYAML(unmarshal func(any) error) error {
 	if err != nil {
 		return err
 	}
-	callbacks := yamlShapeValue[yamlCallbacks](shape, "Callbacks")
+	callbacks := yamlShapeValue[yamlCheckedCallbacks](shape, "Callbacks")
 	o.Callbacks, o.CallbackRefs = callbacks.callbacks, callbacks.refs
 	return nil
 }
 
-var operationYAMLShape = newYAMLShape[Operation](readAs[yamlCallbacks]("Callbacks"), readBelowAs[yamlCallbackEntry]("parser.Callback"))
+var operationYAMLShape = newYAMLShape[Operation](
+	readAs[yamlCheckedCallbacks]("Callbacks"),
+	readBelowAs[yamlCallbackEntry]("parser.Callback"),
+	readBelowAs[yamlCheckedPathItem]("parser.PathItem"),
+)
+
+// yamlCheckedOperation is an Operation below a callback. What holds the callback
+// has looked over everything below itself, so this one is decoded without
+// looking again. yamlCheckedSchema says what such a type is.
+type yamlCheckedOperation struct {
+	operation Operation
+}
+
+// UnmarshalYAML decodes as Operation.UnmarshalYAML does, without the look.
+func (o *yamlCheckedOperation) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	return o.operation.unmarshalYAMLNode(node, unmarshal)
+}
+
+// yamlCheckedPathItem is a PathItem of a callback, whose operations are read as
+// yamlCheckedOperation.
+type yamlCheckedPathItem struct {
+	item PathItem
+}
+
+// UnmarshalYAML decodes the fields as declared, the operations as checked.
+func (p *yamlCheckedPathItem) UnmarshalYAML(unmarshal func(any) error) error {
+	_, err := pathItemYAMLShape().decode(unmarshal, &p.item)
+	return err
+}
+
+var pathItemYAMLShape = newYAMLShape[PathItem](readHeldAs[Operation, yamlCheckedOperation]())
 
 // MarshalYAML implements custom YAML marshaling for Operation, merging
 // CallbackRefs back into the single `callbacks` object and writing a non-nil
@@ -164,7 +205,11 @@ func (c *Components) UnmarshalYAML(unmarshal func(any) error) error {
 	return nil
 }
 
-var componentsYAMLShape = newYAMLShape[Components](readAs[yamlCallbacks]("Callbacks"), readBelowAs[yamlCallbackEntry]("parser.Callback"))
+var componentsYAMLShape = newYAMLShape[Components](
+	readAs[yamlCallbacks]("Callbacks"),
+	readBelowAs[yamlCallbackEntry]("parser.Callback"),
+	readBelowAs[yamlCheckedPathItem]("parser.PathItem"),
+)
 
 // MarshalYAML implements custom YAML marshaling for Components, merging
 // CallbackRefs back into the single `callbacks` object.
@@ -178,9 +223,13 @@ func (c *Components) MarshalYAML() (any, error) {
 
 var componentsYAMLOrder = yamlFieldOrder[Components]()
 
-// yamlCallbacks reads a `callbacks` mapping into the entries that are callbacks
-// and the ones written in reference form. A mapping with nothing but references
-// still leaves a non-nil callbacks map, as it does on the JSON and map paths.
+// yamlCallbacks reads the `callbacks` mapping of a Components into the entries
+// that are callbacks and the ones written in reference form. A mapping with
+// nothing but references still leaves a non-nil callbacks map, as it does on the
+// JSON and map paths.
+//
+// It looks over what is below it, for the operations there, since Components
+// has not.
 type yamlCallbacks struct {
 	callbacks map[string]*Callback
 	refs      map[string]*Reference
@@ -188,13 +237,36 @@ type yamlCallbacks struct {
 
 // UnmarshalYAML implements the reading yamlCallbacks describes.
 func (c *yamlCallbacks) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlCheckedNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	return c.unmarshalYAMLNode(node, unmarshal)
+}
+
+// yamlCheckedCallbacks is the same for an Operation, which has looked over
+// everything below itself.
+type yamlCheckedCallbacks struct {
+	yamlCallbacks
+}
+
+// UnmarshalYAML decodes as yamlCallbacks does, without the look.
+func (c *yamlCheckedCallbacks) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	return c.unmarshalYAMLNode(node, unmarshal)
+}
+
+// unmarshalYAMLNode decodes node, which is what unmarshal decodes, into c. The
+// caller has seen that no anchor below it holds itself.
+func (c *yamlCallbacks) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) error) error {
 	// A key a caller lets be written twice comes here once for each that is
 	// not a null, with what the reading before left.
 	*c = yamlCallbacks{}
 	var entries map[string]*yamlCallbackEntry
-	if node, err := yamlNodeOf(unmarshal); err != nil {
-		return err
-	} else if node == nil || node.Kind != yaml.MappingNode {
+	if node == nil || node.Kind != yaml.MappingNode {
 		// Leave the type error to the library, which names the type the value
 		// belongs in.
 		return unmarshal(&c.callbacks)
@@ -239,7 +311,16 @@ func (e *yamlCallbackEntry) UnmarshalYAML(unmarshal func(any) error) error {
 		return unmarshal(e.ref)
 	}
 	e.callback = new(Callback)
-	return unmarshal(e.callback)
+	if node.Kind != yaml.MappingNode {
+		// The library's refusal names the type the value belongs in.
+		return unmarshal(e.callback)
+	}
+	var items map[string]*yamlCheckedPathItem
+	if err := unmarshal(&items); err != nil {
+		return err
+	}
+	*e.callback = yamlAsType(reflect.ValueOf(&items).Elem(), reflect.TypeFor[Callback]()).Interface().(Callback)
+	return nil
 }
 
 // marshalYAMLWithCallbackRefs encodes an alias of a callback-carrying type and

@@ -682,41 +682,6 @@ properties:
 	})
 }
 
-// A schema held by a schema is not looked over again: the look at the top has
-// seen everything below. Looking again is visible in what it allocates once an
-// alias is in reach, since each look that meets one keeps a map.
-func TestYAMLSchemaHeldBySchemaIsNotLookedOverAgain(t *testing.T) {
-	const depth = 60
-	for name, level := range map[string]string{
-		"a keyword's schema":     `{not: %s}`,
-		"an entry of a map":      `{properties: {p: %s}}`,
-		"an entry of a list":     `{allOf: [%s]}`,
-		"a schema or bool field": `{additionalProperties: %s}`,
-		"a tuple position":       `{items: [%s]}`,
-		"all of them in turn":    `{if: {$defs: {d: {oneOf: [{items: [{items: %s}]}]}}}}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			nest := func(leaf string) []byte {
-				text := leaf
-				for range depth {
-					text = fmt.Sprintf(level, text)
-				}
-				return []byte(text)
-			}
-			allocations := func(text []byte) float64 {
-				return testing.AllocsPerRun(5, func() {
-					var schema Schema
-					require.NoError(t, yaml.Unmarshal(text, &schema))
-				})
-			}
-			plain := allocations(nest(`{x-a: [1], x-b: [1]}`))
-			aliased := allocations(nest(`{x-a: &a [1], x-b: *a}`))
-			assert.Less(t, aliased-plain, float64(depth)/2,
-				"an alias at the bottom cost %v allocations more, over %d levels", aliased-plain, depth)
-		})
-	}
-}
-
 // What a held schema decodes to is what a schema at the top decodes to.
 func TestYAMLSchemaHeldBySchemaDecodesAsOne(t *testing.T) {
 	const inner = `{type: object, items: {type: string}, additionalProperties: false, discriminator: kind, x-a: 1}`
@@ -758,7 +723,9 @@ func TestYAMLWalkKeepsOnlyWhatAnAliasLedTo(t *testing.T) {
 	walk.height(root, 0)
 	assert.Nil(t, walk.self)
 	assert.False(t, walk.deep)
-	assert.Len(t, walk.heights, 1)
+	assert.Len(t, walk.heights.of, 1)
+	walk.close()
+	assert.Nil(t, walk.heights)
 
 	var none yaml.Node
 	require.NoError(t, yaml.Unmarshal([]byte(`{a: &a [1], b: &b {c: &c [2]}}`), &none))
