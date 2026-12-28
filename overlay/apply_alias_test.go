@@ -14,7 +14,7 @@ func applyToMap(t *testing.T, doc map[string]any, overlayJSON string) {
 	require.NoError(t, err)
 	a := NewApplier()
 	for i, action := range o.Actions {
-		_, err := a.applyAction(doc, action, i)
+		_, _, err := a.applyAction(doc, action, i)
 		require.NoError(t, err)
 	}
 }

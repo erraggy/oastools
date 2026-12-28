@@ -759,7 +759,7 @@ Two properties hold for every application:
 
 The source document is not changed: the applier works on a copy, which it holds as a `map[string]any`. `ApplyResult.Document` is that map. `ReparseDocument` turns it back into a typed `parser.ParseResult` for other packages; `ToParseResult()` passes the map along as it is, with an empty version and a warning saying so.
 
-An action whose target matches nothing is skipped with a `WarnNoMatch` warning; an action that fails is skipped with `WarnActionError`. `WithStrictTargets(true)` (`--strict`) makes either an error. A document with a wrong-typed value is refused, since the output would be written without it. So is a YAML document holding `.nan`, `.inf` or `-.inf`: it has no JSON form, and JSON is the form the actions are applied to.
+An action whose target matches nothing is skipped with a `WarnNoMatch` warning; an action that fails is skipped with `WarnActionError`. `WithStrictTargets(true)` (`--strict`) makes either an error. A null in an update (a key written with no value) that meets an object or a list leaves it as it is, with a `WarnNullKeepsTarget` warning that stays a warning under `--strict`. A document with a wrong-typed value is refused, since the output would be written without it. So is a YAML document holding `.nan`, `.inf` or `-.inf`: it has no JSON form, and JSON is the form the actions are applied to.
 
 ### 9.2 Checking an Overlay Before Applying It
 

@@ -2,8 +2,11 @@ package overlay
 
 import (
 	"fmt"
+	"reflect"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/jsonpath"
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -68,7 +71,7 @@ func (a *Applier) ApplyParsed(spec *parser.ParseResult, o *Overlay) (*ApplyResul
 
 	// Apply each action sequentially
 	for i, action := range o.Actions {
-		change, err := a.applyAction(doc, action, i)
+		change, kept, err := a.applyAction(doc, action, i)
 		if err != nil {
 			if a.StrictTargets {
 				return nil, err
@@ -98,6 +101,9 @@ func (a *Applier) ApplyParsed(spec *parser.ParseResult, o *Overlay) (*ApplyResul
 			continue
 		}
 
+		for _, w := range kept {
+			result.AddWarning(w)
+		}
 		result.Changes = append(result.Changes, *change)
 		result.ActionsApplied++
 	}
@@ -128,7 +134,7 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 	result := &DryRunResult{}
 
 	for i, action := range o.Actions {
-		change, err := a.previewAction(doc, action, i)
+		change, kept, err := a.previewAction(doc, action, i)
 		if err != nil {
 			result.AddWarning(&ApplyWarning{
 				Category:    WarnActionError,
@@ -152,6 +158,9 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 			continue
 		}
 
+		for _, w := range kept {
+			result.AddWarning(w)
+		}
 		result.Changes = append(result.Changes, *change)
 		result.WouldApply++
 	}
@@ -168,11 +177,13 @@ func refuseInvalidTypes(spec *parser.ParseResult) error {
 	return nil
 }
 
-// previewAction previews what a single action would do.
-func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedChange, error) {
+// previewAction previews what a single action would do to the document as it
+// is, and returns a warning for each null in its update that would leave the
+// target's value as it is.
+func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedChange, []*ApplyWarning, error) {
 	path, err := jsonpath.Parse(action.Target)
 	if err != nil {
-		return nil, &ApplyError{
+		return nil, nil, &ApplyError{
 			ActionIndex: index,
 			Target:      action.Target,
 			Cause:       fmt.Errorf("invalid JSONPath: %w", err),
@@ -190,21 +201,28 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	change.MatchCount = len(matches)
 
 	// Determine operation type
+	var kept []*ApplyWarning
 	if action.Remove {
 		change.Operation = "remove"
 	} else if action.Update != nil {
+		if update, ok := action.Update.(map[string]any); ok && len(matches) > 0 {
+			var scan updateScan
+			scan.object(update, true)
+			if scan.null && (!path.Recursive() || scan.copies(update)) {
+				kept = a.previewKeptNulls(doc, path, matches, update, action, index)
+			}
+		}
 		// Peek at first match to determine operation type
 		if len(matches) > 0 {
 			switch target := matches[0].(type) {
 			case map[string]any:
-				if _, ok := action.Update.(map[string]any); ok {
+				if _, ok := action.Update.(map[string]any); ok && target != nil {
 					change.Operation = "update"
 				} else {
 					change.Operation = "replace"
 				}
 			case []any:
 				change.Operation = "append"
-				_ = target // use variable
 			default:
 				change.Operation = "replace"
 			}
@@ -213,7 +231,33 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 		}
 	}
 
-	return change, nil
+	return change, kept, nil
+}
+
+// previewKeptNulls returns the warnings an apply of the action would add for
+// the nulls in its update, without changing doc.
+//
+// Without a recursive descent in the target no match holds another, so a
+// read-only merge into each match finds them. With one, the merge into an
+// outer match meets what the merge into an inner one wrote, and a target such
+// as $..a[*] reaches a node the action itself added, so the action is applied
+// to a copy of the document, which costs what applying it costs: a copy of
+// the document, and of the update for each match.
+func (a *Applier) previewKeptNulls(doc any, path *jsonpath.Path, matches []any, update map[string]any, action Action, index int) []*ApplyWarning {
+	if path.Recursive() {
+		_, warnings, err := a.applyAction(deepCopyValue(doc), action, index)
+		if err != nil {
+			return nil
+		}
+		return warnings
+	}
+	m := merger{reports: true, readOnly: true}
+	for _, match := range matches {
+		if target, ok := match.(map[string]any); ok {
+			m.merge(target, update)
+		}
+	}
+	return m.warnings(index, action.Target)
 }
 
 // DryRunWithOptions previews overlay application using functional options.
@@ -242,11 +286,12 @@ func DryRunWithOptions(opts ...Option) (*DryRunResult, error) {
 	return a.DryRun(spec, o)
 }
 
-// applyAction applies a single action to the document.
-func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord, error) {
+// applyAction applies a single action to the document, and returns a warning
+// for each null in its update that left the target's value as it is.
+func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord, []*ApplyWarning, error) {
 	path, err := jsonpath.Parse(action.Target)
 	if err != nil {
-		return nil, &ApplyError{
+		return nil, nil, &ApplyError{
 			ActionIndex: index,
 			Target:      action.Target,
 			Cause:       fmt.Errorf("invalid JSONPath: %w", err),
@@ -266,14 +311,14 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 
 		if len(matches) > 0 {
 			if _, err := path.Remove(doc); err != nil {
-				return nil, &ApplyError{
+				return nil, nil, &ApplyError{
 					ActionIndex: index,
 					Target:      action.Target,
 					Cause:       err,
 				}
 			}
 		}
-		return record, nil
+		return record, nil, nil
 	}
 
 	// Update operation
@@ -288,12 +333,20 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 			if holdsTypedDocument(value) {
 				value = writeTypedDocuments(value)
 			}
+			var m merger
+			if update, ok := value.(map[string]any); ok {
+				var scan updateScan
+				scan.object(update, true)
+				m.reports = scan.null
+			}
 			err := path.Modify(doc, func(elem any) any {
 				switch target := elem.(type) {
 				case map[string]any:
-					if update, ok := value.(map[string]any); ok {
+					// A nil map is a null, which has no members to merge into.
+					if update, ok := value.(map[string]any); ok && target != nil {
 						record.Operation = "update"
-						return mergeDeep(target, update)
+						m.merge(target, update)
+						return target
 					}
 					// If update is not a map, replace the value
 					record.Operation = "replace"
@@ -309,41 +362,357 @@ func (a *Applier) applyAction(doc any, action Action, index int) (*ChangeRecord,
 			})
 
 			if err != nil {
-				return nil, &ApplyError{
+				return nil, nil, &ApplyError{
 					ActionIndex: index,
 					Target:      action.Target,
 					Cause:       err,
 				}
 			}
+			return record, m.warnings(index, action.Target), nil
 		}
-		return record, nil
+		return record, nil, nil
 	}
 
-	return record, nil
+	return record, nil, nil
 }
 
-// mergeDeep performs a deep merge of source into target.
+// merger merges an update into the objects an action's target matches.
+type merger struct {
+	// reports is set when the update holds a null, the one value that can be
+	// reported. Only then are the keys above the value being merged tracked.
+	reports bool
+	// readOnly makes merge report what it would keep and change nothing.
+	readOnly bool
+	// keys are the update's keys above the value being merged.
+	keys []string
+	// kept holds, by the path of each null that left a target's value as it
+	// is, the kinds of value it met there.
+	kept map[string]targetKind
+	// path is the buffer keep spells a path in.
+	path []byte
+}
+
+// targetKind is a set of the kinds of value a null in an update can leave as
+// they are.
+type targetKind uint8
+
+const (
+	kindObject targetKind = 1 << iota
+	kindList
+)
+
+// merge performs a deep merge of source into target.
 //
 // Properties from source are recursively merged into target:
 //   - Same-name properties are replaced
 //   - New properties are added
 //   - Nested objects are merged recursively
-func mergeDeep(target, source map[string]any) map[string]any {
+//   - A null leaves an object or a list as it is, and is reported (#929)
+func (m *merger) merge(target, source map[string]any) {
 	for key, srcVal := range source {
 		if targetVal, exists := target[key]; exists {
-			targetMap, targetIsMap := targetVal.(map[string]any)
-			srcMap, srcIsMap := srcVal.(map[string]any)
-			if targetIsMap && srcIsMap {
-				mergeDeep(targetMap, srcMap)
+			if kind := containerKind(targetVal); kind != 0 && isNull(srcVal) {
+				m.keep(key, kind)
 				continue
 			}
+			// A nil map in the target is a null, which has no members to
+			// merge into, so the update's object replaces it.
+			targetMap, _ := targetVal.(map[string]any)
+			srcMap, srcIsMap := srcVal.(map[string]any)
+			if targetMap != nil && srcIsMap {
+				if m.reports {
+					m.keys = append(m.keys, key)
+				}
+				m.merge(targetMap, srcMap)
+				if m.reports {
+					m.keys = m.keys[:len(m.keys)-1]
+				}
+				continue
+			}
+		}
+		if m.readOnly {
+			continue
 		}
 		// Copy, so the document never holds the overlay's own value: a later
 		// action matching that value would otherwise edit the overlay, and an
 		// update applied to its own descendant builds a cycle.
 		target[key] = deepCopyValue(srcVal)
 	}
-	return target
+}
+
+// keep records that the null at key, below the keys being merged, met a target
+// value of the given kind. The path is spelled in a buffer the merger reuses,
+// so a null kept again in another match allocates nothing.
+func (m *merger) keep(key string, kind targetKind) {
+	m.path = append(m.path[:0], "update"...)
+	for _, k := range m.keys {
+		m.path = appendNameSelector(m.path, k)
+	}
+	m.path = appendNameSelector(m.path, key)
+	if met := m.kept[string(m.path)]; met&kind != 0 {
+		return
+	}
+	if m.kept == nil {
+		m.kept = make(map[string]targetKind)
+	}
+	m.kept[string(m.path)] |= kind
+}
+
+// warnings returns one warning for each key and kind kept, however many of the
+// action's matches it was kept in, ordered by path and, for one path, with a
+// list before an object.
+func (m *merger) warnings(index int, target string) []*ApplyWarning {
+	if len(m.kept) == 0 {
+		return nil
+	}
+	warnings := make([]*ApplyWarning, 0, len(m.kept))
+	for _, path := range maputil.SortedKeys(m.kept) {
+		for _, kind := range [...]struct {
+			bit  targetKind
+			name string
+		}{{kindList, "a list"}, {kindObject, "an object"}} {
+			if m.kept[path]&kind.bit == 0 {
+				continue
+			}
+			warnings = append(warnings, &ApplyWarning{
+				Category:    WarnNullKeepsTarget,
+				ActionIndex: index,
+				Target:      target,
+				Message:     path + " is null where the target holds " + kind.name + ", so the target's value is kept",
+			})
+		}
+	}
+	return warnings
+}
+
+// appendNameSelector appends the name selector of a key as RFC 9535 spells it
+// in a normalized path: ['name'], with a quote, a backslash and each control
+// character escaped.
+func appendNameSelector(b []byte, name string) []byte {
+	b = append(b, "['"...)
+	for _, r := range name {
+		switch {
+		case r == '\'' || r == '\\':
+			b = append(b, '\\')
+			b = utf8.AppendRune(b, r)
+		case r == '\b':
+			b = append(b, `\b`...)
+		case r == '\t':
+			b = append(b, `\t`...)
+		case r == '\n':
+			b = append(b, `\n`...)
+		case r == '\f':
+			b = append(b, `\f`...)
+		case r == '\r':
+			b = append(b, `\r`...)
+		case r < 0x20:
+			b = fmt.Appendf(b, `\u%04x`, r)
+		default:
+			b = utf8.AppendRune(b, r)
+		}
+	}
+	return append(b, "']"...)
+}
+
+// isNull reports whether an update value is a null: the value a key written
+// with no value decodes to, or a nil map[string]any or []any, which is written
+// as one. A nil value of another Go type is not read as a null.
+func isNull(v any) bool {
+	switch val := v.(type) {
+	case nil:
+		return true
+	case map[string]any:
+		return val == nil
+	case []any:
+		return val == nil
+	}
+	return false
+}
+
+// containerKind says whether a target value is an object or a list, as
+// decoding a document gives them (a map[string]any or a []any), and returns 0
+// for anything else, a nil map or list included.
+func containerKind(v any) targetKind {
+	switch val := v.(type) {
+	case map[string]any:
+		if val != nil {
+			return kindObject
+		}
+	case []any:
+		if val != nil {
+			return kindList
+		}
+	}
+	return 0
+}
+
+// updateScanBudget is how many objects, lists and members of them a scan of
+// an update reads before it starts to remember the objects and lists. An update read from a file is a
+// tree, in which nothing is reached twice, so remembering is cost for nothing.
+// An update built in Go can hold itself, and a scan of one never ends unless
+// it remembers.
+const updateScanBudget = 1 << 12
+
+// scanNode names one object or list of an update as the scan reached it.
+type scanNode struct {
+	pointer uintptr
+	length  int // of a list, since two lists can begin at one address; -1 for an object
+	merged  bool
+}
+
+// updateScan reads an update for what the merge and its preview need to know
+// before they start. Its answers are the same whatever order a map is ranged
+// in: every member is read, and past the budget each object or list is gone
+// into once more at most for each way it is reached (through objects alone, or
+// below a list), which leaves out only what an earlier visit read.
+type updateScan struct {
+	// null is set when the update holds a null where merge can meet a value
+	// of the target: as a member, at any depth of its objects. A null in a
+	// list, or in an object a list holds, is not one.
+	null bool
+	// holdsItself is set when an object or a list of the update is reached
+	// again from inside itself, so that a copy of the update has no end. An
+	// object reached twice from two places outside itself is only shared.
+	holdsItself bool
+	// typed is set when the update holds a typed parser document, which a
+	// copy writes as JSON and the scan does not read.
+	typed  bool
+	visits int
+	// state is nil until the budget is spent. From then on an entry is true
+	// while the scan is inside an object or list it went into, and false
+	// once it has read all of one.
+	state map[scanNode]bool
+}
+
+// object scans one object of the update. merged says whether merge can reach
+// it, which it cannot below a list.
+func (s *updateScan) object(update map[string]any, merged bool) {
+	node := scanNode{pointer: reflect.ValueOf(update).Pointer(), length: -1, merged: merged}
+	if !s.enter(node, len(update)) {
+		return
+	}
+	for _, v := range update {
+		if merged && isNull(v) {
+			s.null = true
+		}
+		s.value(v, merged)
+	}
+	s.leave(node)
+}
+
+// value scans what an object or a list of the update holds.
+func (s *updateScan) value(v any, merged bool) {
+	switch member := v.(type) {
+	case map[string]any:
+		s.object(member, merged)
+	case []any:
+		if len(member) == 0 {
+			return
+		}
+		// The address of the first element, since handing the list itself to
+		// reflect would allocate.
+		node := scanNode{pointer: reflect.ValueOf(&member[0]).Pointer(), length: len(member)}
+		if !s.enter(node, len(member)) {
+			return
+		}
+		for _, element := range member {
+			s.value(element, false)
+		}
+		s.leave(node)
+	case *parser.OAS3Document, *parser.OAS2Document:
+		s.typed = true
+	}
+}
+
+// enter reports whether the scan should go into node, which holds the given
+// number of members.
+func (s *updateScan) enter(node scanNode, members int) bool {
+	if s.state == nil && s.visits > updateScanBudget {
+		s.state = make(map[scanNode]bool)
+	}
+	if s.state != nil {
+		if inside, seen := s.state[node]; seen {
+			if inside {
+				s.holdsItself = true
+			}
+			return false
+		}
+		s.state[node] = true
+	}
+	s.visits += 1 + members
+	return true
+}
+
+// copies reports whether a dry run may copy the scanned update to preview it,
+// which it does under a target with a recursive descent. Three updates are
+// left to the apply: one that holds itself, whose copy has no end (#865); one
+// that holds a typed document, which a copy writes as JSON; and one whose
+// copy would hold more than maxPreviewCopy values. Only a caller building an
+// update in Go can hand in the first two.
+func (s *updateScan) copies(update map[string]any) bool {
+	if s.holdsItself || s.typed {
+		return false
+	}
+	// Until the scan remembers, it reads a shared object once for each way
+	// to it, so its count is at least the size of a copy.
+	if s.state == nil && s.visits <= updateScanBudget {
+		return true
+	}
+	sizes := make(copySizes)
+	return sizes.of(update) <= maxPreviewCopy
+}
+
+// maxPreviewCopy is how many values a copy of an update may hold for a dry
+// run to make one. A copy holds an object or a list the update reaches twice
+// as two, so an update of a few objects can have a copy of any size: 40
+// levels of one object held twice are 2^40 objects.
+const maxPreviewCopy = 1 << 20
+
+// copySizes holds, for each object and list of an update counted so far, the
+// number of values a copy of it holds, or maxPreviewCopy+1 for any number
+// above maxPreviewCopy. The update must not hold itself.
+type copySizes map[scanNode]int
+
+// of returns that number for v.
+func (c copySizes) of(v any) int {
+	var node scanNode
+	switch member := v.(type) {
+	case map[string]any:
+		if len(member) == 0 {
+			return 1
+		}
+		node = scanNode{pointer: reflect.ValueOf(member).Pointer(), length: -1}
+	case []any:
+		if len(member) == 0 {
+			return 1
+		}
+		node = scanNode{pointer: reflect.ValueOf(&member[0]).Pointer(), length: len(member)}
+	default:
+		return 1
+	}
+	if size, counted := c[node]; counted {
+		return size
+	}
+	size := 1
+	switch member := v.(type) {
+	case map[string]any:
+		for _, value := range member {
+			size = min(size+c.of(value), maxPreviewCopy+1)
+		}
+	case []any:
+		for _, element := range member {
+			size = min(size+c.of(element), maxPreviewCopy+1)
+		}
+	}
+	c[node] = size
+	return size
+}
+
+// leave records that the scan has read all of node.
+func (s *updateScan) leave(node scanNode) {
+	if s.state != nil {
+		s.state[node] = false
+	}
 }
 
 // deepCopy returns the copy of a document that the actions are applied to, so

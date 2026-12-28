@@ -78,7 +78,8 @@ const (
 	// off the end of the path of every url.
 	WarnPathServersDropped WarningCategory = "path_servers_dropped"
 	// WarnOverlayAction indicates an action of a pre-join, per-document or
-	// post-join overlay was skipped: its target matched no node, or it failed.
+	// post-join overlay was skipped (its target matched no node, or it
+	// failed), or a null in its update left an object or a list as it was.
 	WarnOverlayAction WarningCategory = "overlay_action"
 	// WarnFieldNotInVersion indicates a document wrote a field the joined
 	// document's OAS version does not define, which the joined document does

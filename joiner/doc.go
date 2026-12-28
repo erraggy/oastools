@@ -443,10 +443,11 @@
 // Post-join overlays are applied to the final merged result.
 // An action that is skipped, because its target matched no node or it failed,
 // is reported as a WarnOverlayAction warning naming the overlay, the document
-// it was applied to and the action. A pre-join overlay is named by its
+// it was applied to and the action. So is a null in an update that left an
+// object or a list of the document as it was. A pre-join overlay is named by its
 // position in the order they are applied, "pre-join overlay[0]": the ones
-// given as values first, then the ones given as files. An action that matches
-// and leaves the document as it was is not reported. A post-join overlay sees
+// given as values first, then the ones given as files. Any other action that
+// matches and leaves the document as it was is not reported. A post-join overlay sees
 // the joined document as it is written, so $.components matches nothing when
 // no source wrote one; target $ to add it.
 //
@@ -887,7 +888,8 @@
 //   - WarnDialectChanged: A later document's schemas are read against another
 //     jsonSchemaDialect than their own
 //   - WarnOverlayAction: An action of an overlay applied with the join was
-//     skipped, since its target matched no node or it failed
+//     skipped, since its target matched no node or it failed, or a null in
+//     its update left an object or a list as it was
 //   - WarnGenericSourceName: Document has a generic source name (e.g., "ParseBytes.yaml")
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.

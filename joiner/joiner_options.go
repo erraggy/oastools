@@ -280,9 +280,10 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 	return joinResult, nil
 }
 
-// appendOverlayWarnings adds one join warning for each action the overlay
-// package skipped, one whose target matched no node or that failed, so the
-// join reports it as overlay.Apply does.
+// appendOverlayWarnings adds one join warning for each warning of the overlay
+// package (an action whose target matched no node or that failed, a null that
+// left the target's value as it is), so the join reports it as overlay.Apply
+// does.
 func appendOverlayWarnings(warnings JoinWarnings, stage, sourceFile string, result *overlay.ApplyResult) JoinWarnings {
 	for _, w := range result.StructuredWarnings {
 		warnings = append(warnings, &JoinWarning{

@@ -71,6 +71,19 @@ actions:
       404: {description: Not found}   # the same as "404"
 ```
 
+A key written with no value is a null. Where it meets an object or a list in the target, that value is left as it is and a `WarnNullKeepsTarget` warning names the key, once for each key and each kind of value it met (an object, a list), however many nodes the target matched. The Structured Overlay example of the Overlay 1.0.0 text ends this way, so it applies to a document that has `components` and `tags` without removing either:
+
+```yaml
+actions:
+  - target: $
+    update:
+      info: {x-overlay-applied: structured-overlay}
+      components:   # kept: update['components'] is null where the target holds an object
+      tags:         # kept: update['tags'] is null where the target holds a list
+```
+
+A null that meets any other value replaces it, and a null for a key the target lacks is added. The action counts as applied, with or without strict targets. A dry run reports what applying each action to the document as it is would report; like the rest of a dry run, that does not take in what an earlier action of the overlay would have changed. For a target with a recursive descent (`..`) it finds them by applying the action to a copy of the document, since one match can hold another. Three updates have no kept null previewed under such a target: one whose copy would hold more than 1,048,576 values, and two that only a caller building an update in Go can hand in, one that holds itself, through an object or a list, and one that holds a typed parser document.
+
 An update holding a null key with no spelling (`!!null "": value`), or a `!!binary` key that is not UTF-8 text, is refused when the file is parsed.
 
 An integer the overlay does not change keeps every digit the parser read:
