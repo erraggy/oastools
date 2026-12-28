@@ -138,7 +138,7 @@ const (
 	maxHeldBytes = 4 << 20
 )
 
-// heldIssues holds the issues of a pass that goes through a schema backwards. In
+// heldIssues holds the issues of a pass that goes through a schema backward. In
 // the order such a pass adds them each one sorts before all the earlier ones, so
 // each would be kept for a time, and its path written, however few are kept in
 // the end. They are offered the other way around once the pass is done.

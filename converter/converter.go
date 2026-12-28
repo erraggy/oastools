@@ -243,7 +243,7 @@ type conversion struct {
 	declared declaredCopier
 	// captured is given each issue added while it is set, in place of the result.
 	captured func(docpath.Route, ConversionIssue)
-	// held holds the issues of a pass that goes backwards, nil outside one.
+	// held holds the issues of a pass that goes backward, nil outside one.
 	held *heldIssues
 	// latestAt and latestPath are the place of the latest issue whose path was
 	// written, and that path.
