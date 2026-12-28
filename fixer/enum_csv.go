@@ -520,6 +520,9 @@ func expandCSVEnumValues(schemaType string, enum []any, most int) (expanded []an
 	if !isCSVEnumCandidate(schemaType, enum) {
 		return enum, skipped, false
 	}
+	// A candidate holds a CSV text. This is said here and not where the loop
+	// meets one, since a loop that stops for want of room may not get that far.
+	hadExpansion = true
 
 	for _, v := range enum {
 		if len(expanded) > most {
@@ -529,7 +532,6 @@ func expandCSVEnumValues(schemaType string, enum []any, most int) (expanded []an
 		case string:
 			if strings.Contains(val, ",") {
 				// This is a CSV string - expand it
-				hadExpansion = true
 				for part := range strings.SplitSeq(val, ",") {
 					part = strings.TrimSpace(part)
 					if part == "" {

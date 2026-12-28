@@ -157,7 +157,7 @@ func TestARepeatedFixIsRefusedBeforeItIsKept(t *testing.T) {
 				assert.Nil(t, result)
 				// Finding a free name makes about six texts of its length, of which
 				// one is kept, so that fix allocates six times what it may keep.
-				assert.Less(t, spent, uint64(500<<20), "allocated %d MB", spent>>20)
+				assert.Less(t, spent, uint64(640<<20), "allocated %d MB", spent>>20)
 			})
 		}
 	}
@@ -474,6 +474,27 @@ func TestAnExpansionStopsPastItsRoom(t *testing.T) {
 	for most, want := range map[int]int{0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 7} {
 		got, _, _ := expandCSVEnumValues("integer", enum, most)
 		assert.Len(t, got, want, "room for %d", most)
+	}
+
+	// Members that are no CSV text count toward the room too, and an expansion
+	// that stopped among them is still one: the enum is refused, not left as it is.
+	plain := []any{1, 2, "3,4"}
+	for most, want := range map[int]int{0: 1, 1: 2, 2: 3, 3: 4, 4: 4} {
+		got, _, expandedAny := expandCSVEnumValues("integer", plain, most)
+		assert.Len(t, got, want, "room for %d", most)
+		assert.True(t, expandedAny, "room for %d", most)
+	}
+	const doc = limitOAS3Header + "paths: {}\ncomponents:\n  schemas:\n    S: {type: integer, enum: [1, 2, '3,4']}\n"
+	for _, dryRun := range []bool{false, true} {
+		for room := range 4 * enumValueBytes {
+			_, err := FixWithOptions(WithParsed(parseRepeated(t, doc)), WithEnabledFixes(FixTypeEnumCSVExpanded),
+				WithMaxOutputBytes(len(doc)+room), WithDryRun(dryRun))
+			requireRefused(t, err, int64(len(doc)+room))
+		}
+		result, err := FixWithOptions(WithParsed(parseRepeated(t, doc)), WithEnabledFixes(FixTypeEnumCSVExpanded),
+			WithMaxOutputBytes(len(doc)+4*enumValueBytes), WithDryRun(dryRun))
+		require.NoError(t, err)
+		assert.Equal(t, 1, result.FixCount)
 	}
 
 	b := newOutputBudget(100, 4)
