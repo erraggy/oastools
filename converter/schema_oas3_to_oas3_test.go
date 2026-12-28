@@ -5,6 +5,7 @@ package converter
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -421,7 +422,7 @@ func TestExclusiveBoundConversionAcceptsTheSameValues(t *testing.T) {
 			}
 
 			c := &Converter{}
-			c.fixSchemaExclusiveMinMaxForOAS30(schema, &ConversionResult{}, "")
+			c.fixSchemaExclusiveMinMaxForOAS30(schema, &ConversionResult{}, docpath.RouteOf(""))
 
 			// The draft 4 reading of the result, where the flag qualifies the
 			// bound beside it rather than standing on its own.
@@ -552,7 +553,7 @@ func TestExclusiveBoundAcceptsEveryDecodedKind(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			schema := &parser.Schema{Type: "integer", ExclusiveMinimum: tc.value}
 			c := &Converter{}
-			c.fixSchemaExclusiveMinMaxForOAS30(schema, &ConversionResult{}, "")
+			c.fixSchemaExclusiveMinMaxForOAS30(schema, &ConversionResult{}, docpath.RouteOf(""))
 
 			assert.Equal(t, true, schema.ExclusiveMinimum, "the bound should become draft 4's boolean")
 			require.NotNil(t, schema.Minimum, "the value should move into minimum rather than being dropped")

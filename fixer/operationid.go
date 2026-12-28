@@ -5,11 +5,13 @@
 package fixer
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -131,8 +133,10 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 			opId := op.OperationID
 
 			if loc, exists := seen[opId]; exists {
-				f.renameDuplicate(op, names, operationLocation{path: actualPath, method: method}, loc,
-					fmt.Sprintf("%s.%s.%s.operationId", pathType, actualPath, parser.OperationPathSegment(pathItem, method, op)), result)
+				if !f.renameDuplicate(op, names, operationLocation{path: actualPath, method: method}, loc,
+					docpath.OperationAt(docpath.Route{}.Child(pathType, actualPath), pathItem.AdditionalOperations, method, op).Field("operationId"), result) {
+					return
+				}
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -181,8 +185,10 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 			opId := op.OperationID
 
 			if loc, exists := seen[opId]; exists {
-				f.renameDuplicate(op, names, operationLocation{path: key, method: method}, loc,
-					fmt.Sprintf("%s.%s.%s.operationId", pathType, key, parser.OperationPathSegment(pathItem, method, op)), result)
+				if !f.renameDuplicate(op, names, operationLocation{path: key, method: method}, loc,
+					docpath.OperationAt(docpath.Route{}.Child(pathType, key), pathItem.AdditionalOperations, method, op).Field("operationId"), result) {
+					return
+				}
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -195,31 +201,45 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 }
 
 // renameDuplicate gives the operation at a location a name of its own, since the
-// one at first has its operationId, and records the fix at fixPath.
-func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, at, first operationLocation, fixPath string, result *FixResult) {
+// one at first has its operationId, and records the fix at fixPath. It reports
+// whether the run may go on: the new name is as long as the template makes it,
+// and one more than MaxOutputBytes allows is not kept.
+func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, at, first operationLocation, fixPath docpath.Route, result *FixResult) bool {
 	opId := op.OperationID
+	// The tags are asked for before a name joins them: an operation can list
+	// one long tag any number of times, and every other value a template takes
+	// is written once in the document.
+	if names.joinsTags && !result.output.fits(FixTypeDuplicateOperationId, joinedSize(op.Tags, names.config.TagSeparator)) {
+		return false
+	}
 	newName := names.next(OperationContext{
 		OperationId: opId,
 		Method:      strings.ToLower(at.method), // Normalize to lowercase
 		Path:        at.path,
 		Tags:        op.Tags,
 	})
+	if !result.output.add(FixTypeDuplicateOperationId, int64(len(newName))+stringBytes) {
+		return false
+	}
 
 	if !f.DryRun {
 		op.OperationID = newName
 	}
 
-	f.addFix(result, Fix{
-		Type: FixTypeDuplicateOperationId,
-		Path: fixPath,
-		Description: fmt.Sprintf(
-			"renamed duplicate operationId %q to %q (first occurrence at %s %s)",
-			quotedName(opId), quotedName(newName),
-			quotedName(strings.ToUpper(first.method)), stringutil.QuotedPath(first.path),
-		),
-		Before: opId,
-		After:  newName,
+	f.addFix(result, func() Fix {
+		return Fix{
+			Type: FixTypeDuplicateOperationId,
+			Path: fixPath.String(),
+			Description: fmt.Sprintf(
+				"renamed duplicate operationId %q to %q (first occurrence at %s %s)",
+				quotedName(opId), quotedName(newName),
+				quotedName(strings.ToUpper(first.method)), stringutil.QuotedPath(first.path),
+			),
+			Before: opId,
+			After:  newName,
+		}
 	})
+	return true
 }
 
 // initOperationIdTracking initializes the tracking maps for duplicate operationId detection.
@@ -267,6 +287,8 @@ type operationIdNamer struct {
 	// nextNumber holds, for the fixed text of a name whose first form was taken,
 	// the first number not tried yet.
 	nextNumber map[string]int
+	// joinsTags is whether the template has {tags}, with a modifier or not.
+	joinsTags bool
 }
 
 func (f *Fixer) newOperationIdNamer(assigned map[string]bool) *operationIdNamer {
@@ -274,7 +296,31 @@ func (f *Fixer) newOperationIdNamer(assigned map[string]bool) *operationIdNamer 
 		config:     f.OperationIdNamingConfig,
 		assigned:   assigned,
 		nextNumber: make(map[string]int),
+		joinsTags:  templateJoinsTags(f.OperationIdNamingConfig.Template),
 	}
+}
+
+// templateJoinsTags reports whether a template has the {tags} placeholder.
+func templateJoinsTags(template string) bool {
+	for _, at := range placeholderRegex.FindAllStringSubmatchIndex(template, -1) {
+		if template[at[2]:at[3]] == "tags" {
+			return true
+		}
+	}
+	return false
+}
+
+// joinedSize is the length of tags joined as {tags} joins them, before any
+// modifier.
+func joinedSize(tags []string, separator string) int64 {
+	if len(tags) == 0 {
+		return 0
+	}
+	size := int64(len(tags)-1) * int64(len(cmp.Or(separator, "_")))
+	for _, tag := range tags {
+		size += int64(len(tag))
+	}
+	return size
 }
 
 // next returns a name for the operation that no other has, made from the

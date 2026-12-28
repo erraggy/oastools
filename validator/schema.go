@@ -5,17 +5,17 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
 // validateSchemaName checks if a schema name is valid (non-empty, non-whitespace).
-func (v *Validator) validateSchemaName(name, pathPrefix string, result *ValidationResult) {
+func (v *Validator) validateSchemaName(name string, pathPrefix docpath.Route, result *ValidationResult) {
 	if name == "" {
 		v.addError(result, pathPrefix, "schema name cannot be empty",
 			withField("name"),
@@ -24,7 +24,7 @@ func (v *Validator) validateSchemaName(name, pathPrefix string, result *Validati
 		return
 	}
 	if strings.TrimSpace(name) == "" {
-		v.addError(result, pathPrefix+"."+name,
+		v.addError(result, pathPrefix.Key(name),
 			fmt.Sprintf("schema name cannot be whitespace-only: %q", stringutil.Quoted(name)),
 			withField("name"),
 			withValue(name),
@@ -32,15 +32,15 @@ func (v *Validator) validateSchemaName(name, pathPrefix string, result *Validati
 	}
 }
 
-// validateSchema performs basic schema validation
-func (v *Validator) validateSchema(schema *parser.Schema, path string, result *ValidationResult) {
+// validateSchemaAt performs basic schema validation
+func (v *Validator) validateSchemaAt(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	v.validateSchemaWithVisited(schema, path, result, make(map[*parser.Schema]bool), 0)
 }
 
 // validateSchemaWithVisited performs basic schema validation with cycle
 // detection. visited holds the schemas the walk has been to, with true for one
 // visited where it counts and false for one visited only where it is ignored.
-func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
+func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path docpath.Route, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	if schema == nil {
 		return
 	}
@@ -88,7 +88,7 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 		v.validateSchemaTypeConstraints(schema, path, result)
 
 		// Validate the discriminator meets the varying requirements of each OAS version
-		v.validateDiscriminatorForm(schema, path, result)
+		v.validateDiscriminatorFormAt(schema, path, result)
 
 		// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
 		v.validateOAS32SchemaFields(schema, path, result)
@@ -106,6 +106,14 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 	v.validateNestedSchemas(schema, path, result, visited, depth)
 }
 
+// validateHeldSchema validates a schema that the object at path holds at the given
+// step. It is not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) validateHeldSchema(schema *parser.Schema, path docpath.Route, at heldAt, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
+	v.validateSchemaWithVisited(schema, at.from(path), result, visited, depth)
+}
+
 // validateEnumValues reports enum values that do not match the schema type.
 //
 // The report is a warning. JSON Schema lets an enum hold a value of any type, so
@@ -118,7 +126,7 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 // `x-nullable` extension that generators and the OAS 2.0 converter write, and
 // OAS 3.1 and later put it in `type`, where the array form never reaches this
 // check. A null member is accepted only where its version's spelling is set.
-func (v *Validator) validateEnumValues(schema *parser.Schema, path string, result *ValidationResult) {
+func (v *Validator) validateEnumValues(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	nullAllowed := v.schemaIsNullable(schema)
 
 	for i, enumVal := range schema.Enum {
@@ -126,7 +134,7 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 			continue
 		}
 
-		enumPath := path + ".enum[" + strconv.Itoa(i) + "]"
+		enumPath := path.At("enum", i)
 
 		switch schema.Type {
 		case "string":
@@ -213,7 +221,7 @@ func nonFiniteText(val any) string {
 
 // addEnumTypeMismatch records an enum member that does not match the schema's
 // type as a warning.
-func (v *Validator) addEnumTypeMismatch(result *ValidationResult, enumPath, message string, enumVal any) {
+func (v *Validator) addEnumTypeMismatch(result *ValidationResult, enumPath docpath.Route, message string, enumVal any) {
 	v.addSchemaWarning(result, enumPath, message,
 		withField("enum"),
 		withValue(enumVal),
@@ -223,7 +231,7 @@ func (v *Validator) addEnumTypeMismatch(result *ValidationResult, enumPath, mess
 // addSchemaWarning records a warning about a schema. A schema that no value can
 // satisfy is valid JSON Schema, so it is something to point out, not a reason to
 // fail a document.
-func (v *Validator) addSchemaWarning(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
+func (v *Validator) addSchemaWarning(result *ValidationResult, path docpath.Route, message string, opts ...func(*ValidationError)) {
 	v.addWarning(result, path, message, append([]func(*ValidationError){withSpecRef(getJSONSchemaRef())}, opts...)...)
 }
 
@@ -276,7 +284,7 @@ func isIntegralFloat(f float64) bool {
 }
 
 // validateSchemaTypeConstraints validates type-specific constraints for a schema
-func (v *Validator) validateSchemaTypeConstraints(schema *parser.Schema, path string, result *ValidationResult) {
+func (v *Validator) validateSchemaTypeConstraints(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	if schema.Type == "" {
 		return
 	}
@@ -317,8 +325,8 @@ func (v *Validator) validateSchemaTypeConstraints(schema *parser.Schema, path st
 // the document version is known to it — which makes this check the only thing
 // standing between a 3.0 document and a silently accepted boolean schema.
 //
-// The same division of labour as validateDiscriminatorForm.
-func (v *Validator) validateBoolSchemaVersion(schema *parser.Schema, path string, result *ValidationResult) {
+// The same division of labour as validateDiscriminatorFormAt.
+func (v *Validator) validateBoolSchemaVersion(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	// An unrecognized version says nothing about which forms are legal.
 	if !v.oasVersion.IsValid() || v.oasVersion >= parser.OASVersion310 {
 		return
@@ -337,7 +345,7 @@ func isOAS30x(version parser.OASVersion) bool {
 	return version >= parser.OASVersion300 && version <= parser.OASVersion304
 }
 
-// validateDiscriminatorForm checks that a schema's discriminator uses the
+// validateDiscriminatorFormAt checks that a schema's discriminator uses the
 // form its OAS version requires: a bare string in OAS 2.0, an object with
 // propertyName in OAS 3.0+.
 //
@@ -345,7 +353,7 @@ func isOAS30x(version parser.OASVersion) bool {
 // is decoded before the document version is known to it. That makes this check
 // the only thing standing between a document and a silently accepted
 // cross-dialect discriminator.
-func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string, result *ValidationResult) {
+func (v *Validator) validateDiscriminatorFormAt(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	if schema.Discriminator == nil {
 		return
 	}
@@ -377,7 +385,7 @@ func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string
 	case v.oasVersion != parser.OASVersion20 && schema.Discriminator.PropertyName == "":
 		// `propertyName` is REQUIRED by the Discriminator Object in every 3.x
 		// version, and the 3.2 meta schema asserts it (`required`).
-		v.addError(result, path+".discriminator",
+		v.addError(result, path.Field("discriminator"),
 			"discriminator must include 'propertyName', the name of the property that holds the discriminating value",
 			withSpecRef(v.specRef("#discriminator-object")),
 			withField("propertyName"),
@@ -386,7 +394,7 @@ func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string
 }
 
 // validateNestedSchemas validates every schema that schema holds directly
-func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
+func (v *Validator) validateNestedSchemas(schema *parser.Schema, path docpath.Route, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	nextDepth := depth + 1
 
 	// Validate properties, in order: a schema that two of them share is reported
@@ -400,19 +408,19 @@ func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, re
 	slices.Sort(names)
 	for _, propName := range names {
 		if propSchema := schema.Properties[propName]; propSchema != nil {
-			v.validateSchemaWithVisited(propSchema, path+".properties."+propName, result, visited, nextDepth)
+			v.validateHeldSchema(propSchema, path, atKey("properties", propName), result, visited, nextDepth)
 		}
 	}
 	v.propNames = v.propNames[:outer]
 
 	// Validate additionalProperties
 	for i, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		v.validateSchemaWithVisited(addProps, path+".additionalProperties"+schemautil.IndexSuffix(i), result, visited, nextDepth)
+		v.validateHeldSchema(addProps, path, atIndex("additionalProperties", i), result, visited, nextDepth)
 	}
 
 	// Validate items
 	for i, items := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		v.validateSchemaWithVisited(items, path+".items"+schemautil.IndexSuffix(i), result, visited, nextDepth)
+		v.validateHeldSchema(items, path, atIndex("items", i), result, visited, nextDepth)
 	}
 
 	// Validate allOf
@@ -420,7 +428,7 @@ func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, re
 		if subSchema == nil {
 			continue
 		}
-		v.validateSchemaWithVisited(subSchema, path+".allOf["+strconv.Itoa(i)+"]", result, visited, nextDepth)
+		v.validateHeldSchema(subSchema, path, atIndex("allOf", i), result, visited, nextDepth)
 	}
 
 	// Validate the keywords JSON Schema 2020-12 brought
@@ -434,7 +442,7 @@ func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, re
 		if subSchema == nil {
 			continue
 		}
-		v.validateSchemaWithVisited(subSchema, path+".oneOf["+strconv.Itoa(i)+"]", result, visited, nextDepth)
+		v.validateHeldSchema(subSchema, path, atIndex("oneOf", i), result, visited, nextDepth)
 	}
 
 	// Validate anyOf
@@ -442,11 +450,11 @@ func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, re
 		if subSchema == nil {
 			continue
 		}
-		v.validateSchemaWithVisited(subSchema, path+".anyOf["+strconv.Itoa(i)+"]", result, visited, nextDepth)
+		v.validateHeldSchema(subSchema, path, atIndex("anyOf", i), result, visited, nextDepth)
 	}
 
 	// Validate not
 	if schema.Not != nil {
-		v.validateSchemaWithVisited(schema.Not, path+".not", result, visited, nextDepth)
+		v.validateHeldSchema(schema.Not, path, atField("not"), result, visited, nextDepth)
 	}
 }

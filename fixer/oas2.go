@@ -28,7 +28,9 @@ func (f *Fixer) fixOAS2(parseResult parser.ParseResult, result *FixResult) (*Fix
 	}
 
 	// Apply fixes using shared pipeline
-	f.applyFixPipeline(doc, result, oas2Pipeline)
+	if err := f.applyFixPipeline(doc, result, oas2Pipeline); err != nil {
+		return nil, err
+	}
 
 	return result, nil
 }
@@ -62,6 +64,10 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 		// Sort methods for deterministic order
 		methods := maputil.SortedKeys(operations)
 
+		// The template and the path item's own parameters are read once for
+		// the path item, not once for each of its operations.
+		undeclared := undeclaredTemplateParams(pathPattern, pathItem, resolver)
+
 		for _, method := range methods {
 			op := operations[method]
 			if op == nil {
@@ -69,13 +75,17 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 			}
 
 			// Find missing parameters
-			missingParams := findMissingPathParams(pathPattern, pathItem, op, resolver)
+			missingParams := findMissingPathParams(undeclared, op, resolver)
 			if len(missingParams) == 0 {
 				continue
 			}
+			if !result.output.add(FixTypeMissingPathParameter, addedParametersSize(missingParams, version == parser.OASVersion20)) {
+				return
+			}
 			// One text for every parameter the operation is missing, since they
-			// are all added to the same list.
-			fixPath := fmt.Sprintf("paths.%s.%s.parameters", pathPattern, parser.OperationPathSegment(pathItem, method, op))
+			// are all added to the same list. It is written for the first fix the
+			// result lists.
+			fixPath := ""
 			for _, paramName := range missingParams {
 				// Determine type
 				paramType := "string"
@@ -89,14 +99,18 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 				op.Parameters = append(op.Parameters, newParam)
 
 				// Record the fix
-				fix := Fix{
-					Type:        FixTypeMissingPathParameter,
-					Path:        fixPath,
-					Description: buildMissingParamDescription(paramName, paramType, paramFormat),
-					Before:      nil,
-					After:       newParam,
-				}
-				f.addFix(result, fix)
+				f.addFix(result, func() Fix {
+					if fixPath == "" {
+						fixPath = fmt.Sprintf("paths.%s.%s.parameters", pathPattern, parser.OperationPathSegment(pathItem, method, op))
+					}
+					return Fix{
+						Type:        FixTypeMissingPathParameter,
+						Path:        fixPath,
+						Description: buildMissingParamDescription(paramName, paramType, paramFormat),
+						Before:      nil,
+						After:       newParam,
+					}
+				})
 			}
 		}
 	}

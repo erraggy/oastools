@@ -160,15 +160,15 @@ func walkSchemasTrail(schema *parser.Schema, trail *docpath.Path, visit func(*pa
 	named("$defs", schema.Defs)
 }
 
-// walkSchemasHolding calls visit, with its path under base, for each schema in
+// walkSchemasHolding calls visit, with its place under base, for each schema in
 // schema and everything nested in it for which holds reports true when the walk
 // reaches it. visit may take keywords out of the schema it is given, and may add
 // only schemas for which holds is false.
-func walkSchemasHolding(schema *parser.Schema, base string, holds func(*parser.Schema) bool, visit func(s *parser.Schema, at string)) {
+func walkSchemasHolding(schema *parser.Schema, base docpath.Route, holds func(*parser.Schema) bool, visit func(s *parser.Schema, at docpath.Route)) {
 	var trail docpath.Path
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
 		if holds(s) {
-			visit(s, trail.Under(base))
+			visit(s, trail.RouteUnder(base))
 		}
 	})
 }

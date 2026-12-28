@@ -58,19 +58,6 @@ func (d *Differ) severityWithRule(defaultSeverity Severity, key RuleKey) (Severi
 	return rule.ApplyRule(defaultSeverity)
 }
 
-// severityConditionalWithRule returns severity based on mode, condition, and breaking rules.
-func (d *Differ) severityConditionalWithRule(condition bool, severityIfTrue, severityIfFalse Severity, key RuleKey) (Severity, bool) {
-	if d.Mode != ModeBreaking {
-		return 0, false
-	}
-	defaultSeverity := severityIfFalse
-	if condition {
-		defaultSeverity = severityIfTrue
-	}
-	rule := d.BreakingRules.getRule(key)
-	return rule.ApplyRule(defaultSeverity)
-}
-
 // addChange is a helper to append a change with mode-appropriate severity.
 func (d *Differ) addChange(result *DiffResult, path string, changeType ChangeType, category ChangeCategory, breakingSeverity Severity, oldValue, newValue any, message string) {
 	d.addChangeWithKey(result, path, changeType, category, breakingSeverity, oldValue, newValue, message, "")
@@ -82,33 +69,6 @@ func (d *Differ) addChange(result *DiffResult, path string, changeType ChangeTyp
 func (d *Differ) addChangeWithKey(result *DiffResult, path string, changeType ChangeType, category ChangeCategory, breakingSeverity Severity, oldValue, newValue any, message string, subType string) {
 	key := RuleKey{Category: category, ChangeType: changeType, SubType: subType}
 	sev, ignore := d.severityWithRule(breakingSeverity, key)
-	if ignore {
-		return
-	}
-	change := Change{
-		Path:     path,
-		Type:     changeType,
-		Category: category,
-		Severity: sev,
-		OldValue: oldValue,
-		NewValue: newValue,
-		Message:  message,
-	}
-	d.populateChangeLocation(&change, changeType)
-	result.Changes = append(result.Changes, change)
-}
-
-// addChangeConditional is a helper that picks severity based on a condition.
-//
-//nolint:unparam // changeType is always ChangeTypeModified for now but kept for API consistency
-func (d *Differ) addChangeConditional(result *DiffResult, path string, changeType ChangeType, category ChangeCategory, condition bool, severityIfTrue, severityIfFalse Severity, oldValue, newValue any, message string) {
-	d.addChangeConditionalWithKey(result, path, changeType, category, condition, severityIfTrue, severityIfFalse, oldValue, newValue, message, "")
-}
-
-// addChangeConditionalWithKey is like addChangeConditional but allows specifying a subtype.
-func (d *Differ) addChangeConditionalWithKey(result *DiffResult, path string, changeType ChangeType, category ChangeCategory, condition bool, severityIfTrue, severityIfFalse Severity, oldValue, newValue any, message string, subType string) {
-	key := RuleKey{Category: category, ChangeType: changeType, SubType: subType}
-	sev, ignore := d.severityConditionalWithRule(condition, severityIfTrue, severityIfFalse, key)
 	if ignore {
 		return
 	}

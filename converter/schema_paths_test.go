@@ -24,27 +24,27 @@ func TestSchemaPassesWritePathsOnlyForIssues(t *testing.T) {
 		{
 			name: "exclusive bounds for 3.1",
 			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
-				fixSchemaExclusiveMinMaxForOAS31(c, schema, result, "components.schemas.Clean")
+				fixSchemaExclusiveMinMaxForOAS31(c, schema, result, docpath.RouteOf("components.schemas.Clean"))
 			},
 		},
 		{
 			name: "features OAS 2.0 lacks",
 			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
-				walkSchemaFeatures(c, schema, result, "definitions.Clean", false)
+				walkSchemaFeatures(c, schema, result, docpath.RouteOf("definitions.Clean"), false)
 			},
 		},
 		{
 			name: "OAS 2.0 extensions to keywords",
 			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
 				result.SourceOASVersion, result.TargetOASVersion = parser.OASVersion20, parser.OASVersion303
-				c.keywordsFromOAS2Extensions(schema, surveySchemas(schema, result, nil), result, "definitions.Clean")
+				c.keywordsFromOAS2Extensions(schema, surveySchemas(schema, result, nil), result, docpath.RouteOf("definitions.Clean"))
 			},
 		},
 		{
 			name: "keywords to OAS 2.0 extensions",
 			pass: func(c *Converter, schema *parser.Schema, result *ConversionResult) {
 				result.TargetOASVersion = parser.OASVersion20
-				c.extensionsFromOAS3Keywords(schema, surveySchemas(schema, result, nil), result, "components.schemas.Clean")
+				c.extensionsFromOAS3Keywords(schema, surveySchemas(schema, result, nil), result, docpath.RouteOf("components.schemas.Clean"))
 			},
 		},
 	}
@@ -213,7 +213,7 @@ components:
 var siblingAndExtensionPasses = []struct {
 	name           string
 	source, target parser.OASVersion
-	pass           func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string)
+	pass           func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route)
 	changes        func() *parser.Schema
 	// below is where the change is reported, under the schema's path.
 	below string
@@ -235,7 +235,7 @@ var siblingAndExtensionPasses = []struct {
 	{
 		name:   "keywords beside a $ref from OAS 3.0 to 3.1",
 		source: parser.OASVersion303, target: parser.OASVersion310,
-		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route) {
 			c.dropIgnoredRefSiblings(schema, held, result, path, c.refSiblingsApplyAtTarget(held, result))
 		},
 		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
@@ -244,7 +244,7 @@ var siblingAndExtensionPasses = []struct {
 	{
 		name:   "keywords beside a $ref from OAS 2.0 to 3.1",
 		source: parser.OASVersion20, target: parser.OASVersion310,
-		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route) {
 			c.dropIgnoredRefSiblings(schema, held, result, path, c.whyOAS2RefSiblingsApply(held, result))
 		},
 		changes: func() *parser.Schema { return &parser.Schema{Ref: "#/components/schemas/A", MinLength: new(1)} },
@@ -259,7 +259,7 @@ var siblingAndExtensionPasses = []struct {
 	{
 		name:   "readOnly with writeOnly from OAS 3.1 to 3.0",
 		source: parser.OASVersion310, target: parser.OASVersion303,
-		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+		pass: func(c *Converter, schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route) {
 			c.reportReadOnlyAndWriteOnly(readAndWriteOnlySchemas(schema, held, path), result)
 		},
 		changes:     func() *parser.Schema { return &parser.Schema{ReadOnly: true, WriteOnly: true} },
@@ -277,7 +277,7 @@ func TestSiblingAndExtensionPassesReachEverySchemaKeyword(t *testing.T) {
 					SourceVersion: tt.source.String(), SourceOASVersion: tt.source,
 					TargetVersion: tt.target.String(), TargetOASVersion: tt.target,
 				}
-				tt.pass(New(), kc.root, surveySchemas(kc.root, result, nil), result, "root")
+				tt.pass(New(), kc.root, surveySchemas(kc.root, result, nil), result, docpath.RouteOf("root"))
 				require.Len(t, result.Issues, 1)
 				assert.Equal(t, kc.want+tt.below, result.Issues[0].Path)
 				assert.Equal(t, tt.reportsOnly, assert.ObjectsAreEqual(tt.changes(), kc.child))
@@ -328,9 +328,10 @@ func TestSiblingAndExtensionPassesCostNothingWithNothingToChange(t *testing.T) {
 					SourceVersion: tt.source.String(), SourceOASVersion: tt.source,
 					TargetVersion: tt.target.String(), TargetOASVersion: tt.target,
 				}
+				path := docpath.RouteOf("root")
 				allocs := testing.AllocsPerRun(10, func() {
 					for _, root := range roots {
-						tt.pass(c, root, surveySchemas(root, result, nil), result, "root")
+						tt.pass(c, root, surveySchemas(root, result, nil), result, path)
 					}
 				})
 				require.Empty(t, result.Issues)

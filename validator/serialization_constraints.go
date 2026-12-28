@@ -3,6 +3,7 @@ package validator
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -31,7 +32,7 @@ func emptyServerEnumApplies(version parser.OASVersion) bool {
 // validateHeaderName checks one header name against the RFC 9110 token rule.
 // The name is a map key for a Header Object and the `name` field for a header
 // parameter; both are field names on the wire, so both carry the constraint.
-func (v *Validator) validateHeaderName(name, path, field string, result *ValidationResult) {
+func (v *Validator) validateHeaderName(name string, path docpath.Route, field string, result *ValidationResult) {
 	if !headerNameRulesApply(v.oasVersion) {
 		return
 	}
@@ -86,7 +87,7 @@ func allowReservedPermitted(version parser.OASVersion, in, style string) bool {
 // validateParameterAllowReserved rejects `allowReserved` where the parameter's
 // `in` and `style` do not permit it. See allowReservedPermitted for the
 // per-version table.
-func (v *Validator) validateParameterAllowReserved(param *parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateParameterAllowReserved(param *parser.Parameter, path docpath.Route, result *ValidationResult) {
 	if !param.AllowReserved || allowReservedPermitted(v.oasVersion, param.In, param.Style) {
 		return
 	}
@@ -98,13 +99,13 @@ func (v *Validator) validateParameterAllowReserved(param *parser.Parameter, path
 	)
 }
 
-// validateHeaderAllowReserved rejects `allowReserved` on a Header Object, where
+// validateHeaderAllowReservedAt rejects `allowReserved` on a Header Object, where
 // no OAS 3.x version permits it: the field appears nowhere in the Header
 // Object's schema, and `unevaluatedProperties: false` closes the object.
 //
 // Only enforced for 3.1+, which is where the schema makes it structural; 3.0's
 // draft-04 schema does not close the object the same way.
-func (v *Validator) validateHeaderAllowReserved(header *parser.Header, path string, result *ValidationResult) {
+func (v *Validator) validateHeaderAllowReservedAt(header *parser.Header, path docpath.Route, result *ValidationResult) {
 	// parser.Header has no AllowReserved field, because no OAS version defines
 	// one for a Header Object, so the key lands in Extra, which holds every
 	// key the type has no field for, not only x- extensions.
@@ -155,7 +156,7 @@ func cookieExplodeRulesApply(version parser.OASVersion) bool {
 // The rule is stated for every value, not only arrays and objects, so a primitive
 // with `explode: false` is reported as well.
 // https://spec.openapis.org/oas/v3.2.1.html#fixed-fields-for-use-with-schema
-func (v *Validator) validateCookieExplode(param *parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateCookieExplode(param *parser.Parameter, path docpath.Route, result *ValidationResult) {
 	if !cookieExplodeRulesApply(v.oasVersion) || param.Ref != "" || param.In != parser.ParamInCookie {
 		return
 	}

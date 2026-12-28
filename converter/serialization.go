@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
@@ -49,7 +50,7 @@ func formSerialization(format string) (style string, explode *bool, ok bool) {
 
 // writeOAS3Serialization gives converted, the OAS 3.x form of the OAS 2.0
 // parameter param, the joining param's array has.
-func (c *Converter) writeOAS3Serialization(param, converted *parser.Parameter, result *ConversionResult, path string) {
+func (c *Converter) writeOAS3Serialization(param, converted *parser.Parameter, result *ConversionResult, path docpath.Route) {
 	if param.Type != schemaTypeArray {
 		return
 	}
@@ -67,13 +68,13 @@ func (c *Converter) writeOAS3Serialization(param, converted *parser.Parameter, r
 
 // reportNonCSV reports the collectionFormat of a path parameter or a header,
 // where OAS 3.x joins an array with commas only.
-func (c *Converter) reportNonCSV(format, subject string, result *ConversionResult, path string) {
+func (c *Converter) reportNonCSV(format, subject string, result *ConversionResult, path docpath.Route) {
 	if format != "" && format != collectionCSV {
 		c.reportCollectionFormat(format, subject, result, path)
 	}
 }
 
-func (c *Converter) reportCollectionFormat(format, subject string, result *ConversionResult, path string) {
+func (c *Converter) reportCollectionFormat(format, subject string, result *ConversionResult, path docpath.Route) {
 	c.addIssueWithContext(result, path,
 		fmt.Sprintf("%s uses collectionFormat '%s', which OAS 3.x cannot express here", subject, quoted(format)),
 		"The array is written as comma separated")
@@ -81,7 +82,7 @@ func (c *Converter) reportCollectionFormat(format, subject string, result *Conve
 
 // reportNestedArray reports an array of arrays declared by an OAS 2.0 Items
 // Object. No OAS 3.x style says how an inner array is joined.
-func (c *Converter) reportNestedArray(items *parser.Items, subject string, result *ConversionResult, path string) {
+func (c *Converter) reportNestedArray(items *parser.Items, subject string, result *ConversionResult, path docpath.Route) {
 	if items == nil || items.Type != schemaTypeArray {
 		return
 	}
@@ -113,13 +114,13 @@ func (c *Converter) takesEncodingStyle(mediaType string, target parser.OASVersio
 // writeFormEncoding spells each array formData parameter's collectionFormat in
 // the Encoding Object of every media type that takes one, and reports the
 // parameters a media type sends otherwise.
-func (c *Converter) writeFormEncoding(params []*parser.Parameter, content map[string]*parser.MediaType, result *ConversionResult, opPath string) {
+func (c *Converter) writeFormEncoding(params []*parser.Parameter, content map[string]*parser.MediaType, result *ConversionResult, opPath docpath.Route) {
 	for _, param := range params {
 		if param.Type != schemaTypeArray {
 			continue
 		}
 		const subject = "formData parameter"
-		path := fmt.Sprintf("%s.requestBody.properties.%s", opPath, param.Name)
+		path := opPath.Child("requestBody.properties", param.Name)
 		c.reportNestedArray(param.Items, subject, result, path)
 
 		style, explode, ok := formSerialization(param.CollectionFormat)
@@ -160,7 +161,7 @@ func (c *Converter) writeFormEncoding(params []*parser.Parameter, content map[st
 // writeOAS2Serialization gives converted, the OAS 2.0 form of the OAS 3.x
 // parameter param, the collectionFormat its style and explode amount to, and
 // reports what OAS 2.0 cannot say about how the value is written.
-func (c *Converter) writeOAS2Serialization(param, converted *parser.Parameter, result *ConversionResult, path string) {
+func (c *Converter) writeOAS2Serialization(param, converted *parser.Parameter, result *ConversionResult, path docpath.Route) {
 	defaultStyle := paramutil.DefaultStyle(param.In)
 	style := cmp.Or(param.Style, defaultStyle)
 	explode := paramutil.DefaultExplode(style)

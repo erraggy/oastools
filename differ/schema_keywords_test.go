@@ -20,11 +20,16 @@ func gradedSummaries(result *DiffResult) []string {
 }
 
 // The boolean schemas, const, patternProperties, $defs and the keywords that
-// name a schema are each compared (#580).
+// name a schema are each compared (#580). The schema is one a client sends.
 func TestDiffSchemaKeywords(t *testing.T) {
 	const head = `
 openapi: 3.1.0
 info: {title: T, version: "1"}
+paths:
+  /s:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/S"}}}}
+      responses: {"204": {description: ok}}
 components:
   schemas:
     S: `
@@ -55,7 +60,7 @@ components:
 		{"additionalProperties false to empty", `{additionalProperties: false}`, `{additionalProperties: {}}`,
 			[]string{"warning modified" + at + ".additionalProperties"}},
 		{"items true to an enum of nothing", `{items: true}`, `{items: {enum: []}}`,
-			[]string{"warning modified" + at + ".items"}},
+			[]string{"error modified" + at + ".items"}},
 		{"dependentSchemas added", `{type: object}`, `{type: object, dependentSchemas: {a: {type: object}}}`,
 			[]string{"error added" + at + ".dependentSchemas.a"}},
 		{"dependentSchemas removed", `{type: object, dependentSchemas: {a: {type: object}}}`, `{type: object}`,
@@ -100,7 +105,7 @@ components:
 		{"patternProperties changed", `{patternProperties: {"^x": {type: string}}}`, `{patternProperties: {"^x": {type: integer}}}`,
 			[]string{"error modified" + at + ".patternProperties.^x.type"}},
 		{"patternProperties added", `{type: object}`, `{type: object, patternProperties: {"^x": {type: string}}}`,
-			[]string{"warning added" + at + ".patternProperties.^x"}},
+			[]string{"error added" + at + ".patternProperties.^x"}},
 		{"patternProperties removed", `{type: object, patternProperties: {"^x": {type: string}}}`, `{type: object}`,
 			[]string{"warning removed" + at + ".patternProperties.^x"}},
 
@@ -112,13 +117,13 @@ components:
 			[]string{"warning removed" + at + ".$defs.C"}},
 
 		{"$id changed", `{$id: "https://example.com/a"}`, `{$id: "https://example.com/b"}`,
-			[]string{"warning modified" + at + ".$id"}},
+			[]string{"error modified" + at + ".$id"}},
 		{"$anchor added", `{type: object}`, `{type: object, $anchor: a}`,
 			[]string{"warning modified" + at + ".$anchor"}},
 		{"$dynamicAnchor removed", `{$dynamicAnchor: a}`, `{type: object}`,
-			[]string{"warning modified" + at + ".$dynamicAnchor", "error modified" + at + ".type"}},
+			[]string{"error modified" + at + ".$dynamicAnchor", "error modified" + at + ".type"}},
 		{"$dynamicRef changed", `{$dynamicRef: "#a"}`, `{$dynamicRef: "#b"}`,
-			[]string{"warning modified" + at + ".$dynamicRef"}},
+			[]string{"error modified" + at + ".$dynamicRef"}},
 	}
 
 	for _, tt := range tests {

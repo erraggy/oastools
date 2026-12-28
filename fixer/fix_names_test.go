@@ -303,8 +303,8 @@ components: {schemas: {S: {type: integer, enum: ['1,`+strings.Join(values, ",")+
 		result.Fixes[0].Description)
 
 	// The limit falls between two values, whichever it is.
-	assert.Equal(t, strings.Join(values[:6], ", "), quotedList(values[:6]))
-	assert.Equal(t, strings.Join(values[:6], ", ")+", ... and 1 more", quotedList(values[:7]))
+	assert.Equal(t, strings.Join(values[:6], ", "), quotedList(values[:6], 6))
+	assert.Equal(t, strings.Join(values[:6], ", ")+", ... and 1 more", quotedList(values[:7], 7))
 }
 
 func TestPruningADocumentBuiltInGoDoesNotNeedItsVersion(t *testing.T) {

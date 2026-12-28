@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -94,7 +95,7 @@ func TestConvertParametersToOAS2(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := New()
 			result := &ConversionResult{}
-			converted := c.convertParametersToOAS2(tt.params, result, "test.path")
+			converted := c.convertParametersToOAS2(tt.params, result, docpath.RouteOf("test.path"))
 
 			if tt.wantNil {
 				assert.Nil(t, converted, "Expected nil result for empty parameters")
@@ -452,7 +453,7 @@ func TestConvertOAS3OperationToOAS2_EdgeCases(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := New()
 			result := &ConversionResult{}
-			converted := c.convertOAS3OperationToOAS2(tt.operation, tt.doc, result, "paths./test.get")
+			converted := c.convertOAS3OperationToOAS2(tt.operation, tt.doc, result, docpath.RouteOf("paths./test.get"))
 
 			tt.checkResult(t, converted, result)
 		})
@@ -471,7 +472,7 @@ func TestConvertOAS3PathItemToOAS2_Trace(t *testing.T) {
 	doc := &parser.OAS2Document{}
 	result := &ConversionResult{}
 
-	converted := c.convertOAS3PathItemToOAS2(pathItem, copiedFields{}, doc, result, "paths./test")
+	converted := c.convertOAS3PathItemToOAS2(pathItem, copiedFields{}, doc, result, docpath.RouteOf("paths./test"))
 
 	assert.NotNil(t, converted)
 	assert.Nil(t, converted.Trace, "TRACE should not be in OAS 2.0")
@@ -499,7 +500,7 @@ func TestConvertOAS3PathItemToOAS2_Query(t *testing.T) {
 	doc := &parser.OAS2Document{}
 	result := &ConversionResult{}
 
-	converted := c.convertOAS3PathItemToOAS2(pathItem, copiedFields{}, doc, result, "paths./search")
+	converted := c.convertOAS3PathItemToOAS2(pathItem, copiedFields{}, doc, result, docpath.RouteOf("paths./search"))
 
 	assert.NotNil(t, converted)
 	assert.Nil(t, converted.Query, "QUERY should not be in OAS 2.0")
@@ -659,7 +660,7 @@ func TestConvertOAS3ParameterToOAS2_TypeFallback(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := &Converter{}
 			result := &ConversionResult{}
-			converted := c.convertOAS3ParameterToOAS2(tt.param, result, "parameters.test")
+			converted := c.convertOAS3ParameterToOAS2(tt.param, result, docpath.RouteOf("parameters.test"))
 
 			require.NotNil(t, converted)
 			assert.Equal(t, tt.expectedType, converted.Type)
@@ -1141,7 +1142,7 @@ func TestInlineSchemaFromNestedComposite(t *testing.T) {
 			{AllOf: []*parser.Schema{{Type: "integer"}}},
 		},
 	}
-	declared := newConverter().inlineSchema(nested, "Parameter", &ConversionResult{}, "p")
+	declared := newConverter().inlineSchema(nested, "Parameter", &ConversionResult{}, docpath.RouteOf("p"))
 	assert.Equal(t, "integer", declared.Type)
 	assert.Nil(t, nested.Type, "the source is not written to")
 }

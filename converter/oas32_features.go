@@ -34,7 +34,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 
 	// The oas32Reporter used here and passed into the downstream detectors.
 	report := func(at *docpath.Path, field string) {
-		c.addIssueWithContext(result, at.String(),
+		c.addIssueWithContext(result, at.RouteUnder(docpath.Route{}),
 			fmt.Sprintf("'%s' is OAS 3.2+ only and has no equivalent in OAS %s", field, target),
 			fmt.Sprintf("The field is preserved in the output, which is no longer a valid OAS %s document; remove it or keep the target at 3.2", target))
 	}

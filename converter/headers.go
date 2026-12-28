@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
@@ -30,7 +31,7 @@ var oas2PrimitiveTypes = map[string]bool{
 
 // oas2PrimitiveType reports the type OAS 2.0 can name in a position that takes a
 // type declaration, reporting and falling back to string for any other.
-func (c *Converter) oas2PrimitiveType(t, subject string, result *ConversionResult, path string) string {
+func (c *Converter) oas2PrimitiveType(t, subject string, result *ConversionResult, path docpath.Route) string {
 	if t == "" || oas2PrimitiveTypes[t] {
 		return t
 	}
@@ -97,7 +98,7 @@ func oas2TypedValueOfParameter(p *parser.Parameter) oas2TypedValue {
 //
 // OAS 3.1 spells an exclusive bound as a number rather than a flag on
 // maximum/minimum, so a true with no bound beside it has nothing to become.
-func (c *Converter) oas2TypedValueToSchema(v oas2TypedValue, subject string, result *ConversionResult, path string) *parser.Schema {
+func (c *Converter) oas2TypedValueToSchema(v oas2TypedValue, subject string, result *ConversionResult, path docpath.Route) *parser.Schema {
 	s := &parser.Schema{
 		Type:        v.Type,
 		Format:      v.Format,
@@ -142,7 +143,7 @@ func (c *Converter) oas2TypedValueToSchema(v oas2TypedValue, subject string, res
 	}
 
 	if v.Items != nil {
-		s.Items = convertOAS2ItemsToSchema(c, v.Items, result, path+".items")
+		s.Items = convertOAS2ItemsToSchema(c, v.Items, result, path.Field("items"))
 		if v.Type == schemaTypeArray {
 			c.reportNestedArray(v.Items, subject, result, path)
 		}
@@ -153,7 +154,7 @@ func (c *Converter) oas2TypedValueToSchema(v oas2TypedValue, subject string, res
 
 // convertOAS2HeaderToOAS3 promotes an OAS 2.0 header's type declaration into the
 // Schema Object OAS 3.x uses, leaving no OAS 2.0 field on the result.
-func (c *Converter) convertOAS2HeaderToOAS3(header *parser.Header, result *ConversionResult, path string) *parser.Header {
+func (c *Converter) convertOAS2HeaderToOAS3(header *parser.Header, result *ConversionResult, path docpath.Route) *parser.Header {
 	if header == nil {
 		return nil
 	}
@@ -171,7 +172,7 @@ func (c *Converter) convertOAS2HeaderToOAS3(header *parser.Header, result *Conve
 	switch {
 	case header.Schema != nil:
 		// Already the OAS 3.x spelling, and still subject to the per-schema passes.
-		converted.Schema = c.convertOAS2SchemaToOAS3(header.Schema, result.TargetOASVersion, result, path+".schema")
+		converted.Schema = c.convertOAS2SchemaToOAS3(header.Schema, result.TargetOASVersion, result, path.Field("schema"))
 	case header.Type != "":
 		converted.Schema = c.oas2TypedValueToSchema(oas2TypedValueOfHeader(header), "Header", result, path)
 		if header.Type == schemaTypeArray {
@@ -186,7 +187,7 @@ func (c *Converter) convertOAS2HeaderToOAS3(header *parser.Header, result *Conve
 // declaration OAS 2.0 uses, and reports the OAS 3.x-only fields that have no
 // OAS 2.0 spelling. The schema goes through the OAS 2.0 schema conversion before
 // anything is read off it.
-func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *ConversionResult, path string) *parser.Header {
+func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *ConversionResult, path docpath.Route) *parser.Header {
 	if header == nil {
 		return nil
 	}
@@ -258,7 +259,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 // draft 4 pair OAS 2.0 uses: a boolean flag beside maximum or minimum. A bool is
 // already that spelling and passes through with the bound it qualified. A schema
 // may give both bounds, and the one that admits less is kept.
-func (c *Converter) oas2ExclusiveBound(v any, bound *float64, field string, result *ConversionResult, path string) (bool, *float64) {
+func (c *Converter) oas2ExclusiveBound(v any, bound *float64, field string, result *ConversionResult, path docpath.Route) (bool, *float64) {
 	if b, isBool := v.(bool); isBool {
 		return b, bound
 	}
@@ -278,7 +279,7 @@ func (c *Converter) oas2ExclusiveBound(v any, bound *float64, field string, resu
 //
 // An Items Object describes every element with one schema, so a tuple keeps only
 // its first position.
-func (c *Converter) oas2ItemsFromSchema(schema *parser.Schema, subject string, result *ConversionResult, path string) *parser.Items {
+func (c *Converter) oas2ItemsFromSchema(schema *parser.Schema, subject string, result *ConversionResult, path docpath.Route) *parser.Items {
 	var elem *parser.Schema
 	count := 0
 	for _, s := range schemautil.SchemaOrBoolSchemas(schema.Items) {
@@ -329,20 +330,20 @@ func (c *Converter) oas2ItemsFromSchema(schema *parser.Schema, subject string, r
 		items.Type = "string"
 	}
 	if items.Type == "array" {
-		items.Items = c.oas2ItemsFromSchema(elem, subject, result, path+".items")
+		items.Items = c.oas2ItemsFromSchema(elem, subject, result, path.Field("items"))
 	}
 	return items
 }
 
 // convertHeadersToOAS3 converts a response's header map into the OAS 3.x
 // spelling, preserving a nil entry as nil.
-func (c *Converter) convertHeadersToOAS3(headers map[string]*parser.Header, result *ConversionResult, path string) map[string]*parser.Header {
+func (c *Converter) convertHeadersToOAS3(headers map[string]*parser.Header, result *ConversionResult, path docpath.Route) map[string]*parser.Header {
 	if headers == nil {
 		return nil
 	}
 	converted := make(map[string]*parser.Header, len(headers))
 	for name, header := range headers {
-		converted[name] = c.convertOAS2HeaderToOAS3(header, result, fmt.Sprintf("%s.headers.%s", path, name))
+		converted[name] = c.convertOAS2HeaderToOAS3(header, result, path.Child("headers", name))
 	}
 	return converted
 }
@@ -350,13 +351,13 @@ func (c *Converter) convertHeadersToOAS3(headers map[string]*parser.Header, resu
 // convertHeadersToOAS2 converts a response's header map into the OAS 2.0
 // spelling. A header naming a component is inlined first, because OAS 2.0 has no
 // components.headers to point at.
-func (c *Converter) convertHeadersToOAS2(headers map[string]*parser.Header, result *ConversionResult, path string) map[string]*parser.Header {
+func (c *Converter) convertHeadersToOAS2(headers map[string]*parser.Header, result *ConversionResult, path docpath.Route) map[string]*parser.Header {
 	if headers == nil {
 		return nil
 	}
 	converted := make(map[string]*parser.Header, len(headers))
 	for name, header := range headers {
-		headerPath := fmt.Sprintf("%s.headers.%s", path, name)
+		headerPath := path.Child("headers", name)
 		if header != nil && header.Ref != "" && c.sourceHeaders != nil {
 			if component := c.resolveHeaderRef(header.Ref, result, headerPath); component != nil {
 				used := c.output.used
@@ -376,7 +377,7 @@ func (c *Converter) convertHeadersToOAS2(headers map[string]*parser.Header, resu
 // describes. It is the inverse of oas2TypedValueToSchema, and serves the
 // positions OAS 2.0 spells with a type rather than a schema: Header Objects, and
 // parameters outside the body.
-func (c *Converter) oas2TypedValueFromSchema(schema *parser.Schema, subject string, result *ConversionResult, path string) oas2TypedValue {
+func (c *Converter) oas2TypedValueFromSchema(schema *parser.Schema, subject string, result *ConversionResult, path docpath.Route) oas2TypedValue {
 	enum := c.inlineEnum(schema, result, path)
 	v := oas2TypedValue{
 		Type:        c.oas2PrimitiveType(cmp.Or(schemautil.GetPrimaryType(schema), typeOfValues(enum)), subject, result, path),
@@ -424,7 +425,7 @@ func inlineExtensions(extra map[string]any) map[string]any {
 // mergeInlineExtensions adds the extensions of the schema a parameter or header
 // was read from to its own. One it already holds with another value is kept,
 // and the schema's is reported.
-func (c *Converter) mergeInlineExtensions(dst *map[string]any, from map[string]any, subject string, result *ConversionResult, path string) {
+func (c *Converter) mergeInlineExtensions(dst *map[string]any, from map[string]any, subject string, result *ConversionResult, path docpath.Route) {
 	if len(from) == 0 {
 		return
 	}

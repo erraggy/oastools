@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
@@ -212,7 +213,7 @@ func (c *Converter) copyDeepParam(param *parser.Parameter) *parser.Parameter {
 
 // reportUnreadParamRef reports a parameter $ref that names no definition in the
 // document, since it may stand for a body or formData parameter.
-func (c *Converter) reportUnreadParamRef(param *parser.Parameter, result *ConversionResult, path string) {
+func (c *Converter) reportUnreadParamRef(param *parser.Parameter, result *ConversionResult, path docpath.Route) {
 	// An inline parameter is its own definition.
 	def, unfollowed := c.refs2.follow(param)
 	if def != nil || c.moved.standsIn(unfollowed) {
@@ -229,7 +230,7 @@ func (c *Converter) reportUnreadParamRef(param *parser.Parameter, result *Conver
 func (c *Converter) convertOAS2ParameterDefinitions(src *parser.OAS2Document, dst *parser.OAS3Document, result *ConversionResult) {
 	for _, name := range maputil.SortedKeys(src.Parameters) {
 		param := src.Parameters[name]
-		path := fmt.Sprintf("parameters.%s", name)
+		path := docpath.Route{}.Child("parameters", name)
 		def, _ := c.refs2.follow(param)
 		switch {
 		case def != nil && def.In == parser.ParamInBody:
@@ -241,7 +242,7 @@ func (c *Converter) convertOAS2ParameterDefinitions(src *parser.OAS2Document, ds
 			if param.Ref != "" {
 				c.output.addCopy(def)
 			}
-			body := c.oas2RequestBodyFromParameter(def, requestBodyMediaTypes(src.Consumes), result, path+".schema")
+			body := c.oas2RequestBodyFromParameter(def, requestBodyMediaTypes(src.Consumes), result, path.Field("schema"))
 			if param.Ref != "" {
 				mergeRefExtensions(&body.Extra, param.Extra)
 				// An alias is written as a copy, which a deep $ref does not name.
@@ -269,7 +270,7 @@ func (c *Converter) reportOAS2FormDataDefinitions(src *parser.OAS2Document, resu
 		if def == nil || def.In != paramInFormData {
 			continue
 		}
-		path := fmt.Sprintf("parameters.%s", name)
+		path := docpath.Route{}.Child("parameters", name)
 		if c.refs2.formUsed[def] {
 			c.addInfoWithContext(result, path,
 				"formData parameter definition has no OAS 3.x component; it is written into each request body that uses it",
@@ -285,21 +286,21 @@ func (c *Converter) reportOAS2FormDataDefinitions(src *parser.OAS2Document, resu
 // convertOAS2RequestBody returns the request body for an operation's body parameter: a
 // reference to its component when the operation takes the media types that
 // component was written with, and a copy of its own otherwise.
-func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath string) *parser.RequestBody {
+func (c *Converter) convertOAS2RequestBody(bodyParam *parser.Parameter, src *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath docpath.Route) *parser.RequestBody {
 	mediaTypes := requestBodyMediaTypes(c.getConsumes(src, doc))
 	var body *parser.RequestBody
 	if name, ok := c.refs2.bodies[c.refs2.original(bodyParam)]; ok {
 		if c.takesRootMediaTypes(src, doc) {
 			body = &parser.RequestBody{Ref: c.oneText(requestBodyRef, name, pathutil.RequestBodyRef)}
 		} else {
-			c.addInfoWithContext(result, opPath+".requestBody",
+			c.addInfoWithContext(result, opPath.Field("requestBody"),
 				fmt.Sprintf("Request body %q is written inline: the operation consumes other media types than the component", quotedName(name)),
 				"An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation")
 			c.output.addCopy(c.refs2.original(bodyParam))
 		}
 	}
 	if body == nil {
-		body = c.oas2RequestBodyFromParameter(bodyParam, mediaTypes, result, opPath+".requestBody")
+		body = c.oas2RequestBodyFromParameter(bodyParam, mediaTypes, result, opPath.Field("requestBody"))
 	}
 	mergeRefExtensions(&body.Extra, c.refs2.refExtra[bodyParam])
 	return body
@@ -321,7 +322,7 @@ type requestBodyDef struct {
 func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
 	for _, name := range maputil.SortedKeys(src.Components.Parameters) {
 		param := src.Components.Parameters[name]
-		path := fmt.Sprintf("components.parameters.%s", name)
+		path := docpath.Route{}.Child("components.parameters", name)
 		// aliased is the definition an alias writes a copy of.
 		var aliased *parser.Parameter
 		var beside map[string]any
@@ -357,7 +358,7 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 // convertOAS3ParameterRefToOAS2 converts a parameter that is a reference. It
 // carries nothing but the reference, and is dropped when the parameter it names
 // has no OAS 2.0 form.
-func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, result *ConversionResult, path string) *parser.Parameter {
+func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, result *ConversionResult, path docpath.Route) *parser.Parameter {
 	// A deep $ref is written again once the conversion is done, or reported.
 	if c.moved.standsIn(param.Ref) {
 		// A parameter written where nothing is kept is converted here instead.
@@ -408,7 +409,7 @@ func (c *Converter) convertOAS3ParameterRefToOAS2(param *parser.Parameter, resul
 // inlineDroppedParam converts the parameter a reference ends at in the
 // reference's place. It takes the description in force along the chain and keeps
 // the reference's extensions, which a $ref to the reference is followed by.
-func (c *Converter) inlineDroppedParam(ref *parser.Parameter, end chainEnd[parser.Parameter], result *ConversionResult, path string) *parser.Parameter {
+func (c *Converter) inlineDroppedParam(ref *parser.Parameter, end chainEnd[parser.Parameter], result *ConversionResult, path docpath.Route) *parser.Parameter {
 	used := c.output.used
 	converted := c.convertOAS3ParameterToOAS2(end.target, result, path)
 	if converted == nil {
@@ -454,7 +455,7 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 
 	bodyEnds := chainEnds[parser.RequestBody]{}
 	for _, name := range names {
-		path := fmt.Sprintf("components.requestBodies.%s", name)
+		path := docpath.Route{}.Child("components.requestBodies", name)
 		end := followRequestBody(bodyEnds, src.Components.RequestBodies, c.deep, src.Components.RequestBodies[name])
 		body, override := end.target, end.description
 		if body == nil {
@@ -509,7 +510,7 @@ func requestBodyLink(body *parser.RequestBody) (ref, description string) {
 
 // reportDroppedRefDescription reports a description beside a $ref that stays a
 // reference. Only OAS 3.1 and later let it override its target's.
-func (c *Converter) reportDroppedRefDescription(subject, description string, result *ConversionResult, path string) {
+func (c *Converter) reportDroppedRefDescription(subject, description string, result *ConversionResult, path docpath.Route) {
 	if description == "" || !c.isOAS31OrLater(result.SourceOASVersion) {
 		return
 	}
@@ -520,7 +521,7 @@ func (c *Converter) reportDroppedRefDescription(subject, description string, res
 
 // addOAS3RequestBody gives dst the body parameter and consumes an operation's
 // request body stands for.
-func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Operation, result *ConversionResult, bodyPath string) {
+func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Operation, result *ConversionResult, bodyPath docpath.Route) {
 	var param *parser.Parameter
 	var consumes []string
 
@@ -587,7 +588,7 @@ func (c *Converter) reportUnusedRequestBodyMediaTypes(doc *parser.OAS2Document, 
 		if def.used || slices.Equal(mediaTypeSet(def.consumes), root) {
 			continue
 		}
-		c.addIssueWithContext(result, "components.requestBodies."+name,
+		c.addIssueWithContext(result, docpath.Route{}.Child("components.requestBodies", name),
 			fmt.Sprintf("No operation uses this request body, so its media types (%s) are not kept", quotedList(def.consumes, ", ")),
 			"An OAS 2.0 parameter definition names no media type; each operation using it lists them under 'consumes'")
 	}

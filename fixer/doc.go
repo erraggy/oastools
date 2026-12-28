@@ -164,6 +164,15 @@
 // fix that is not listed is still applied to the document, and
 // [FixResult.FixCount] counts every fix. See [WithMaxFixes] and [WithMaxFixBytes].
 //
+// The fixed document has a limit of its own. Three fixes write something for each
+// use of what the document writes once: a parameter for each name of a path
+// template in each operation, a new operationId for each operation that shares
+// one, and a value for each part of a CSV enum wherever the enum is used. A run
+// counts the size of the source and what these add, and one that comes to more
+// than the larger of 64 MiB and 32 times the size of the source is refused before
+// it keeps that much. The error matches [oaserrors.ErrResourceLimit].
+// [WithMaxOutputBytes] sets another limit, and a negative number is none.
+//
 // # Type Inference
 //
 // When InferTypes is enabled (--infer flag in CLI), the fixer uses naming conventions

@@ -7,6 +7,7 @@ package fixer
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
@@ -47,7 +48,7 @@ func (f *Fixer) fixPathParamsRequiredInDefinitions(defs map[string]*parser.Param
 		if !paramutil.NeedsRequiredTrue(param) {
 			continue
 		}
-		f.setPathParamRequired(param, prefix+"."+name, result)
+		f.setPathParamRequired(param, docpath.Route{}.Child(prefix, name), result)
 	}
 }
 
@@ -65,7 +66,7 @@ func (f *Fixer) fixPathParamsRequiredInPaths(paths parser.Paths, version parser.
 		if pathItem == nil {
 			continue
 		}
-		prefix := "paths." + pathPattern
+		prefix := docpath.Route{}.Child("paths", pathPattern)
 
 		// A path item's parameters apply to every operation it holds, so they are
 		// visited once here rather than inside the operation loop below — which
@@ -80,38 +81,39 @@ func (f *Fixer) fixPathParamsRequiredInPaths(paths parser.Paths, version parser.
 			if op == nil {
 				continue
 			}
-			f.setPathParamsRequired(op.Parameters, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result)
+			f.setPathParamsRequired(op.Parameters, docpath.OperationAt(prefix, pathItem.AdditionalOperations, method, op), result)
 		}
 	}
 }
 
 // setPathParamsRequired repairs one parameter list, reporting each fix by the
 // parameter's position so the path matches the one the validator reports.
-func (f *Fixer) setPathParamsRequired(params []*parser.Parameter, prefix string, result *FixResult) {
+func (f *Fixer) setPathParamsRequired(params []*parser.Parameter, prefix docpath.Route, result *FixResult) {
 	for i, param := range params {
 		if !paramutil.NeedsRequiredTrue(param) {
 			continue
 		}
-		f.setPathParamRequired(param, fmt.Sprintf("%s.parameters[%d]", prefix, i), result)
+		f.setPathParamRequired(param, prefix.At("parameters", i), result)
 	}
 }
 
 // setPathParamRequired sets required: true on one path parameter and records the
 // fix. The spec permits no other value, so there is nothing to infer, nothing to
 // configure, and no information to lose.
-func (f *Fixer) setPathParamRequired(param *parser.Parameter, path string, result *FixResult) {
+func (f *Fixer) setPathParamRequired(param *parser.Parameter, path docpath.Route, result *FixResult) {
 	if !f.DryRun {
 		param.Required = true
 	}
 
-	fix := Fix{
-		Type:        FixTypePathParameterNotRequired,
-		Path:        path,
-		Description: buildPathParamRequiredDescription(param.Name),
-		Before:      false,
-		After:       true,
-	}
-	f.addFix(result, fix)
+	f.addFix(result, func() Fix {
+		return Fix{
+			Type:        FixTypePathParameterNotRequired,
+			Path:        path.String(),
+			Description: buildPathParamRequiredDescription(param.Name),
+			Before:      false,
+			After:       true,
+		}
+	})
 }
 
 // buildPathParamRequiredDescription describes a required: true fix, naming the

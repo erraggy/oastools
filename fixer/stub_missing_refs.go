@@ -111,14 +111,15 @@ func (f *Fixer) stubSchemaOAS2(doc *parser.OAS2Document, name string, result *Fi
 	doc.Definitions[name] = stub
 
 	// Record fix
-	fix := Fix{
-		Type:        FixTypeStubMissingRef,
-		Path:        fmt.Sprintf("definitions.%s", name),
-		Description: "Created stub schema for missing reference " + stringutil.QuotedPath(pathutil.DefinitionRef(name)),
-		Before:      nil,
-		After:       stub,
-	}
-	f.addFix(result, fix)
+	f.addFix(result, func() Fix {
+		return Fix{
+			Type:        FixTypeStubMissingRef,
+			Path:        fmt.Sprintf("definitions.%s", name),
+			Description: "Created stub schema for missing reference " + stringutil.QuotedPath(pathutil.DefinitionRef(name)),
+			Before:      nil,
+			After:       stub,
+		}
+	})
 }
 
 // stubResponseOAS2 creates a stub response definition in an OAS 2.0 document.
@@ -143,14 +144,15 @@ func (f *Fixer) stubResponseOAS2(doc *parser.OAS2Document, name string, result *
 	doc.Responses[name] = stub
 
 	// Record fix
-	fix := Fix{
-		Type:        FixTypeStubMissingRef,
-		Path:        fmt.Sprintf("responses.%s", name),
-		Description: "Created stub response for missing reference " + stringutil.QuotedPath(pathutil.ResponseRef(name, true)),
-		Before:      nil,
-		After:       stub,
-	}
-	f.addFix(result, fix)
+	f.addFix(result, func() Fix {
+		return Fix{
+			Type:        FixTypeStubMissingRef,
+			Path:        fmt.Sprintf("responses.%s", name),
+			Description: "Created stub response for missing reference " + stringutil.QuotedPath(pathutil.ResponseRef(name, true)),
+			Before:      nil,
+			After:       stub,
+		}
+	})
 }
 
 // stubMissingRefsOAS3 creates stub definitions for unresolved local references
@@ -219,14 +221,15 @@ func (f *Fixer) stubSchemaOAS3(doc *parser.OAS3Document, name string, result *Fi
 	doc.Components.Schemas[name] = stub
 
 	// Record fix
-	fix := Fix{
-		Type:        FixTypeStubMissingRef,
-		Path:        fmt.Sprintf("components.schemas.%s", name),
-		Description: "Created stub schema for missing reference " + stringutil.QuotedPath(pathutil.SchemaRef(name)),
-		Before:      nil,
-		After:       stub,
-	}
-	f.addFix(result, fix)
+	f.addFix(result, func() Fix {
+		return Fix{
+			Type:        FixTypeStubMissingRef,
+			Path:        fmt.Sprintf("components.schemas.%s", name),
+			Description: "Created stub schema for missing reference " + stringutil.QuotedPath(pathutil.SchemaRef(name)),
+			Before:      nil,
+			After:       stub,
+		}
+	})
 }
 
 // stubResponseOAS3 creates a stub response definition in an OAS 3.x document.
@@ -256,12 +259,13 @@ func (f *Fixer) stubResponseOAS3(doc *parser.OAS3Document, name string, result *
 	doc.Components.Responses[name] = stub
 
 	// Record fix
-	fix := Fix{
-		Type:        FixTypeStubMissingRef,
-		Path:        fmt.Sprintf("components.responses.%s", name),
-		Description: "Created stub response for missing reference " + stringutil.QuotedPath(pathutil.ResponseRef(name, false)),
-		Before:      nil,
-		After:       stub,
-	}
-	f.addFix(result, fix)
+	f.addFix(result, func() Fix {
+		return Fix{
+			Type:        FixTypeStubMissingRef,
+			Path:        fmt.Sprintf("components.responses.%s", name),
+			Description: "Created stub response for missing reference " + stringutil.QuotedPath(pathutil.ResponseRef(name, false)),
+			Before:      nil,
+			After:       stub,
+		}
+	})
 }

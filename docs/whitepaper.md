@@ -473,7 +473,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds what the parser reported and `HasParseErrors()` says whether there were any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
 
-**The list of fixes has a limit, the fixing has none.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`).
+**The list of fixes has a limit, and so has the fixed document.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`). Those limits are on the list, not on the fixing. The document is limited apart from them: a run whose fixes would bring it past the larger of 64 MiB and 32 times its source is refused with an error matching `oaserrors.ErrResourceLimit` (`WithMaxOutputBytes`).
 
 **Duplicate operationIds** are renamed by a template. The default `{operationId}{n}` gives `getUser`, `getUser2`, `getUser3`. Placeholders are `{operationId}`, `{method}`, `{path}`, `{tag}`, `{tags}` and `{n}`, each with optional modifiers such as `:pascal` or `:upper` (`WithOperationIdNamingConfig`, `--operationid-template`).
 
@@ -830,9 +830,11 @@ The differ package compares two OpenAPI documents and lists what changed. In bre
 | Severity | Examples |
 |----------|----------|
 | Critical | An endpoint removed |
-| Error | An operation, success response, required parameter or enum value removed; a required parameter or request body added; an entry added to a schema's `required` list; a schema type changed; a maximum lowered |
-| Warning | An operation deprecated; an error response added; an optional parameter removed; a maximum raised |
-| Info | An endpoint, operation or optional parameter added; an enum value added; a documentation or extension change |
+| Error | An operation, success response, parameter (optional or required) or component schema removed; a required parameter or request body added; `string` changed to `integer`; a request schema that accepts less (an enum value removed, a maximum lowered, an entry added to `required`); a response schema that accepts more (an enum value added, a maximum raised) |
+| Warning | An operation deprecated; an error response added; a maximum raised in a request, or lowered in a response |
+| Info | An endpoint, operation or optional parameter added; an enum value added in a request, or removed in a response; a documentation or extension change |
+
+Whether a schema change is an Error depends on whether a client sends the value or receives it. A shared component is graded by every place that uses it. The deep dive lists [every rule](packages/differ.md#how-a-schema-change-is-graded).
 
 Each change also carries one of ten categories (`CategoryEndpoint`, `CategoryOperation`, `CategoryParameter`, `CategoryRequestBody`, `CategoryResponse`, `CategorySchema`, `CategorySecurity`, `CategoryServer`, `CategoryInfo`, `CategoryExtension`). `DiffResult.Changes` is sorted by path, then type, category and message, so the same pair of documents always gives the same list.
 
@@ -843,7 +845,7 @@ Each change also carries one of ten categories (`CategoryEndpoint`, `CategoryOpe
 - **References.** A `$ref` is followed, not compared as text. If both documents refer to the same component, the component is compared once, where it is declared. If they refer to different components, or only one side uses a `$ref`, the two schemas the references stand for are compared.
 - **Parameters.** Each operation is compared on the parameters it takes: the Path Item's merged with its own, each `$ref` followed (`paramutil.Resolver.Effective`).
 - **Schemas.** Type, format, `enum` and `const` (read as an enum of one value), the numeric, string, array and object bounds, entries of `required`, `nullable`, `readOnly`, `writeOnly`, `deprecated`, `patternProperties` and `$defs` by name, and the boolean schemas (`false` accepts nothing; rewriting `true` as `{}` reports nothing). The order of `allOf`, `anyOf` and `oneOf` is ignored for entries naming one component.
-- **OAS 2.0 tuple-form `items`** (`items` written as a list, one schema per position) are compared position by position. An added position is Info, a removed one is Warning.
+- **OAS 2.0 tuple-form `items`** (`items` written as a list, one schema per position) are compared position by position. An added or removed position is graded by what the other document asks of an element there.
 - **HTTP names.** Header names and media type keys are compared the way HTTP compares them (`internal/httputil`), so respelling `X-Rate-Limit` as `x-rate-limit` is not reported as a removal and an addition.
 - **Undefined keys.** Every key an object holds that the specification does not define is diffed, an `x-` extension or not, on the document, Info, Server, Path Item, Operation, Parameter, Request Body, Responses, Response, Header, Link, Media Type, Schema, Security Scheme, Tag and Components objects. These changes are `CategoryExtension` and Info severity by default.
 
@@ -855,7 +857,7 @@ Each change also carries one of ten categories (`CategoryEndpoint`, `CategoryOpe
 
 - A parse result holding a value of the wrong type is refused (`ParseResult.InvalidTypeError()`), since a change to the missing value would not be reported. Diffing from file paths refuses any parse error.
 - Not compared: the exclusive bounds, `minContains`, `maxContains`, `dependentRequired`, `discriminator`, OAS 3.x media type examples, and keys on Contact, License, External Docs, Server Variable, Items, Example, Encoding, XML and OAuth flow objects.
-- Only a `$ref` to a component of the same document is followed. A `$ref` to another document, a pointer into a component or an anchor is compared as a string, and a changed one is a Warning.
+- Only a `$ref` to a component of the same document is followed. A `$ref` to another document, a pointer into a component or an anchor is compared as a string, and a changed one is an Error, or a Warning in a Link Object.
 - Between OAS 2.0 and 3.x, schemas both documents declare under one name are compared; shared responses are not.
 - From OAS 3.1, a keyword written next to a `$ref` applies on top of the target. The differ does not merge them for the comparison, so these two are reported as different:
 
@@ -1566,7 +1568,7 @@ result, err := parser.ParseWithOptions(
 
 When resolution would pass `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocuments`, the document is returned as written with a warning; the values are counted before anything is copied. A file or URL that failed to load is remembered for the rest of the pass, so one dead reference used many times costs one attempt.
 
-**Results.** The author of a document also chooses how many issues it has and how long each is. The validator, fixer, converter and joiner each list the first 100,000, and at most about 64 MiB of text, and count the rest in an `Omitted` field; the parser does the same for its structure errors, with a fixed limit. A converted document, generated code, and what a join states on each path are held to a limit of their own, and past it the call returns an error that matches `oaserrors.ErrResourceLimit`.
+**Results.** The author of a document also chooses how many issues it has and how long each is. The validator, fixer, converter and joiner each list the first 100,000, and at most about 64 MiB of text, and count the rest in an `Omitted` field; the parser does the same for its structure errors, with a fixed limit. A converted document, a fixed document, generated code, and what a join states on each path are held to a limit of their own, and past it the call returns an error that matches `oaserrors.ErrResourceLimit`.
 
 ### 21.2 YAML
 

@@ -9,6 +9,7 @@ package validator
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/stringutil"
@@ -32,7 +33,7 @@ func isIgnoredHeaderParam(param *parser.Parameter) bool {
 // Content-Type or Authorization is ignored. The Parameter Object says "the
 // parameter definition SHALL be ignored", so nothing is wrong with the document,
 // but whatever the author meant by it has no effect.
-func (v *Validator) reportIgnoredHeaderParam(name, path string, result *ValidationResult) {
+func (v *Validator) reportIgnoredHeaderParam(name string, path docpath.Route, result *ValidationResult) {
 	if !headerIgnoreRulesApply(v.oasVersion) || !httputil.IsIgnoredHeaderParam(name) {
 		return
 	}
@@ -48,7 +49,7 @@ func (v *Validator) reportIgnoredHeaderParam(name, path string, result *Validati
 // or an Encoding Object's headers map: a Content-Type header SHALL be ignored,
 // and two keys that differ only in case name one header. specRef is the object
 // that owns the map.
-func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, path, specRef string, result *ValidationResult) {
+func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, path docpath.Route, specRef string, result *ValidationResult) {
 	if !headerIgnoreRulesApply(v.oasVersion) {
 		return
 	}
@@ -63,7 +64,7 @@ func (v *Validator) validateHeaderMapNames(headers map[string]*parser.Header, pa
 		}
 	}
 	for _, name := range keys {
-		headerPath := path + ".headers." + name
+		headerPath := path.Child("headers", name)
 		if httputil.IsIgnoredHeaderField(name) {
 			v.addWarning(result, headerPath,
 				fmt.Sprintf("Header %q SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case)", stringutil.Quoted(name)),

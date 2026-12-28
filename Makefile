@@ -610,6 +610,25 @@ conformance-update:
 	@./scripts/conformance-vendor.sh --update
 
 # =============================================================================
+# Outside Verdict Targets
+# =============================================================================
+# The verdicts of a JSON Schema validator that is not part of this module are
+# committed, so go test needs no Python. Neither target is part of check.
+
+OUTSIDE_PYTHON ?= python3
+OUTSIDE_DIR := differ/testdata/outside
+
+## outside-record: Rewrite the verdicts of Python jsonschema on differ/testdata/outside/cases.json
+.PHONY: outside-record
+outside-record:
+	@"$(OUTSIDE_PYTHON)" -I scripts/outside-verdicts.py $(OUTSIDE_DIR)/cases.json $(OUTSIDE_DIR)/verdicts.json
+
+## outside-check: Record the verdicts again and fail when they differ from the committed ones
+.PHONY: outside-check
+outside-check:
+	@"$(OUTSIDE_PYTHON)" -I scripts/outside-verdicts.py --check $(OUTSIDE_DIR)/cases.json $(OUTSIDE_DIR)/verdicts.json
+
+# =============================================================================
 # Documentation Targets
 # =============================================================================
 

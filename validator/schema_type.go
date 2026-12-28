@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -47,7 +48,7 @@ const maxTypeEntriesChecked = 8
 //
 // Like the validator's other rules for a schema, these do not read `$schema` or
 // `jsonSchemaDialect`.
-func (v *Validator) validateSchemaType(schema *parser.Schema, path string, depth int, result *ValidationResult) {
+func (v *Validator) validateSchemaType(schema *parser.Schema, path docpath.Route, depth int, result *ValidationResult) {
 	if schema.Type == nil || v.ignored {
 		return
 	}
@@ -67,33 +68,33 @@ func (v *Validator) validateSchemaType(schema *parser.Schema, path string, depth
 			return
 		}
 		if !slices.Contains(names, t) {
-			v.addTypeNameError(result, path+".type", t, names, "#schema-object")
+			v.addTypeNameError(result, path.Field("type"), t, names, "#schema-object")
 		}
 	case []any:
 		validateTypeList(v, t, path, result)
 	case []string:
 		validateTypeList(v, t, path, result)
 	default:
-		v.addTypeError(result, path+".type",
+		v.addTypeError(result, path.Field("type"),
 			fmt.Sprintf(`"type" is %s; it must be the name of a type`, describeValue(t)), t, "#schema-object")
 	}
 }
 
 // validateTypeList checks a `type` written as a list, which a document built in
 // Go may hold as a []string.
-func validateTypeList[T any](v *Validator, list []T, path string, result *ValidationResult) {
+func validateTypeList[T any](v *Validator, list []T, path docpath.Route, result *ValidationResult) {
 	if isOAS30x(v.oasVersion) {
 		return
 	}
 	if len(list) == 0 {
-		v.addTypeError(result, path+".type",
+		v.addTypeError(result, path.Field("type"),
 			`"type" is an empty list; it must name at least one type`, nil, "#schema-object")
 		return
 	}
 
 	list = list[:min(len(list), maxTypeEntriesChecked)]
 	for i, entry := range list {
-		entryPath := path + ".type" + schemautil.IndexSuffix(i)
+		entryPath := path.At("type", i)
 		name, isString := any(entry).(string)
 		switch {
 		case !isString:
@@ -121,21 +122,21 @@ func typeListed[T any](list []T, name string) bool {
 
 // validateOAS2ObjectType checks the `type` an OAS 2.0 object carries itself. The
 // caller reports an object with no type as that.
-func (v *Validator) validateOAS2ObjectType(name string, names []string, path, anchor string, result *ValidationResult) {
+func (v *Validator) validateOAS2ObjectType(name string, names []string, path docpath.Route, anchor string, result *ValidationResult) {
 	if name == "" || slices.Contains(names, name) {
 		return
 	}
-	v.addTypeNameError(result, path+".type", name, names, anchor)
+	v.addTypeNameError(result, path.Field("type"), name, names, anchor)
 }
 
 // validateOAS2ParameterType checks the `type` of an OAS 2.0 parameter that is not
 // a body parameter.
-func (v *Validator) validateOAS2ParameterType(param *parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateOAS2ParameterType(param *parser.Parameter, path docpath.Route, result *ValidationResult) {
 	switch {
 	case param.In == parser.ParamInFormData:
 		v.validateOAS2ObjectType(param.Type, oas2FormDataTypeNames, path, "#parameter-object", result)
 	case param.Type == typeNameFile:
-		v.addTypeError(result, path+".type",
+		v.addTypeError(result, path.Field("type"),
 			`"type" is "file", which only a parameter with in: formData may have`, param.Type, "#parameter-object")
 	default:
 		v.validateOAS2ObjectType(param.Type, oas2ItemTypeNames, path, "#parameter-object", result)
@@ -143,12 +144,12 @@ func (v *Validator) validateOAS2ParameterType(param *parser.Parameter, path stri
 }
 
 // validateOAS2BodySchema validates the schema of an OAS 2.0 body parameter.
-func (v *Validator) validateOAS2BodySchema(schema *parser.Schema, path string, result *ValidationResult) {
+func (v *Validator) validateOAS2BodySchema(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	if schema == nil || v.isReference(schema.Ref, path) {
 		return // whatever stands beside a $ref is ignored
 	}
 	if schema.Type == typeNameFile {
-		v.addTypeError(result, path+".type",
+		v.addTypeError(result, path.Field("type"),
 			`"type" is "file", which a body parameter may not have; send a file with a parameter that has in: formData`,
 			schema.Type, "#parameter-object")
 	}
@@ -159,17 +160,17 @@ func (v *Validator) validateOAS2BodySchema(schema *parser.Schema, path string, r
 // parameter. What stands beside a $ref in it, or under a keyword OAS 2.0 does not
 // have, is read by no schema rule but the one that a $ref resolves, where in a
 // definition the older rules read it.
-func (v *Validator) validateOAS2ObjectSchema(schema *parser.Schema, path string, result *ValidationResult) {
-	v.withIgnoredSkipped(func() { v.validateSchema(schema, path, result) })
+func (v *Validator) validateOAS2ObjectSchema(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
+	v.withIgnoredSkipped(func() { v.validateSchemaAt(schema, path, result) })
 }
 
 // addTypeNameError reports a name that is none of names.
-func (v *Validator) addTypeNameError(result *ValidationResult, path, name string, names []string, anchor string) {
+func (v *Validator) addTypeNameError(result *ValidationResult, path docpath.Route, name string, names []string, anchor string) {
 	v.addTypeError(result, path,
 		fmt.Sprintf("%s is not a type here; it must be one of: %s", describeValue(name), strings.Join(names, ", ")), name, anchor)
 }
 
-func (v *Validator) addTypeError(result *ValidationResult, path, message string, value any, anchor string) {
+func (v *Validator) addTypeError(result *ValidationResult, path docpath.Route, message string, value any, anchor string) {
 	switch t := value.(type) {
 	case string:
 		value = cutText(t)
@@ -221,7 +222,7 @@ func schemaDialect2020Applies(version parser.OASVersion) bool {
 // validateDialectSchemas validates the schemas held by the keywords JSON Schema
 // 2020-12 brought to OAS 3.1. Before that what such a keyword holds is not a
 // schema.
-func (v *Validator) validateDialectSchemas(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
+func (v *Validator) validateDialectSchemas(schema *parser.Schema, path docpath.Route, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	if v.ignored || !schemaDialect2020Applies(v.oasVersion) {
 		return
 	}
@@ -230,47 +231,47 @@ func (v *Validator) validateDialectSchemas(schema *parser.Schema, path string, r
 		keyword string
 		schema  *parser.Schema
 	}{
-		{".contains", schema.Contains},
-		{".propertyNames", schema.PropertyNames},
-		{".if", schema.If},
-		{".then", schema.Then},
-		{".else", schema.Else},
-		{".contentSchema", schema.ContentSchema},
+		{"contains", schema.Contains},
+		{"propertyNames", schema.PropertyNames},
+		{"if", schema.If},
+		{"then", schema.Then},
+		{"else", schema.Else},
+		{"contentSchema", schema.ContentSchema},
 	} {
 		if child.schema != nil {
-			v.validateSchemaWithVisited(child.schema, path+child.keyword, result, visited, depth)
+			v.validateHeldSchema(child.schema, path, atField(child.keyword), result, visited, depth)
 		}
 	}
 	for i, child := range schema.PrefixItems {
 		if child != nil {
-			v.validateSchemaWithVisited(child, path+".prefixItems"+schemautil.IndexSuffix(i), result, visited, depth)
+			v.validateHeldSchema(child, path, atIndex("prefixItems", i), result, visited, depth)
 		}
 	}
-	v.validateSchemaOrBool(schema.UnevaluatedItems, path, ".unevaluatedItems", result, visited, depth)
-	v.validateSchemaOrBool(schema.UnevaluatedProperties, path, ".unevaluatedProperties", result, visited, depth)
+	v.validateSchemaOrBool(schema.UnevaluatedItems, path, "unevaluatedItems", result, visited, depth)
+	v.validateSchemaOrBool(schema.UnevaluatedProperties, path, "unevaluatedProperties", result, visited, depth)
 
 	for _, child := range [...]struct {
 		keyword string
 		schemas map[string]*parser.Schema
 	}{
-		{".patternProperties.", schema.PatternProperties},
-		{".dependentSchemas.", schema.DependentSchemas},
-		{".$defs.", schema.Defs},
+		{"patternProperties", schema.PatternProperties},
+		{"dependentSchemas", schema.DependentSchemas},
+		{"$defs", schema.Defs},
 	} {
 		if len(child.schemas) == 0 {
 			continue
 		}
 		for _, name := range maputil.SortedKeys(child.schemas) {
 			if held := child.schemas[name]; held != nil {
-				v.validateSchemaWithVisited(held, path+child.keyword+name, result, visited, depth)
+				v.validateHeldSchema(held, path, atKey(child.keyword, name), result, visited, depth)
 			}
 		}
 	}
 }
 
 // validateSchemaOrBool validates each schema a schema-or-bool field holds.
-func (v *Validator) validateSchemaOrBool(field any, path, keyword string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
+func (v *Validator) validateSchemaOrBool(field any, path docpath.Route, keyword string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	for i, held := range schemautil.SchemaOrBoolSchemas(field) {
-		v.validateSchemaWithVisited(held, path+keyword+schemautil.IndexSuffix(i), result, visited, depth)
+		v.validateHeldSchema(held, path, atIndex(keyword, i), result, visited, depth)
 	}
 }

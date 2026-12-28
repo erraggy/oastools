@@ -14,6 +14,7 @@
 package validator
 
 import (
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -45,8 +46,8 @@ func (v *Validator) withIgnoredSkipped(walk func()) {
 // isReference reports whether the object at path is a Reference Object, given its
 // $ref. The parser leaves out a $ref of the wrong type and reports it, and the
 // object is one all the same.
-func (v *Validator) isReference(ref, path string) bool {
-	return ref != "" || (v.typeFaults != nil && v.typeFaults.Has(path, "$ref"))
+func (v *Validator) isReference(ref string, path docpath.Route) bool {
+	return ref != "" || v.hasTypeFault(path, "$ref")
 }
 
 // ignoresRequestBody reports whether a requestBody has no effect on an operation
@@ -126,7 +127,7 @@ func encodingUseOf(mediaType string) encodingUse {
 // use is how much of enc, at path, does. The media type they encode is the
 // contentType of enc, a list of which one entry is enough. Where it is not written
 // its default is never a multipart or a form, and where it is ignored they are too.
-func (v *Validator) nestedEncodingUse(enc *parser.Encoding, path string, use encodingUse) encodingUse {
+func (v *Validator) nestedEncodingUse(enc *parser.Encoding, path docpath.Route, use encodingUse) encodingUse {
 	if use == encodingIgnored || !v.encodesAnyContent() {
 		return encodingIgnored
 	}
@@ -147,9 +148,9 @@ func (v *Validator) nestedEncodingUse(enc *parser.Encoding, path string, use enc
 //
 // The parser's type does not tell `style: ""` from a field that is not there, so it
 // does not count.
-func (v *Validator) serializesByStyle(enc *parser.Encoding, path string) bool {
+func (v *Validator) serializesByStyle(enc *parser.Encoding, path docpath.Route) bool {
 	return enc.Style != "" || enc.Explode != nil || enc.HasAllowReserved() ||
-		v.typeFaults.Has(path, "style") || v.typeFaults.Has(path, "explode") || v.typeFaults.Has(path, "allowReserved")
+		v.hasTypeFault(path, "style") || v.hasTypeFault(path, "explode") || v.hasTypeFault(path, "allowReserved")
 }
 
 // positionalUse returns how much of an itemEncoding or a prefixEncoding applies,

@@ -1,0 +1,438 @@
+{
+  "cases_sha256": "c07b9e012979ee94344c5df2b87c8d958376497a430961a257220f2c6257e577",
+  "jsonschema": "4.26.0",
+  "script_sha256": "19252e675c0a1327b981fbb8d5324925cc8a97204ab8c9c1945587ecae46600e",
+  "verdicts": {
+    "2020-12": {
+      "a limit added to the schema that a property named enum refers to": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "enum": "ab"
+          }
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "enum": "a"
+          }
+        }
+      ],
+      "a maximum replaced by that number as the exclusive one": [
+        {
+          "new": false,
+          "old": true,
+          "value": 5
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": 4
+        }
+      ],
+      "a property added that a propertyNames lists behind a $ref": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "note": 5
+          }
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "note": "x"
+          }
+        }
+      ],
+      "a property added to a component used as a oneOf entry that shares values": [
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "b": 5,
+            "c": 1
+          }
+        }
+      ],
+      "a property added to a component used under not": [
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "b": 5
+          }
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "b": 5,
+            "c": 1
+          }
+        }
+      ],
+      "a property removed from a component used as a oneOf entry that shares values": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "b": 5,
+            "c": 1
+          }
+        }
+      ],
+      "a property removed from a component used under an if": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "b": 5
+          }
+        }
+      ],
+      "a property removed from a component used under not": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "b": 5
+          }
+        },
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "b": 5,
+            "c": 1
+          }
+        }
+      ],
+      "a property that is readOnly by the schema its $ref names becomes required": [
+        {
+          "new": false,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        }
+      ],
+      "a property with readOnly beside its $ref becomes required": [
+        {
+          "new": false,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        }
+      ],
+      "a readOnly property added where additionalProperties asked the same of it": [
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "x"
+          }
+        },
+        {
+          "new": false,
+          "old": false,
+          "value": {
+            "id": 1
+          }
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        }
+      ],
+      "a readOnly property becomes required": [
+        {
+          "new": false,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        }
+      ],
+      "a readOnly tuple position added where items asked the same of it": [
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "x"
+          ]
+        },
+        {
+          "new": false,
+          "old": false,
+          "value": [
+            1
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": []
+        }
+      ],
+      "a required readOnly property leaves properties and stays required": [
+        {
+          "new": false,
+          "old": false,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "b": 1
+          }
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "b": "x"
+          }
+        }
+      ],
+      "an enum member written like a reference gives way to a type": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "$ref": "REF/Id"
+          }
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": "a"
+        }
+      ],
+      "an enum value added to a readOnly property": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "id": "b"
+          }
+        }
+      ],
+      "an enum value removed behind a $ref with readOnly beside it": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "id": "b"
+          }
+        }
+      ],
+      "an enum value removed from a readOnly property": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "id": "b"
+          }
+        }
+      ],
+      "an enum value removed from the readOnly schema a property's $ref names": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "id": "b"
+          }
+        }
+      ],
+      "an exclusive minimum replaced by that number as the minimum": [
+        {
+          "new": true,
+          "old": false,
+          "value": 5
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": 6
+        }
+      ],
+      "readOnly removed from a required property": [
+        {
+          "new": false,
+          "old": false,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        },
+        {
+          "new": false,
+          "old": false,
+          "value": {
+            "id": 5
+          }
+        }
+      ],
+      "readOnly removed from an optional property": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "id": "a"
+          }
+        },
+        {
+          "new": false,
+          "old": false,
+          "value": {
+            "id": 5
+          }
+        }
+      ],
+      "two tuple positions added, the second otherwise than beside the schema": [
+        {
+          "new": false,
+          "old": true,
+          "value": [
+            "a",
+            "b",
+            5
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "two tuple positions removed, the second otherwise than beside the schema": [
+        {
+          "new": true,
+          "old": false,
+          "value": [
+            "a",
+            "b",
+            5
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "a",
+            "b"
+          ]
+        }
+      ]
+    },
+    "draft4": {
+      "an enum value added to a readOnly property": [
+        {
+          "new": true,
+          "old": true,
+          "value": {}
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": {
+            "id": "b"
+          }
+        }
+      ],
+      "two tuple positions added, the second otherwise than beside the schema": [
+        {
+          "new": false,
+          "old": true,
+          "value": [
+            "a",
+            "b",
+            5
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "two tuple positions removed, the second otherwise than beside the schema": [
+        {
+          "new": true,
+          "old": false,
+          "value": [
+            "a",
+            "b",
+            5
+          ]
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": [
+            "a",
+            "b"
+          ]
+        }
+      ]
+    }
+  },
+  "verdicts_sha256": "f1f2d771ae6e20ef6c2f1df673a3b95ee38b93a8d4d9517c5d9f01e6c2dd45f1"
+}

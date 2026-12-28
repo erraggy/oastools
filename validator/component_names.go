@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/stringutil"
@@ -78,7 +79,7 @@ func checkComponentNames[V any](
 		return
 	}
 
-	prefix := "components." + field
+	prefix := docpath.RouteOf("components").Field(field)
 	specRef := withSpecRef(fmt.Sprintf("%s#components-object", baseURL))
 
 	for _, name := range maputil.SortedKeys(section) {
@@ -92,13 +93,13 @@ func checkComponentNames[V any](
 			)
 
 		case componentNameWhitespace:
-			v.addError(result, prefix+"."+name,
+			v.addError(result, prefix.Key(name),
 				fmt.Sprintf("Component name cannot be whitespace-only: %q", stringutil.Quoted(name)),
 				specRef, withField("name"), withValue(name),
 			)
 
 		case componentNameCharset:
-			v.addError(result, prefix+"."+name,
+			v.addError(result, prefix.Key(name),
 				fmt.Sprintf("Component name %q must match %s", stringutil.Quoted(name), naming.ComponentNamePattern),
 				specRef, withField("name"), withValue(name),
 			)

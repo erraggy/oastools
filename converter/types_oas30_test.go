@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/erraggy/oastools/httpvalidator"
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -995,10 +996,10 @@ func TestTypesWrittenForOAS30AtEveryPosition(t *testing.T) {
 		}
 		slices.Sort(paths)
 		require.Equal(t, want, paths)
-		forEachOAS3Schema(result.Document.(*parser.OAS3Document), func(schema *parser.Schema, path string) {
+		forEachOAS3Schema(result.Document.(*parser.OAS3Document), func(schema *parser.Schema, path docpath.Route) {
 			walkSchemas(schema, func(s *parser.Schema) {
 				if s.Type != nil {
-					require.IsType(t, "", s.Type, path)
+					require.IsType(t, "", s.Type, path.String())
 				}
 			})
 		})
@@ -1272,7 +1273,7 @@ func TestLongTypeListForOAS30(t *testing.T) {
 	}
 	c, result := New(), &ConversionResult{TargetVersion: "3.0.3", TargetOASVersion: parser.OASVersion303}
 	s := &parser.Schema{Type: names}
-	c.typeForOAS30(s, false, nil, result, "S")
+	c.typeForOAS30(s, false, nil, result, docpath.RouteOf("S"))
 	require.Len(t, s.AnyOf, distinct)
 	for i, branch := range s.AnyOf {
 		require.Equal(t, names[i], branch.Type)

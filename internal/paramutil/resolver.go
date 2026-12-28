@@ -209,8 +209,8 @@ func (r Resolver) Resolve(param *parser.Parameter) (*parser.Parameter, bool) {
 }
 
 // DeclaredPathParams returns the names of every path parameter declared across
-// the given parameter lists, resolving local $ref values along the way. Lists
-// are typically the path item's parameters followed by the operation's. The
+// the given parameter lists, resolving local $ref values along the way. A
+// caller passes the path item's parameters, the operation's, or both. The
 // names collapse into a single set rather than the operation's list shadowing
 // the path item's, because an operation-level parameter overrides a path-level
 // one of the same name and location — both contribute the same name, so a union

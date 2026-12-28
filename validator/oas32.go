@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -71,7 +72,7 @@ func countQueryLocations(params []*parser.Parameter) (queryString, query int) {
 // reportQueryStringConflicts reports the two `querystring` interaction rules for
 // one effective parameter list: at most one, and never alongside `in: "query"`.
 // https://spec.openapis.org/oas/v3.2.0.html#parameter-in
-func (v *Validator) reportQueryStringConflicts(queryString, query int, prefix string, result *ValidationResult) {
+func (v *Validator) reportQueryStringConflicts(queryString, query int, prefix docpath.Route, result *ValidationResult) {
 	if !queryStringRulesApply(v.oasVersion) {
 		return
 	}
@@ -98,13 +99,13 @@ func (v *Validator) reportQueryStringConflicts(queryString, query int, prefix st
 // with Operation Object values". The comparison ignores case: the lowercase
 // spelling is the one parser.GetOperations keys the fixed fields by, and the
 // specification only says a key keeps the capitalization sent on the wire.
-func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, prefix string, result *ValidationResult) {
+func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, prefix docpath.Route, result *ValidationResult) {
 	for key := range item.AdditionalOperations {
 		method, fixed := httputil.FixedFieldMethod(key)
 		if !fixed {
 			continue
 		}
-		v.addError(result, prefix+".additionalOperations."+key,
+		v.addError(result, prefix.Child("additionalOperations", key),
 			fmt.Sprintf("additionalOperations key %q names the method of the fixed field %q (compared ignoring case): the map must not contain an entry for a method a Path Item defines with a fixed field", stringutil.Quoted(key), method),
 			withSpecRef(refPathItem), withValue(key))
 	}
@@ -114,12 +115,12 @@ func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, 
 // is not an HTTP method name. A method is a token (RFC 9110 section 9.1, `1*tchar`),
 // which is what the schema's `propertyNames` asserts, so a key holding a space
 // or an empty key can never be sent on the wire.
-func (v *Validator) reportAdditionalOperationsKeyTokens(item *parser.PathItem, prefix string, result *ValidationResult) {
+func (v *Validator) reportAdditionalOperationsKeyTokens(item *parser.PathItem, prefix docpath.Route, result *ValidationResult) {
 	for key := range item.AdditionalOperations {
 		if httputil.IsToken(key) {
 			continue
 		}
-		v.addError(result, prefix+".additionalOperations."+key,
+		v.addError(result, prefix.Child("additionalOperations", key),
 			fmt.Sprintf("additionalOperations key %q is not a valid HTTP method name; RFC 9110 allows only token characters (alphanumerics and !#$%%&'*+.^_`|~-)", stringutil.Quoted(key)),
 			withSpecRef(v.oas32Ref("#path-item-object")), withField("additionalOperations"), withValue(key))
 	}
@@ -140,7 +141,7 @@ func queryStringRulesApply(version parser.OASVersion) bool {
 // satisfy on its own: described with `content`, and none of the schema-form fields
 // present.
 // https://spec.openapis.org/oas/v3.2.0.html#fixed-fields-for-use-with-schema
-func (v *Validator) validateQueryStringParam(param *parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateQueryStringParam(param *parser.Parameter, path docpath.Route, result *ValidationResult) {
 	if param == nil || v.isReference(param.Ref, path) || param.In != parser.ParamInQueryString {
 		return
 	}
@@ -148,7 +149,7 @@ func (v *Validator) validateQueryStringParam(param *parser.Parameter, path strin
 		return
 	}
 
-	if v.contentEntries(param.Content, path) == 0 && !v.typeFaults.Has(path, "content") {
+	if v.contentEntries(param.Content, path) == 0 && !v.hasTypeFault(path, "content") {
 		v.addError(result, path,
 			"A querystring parameter must be specified using the content field",
 			withSpecRef(v.oas32Ref("#fixed-fields-for-use-with-schema")),
@@ -188,8 +189,8 @@ func (v *Validator) validateQueryStringParam(param *parser.Parameter, path strin
 // =============================================================================
 
 // validateOAS32SchemaFields runs the 3.2 rules that belong to a Schema Object, so
-// they reach every schema validateSchema already visits.
-func (v *Validator) validateOAS32SchemaFields(schema *parser.Schema, path string, result *ValidationResult) {
+// they reach every schema validateSchemaAt already visits.
+func (v *Validator) validateOAS32SchemaFields(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	v.validateXMLNodeType(schema, path, result)
 	v.validateDiscriminatorDefaultMapping(schema, path, result)
 }
@@ -200,11 +201,11 @@ func (v *Validator) validateOAS32SchemaFields(schema *parser.Schema, path string
 //
 // The two bools are a MUST NOT rather than a preference, which is why the parser
 // models `nodeType` beside them instead of deriving one from the other.
-func (v *Validator) validateXMLNodeType(schema *parser.Schema, path string, result *ValidationResult) {
+func (v *Validator) validateXMLNodeType(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	if schema.XML == nil || schema.XML.NodeType == "" {
 		return
 	}
-	xmlPath := path + ".xml"
+	xmlPath := path.Field("xml")
 
 	if v.oasVersion.IsValid() && v.oasVersion < parser.OASVersion320 {
 		v.addError(result, xmlPath,
@@ -251,7 +252,7 @@ func (v *Validator) validateXMLNodeType(schema *parser.Schema, path string, resu
 // report on a correct document is the worse failure.
 //
 // Below 3.2 the field does not exist, so its presence is a version error.
-func (v *Validator) validateDiscriminatorDefaultMapping(schema *parser.Schema, path string, result *ValidationResult) {
+func (v *Validator) validateDiscriminatorDefaultMapping(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	d := schema.Discriminator
 	if d == nil {
 		return
@@ -259,7 +260,7 @@ func (v *Validator) validateDiscriminatorDefaultMapping(schema *parser.Schema, p
 
 	if d.DefaultMapping != "" {
 		if v.oasVersion.IsValid() && v.oasVersion < parser.OASVersion320 {
-			v.addError(result, path+".discriminator",
+			v.addError(result, path.Field("discriminator"),
 				fmt.Sprintf("discriminator defaultMapping is only supported in OAS 3.2+, but document is version %s", v.oasVersion),
 				withSpecRef(v.oas32Ref("#discriminator-default-mapping")),
 				withField("defaultMapping"),
@@ -284,7 +285,7 @@ func (v *Validator) validateDiscriminatorDefaultMapping(schema *parser.Schema, p
 		return
 	}
 
-	v.addError(result, path+".discriminator",
+	v.addError(result, path.Field("discriminator"),
 		fmt.Sprintf("Discriminator must include defaultMapping because the discriminating property '%s' is optional", stringutil.Quoted(d.PropertyName)),
 		withSpecRef(v.oas32Ref("#discriminator-default-mapping")),
 		withField("defaultMapping"),
