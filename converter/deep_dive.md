@@ -1564,6 +1564,11 @@ escapes it. A parse result that does not give its source's size
 only the copies. A source that is of the target version already is returned as it
 is, and is refused like any other where it is over a limit you set.
 
+The limit is on the conversion. A post-conversion overlay is applied to the
+converted document afterwards, and what it adds is not held to the limit. A
+document a pre-conversion overlay has changed is the source, and counts as it
+is after the change.
+
 ### ConversionIssue Fields
 
 | Field | Type | Description |

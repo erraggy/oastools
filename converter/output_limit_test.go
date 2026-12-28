@@ -236,6 +236,9 @@ func deepCopied(t testing.TB, doc any) any {
 	return nil
 }
 
+// writtenSize is sizeUpTo with no limit.
+func writtenSize(value any) int64 { return sizeUpTo(math.MaxInt64, value) }
+
 func requireRefused(t *testing.T, err error, limit int64) {
 	t.Helper()
 	require.ErrorIs(t, err, oaserrors.ErrResourceLimit)

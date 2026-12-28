@@ -170,7 +170,7 @@ func HandleConvert(args []string) error {
 		Writef(os.Stderr, "Total Time: %v\n\n", totalTime)
 
 		// Print issues
-		if len(result.Issues) > 0 {
+		if len(result.Issues) > 0 || result.OmittedIssues > 0 {
 			Writef(os.Stderr, "Conversion Issues (%d):\n", len(result.Issues)+result.OmittedIssues)
 			for _, issue := range result.Issues {
 				if flags.SourceMap && issue.HasLocation() {

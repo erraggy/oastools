@@ -342,8 +342,7 @@ func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, ds
 		used := c.output.used
 		if converted := c.convertOAS3ParameterToOAS2(param, result, path); converted != nil {
 			if aliased != nil {
-				c.output.addWritten(aliased, converted, used)
-				c.describeCopy(&converted.Description, description, result)
+				c.addDescribedCopy(aliased, converted, used, &converted.Description, description, result)
 				c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: converted}})
 				mergeRefExtensions(&converted.Extra, beside)
 			}
@@ -415,22 +414,21 @@ func (c *Converter) inlineDroppedParam(ref *parser.Parameter, end chainEnd[parse
 	if converted == nil {
 		return nil
 	}
-	c.output.addWritten(end.target, converted, used)
-	c.describeCopy(&converted.Description, end.description, result)
+	c.addDescribedCopy(end.target, converted, used, &converted.Description, end.description, result)
 	c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": converted}})
 	mergeRefExtensions(&converted.Extra, ref.Extra)
 	return converted
 }
 
-// describeCopy gives a copy written in the place of a reference the description
-// in force along the chain, "" for its own. Only OAS 3.1 and later let a
-// reference have one. Every copy a chain leads to takes it, so it is counted.
-func (c *Converter) describeCopy(description *string, override string, result *ConversionResult) {
-	if override == "" || !c.isOAS31OrLater(result.SourceOASVersion) {
-		return
+// addDescribedCopy counts written, a copy of object written in the place of a
+// reference, once description, which is the one written holds, is the one in
+// force along the chain, override, or "" for its own. Only OAS 3.1 and later let
+// a reference have one.
+func (c *Converter) addDescribedCopy(object, written any, used int64, description *string, override string, result *ConversionResult) {
+	if override != "" && c.isOAS31OrLater(result.SourceOASVersion) {
+		*description = override
 	}
-	c.output.add(1, int64(len(override)))
-	*description = override
+	c.output.addWrittenApart(object, written, used, description)
 }
 
 // convertOAS3RequestBodyDefinitions writes each components.requestBodies entry
@@ -463,11 +461,10 @@ func (c *Converter) convertOAS3RequestBodyDefinitions(src *parser.OAS3Document, 
 			c.addIssue(result, path, "Request body reference cannot be followed; dropped", SeverityCritical)
 			continue
 		}
-		param, consumes := c.convertOAS3RequestBodyToOAS2(body, body != src.Components.RequestBodies[name], result, path)
+		param, consumes := c.convertOAS3RequestBodyToOAS2(body, body != src.Components.RequestBodies[name], override, result, path)
 		if param == nil {
 			continue
 		}
-		c.describeCopy(&param.Description, override, result)
 		if alias := src.Components.RequestBodies[name]; alias.Ref != "" {
 			// An alias is written as a copy.
 			c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{name: param}})
@@ -545,9 +542,8 @@ func (c *Converter) addOAS3RequestBody(src *parser.RequestBody, dst *parser.Oper
 	}
 
 	if src.Ref == "" {
-		param, consumes = c.convertOAS3RequestBodyToOAS2(src, copied != nil, result, bodyPath)
+		param, consumes = c.convertOAS3RequestBodyToOAS2(src, copied != nil, override, result, bodyPath)
 		if copied != nil && param != nil {
-			c.describeCopy(&param.Description, override, result)
 			c.moved.demote(&parser.OAS2Document{Parameters: map[string]*parser.Parameter{"": param}})
 		}
 	} else {

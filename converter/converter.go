@@ -209,6 +209,9 @@ type Converter struct {
 	// as it is held, which resolving $refs makes larger than its source. The last
 	// is at most 768 times the size of the source, so it adds nothing where the
 	// parse result does not give that. A negative number is no limit.
+	//
+	// It limits the conversion, not a post-conversion overlay, which is applied to
+	// the converted document afterwards and may add any amount to it.
 	MaxOutputBytes int
 
 	conversion
@@ -586,6 +589,8 @@ func WithMaxIssueBytes(bytes int) Option {
 // Default: 0, which is the largest of 64 MiB, 32 times the size of the source,
 // and 8 times the size of the document as it is held, the last being at most 768
 // times the size of the source. A negative number is no limit.
+//
+// What a post-conversion overlay adds is not held to it.
 func WithMaxOutputBytes(bytes int) Option {
 	return func(cfg *convertConfig) error {
 		cfg.maxOutputBytes = bytes

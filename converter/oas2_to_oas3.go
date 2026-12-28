@@ -576,7 +576,7 @@ func (c *Converter) addInheritedCopy(param *parser.Parameter) {
 		c.addBodyParam(def)
 	}
 	if beside := c.refs2.refExtra[param]; beside != nil {
-		c.output.add(1, writtenSize(beside))
+		c.output.add(1, c.output.sizeOf(beside))
 	}
 }
 
