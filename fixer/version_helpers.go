@@ -4,6 +4,7 @@ package fixer
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/erraggy/oastools/internal/maputil"
@@ -107,35 +108,55 @@ func buildMissingParamDescription(paramName, paramType, paramFormat string) stri
 	return desc
 }
 
-// findMissingPathParams finds path parameters declared in the path template but missing from the operation.
-// Returns a sorted list of missing parameter names for deterministic output.
+// undeclaredTemplateParams returns the parameter names of a path template that
+// the path item's own parameters do not declare, each once, in sorted order.
+// These are the names an operation of the path item has to declare itself.
+//
+// This is worked out once for the path item, and not for each operation: a
+// template and a path item's parameter list are as long as the document's
+// author likes, and reading either again for each operation costs its length
+// times the number of operations.
 //
 // Declared parameters may be $refs into the document's reusable parameter
 // definitions, so resolver is used to look through them. When a $ref cannot be
-// resolved no parameters are reported missing: adding one that the reference
-// already declares would produce a duplicate name+location, which is worse than
-// leaving the spec as-is.
-func findMissingPathParams(pathPattern string, pathItem *parser.PathItem, op *parser.Operation, resolver paramutil.Resolver) []string {
-	pathParams := extractPathParameters(pathPattern)
-	if len(pathParams) == 0 {
+// resolved no name is returned, so no parameter is added to any operation of
+// the path item: adding one that the reference already declares would produce a
+// duplicate name+location, which is worse than leaving the spec as-is.
+func undeclaredTemplateParams(pathPattern string, pathItem *parser.PathItem, resolver paramutil.Resolver) []string {
+	names := templateParameterNames(pathPattern)
+	if len(names) == 0 {
+		return nil
+	}
+	declared, complete := resolver.DeclaredPathParams(pathItem.Parameters)
+	if !complete {
+		return nil
+	}
+	return slices.DeleteFunc(names, func(name string) bool { return declared[name] })
+}
+
+// findMissingPathParams finds the path parameters an operation is missing.
+// undeclared is what undeclaredTemplateParams returned for the operation's path
+// item, and the result keeps its sorted order.
+//
+// A parameter the operation declares may be a $ref too. When one cannot be
+// resolved no parameters are reported missing, for the reason given above.
+func findMissingPathParams(undeclared []string, op *parser.Operation, resolver paramutil.Resolver) []string {
+	if len(undeclared) == 0 {
 		return nil
 	}
 
-	declaredParams, complete := resolver.DeclaredPathParams(pathItem.Parameters, op.Parameters)
+	declared, complete := resolver.DeclaredPathParams(op.Parameters)
 	if !complete {
 		return nil
 	}
 
-	// Collect missing params (pre-allocate with max possible capacity)
-	missing := make([]string, 0, len(pathParams))
-	for paramName := range pathParams {
-		if !declaredParams[paramName] {
+	// No list is made for an operation that declares them all.
+	var missing []string
+	for _, paramName := range undeclared {
+		if !declared[paramName] {
 			missing = append(missing, paramName)
 		}
 	}
-
-	// Sort for deterministic output
-	sort.Strings(missing)
 	return missing
 }
 
