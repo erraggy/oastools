@@ -211,11 +211,18 @@ Validate an OpenAPI spec against its declared version schema.
 |-------|------|-------------|
 | `valid` | boolean | Whether the spec is valid |
 | `version` | string | Detected OAS version |
-| `error_count` | number | Number of validation errors |
-| `warning_count` | number | Number of warnings |
+| `error_count` | number | Number of validation errors, those in `omitted_errors` included |
+| `warning_count` | number | Number of warnings, those in `omitted_warnings` included |
+| `omitted_errors` | number | Errors that were counted and not kept, so no page holds them (absent when there are none) |
+| `omitted_warnings` | number | The same for warnings |
 | `returned` | number | Number of errors and warnings in this page |
 | `errors` | array | Error details (path, message, field) |
 | `warnings` | array | Warning details |
+
+A validation keeps its first 100,000 errors and its first 100,000 warnings, and
+about 64 MiB of text for each. To read every error it kept, raise `offset` by
+`limit` while `offset` is below `error_count` minus `omitted_errors`; likewise
+for warnings. An absent `omitted_errors` or `omitted_warnings` counts as zero.
 
 **Example:**
 
@@ -286,6 +293,7 @@ Auto-fix common issues in an OAS document.
 | `fix_count` | number | Number of fixes applied |
 | `fixes` | array | Fix details (type, path, description) |
 | `returned` | number | Number of fixes in `fixes` after pagination |
+| `omitted_fixes` | number | Fixes counted in `fix_count` and applied, but on no page, since only the first 100,000, and at most about 64 MiB of them, are listed (left out when zero) |
 | `error_count` | number | Errors in the document that no fix covers (always exact) |
 | `errors` | array | Up to 20 of those error messages |
 | `written_to` | string | File path where the fixed document was written |
@@ -317,7 +325,8 @@ Convert an OAS document between versions.
 | `source_version` | string | Original OAS version |
 | `target_version` | string | Target OAS version |
 | `success` | boolean | Whether conversion succeeded |
-| `issue_count` | number | Number of conversion issues |
+| `issue_count` | number | Number of conversion issues found |
+| `omitted_issues` | number | How many of them are not in `issues`, which holds the first 100,000 and at most about 64 MiB of text (when there are any) |
 | `issues` | array | Issue details (severity, path, message) |
 | `written_to` | string | File path where the converted document was written (when `output` is set) |
 | `document` | string | Converted document (when no output file specified) |
@@ -374,6 +383,8 @@ Merge multiple OAS documents into one.
 Path collision strategies: `accept-left`, `accept-right`, `fail`, `fail-on-paths`
 
 Schema collision strategies: `accept-left`, `accept-right`, `fail`, `rename-left`, `rename-right`, `deduplicate`, `deduplicate-or-rename`
+
+`warning_count` in the output counts every warning. `warnings` lists the first ones, up to 100,000 or about 64 MiB of them, and `omitted_warnings` is how many it leaves out (absent when there are none).
 
 The tool has no option for `x-` extensions on the document root and `components`. When two documents give one key different values, the first value is kept with a warning, as `oastools join --extension-strategy accept-left` does.
 

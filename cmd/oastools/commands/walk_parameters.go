@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -74,7 +75,7 @@ func handleWalkParameters(args []string) error {
 		return fmt.Errorf("walk parameters: %w", err)
 	}
 
-	collector, err := walker.CollectParameters(result)
+	all, err := walkcollect.Parameters(result)
 	if err != nil {
 		return fmt.Errorf("walk parameters: %w", err)
 	}
@@ -91,20 +92,21 @@ func handleWalkParameters(args []string) error {
 	}
 
 	// Nothing to filter: skip the walk and the allocation.
-	if len(collector.All) == 0 {
+	if len(all) == 0 {
 		renderNoResults("parameters", flags.Quiet)
 		return nil
 	}
 
-	filtered := make([]*walker.ParameterInfo, 0, len(collector.All))
-	for _, info := range collector.All {
+	matchPath := pathMatcher(flags.Path)
+	filtered := make([]*walker.ParameterInfo, 0, len(all))
+	for _, info := range all {
 		if flags.In != "" && !strings.EqualFold(info.In, flags.In) {
 			continue
 		}
 		if flags.Name != "" && !strings.EqualFold(info.Name, flags.Name) {
 			continue
 		}
-		if !matchPath(info.PathTemplate, flags.Path) {
+		if !matchPath(info.PathTemplate) {
 			continue
 		}
 		if flags.Method != "" && !strings.EqualFold(info.Method, flags.Method) {

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -74,13 +75,13 @@ func handleWalkResponses(args []string) error {
 		return fmt.Errorf("walk responses: %w", err)
 	}
 
-	collector, err := walker.CollectResponses(result)
+	all, err := walkcollect.Responses(result)
 	if err != nil {
 		return fmt.Errorf("walk responses: %w", err)
 	}
 
 	// 2. Filter
-	filtered := collector.All
+	filtered := all
 
 	if flags.Status != "" {
 		filtered = filterResponsesByStatus(filtered, flags.Status)
@@ -152,9 +153,10 @@ func filterResponsesByStatus(responses []*walker.ResponseInfo, pattern string) [
 
 // filterResponsesByPath filters responses by owning path template.
 func filterResponsesByPath(responses []*walker.ResponseInfo, pattern string) []*walker.ResponseInfo {
+	matchPath := pathMatcher(pattern)
 	var result []*walker.ResponseInfo
 	for _, r := range responses {
-		if matchPath(r.PathTemplate, pattern) {
+		if matchPath(r.PathTemplate) {
 			result = append(result, r)
 		}
 	}
@@ -164,9 +166,10 @@ func filterResponsesByPath(responses []*walker.ResponseInfo, pattern string) []*
 // filterResponsesByMethod filters responses by owning operation method.
 func filterResponsesByMethod(responses []*walker.ResponseInfo, method string) []*walker.ResponseInfo {
 	method = strings.ToLower(method)
+	matches := walkcollect.OncePerText(func(m string) bool { return strings.ToLower(m) == method })
 	var result []*walker.ResponseInfo
 	for _, r := range responses {
-		if strings.ToLower(r.Method) == method {
+		if matches(r.Method) {
 			result = append(result, r)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/inforules"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -62,9 +63,9 @@ func statusCodeKeyProblem(code string, allowWildcards bool) string {
 		if allowWildcards {
 			return ""
 		}
-		return fmt.Sprintf("Invalid HTTP status code: %s (wildcard ranges were introduced in OAS 3.0; OAS 2.0 defines one property per HTTP status code)", code)
+		return fmt.Sprintf("Invalid HTTP status code: %s (wildcard ranges were introduced in OAS 3.0; OAS 2.0 defines one property per HTTP status code)", stringutil.Quoted(code))
 	default:
-		return fmt.Sprintf("Invalid HTTP status code: %s", code)
+		return fmt.Sprintf("Invalid HTTP status code: %s", stringutil.Quoted(code))
 	}
 }
 
@@ -122,7 +123,7 @@ func (v *Validator) validateResponseStatusCodes(responses *parser.Responses, pat
 		// has nothing to say about it and a permitted range is not irregular.
 		if v.StrictMode && httputil.IsNumericStatusCode(code) && !httputil.IsStandardStatusCode(code) {
 			v.addWarning(result, path+".responses."+code,
-				fmt.Sprintf("Non-standard HTTP status code: %s (not defined in HTTP RFCs)", code),
+				fmt.Sprintf("Non-standard HTTP status code: %s (not defined in HTTP RFCs)", stringutil.Quoted(code)),
 				withSpecRef(fmt.Sprintf("%s#responses-object", baseURL)),
 				withValue(code),
 			)
@@ -164,7 +165,7 @@ func (v *Validator) checkDuplicateOperationIds(
 
 		if firstSeenAt, exists := operationIds[op.OperationID]; exists {
 			v.addError(result, opPath,
-				fmt.Sprintf("Duplicate operationId '%s' (first seen at %s)", op.OperationID, firstSeenAt),
+				fmt.Sprintf("Duplicate operationId '%s' (first seen at %s)", stringutil.Quoted(op.OperationID), stringutil.QuotedPath(firstSeenAt)),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withField("operationId"),
 				withValue(op.OperationID),

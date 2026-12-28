@@ -316,24 +316,9 @@ func atField(field string, err error) error { return &fieldError{field: field, e
 
 func (e *fieldError) Unwrap() error { return e.error }
 
-// withoutFaultedFields drops each structure error a fault already explains, so
-// what a fault leaves behind (an empty field, a map without the entry, a Reference
-// Object without its $ref) is not also reported as missing.
-func withoutFaultedFields(errs, faulted []error) []error {
-	if len(faulted) == 0 || len(errs) == 0 {
-		return errs
-	}
-	positions := positionsOf(faulted)
-	kept := errs[:0:0]
-	for _, err := range errs {
-		if !positions.explain(err) {
-			kept = append(kept, err)
-		}
-	}
-	return kept
-}
-
-// explain reports whether a value of the wrong type is why err was found.
+// explain reports whether a value of the wrong type is why err was found, so
+// that what one leaves behind (an empty field, a map without the entry, a
+// Reference Object without its $ref) is not also reported as missing.
 func (p *InvalidTypePositions) explain(err error) bool {
 	var field *fieldError
 	if errors.As(err, &field) {
@@ -346,6 +331,14 @@ func (p *InvalidTypePositions) explain(err error) bool {
 	}
 	var structure *StructureError
 	if !errors.As(err, &structure) {
+		return false
+	}
+	switch structure.Kind {
+	case StructureEmptyResponses, StructureParameterName, StructureParameterIn, StructureParameterRequired:
+		// These are about a whole object, which is what Path names.
+	default:
+		// The others are about one field or key. Where a wrong type can explain
+		// one, its fieldError says which; its Path is there for the reader.
 		return false
 	}
 	if structure.Kind == StructureEmptyResponses && p.Entries(structure.Path) > 0 {
@@ -397,7 +390,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 		// value stays what the decoder made it.
 		retagTimestampsAsText(root, dates)
 		var again map[string]any
-		if yamlutil.DecodeTextKeys(root, &again) == nil {
+		if yamlutil.DecodeMap(root, &again) == nil {
 			data = again
 			f = faults{segs: f.segs[:0], datesRead: true}
 			readInfoVersionAsText(data, root, raw)
@@ -488,7 +481,7 @@ func exactInteger(holder map[string]any, key string, written any) bool {
 // document, for checkDocumentTypes to read dates from.
 func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	if err := yamlutil.ReadNode(data, &root); err != nil {
 		return nil, nil, err
 	}
 	if root.Kind == 0 {
@@ -501,7 +494,7 @@ func decodeYAMLMap(data []byte) (map[string]any, *yaml.Node, error) {
 		return nil, nil, err
 	}
 	var out map[string]any
-	if err := yamlutil.DecodeTextKeys(&root, &out); err != nil {
+	if err := yamlutil.DecodeMap(&root, &out); err != nil {
 		return nil, nil, err
 	}
 	return out, &root, nil

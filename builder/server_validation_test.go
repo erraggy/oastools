@@ -116,6 +116,30 @@ func TestWriteValidationResult_WithWarnings(t *testing.T) {
 	assert.Len(t, warnings, 1)
 }
 
+func TestWriteValidationResult_Omitted(t *testing.T) {
+	t.Parallel()
+
+	written := func(result *httpvalidator.RequestValidationResult) map[string]any {
+		rec := httptest.NewRecorder()
+		writeValidationResult(rec, result)
+		var body map[string]any
+		require.NoError(t, json.NewDecoder(rec.Body).Decode(&body))
+		return body
+	}
+	result := &httpvalidator.RequestValidationResult{
+		Errors: []httpvalidator.ValidationError{{Path: "/petId", Message: "must be an integer"}},
+	}
+
+	body := written(result)
+	assert.NotContains(t, body, "omitted_errors")
+	assert.NotContains(t, body, "omitted_warnings")
+
+	result.OmittedErrors, result.OmittedWarnings = 7, 3
+	body = written(result)
+	assert.EqualValues(t, 7, body["omitted_errors"])
+	assert.EqualValues(t, 3, body["omitted_warnings"])
+}
+
 func TestWriteValidationResult_NoWarnings(t *testing.T) {
 	t.Parallel()
 

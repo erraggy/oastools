@@ -7,6 +7,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -95,21 +96,21 @@ func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths
 		target, targetLocation, why := namedPathItem(ref, paths, components)
 		if target != nil && followed[target] {
 			// The operations of the items in between have been taken.
-			addIssue(location, fmt.Sprintf("path item $ref %q leads back to a path item already followed: there is nothing more behind it", ref), SeverityInfo)
+			addIssue(location, fmt.Sprintf("path item $ref %q leads back to a path item already followed: there is nothing more behind it", stringutil.QuotedPath(ref)), SeverityInfo)
 			break
 		}
 		if target != nil && len(followed) > maxPathItemRefs {
 			why = fmt.Sprintf("is more than %d path items away", maxPathItemRefs)
 		}
 		if why != "" {
-			addIssue(location, fmt.Sprintf("path item $ref %q %s: no code is generated for the operations behind it", ref, why), SeverityWarning)
+			addIssue(location, fmt.Sprintf("path item $ref %q %s: no code is generated for the operations behind it", stringutil.QuotedPath(ref), why), SeverityWarning)
 			break
 		}
 		followed[target] = true
 
 		const besideUsed = "the one beside the $ref is used"
 		twice := func(field, outcome string) {
-			addIssue(location, fmt.Sprintf("%s is written both beside a path item $ref and in the path item %q names: %s", field, ref, outcome), SeverityWarning)
+			addIssue(location, fmt.Sprintf("%s is written both beside a path item $ref and in the path item %q names: %s", stringutil.Quoted(field), stringutil.QuotedPath(ref), outcome), SeverityWarning)
 		}
 		operations := parser.GetOperations(target, version)
 		for i, slot := range operationSlots(&view) {

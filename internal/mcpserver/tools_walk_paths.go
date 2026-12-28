@@ -65,6 +65,7 @@ func handleWalkPaths(_ context.Context, _ *mcp.CallToolRequest, input walkPathsI
 	// Collect path items using the walker.
 	var all []*pathInfo
 	err = walker.Walk(result,
+		walker.WithLazyPaths(),
 		walker.WithPathItemHandler(func(wc *walker.WalkContext, pathItem *parser.PathItem) walker.Action {
 			// Only collect top-level path items (not component pathItems or callbacks).
 			if wc.PathTemplate != "" {
@@ -157,9 +158,10 @@ func filterWalkPaths(paths []*pathInfo, input walkPathsInput) ([]*pathInfo, erro
 		return nil, nil
 	}
 
+	matchPath := walkPathMatcher(input.Path)
 	matched := make([]*pathInfo, 0, len(paths))
 	for _, info := range paths {
-		if input.Path != "" && !matchWalkPath(info.PathTemplate, input.Path) {
+		if !matchPath(info.PathTemplate) {
 			continue
 		}
 		if hasExtFilter && !matchExtension(info.PathItem.Extra, extKey, extValue) {

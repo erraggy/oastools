@@ -9,6 +9,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -45,7 +46,7 @@ func rejectDuplicateParameters(pr *parser.ParseResult, behind map[string][]pathI
 			id := paramutil.Identity(resolved.Name, resolved.In)
 			if first, dup := seen[id]; dup {
 				found = append(found, fmt.Sprintf("duplicate parameter %q in %s at %s.parameters[%d] (first at parameters[%d])",
-					resolved.Name, resolved.In, path, i, first))
+					stringutil.Quoted(resolved.Name), resolved.In, stringutil.QuotedPath(path), i, first))
 				continue
 			}
 			if seen == nil {

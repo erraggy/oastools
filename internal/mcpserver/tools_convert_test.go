@@ -4,8 +4,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -39,6 +41,23 @@ func TestConvertTool_OAS30ToOAS31(t *testing.T) {
 	assert.Empty(t, output.WrittenTo)
 	// The converted document should contain the 3.1 version marker.
 	assert.Contains(t, output.Document, "3.1")
+}
+
+func TestConvertTool_SaysHowManyIssuesAreNotListed(t *testing.T) {
+	// Every issue holds the long path, so the parameters pass the size limit.
+	const found, pathLen = 137, 500_000
+	require.Greater(t, found*pathLen, issuecap.DefaultMaxBytes)
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", pathLen) + ":\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+		strings.TrimSuffix(strings.Repeat("{name: c, in: cookie, schema: {type: string}},", found), ",") + "]\n"
+	_, output, err := handleConvert(context.Background(), &mcp.CallToolRequest{}, convertInput{
+		Spec: specInput{Content: doc}, Target: "2.0",
+	})
+	require.NoError(t, err)
+	assert.False(t, output.Success)
+	assert.NotEmpty(t, output.Issues)
+	assert.Equal(t, found, output.IssueCount)
+	assert.Positive(t, output.OmittedIssues)
+	assert.Equal(t, found-len(output.Issues), output.OmittedIssues)
 }
 
 func TestConvertTool_OutputFile(t *testing.T) {

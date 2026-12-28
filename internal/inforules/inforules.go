@@ -28,7 +28,8 @@ type Problem struct {
 	Object Object
 	// Value is the offending value, or "" when the problem is a missing field.
 	Value string
-	// Message describes the problem without naming the path.
+	// Message describes the problem without naming the path. It quotes a long
+	// value in part, while Value holds it whole.
 	Message string
 }
 
@@ -89,15 +90,15 @@ func Check(info *parser.Info, version parser.OASVersion) []Problem {
 
 	if info.TermsOfService != "" && termsOfServiceIsURL(version) && !stringutil.IsValidURL(info.TermsOfService) {
 		add(ObjectInfo, "info.termsOfService", "termsOfService", info.TermsOfService,
-			"Invalid URL format: %s", info.TermsOfService)
+			"Invalid URL format: %s", stringutil.QuotedPath(info.TermsOfService))
 	}
 
 	if c := info.Contact; c != nil {
 		if c.URL != "" && !stringutil.IsValidURL(c.URL) {
-			add(ObjectContact, "info.contact.url", "url", c.URL, "Invalid URL format: %s", c.URL)
+			add(ObjectContact, "info.contact.url", "url", c.URL, "Invalid URL format: %s", stringutil.QuotedPath(c.URL))
 		}
 		if c.Email != "" && !stringutil.IsValidEmail(c.Email) {
-			add(ObjectContact, "info.contact.email", "email", c.Email, "Invalid email format: %s", c.Email)
+			add(ObjectContact, "info.contact.email", "email", c.Email, "Invalid email format: %s", stringutil.Quoted(c.Email))
 		}
 	}
 
@@ -106,7 +107,7 @@ func Check(info *parser.Info, version parser.OASVersion) []Problem {
 			add(ObjectLicense, "info.license.name", "name", "", "License object must have a name")
 		}
 		if l.URL != "" && !stringutil.IsValidURL(l.URL) {
-			add(ObjectLicense, "info.license.url", "url", l.URL, "Invalid URL format: %s", l.URL)
+			add(ObjectLicense, "info.license.url", "url", l.URL, "Invalid URL format: %s", stringutil.QuotedPath(l.URL))
 		}
 		if l.Identifier != "" {
 			if !idPermitted {
@@ -120,7 +121,7 @@ func Check(info *parser.Info, version parser.OASVersion) []Problem {
 				}
 				if !stringutil.IsValidSPDXExpression(l.Identifier) {
 					add(ObjectLicense, "info.license.identifier", "identifier", l.Identifier,
-						"Invalid SPDX license identifier format: %s", l.Identifier)
+						"Invalid SPDX license identifier format: %s", stringutil.Quoted(l.Identifier))
 				}
 			}
 		}

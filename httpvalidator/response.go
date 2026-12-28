@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -35,6 +36,8 @@ func (v *Validator) ValidateResponseData(req *http.Request, statusCode int, head
 	}
 
 	result := newResponseResult()
+	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	defer result.finish()
 	result.StatusCode = statusCode
 	result.ContentType = headers.Get("Content-Type")
 
@@ -47,7 +50,6 @@ func (v *Validator) ValidateResponseData(req *http.Request, statusCode int, head
 	// Validate response
 	v.validateResponseParts(statusCode, headers, body, result.MatchedPath, operation, result, flags)
 
-	result.sortIssues()
 	return result, nil
 }
 
@@ -168,7 +170,7 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 			if headerDef.Required {
 				result.addError(
 					"response.header."+headerName,
-					fmt.Sprintf("required response header %q is missing", headerName),
+					fmt.Sprintf("required response header %q is missing", stringutil.Quoted(headerName)),
 					SeverityError,
 				)
 			}
@@ -206,10 +208,7 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 		value := NewParamDeserializer().deserializeHeaderLines(lines, param)
 
 		// Redacted, as request headers are: either may carry a credential.
-		errors := v.sensitiveSchemaValidator.Validate(value, schema, "response.header."+headerName)
-		for _, err := range errors {
-			result.addError(err.Path, err.Message, err.Severity)
-		}
+		result.addSchemaErrors(v.sensitiveSchemaValidator, value, schema, "response.header."+headerName)
 	}
 }
 
@@ -261,10 +260,7 @@ func (v *Validator) validateResponseBody(body []byte, contentType string, respon
 	case strings.HasPrefix(mediaType, "text/"):
 		// Text responses - validate as string if schema expects string
 		if getSchemaType(schema) == "string" {
-			errors := v.schemaValidator.Validate(string(body), schema, "response.body")
-			for _, err := range errors {
-				result.addError(err.Path, err.Message, err.Severity)
-			}
+			result.addSchemaErrors(v.schemaValidator, string(body), schema, "response.body")
 		}
 
 	default:
@@ -292,8 +288,5 @@ func (v *Validator) validateJSONResponseBody(body []byte, schema *parser.Schema,
 	}
 
 	// Validate against schema
-	errors := v.schemaValidator.Validate(data, schema, "response.body")
-	for _, err := range errors {
-		result.addError(err.Path, err.Message, err.Severity)
-	}
+	result.addSchemaErrors(v.schemaValidator, data, schema, "response.body")
 }

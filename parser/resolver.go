@@ -989,7 +989,7 @@ func (r *RefResolver) buildExternalSourceMap(path string, data []byte) {
 // must not fail resolution.
 func (r *RefResolver) externalSourceMap(path string, data []byte) *SourceMap {
 	var node yaml.Node
-	if err := yaml.Unmarshal(data, &node); err != nil {
+	if err := yamlutil.ReadNode(data, &node); err != nil {
 		return nil
 	}
 	extMap := buildSourceMap(&node, path)

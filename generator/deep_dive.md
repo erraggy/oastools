@@ -466,6 +466,31 @@ The generator also refuses a parameter list that repeats a parameter, which the 
 
 Other text from the spec (descriptions, enum values, paths, header names) is escaped wherever it reaches generated source, so it cannot change the meaning of the generated code.
 
+### How much code a document may come to
+
+A text a document writes once can be in the generated code thousands of times: a property name is in the struct tag of every type that has the property, and a summary shared through a YAML alias is above the method of every operation. `gofmt` also pads each field of a struct to the longest name in it. A 310 KB document with one long discriminator name came to 404 MB of `types.go` this way.
+
+The names cannot be shortened without changing the API, so the generator stops at a limit and returns an error that matches `oaserrors.ErrResourceLimit`, with no files. `MaxOutputBytes` (`WithMaxOutputBytes`) is the most bytes the generated files, alignment included, and the text of the issues may come to together. By default it is 64 MiB, or 32 times the size of the source when that is more. A parse result with no `SourceSize`, such as one built in Go, is allowed 512 MiB. A negative number is no limit. With every option on, the code of the public API documents of over 1 MB that oastools is tested with is one to four times their size, so none of them comes near it.
+
+The size of the source is that of the document itself. Files that its `$ref`s name are not counted, so a small document resolved (`parser.WithResolveRefs(true)`) from tens of megabytes of files can be refused at 64 MiB although the same content in one file is not. Set `WithMaxOutputBytes` for such a document.
+
+The limit is on the output and not on memory. Generating takes several times the size of the output while a file is formatted: about 5 times where the size is long names, and 20 times or more for ordinary code, so output just under 64 MiB can take over 1 GB. The `generate` command and the MCP server's `generate` tool use the default and have no setting to lower it. Where memory is scarcer than that, call the package with a lower limit, or run them under a memory limit of the operating system.
+
+A program that generates code from documents it does not trust can set a lower limit:
+
+```go
+result, err := generator.GenerateWithOptions(
+    generator.WithParsed(*parsed),
+    generator.WithClient(true),
+    generator.WithMaxOutputBytes(8<<20),
+)
+if errors.Is(err, oaserrors.ErrResourceLimit) {
+    // The document comes to over 8 MiB of code.
+}
+```
+
+A message of an issue or an error quotes a name of over 128 bytes, or a path, a `$ref` or a URL of over 512 bytes, in part. The `Path` of an issue is always whole.
+
 ### File Splitting for Large APIs
 
 See also: [File splitting example](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting) on pkg.go.dev
@@ -1585,6 +1610,9 @@ type Generator struct {
     MaxOperationsPerFile int   // Default: 100
     SplitByTag           bool  // Default: true
     SplitByPathPrefix    bool  // Default: true
+
+    // Refuse a document whose output is over this many bytes
+    MaxOutputBytes int  // Default: 0 (64 MiB, or 32 times the source), negative = no limit
     
     // Security options
     GenerateSecurity        bool  // Default: true when GenerateClient
@@ -1612,6 +1640,7 @@ type Generator struct {
 | `WithSecurityEnforce(bool)` | Enable security enforcement |
 | `WithOIDCDiscovery(bool)` | Enable OIDC discovery client |
 | `WithMaxLinesPerFile(int)` | Estimated lines over which the output is split |
+| `WithMaxOutputBytes(int)` | Refuse a document whose output is over this many bytes |
 | `WithSplitByTag(bool)` | Group operations by tag |
 | `WithReadme(bool)` | Generate README.md |
 | `WithServerResponses(bool)` | Generate typed response writers |

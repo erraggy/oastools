@@ -2,11 +2,11 @@ package httpvalidator
 
 import (
 	"cmp"
-	"slices"
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/severity"
+	"github.com/erraggy/oastools/parser"
 )
 
 // ValidationError represents a single HTTP validation issue.
@@ -43,13 +43,20 @@ type RequestValidationResult struct {
 	// Valid is true if the request passes all validation checks.
 	Valid bool
 
-	// Errors contains all validation errors found, ordered by path (an array
-	// index by its number), then message.
+	// Errors contains the validation errors found, ordered by path (an array
+	// index by its number), then message. It holds the first of them, within the
+	// limits of the run (see Validator.MaxIssues). Valid speaks of every error.
 	Errors []ValidationError
 
 	// Warnings contains best-practice warnings (if IncludeWarnings is enabled),
-	// in the same order.
+	// in the same order and within the same limits.
 	Warnings []ValidationError
+
+	// OmittedErrors is how many errors were found and not kept in Errors, since
+	// the limits were reached: len(Errors)+OmittedErrors were found in all.
+	OmittedErrors int `json:",omitempty" yaml:",omitempty"`
+	// OmittedWarnings is the same for Warnings.
+	OmittedWarnings int `json:",omitempty" yaml:",omitempty"`
 
 	// MatchedPath is the OpenAPI path template that matched the request
 	// (e.g., "/pets/{petId}"). Empty if no path matched.
@@ -70,6 +77,9 @@ type RequestValidationResult struct {
 
 	// CookieParams contains the extracted and validated cookie parameters.
 	CookieParams map[string]any
+
+	// errs and warns decide what Errors and Warnings keep, until finish.
+	errs, warns keptIssues
 }
 
 // ResponseValidationResult contains the results of validating an HTTP response
@@ -78,13 +88,20 @@ type ResponseValidationResult struct {
 	// Valid is true if the response passes all validation checks.
 	Valid bool
 
-	// Errors contains all validation errors found, ordered by path (an array
-	// index by its number), then message.
+	// Errors contains the validation errors found, ordered by path (an array
+	// index by its number), then message. It holds the first of them, within the
+	// limits of the run (see Validator.MaxIssues). Valid speaks of every error.
 	Errors []ValidationError
 
 	// Warnings contains best-practice warnings (if IncludeWarnings is enabled),
-	// in the same order.
+	// in the same order and within the same limits.
 	Warnings []ValidationError
+
+	// OmittedErrors is how many errors were found and not kept in Errors, since
+	// the limits were reached: len(Errors)+OmittedErrors were found in all.
+	OmittedErrors int `json:",omitempty" yaml:",omitempty"`
+	// OmittedWarnings is the same for Warnings.
+	OmittedWarnings int `json:",omitempty" yaml:",omitempty"`
 
 	// StatusCode is the HTTP status code of the response.
 	StatusCode int
@@ -97,9 +114,13 @@ type ResponseValidationResult struct {
 
 	// MatchedMethod is the HTTP method of the original request.
 	MatchedMethod string
+
+	// errs and warns decide what Errors and Warnings keep, until finish.
+	errs, warns keptIssues
 }
 
-// newRequestResult creates a new RequestValidationResult with initialized maps.
+// newRequestResult creates a new RequestValidationResult with initialized maps,
+// which keeps every issue.
 func newRequestResult() *RequestValidationResult {
 	return &RequestValidationResult{
 		Valid:        true,
@@ -110,7 +131,8 @@ func newRequestResult() *RequestValidationResult {
 	}
 }
 
-// newResponseResult creates a new ResponseValidationResult.
+// newResponseResult creates a new ResponseValidationResult, which keeps every
+// issue.
 func newResponseResult() *ResponseValidationResult {
 	return &ResponseValidationResult{
 		Valid: true,
@@ -120,7 +142,7 @@ func newResponseResult() *ResponseValidationResult {
 // addError adds an error to the request result and marks it as invalid.
 func (r *RequestValidationResult) addError(path, message string, sev Severity) {
 	r.Valid = false
-	r.Errors = append(r.Errors, ValidationError{
+	r.errs.offer(&r.Errors, ValidationError{
 		Path:     path,
 		Message:  message,
 		Severity: sev,
@@ -129,7 +151,7 @@ func (r *RequestValidationResult) addError(path, message string, sev Severity) {
 
 // addWarning adds a warning to the request result.
 func (r *RequestValidationResult) addWarning(path, message string) {
-	r.Warnings = append(r.Warnings, ValidationError{
+	r.warns.offer(&r.Warnings, ValidationError{
 		Path:     path,
 		Message:  message,
 		Severity: SeverityWarning,
@@ -139,7 +161,7 @@ func (r *RequestValidationResult) addWarning(path, message string) {
 // addError adds an error to the response result and marks it as invalid.
 func (r *ResponseValidationResult) addError(path, message string, sev Severity) {
 	r.Valid = false
-	r.Errors = append(r.Errors, ValidationError{
+	r.errs.offer(&r.Errors, ValidationError{
 		Path:     path,
 		Message:  message,
 		Severity: sev,
@@ -148,36 +170,52 @@ func (r *ResponseValidationResult) addError(path, message string, sev Severity) 
 
 // addWarning adds a warning to the response result.
 func (r *ResponseValidationResult) addWarning(path, message string) {
-	r.Warnings = append(r.Warnings, ValidationError{
+	r.warns.offer(&r.Warnings, ValidationError{
 		Path:     path,
 		Message:  message,
 		Severity: SeverityWarning,
 	})
 }
 
-// sortIssues puts issues in the order every result returns them in: by path,
-// then message, then severity. Paths and messages compare through
-// docpath.Compare, so array items come in index order, as do two "allOf[i]
-// validation failed" messages at one path. A path begins with where in the message the
-// issue lies (path, query, header, cookie, requestBody, response), so issues
-// are grouped by location, and the order does not depend on the order any map
-// was ranged in. An "allOf[i] validation failed" message is reported at the
-// path of the value, so it sorts before the errors found below that path.
-func sortIssues(issues []ValidationError) {
-	slices.SortStableFunc(issues, func(a, b ValidationError) int {
-		return cmp.Or(docpath.Compare(a.Path, b.Path), docpath.Compare(a.Message, b.Message),
-			cmp.Compare(a.Severity, b.Severity))
-	})
+// addSchemaErrors adds what is wrong with data under schema, and marks the
+// request as invalid if anything is.
+func (r *RequestValidationResult) addSchemaErrors(v *SchemaValidator, data any, schema *parser.Schema, path string) {
+	if !v.check(data, schema, path, &r.errs, &r.Errors) {
+		r.Valid = false
+	}
 }
 
-// sortIssues orders the result's errors and warnings.
-func (r *RequestValidationResult) sortIssues() {
-	sortIssues(r.Errors)
-	sortIssues(r.Warnings)
+// addSchemaErrors adds what is wrong with data under schema, and marks the
+// response as invalid if anything is.
+func (r *ResponseValidationResult) addSchemaErrors(v *SchemaValidator, data any, schema *parser.Schema, path string) {
+	if !v.check(data, schema, path, &r.errs, &r.Errors) {
+		r.Valid = false
+	}
 }
 
-// sortIssues orders the result's errors and warnings.
-func (r *ResponseValidationResult) sortIssues() {
-	sortIssues(r.Errors)
-	sortIssues(r.Warnings)
+// compareIssues gives the order every result returns issues in: by path, then
+// message, then severity. Paths and messages compare through docpath.Compare, so
+// array items come in index order, as do two "allOf[i] validation failed"
+// messages at one path. A path begins with where in the message the issue lies
+// (path, query, header, cookie, requestBody, response), so issues are grouped by
+// location, and the order does not depend on the order any map was ranged in. An
+// "allOf[i] validation failed" message is reported at the path of the value, so
+// it sorts before the errors found below that path.
+func compareIssues(a, b ValidationError) int {
+	return cmp.Or(docpath.Compare(a.Path, b.Path), docpath.Compare(a.Message, b.Message),
+		cmp.Compare(a.Severity, b.Severity))
+}
+
+// finish leaves in the result the issues it keeps, in order, and counts the
+// others.
+func (r *RequestValidationResult) finish() {
+	r.OmittedErrors = r.errs.finish(&r.Errors)
+	r.OmittedWarnings = r.warns.finish(&r.Warnings)
+}
+
+// finish leaves in the result the issues it keeps, in order, and counts the
+// others.
+func (r *ResponseValidationResult) finish() {
+	r.OmittedErrors = r.errs.finish(&r.Errors)
+	r.OmittedWarnings = r.warns.finish(&r.Warnings)
 }

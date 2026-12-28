@@ -2,7 +2,7 @@ package converter
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
@@ -16,26 +16,53 @@ func getDefaultMediaType() string {
 	return mediaTypeJSON
 }
 
-// mergeStringArrays merges multiple string arrays, removing duplicates.
-//
-// The result is sorted. Every caller builds a produces or consumes list from
-// content maps reached through a map range, so insertion order carries Go's map
-// randomization into the converted document (#531).
-func mergeStringArrays(arrays ...[]string) []string {
-	seen := make(map[string]bool)
-	result := make([]string, 0)
+// mediaTypeNames gathers a produces or consumes list from the many places that
+// add to it, each name once. The zero value has gathered nothing.
+type mediaTypeNames struct {
+	names []string
+	// seen holds what names does once that is more than maxScannedNames, since
+	// an ordinary list is short and quicker to read through than to index.
+	seen map[string]bool
+}
 
-	for _, arr := range arrays {
-		for _, item := range arr {
-			if !seen[item] {
-				seen[item] = true
-				result = append(result, item)
+const maxScannedNames = 16
+
+// add gathers names, which may be none: the list is then one with nothing in it
+// and no longer nil.
+func (m *mediaTypeNames) add(names []string) {
+	if m.names == nil {
+		m.names = make([]string, 0, len(names))
+	}
+	for _, name := range names {
+		if m.has(name) {
+			continue
+		}
+		m.names = append(m.names, name)
+		switch {
+		case m.seen != nil:
+			m.seen[name] = true
+		case len(m.names) > maxScannedNames:
+			m.seen = make(map[string]bool, 2*len(m.names))
+			for _, held := range m.names {
+				m.seen[held] = true
 			}
 		}
 	}
+}
 
-	sort.Strings(result)
-	return result
+func (m *mediaTypeNames) has(name string) bool {
+	if m.seen != nil {
+		return m.seen[name]
+	}
+	return slices.Contains(m.names, name)
+}
+
+// sorted returns the list gathered, nil where nothing was added. It is sorted,
+// since the names come from content maps reached through a map range, whose order
+// must not reach the converted document (#531).
+func (m *mediaTypeNames) sorted() []string {
+	slices.Sort(m.names)
+	return m.names
 }
 
 // convertOAS2ParameterToOAS3 converts an OAS 2.0 parameter to OAS 3.x format
@@ -134,7 +161,8 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 	return converted
 }
 
-// resolveHeaderRef resolves a #/components/headers/* ref by inlining the definition.
+// resolveHeaderRef returns the component a #/components/headers/* ref names, to be
+// written in its place, or nil where there is none.
 func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path string) *parser.Header {
 	if !strings.HasPrefix(ref, componentHeadersPrefix) {
 		return nil
@@ -146,21 +174,19 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 	header, ok := c.sourceHeaders[name]
 	if !ok {
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Unresolved header ref: %s", ref),
+			fmt.Sprintf("Unresolved header ref: %s", quotedRef(ref)),
 			"Header not found in components.headers")
 		return nil
 	}
 	if header == nil {
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Unresolved header ref: %s", ref),
+			fmt.Sprintf("Unresolved header ref: %s", quotedRef(ref)),
 			"The header is written blank in components.headers, so there is nothing to inline")
 		return nil
 	}
 	c.addIssue(result, path,
-		fmt.Sprintf("Inlined component header ref %s", ref), SeverityInfo)
-	inlined := header.DeepCopy()
-	inlined.Ref = ""
-	return inlined
+		fmt.Sprintf("Inlined component header ref %s", quotedRef(ref)), SeverityInfo)
+	return header
 }
 
 // convertOAS2ResponseToOAS3Old converts an OAS 2.0 response to OAS 3.x format
@@ -183,27 +209,17 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 
 	// Convert schema to content
 	if response.Schema != nil {
-		converted.Content = make(map[string]*parser.MediaType)
-
 		// Use produces array or default to application/json
 		mediaTypes := produces
 		if len(mediaTypes) == 0 {
 			mediaTypes = []string{getDefaultMediaType()}
 		}
 
-		// Convert schema once; deep-copy per media type to avoid shared mutation.
 		schemaPath := path + ".schema"
 		convertedSchema := c.convertOAS2SchemaToOAS3(c.oas2ResponseSchema(response.Schema, result, schemaPath), targetVersion, result, schemaPath)
-		for _, mediaType := range mediaTypes {
-			converted.Content[mediaType] = &parser.MediaType{
-				Schema: convertedSchema.DeepCopy(),
-			}
-		}
+		converted.Content = c.contentOf(mediaTypes, convertedSchema)
 	} else if response.Ref == "" && len(produces) > 0 && statusAllowsBody(code) {
-		converted.Content = make(map[string]*parser.MediaType, len(produces))
-		for _, mediaType := range produces {
-			converted.Content[mediaType] = &parser.MediaType{}
-		}
+		converted.Content = c.contentOf(produces, nil)
 	}
 
 	return converted
@@ -222,7 +238,7 @@ func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result 
 	}
 
 	converted := &parser.Response{
-		Ref:              response.Ref,
+		Ref:              c.oas3RefRewriter()(response.Ref),
 		Description:      response.Description,
 		EmptyDescription: response.EmptyDescription,
 		Extra:            parser.DeepCopyExtensions(response.Extra),
@@ -347,6 +363,6 @@ func multipleMediaTypeIssue(subject string, count int, selected, listedIn, noneK
 		return fmt.Sprintf("%s has multiple media types (%d) and none carries a schema", subject, count),
 			fmt.Sprintf("No source schema was kept. The media types are listed in '%s', and %s", listedIn, noneKept)
 	}
-	return fmt.Sprintf("%s has multiple media types (%d), keeping the schema from '%s'", subject, count, selected),
+	return fmt.Sprintf("%s has multiple media types (%d), keeping the schema from '%s'", subject, count, quoted(selected)),
 		fmt.Sprintf("An OAS 2.0 %s has a single schema. The other media types are listed in '%s', but only one schema comes across", strings.ToLower(subject), listedIn)
 }

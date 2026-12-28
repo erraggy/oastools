@@ -173,6 +173,14 @@
 // operation's callbacks, or for a method the version does not define, such as
 // query in a 3.1 document, with no warning.
 //
+// # Output Limit
+//
+// A document can name one long text thousands of times, so its code can be many
+// times its size. A document whose output is over MaxOutputBytes
+// (WithMaxOutputBytes) is refused with an error that matches
+// oaserrors.ErrResourceLimit. The default is 64 MiB, or 32 times the size of the
+// source when that is more, and 512 MiB for a parse result with no SourceSize.
+//
 // # README Generation
 //
 // Generate a README.md file documenting the generated code:

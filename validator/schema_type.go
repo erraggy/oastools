@@ -196,7 +196,8 @@ func describeValue(value any) string {
 	return cutText(equalutil.Text(value))
 }
 
-// maxQuotedText is the number of bytes of a document's text that a message quotes.
+// maxQuotedText is the number of bytes cutText keeps. A message written since
+// quotes through stringutil.Quoted, as the parser's do.
 const maxQuotedText = 100
 
 // cutText returns s, or the start of a long one with "..." after it.

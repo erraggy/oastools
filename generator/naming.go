@@ -124,7 +124,15 @@ func generateMethodNameFromPathMethod(path, method string) string {
 // cleanDescription prepares an OpenAPI description for use in Go comments.
 // It removes newlines, trims whitespace, and truncates long descriptions.
 func cleanDescription(s string) string {
-	s = strings.TrimSpace(oneLine(s))
+	s = strings.TrimSpace(s)
+	// One description can be cleaned for thousands of fields, so what is certain
+	// to be cut off is not read: a character is at most four bytes, and so is
+	// each line break that becomes a space.
+	const enough = 4 * (maxDescriptionLength + 1)
+	if len(s) > enough {
+		s = s[:enough]
+	}
+	s = oneLine(s)
 	if len(s) > maxDescriptionLength {
 		// Truncate at rune boundary to avoid splitting multi-byte characters
 		runes := []rune(s)

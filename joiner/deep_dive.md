@@ -220,6 +220,8 @@ paths:
 
 Each change is reported as a warning (`WarnPathPrefixFolded`, `WarnServersPerPath`, `WarnSchemesPerOperation`, and `WarnPathServersDropped` for an `x-servers` list left out).
 
+A document states these once and the joined document states them on every path, so a server path of 400 KB over 4,000 paths would come to 1.5 GB. A join is refused, with an error that matches `oaserrors.ErrResourceLimit`, when they would add more than 64 MiB for all of its documents together, or 32 times the size of their sources (`ParseResult.SourceSize`, added up) when that is more. A document built in Go or taken from an overlay's result has no `SourceSize`; a join with one or more such documents is allowed 512 MiB for all of its documents together, or 32 times the sizes that are known when that is more. The limit has no option. The error names the document at which the limit was reached. An `x-servers` list that follows a folded key is counted too, on every path item and operation that states it, and so is the copy of each operation that is given its document's schemes, with the path item's `x-servers` list where the operation is given that too. A server path of 100 bytes comes to that at over 600,000 paths. Documents that state the same servers are not changed, so the limit does not concern them.
+
 ### Collision Handlers
 
 For advanced collision handling beyond the built-in strategies, you can register a **collision handler** callback. The handler is invoked when a collision is detected, receiving full context about both values and their sources. Handlers can:
@@ -2085,6 +2087,10 @@ type JoinerConfig struct {
     DeduplicationScope  DeduplicationScope  // DeduplicationScopeAll (default) or ...GeneratedOnly
     DeduplicationMode   DeduplicationMode    // DeduplicationModeRemove (default) or ...Pointer
     DeduplicationReport bool    // Record each consolidation and its provenance
+
+    // Limits on the warnings a result keeps; 0 is the default, negative none
+    MaxWarnings     int  // Default 100,000 warnings
+    MaxWarningBytes int  // Default 64 MiB of paths and messages
 }
 ```
 
@@ -2103,6 +2109,8 @@ type JoinerConfig struct {
 | `WithDeduplicationScope(DeduplicationScope)` | Which names deduplication may fold: `all`, `generated-only` |
 | `WithDeduplicationMode(DeduplicationMode)` | What becomes of the names folded into the survivor: `remove`, `pointer` |
 | `WithDeduplicationReport(bool)` | Record each consolidation and the provenance of every folded name |
+| `WithMaxWarnings(int)` | The most warnings the result keeps (default 100,000, negative for no limit) |
+| `WithMaxWarningBytes(int)` | About how much text those warnings may hold (default 64 MiB, negative for no limit) |
 | `WithCollisionHandler(handler)` | Register collision handler callback |
 | `WithCollisionHandlerFor(handler, types...)` | Register handler for specific collision types |
 | `WithPreJoinOverlayFile(string)` | Overlay applied to each input |
@@ -2128,8 +2136,12 @@ type JoinResult struct {
     // SourceFormat is the format of the first source file
     SourceFormat parser.SourceFormat
     
-    // Warnings contains non-fatal issues encountered
+    // Warnings contains non-fatal issues encountered, the first ones when there
+    // are more than MaxWarnings or MaxWarningBytes allow
     Warnings []string
+    
+    // OmittedWarnings is how many more there were
+    OmittedWarnings int
     
     // CollisionCount tracks resolved collisions
     CollisionCount int

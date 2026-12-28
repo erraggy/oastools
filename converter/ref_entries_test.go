@@ -495,7 +495,7 @@ func TestUnwrittenCycleIsReadAsWritten(t *testing.T) {
 	// A scan without its limit ends the process: at this size it does so at once.
 	defer debug.SetMaxStack(debug.SetMaxStack(32 << 20))
 
-	value := &reachesItself{Unwritten: "x-oastools-ref-target-x-x-x-", Name: "x-oastools-ref-target-x-"}
+	value := &reachesItself{Unwritten: "x-oastools-ref-target-1-", Name: "x-oastools-ref-target-0-"}
 	value.Self = value
 	doc := &parser.OAS3Document{
 		OpenAPI:    "3.0.3",
@@ -503,7 +503,7 @@ func TestUnwrittenCycleIsReadAsWritten(t *testing.T) {
 		Info:       &parser.Info{Title: "t", Version: "1", Extra: map[string]any{"x-value": value}},
 		Paths:      parser.Paths{},
 		Components: &parser.Components{Schemas: map[string]*parser.Schema{
-			"Pet": {Type: "object", Description: "#/x-oastools-ref/x/", Properties: map[string]*parser.Schema{"id": {Type: "integer"}}},
+			"Pet": {Type: "object", Description: "#/x-oastools-ref/0/", Properties: map[string]*parser.Schema{"id": {Type: "integer"}}},
 			"Use": {Ref: "#/components/schemas/Pet/properties/id"},
 		}},
 	}
@@ -511,11 +511,11 @@ func TestUnwrittenCycleIsReadAsWritten(t *testing.T) {
 	var seen []string
 	assert.False(t, eachString(doc, func(s string) { seen = append(seen, s) }))
 	assert.Contains(t, seen, value.Unwritten)
-	assert.NotContains(t, seen, "#/x-oastools-ref/x/", "the scan stopped before the schemas")
+	assert.NotContains(t, seen, "#/x-oastools-ref/0/", "the scan stopped before the schemas")
 	assert.True(t, eachString(schemaDocument(10, ""), func(string) {}))
 
-	want := [2]string{"x-oastools-ref-target-x-x-", "#/x-oastools-ref/x/x/"}
-	got := unusedPrefixes(doc, [2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"x-", "x/"})
+	want := [2]string{"x-oastools-ref-target-1-", "#/x-oastools-ref/1/"}
+	got := unusedPrefixes(doc, [2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"-", "/"})
 	assert.Equal(t, want, got)
 
 	// JSON cannot write a NaN, so this document is read as YAML writes it.
@@ -524,7 +524,7 @@ func TestUnwrittenCycleIsReadAsWritten(t *testing.T) {
 		"Pet": doc.Components.Schemas["Pet"],
 		"NaN": {Type: "number", Example: math.NaN()},
 	}}
-	got = unusedPrefixes(&unwritable, [2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"x-", "x/"})
+	got = unusedPrefixes(&unwritable, [2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"-", "/"})
 	assert.Equal(t, want, got)
 
 	res, err := New().ConvertParsed(parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}, "3.1.0")
@@ -533,7 +533,7 @@ func TestUnwrittenCycleIsReadAsWritten(t *testing.T) {
 	assert.Equal(t, "#/components/schemas/Pet/properties/id", converted.Components.Schemas["Use"].Ref)
 	kept, ok := converted.Info.Extra["x-value"].(*reachesItself)
 	require.True(t, ok)
-	assert.Equal(t, "x-oastools-ref-target-x-", kept.Name)
+	assert.Equal(t, "x-oastools-ref-target-0-", kept.Name)
 	pet := converted.Components.Schemas["Pet"]
 	assert.Empty(t, pet.Extra, "no mark is left")
 	assert.Empty(t, pet.Properties["id"].Extra, "no mark is left")
@@ -555,14 +555,13 @@ func TestEachStringAllocatesByDepth(t *testing.T) {
 
 func TestUnusedPrefixesNamesNothingWritten(t *testing.T) {
 	doc := &parser.OAS3Document{
-		Info: &parser.Info{Description: "x-oastools-ref-target-x-x-"},
+		Info: &parser.Info{Description: "x-oastools-ref-target-1-"},
 		Components: &parser.Components{Schemas: map[string]*parser.Schema{
-			"#/x-oastools-ref/x/": {Extra: map[string]any{"x-oastools-ref-target-": []any{"x-oastools-ref-target-x-x-x-"}}},
+			"#/x-oastools-ref/0/": {Extra: map[string]any{"x-oastools-ref-target-0-": []any{"x-oastools-ref-target-2-"}}},
 		}},
 	}
-	got := unusedPrefixes(doc, [2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"x-", "x/"})
-	assert.Equal(t, [2]string{"x-oastools-ref-target-x-x-x-x-", "#/x-oastools-ref/x/x/"}, got)
-	assert.Equal(t, -1, longestRun("text", "p-", "x-"))
+	got := unusedPrefixes(doc, [2]string{refMarkPrefix, refPlaceholderPrefix}, [2]string{"-", "/"})
+	assert.Equal(t, [2]string{"x-oastools-ref-target-3-", "#/x-oastools-ref/1/"}, got)
 }
 
 // schemaDocument returns an OAS 3.0 document of n schemas, each with

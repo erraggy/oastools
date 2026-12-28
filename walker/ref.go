@@ -22,7 +22,9 @@ type RefInfo struct {
 	// Ref is the $ref value (e.g., "#/components/schemas/User")
 	Ref string
 
-	// SourcePath is the JSON path where the ref was encountered
+	// SourcePath is the JSON path where the ref was encountered.
+	// Empty in a walk that uses [WithLazyPaths], where the WalkContext given
+	// beside it has the place as [WalkContext.Path].
 	SourcePath string
 
 	// NodeType is the type of node containing the ref.

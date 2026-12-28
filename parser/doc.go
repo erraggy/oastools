@@ -90,6 +90,18 @@
 // caller that disables it and wants the structural findings should run the
 // validator package, which reports them independently.
 //
+// The author of a document chooses how many structure errors it has, so the first
+// 100,000 are listed, and at most about 64 MiB of them. When there are more, the
+// last entry is an [OmittedStructureErrors] with the number of the others, in all
+// and of each kind, so len(result.Errors) is then not the number of errors:
+//
+//	var omitted *parser.OmittedStructureErrors
+//	if n := len(result.Errors); n > 0 && errors.As(result.Errors[n-1], &omitted) {
+//		fmt.Printf("%d errors listed, %d more\n", n-1, omitted.Total)
+//	}
+//
+// The limit is fixed.
+//
 // HTTP/HTTPS $ref resolution is available via WithResolveHTTPRefs (opt-in for
 // security). Use WithInsecureSkipVerify for self-signed certificates. HTTP
 // responses are cached, size-limited, and protected against circular references.

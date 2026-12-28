@@ -11,12 +11,11 @@ import (
 )
 
 // convertOAS2ToOAS3 converts an OAS 2.0 document to OAS 3.x
-func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVersion parser.OASVersion, result *ConversionResult) error {
+func (c *Converter) convertOAS2ToOAS3(parseResult *parser.ParseResult, targetVersion parser.OASVersion, result *ConversionResult) error {
 	src, ok := parseResult.OAS2Document()
 	if !ok {
 		return fmt.Errorf("source document is not an OAS2Document")
 	}
-	c.rootConsumesUsed = false
 
 	// Create the OAS 3.x document
 	dst := &parser.OAS3Document{
@@ -42,7 +41,6 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 	renames := c.planComponentRenames(src, &oas2Refs{params: params, ends: ends, deep: c.deep}, result)
 	c.renames = renames
 	c.refs2 = newOAS2Refs(src, params, ends, c.deep, renames)
-	defer func() { c.renames, c.refs2, c.deep = nil, oas2Refs{}, nil }()
 
 	// Convert components
 	if src.Definitions != nil || src.Parameters != nil || src.Responses != nil || src.SecurityDefinitions != nil {
@@ -58,7 +56,7 @@ func (c *Converter) convertOAS2ToOAS3(parseResult parser.ParseResult, targetVers
 			dst.Components.Schemas[renames.schemaName(name)] = c.convertOAS2SchemaToOAS3(schema, targetVersion, result, fmt.Sprintf("components.schemas.%s", renames.schemaName(name)))
 		}
 
-		renames.addDiscriminatorMappings(src, dst)
+		renames.addDiscriminatorMappings(src, dst, &c.output)
 
 		c.convertOAS2ParameterDefinitions(src, dst, result)
 
@@ -113,13 +111,13 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 	// OAS 3.x has no body or formData parameter location, so a path item's own
 	// belong to each operation under it, which turns them into a request body.
 	params, _ := c.resolveBodyParams(src.Parameters)
-	var remapped []*parser.Parameter
+	var remapped []inheritedParam
 	hasOperation := slices.ContainsFunc(standardHTTPMethods, func(m httpMethod) bool { return m.getter(src) != nil })
 	for i, param := range params {
 		if !isRequestBodyParam(param) {
 			continue
 		}
-		remapped = append(remapped, param)
+		remapped = append(remapped, inheritedParam{param: param})
 		if !hasOperation {
 			c.addIssueWithContext(result, fmt.Sprintf("%s.parameters[%d]", pathPrefix, i),
 				fmt.Sprintf("Path item %s parameter is dropped: the path item has no operation to give a request body", param.In),
@@ -144,7 +142,7 @@ func (c *Converter) convertOAS2PathItemToOAS3(src *parser.PathItem, doc *parser.
 			own.Parameters = resolved
 			op = &own
 		}
-		return c.convertOAS2OperationToOAS3(withInheritedBodyParams(op, remapped), doc, result, path)
+		return c.convertOAS2OperationToOAS3(c.withInheritedBodyParams(op, remapped), doc, result, path)
 	})
 
 	return dst
@@ -220,17 +218,11 @@ func (c *Converter) oas2RequestBodyFromParameter(bodyParam *parser.Parameter, me
 	requestBody := &parser.RequestBody{
 		Description: bodyParam.Description,
 		Required:    bodyParam.Required,
-		Content:     make(map[string]*parser.MediaType),
 		Extra:       parser.DeepCopyExtensions(bodyParam.Extra),
 	}
 
-	// Convert schema once; deep-copy per media type to avoid shared mutation.
 	convertedSchema := c.convertOAS2SchemaToOAS3(bodyParam.Schema, result.TargetOASVersion, result, schemaPath)
-	for _, mediaType := range mediaTypes {
-		requestBody.Content[mediaType] = &parser.MediaType{
-			Schema: convertedSchema.DeepCopy(),
-		}
-	}
+	requestBody.Content = c.contentOf(mediaTypes, convertedSchema)
 
 	return requestBody
 }
@@ -333,18 +325,25 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 		schema.Required = required
 	}
 
-	content := make(map[string]*parser.MediaType)
-	for _, contentType := range formContentTypes(c.getConsumes(src, doc), hasFile) {
-		content[contentType] = &parser.MediaType{Schema: schema}
-		// Each media type has a schema of its own.
-		schema = schema.DeepCopy()
-	}
+	content := c.contentOf(c.formContentTypes(src, doc, hasFile), schema)
 	c.writeFormEncoding(formDataParams, content, result, opPath)
 
 	return &parser.RequestBody{
 		Required: len(required) > 0,
 		Content:  content,
 	}
+}
+
+// formContentTypes is formContentTypes for what op consumes. The document's list
+// is read once for all the operations that take it.
+func (c *Converter) formContentTypes(op *parser.Operation, doc *parser.OAS2Document, hasFile bool) []string {
+	if hasFile || len(op.Consumes) > 0 {
+		return formContentTypes(op.Consumes, hasFile)
+	}
+	if c.rootFormTypes == nil {
+		c.rootFormTypes = formContentTypes(doc.Consumes, false)
+	}
+	return c.rootFormTypes
 }
 
 // formContentTypes returns the media types a form request body takes: every form
@@ -492,7 +491,7 @@ func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *pa
 				}
 			default:
 				c.addIssueWithContext(result, path,
-					fmt.Sprintf("Unknown OAuth2 flow type: %s", secDef.Flow),
+					fmt.Sprintf("Unknown OAuth2 flow type: %s", quoted(secDef.Flow)),
 					"This may not convert correctly to OAS 3.x")
 			}
 		}
@@ -527,7 +526,10 @@ func (c *Converter) getProduces(op *parser.Operation, doc *parser.OAS2Document) 
 // parameters added to its own, those of the same name and location overridden by
 // the operation's, and a body parameter by any body parameter it declares. op is
 // returned as it is when there is nothing to add.
-func withInheritedBodyParams(op *parser.Operation, inherited []*parser.Parameter) *parser.Operation {
+//
+// Each operation is given a request body of its own, so each after the first to
+// take a parameter is one more copy of it.
+func (c *Converter) withInheritedBodyParams(op *parser.Operation, inherited []inheritedParam) *parser.Operation {
 	if len(inherited) == 0 {
 		return op
 	}
@@ -539,12 +541,43 @@ func withInheritedBodyParams(op *parser.Operation, inherited []*parser.Parameter
 	}
 	merged := *op
 	merged.Parameters = slices.Clone(op.Parameters)
-	for _, param := range inherited {
-		if !own[bodyParamKey(param)] {
-			merged.Parameters = append(merged.Parameters, param)
+	for i := range inherited {
+		given := &inherited[i]
+		param := given.param
+		if own[bodyParamKey(param)] {
+			continue
 		}
+		merged.Parameters = append(merged.Parameters, param)
+		if given.written {
+			c.addInheritedCopy(param)
+		}
+		given.written = true
 	}
 	return &merged
+}
+
+// inheritedParam is a body or formData parameter of a path item.
+type inheritedParam struct {
+	param *parser.Parameter
+	// written is whether an operation of the path item has taken it.
+	written bool
+}
+
+// addInheritedCopy counts what one more operation writes of a path item's
+// parameter.
+func (c *Converter) addInheritedCopy(param *parser.Parameter) {
+	if c.output.max == 0 {
+		return
+	}
+	// convertOAS2RequestBody counts one that has a component, where it is written
+	// out and not referred to.
+	def := c.refs2.original(param)
+	if _, component := c.refs2.bodies[def]; !component {
+		c.addBodyParam(def)
+	}
+	if beside := c.refs2.refExtra[param]; beside != nil {
+		c.output.add(1, c.output.sizeOf(beside))
+	}
 }
 
 // bodyParamKey identifies a body or formData parameter for overriding: an

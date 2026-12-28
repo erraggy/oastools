@@ -915,9 +915,9 @@ func TestResolveOperationIdCollision_Terminates(t *testing.T) {
 	}
 
 	// Should find a unique name (getUser101)
-	result := f.resolveOperationIdCollision(ctx, assigned)
+	result := f.newOperationIdNamer(assigned).next(ctx)
 	assert.Equal(t, "getUser101", result)
-	assert.False(t, assigned[result], "Result should not already be assigned")
+	assert.True(t, assigned[result], "the name is assigned once it is given")
 }
 
 // TestFixDuplicateOperationIds_LargeNumberOfDuplicates tests handling of many duplicates
@@ -1054,6 +1054,6 @@ func TestExpandOperationIdTemplate_EmptyTagSeparator(t *testing.T) {
 		TagSeparator:  "", // Empty should default to "_"
 	}
 
-	result := expandOperationIdTemplate(config.Template, ctx, 1, config)
-	assert.Equal(t, "users_admin", result, "Empty TagSeparator should default to underscore")
+	result := operationIdTemplateParts(ctx, config)
+	assert.Equal(t, []string{"users_admin"}, result, "Empty TagSeparator should default to underscore")
 }

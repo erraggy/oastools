@@ -87,6 +87,7 @@ func generateGroupClientMethods(
 			continue
 		}
 		buf.WriteString(code)
+		result.limit.hold(buf.Len())
 		result.GeneratedOperations++
 	}
 	return failed
@@ -111,7 +112,7 @@ func generateServerMiddlewareShared(result *GenerateResult, addIssue issueAdder)
 		},
 	}
 
-	formatted, err := executeTemplate("middleware.go.tmpl", data)
+	formatted, err := executeTemplate("middleware.go.tmpl", data, result.limit)
 	if err != nil {
 		addIssue("server_middleware.go", fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -177,7 +178,7 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 		templateName = "router_chi.go.tmpl"
 	}
 
-	formatted, err := executeTemplate(templateName, data)
+	formatted, err := executeTemplate(templateName, data, ctx.result.limit)
 	if err != nil {
 		ctx.addIssue("server_router.go", fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -220,7 +221,7 @@ func generateServerStubsShared(ctx *serverStubsContext) error {
 		})
 	}
 
-	formatted, err := executeTemplate("stubs.go.tmpl", data)
+	formatted, err := executeTemplate("stubs.go.tmpl", data, ctx.result.limit)
 	if err != nil {
 		ctx.addIssue("server_stubs.go", fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -276,6 +277,7 @@ func generateBaseServerShared(ctx *baseServerContext) {
 	for o := range ctx.operations.named() {
 		methods++
 		buf.WriteString(ctx.generateMethodSignature(o.methodName, o.op))
+		ctx.result.limit.hold(buf.Len())
 	}
 
 	buf.WriteString("}\n\n")
@@ -300,6 +302,7 @@ func generateBaseServerShared(ctx *baseServerContext) {
 			o.methodName, wrapperName, responseType)
 		fmt.Fprintf(&buf, "\treturn %s, ErrNotImplemented\n", zeroValue(responseType))
 		buf.WriteString("}\n\n")
+		ctx.result.limit.hold(buf.Len())
 	}
 
 	// Write error type
@@ -388,6 +391,7 @@ func generateServerGroupFileShared(ctx *serverGroupContext) (requestTypes int) {
 		reqType := ctx.generateRequestType(opID, info.Op)
 		if reqType != "" {
 			buf.WriteString(reqType)
+			ctx.result.limit.hold(buf.Len())
 			requestTypes++
 		}
 	}

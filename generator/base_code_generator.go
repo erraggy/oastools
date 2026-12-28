@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -14,6 +15,7 @@ type baseCodeGenerator struct {
 	g              *Generator
 	result         *GenerateResult
 	schemaNames    map[string]string // maps schema references to generated type names
+	refNames       map[string]string // maps every other reference seen to its type name
 	generatedTypes map[string]bool   // tracks which type names have been generated
 	splitPlan      *SplitPlan        // file splitting plan for large APIs
 
@@ -38,6 +40,7 @@ func (b *baseCodeGenerator) initBase(g *Generator, result *GenerateResult) {
 	b.g = g
 	b.result = result
 	b.schemaNames = make(map[string]string)
+	b.refNames = make(map[string]string)
 	b.generatedTypes = make(map[string]bool)
 }
 
@@ -81,18 +84,20 @@ func (b *baseCodeGenerator) resolveRef(ref string) string {
 	if typeName, ok := b.schemaNames[ref]; ok {
 		return typeName
 	}
-	// Extract name from ref path
-	parts := strings.Split(ref, "/")
-	if len(parts) > 0 {
-		return toTypeName(parts[len(parts)-1])
+	// Thousands of schemas can hold one long reference, so its name is made once.
+	typeName, ok := b.refNames[ref]
+	if !ok {
+		typeName = toTypeName(ref[strings.LastIndexByte(ref, '/')+1:])
+		b.refNames[ref] = typeName
 	}
-	return "any"
+	return typeName
 }
 
 // addIssue adds a generation issue
 //
 //nolint:unparam // severity parameter kept for API consistency and future extensibility
 func (b *baseCodeGenerator) addIssue(path, message string, severity Severity) {
+	b.result.limit.add(len(path) + len(message))
 	issue := GenerateIssue{
 		Path:     path,
 		Message:  message,
@@ -213,9 +218,13 @@ func (b *baseCodeGenerator) schemaToGoTypeBase(schema *parser.Schema, required b
 // buildStatusCodes builds status code data for an operation's responses, and
 // reports each key it generates no method for. opPath locates the operation.
 func (b *baseCodeGenerator) buildStatusCodes(op *parser.Operation, opPath string) []StatusCodeData {
-	codes, skipped := buildStatusCodesShared(op, b.statusCodeDataBuilder)
+	codes, skipped := buildStatusCodesShared(op, func(code string, resp *parser.Response) StatusCodeData {
+		data := b.statusCodeDataBuilder(code, resp)
+		b.result.limit.build(len(data.BodyType) + len(data.Description))
+		return data
+	})
 	for _, code := range skipped {
-		b.addIssue(opPath+".responses", fmt.Sprintf("response key %q is not a status code, a range such as 2XX, or default: no response method generated", code), SeverityWarning)
+		b.addIssue(opPath+".responses", fmt.Sprintf("response key %q is not a status code, a range such as 2XX, or default: no response method generated", stringutil.Quoted(code)), SeverityWarning)
 	}
 	return codes
 }
@@ -243,7 +252,7 @@ func (b *baseCodeGenerator) generateServerResponses() error {
 	}
 
 	// Execute template
-	formatted, err := executeTemplate("responses.go.tmpl", data)
+	formatted, err := executeTemplate("responses.go.tmpl", data, b.result.limit)
 	if err != nil {
 		b.addIssue("server_responses.go", fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -268,7 +277,7 @@ func (b *baseCodeGenerator) generateServerParamValues() error {
 	const name = "param_values.go"
 	formatted, err := executeTemplate("param_values.go.tmpl", ServerParamValuesFileData{
 		Header: HeaderData{PackageName: b.result.PackageName},
-	})
+	}, b.result.limit)
 	if err != nil {
 		b.addIssue(name, fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -296,7 +305,7 @@ func (b *baseCodeGenerator) generateServerBinder() error {
 	}
 
 	// Execute template
-	formatted, err := executeTemplate("binder.go.tmpl", data)
+	formatted, err := executeTemplate("binder.go.tmpl", data, b.result.limit)
 	if err != nil {
 		b.addIssue("server_binder.go", fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err

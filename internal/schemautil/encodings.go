@@ -12,6 +12,30 @@ import (
 // maxEncodingDepth bounds the descent through nested Encoding Objects.
 const maxEncodingDepth = 100
 
+// EncodingPath is how a walk writes where it is: as text, or as anything else a
+// step can be made from. P is a place.
+type EncodingPath[P any] interface {
+	// Field is the place of a field of the object at p.
+	Field(p P, name string) P
+	// Key is the place of an entry of the map a field holds.
+	Key(p P, field, key string) P
+	// Index is the place of an entry of the list a field holds.
+	Index(p P, field string, i int) P
+}
+
+// textPath writes places as text, a map key joined by member.
+type textPath struct {
+	member func(path, name string) string
+}
+
+func (t textPath) Field(p, name string) string { return p + "." + name }
+
+func (t textPath) Key(p, field, key string) string { return t.member(p+"."+field, key) }
+
+func (t textPath) Index(p, field string, i int) string {
+	return p + "." + field + "[" + strconv.Itoa(i) + "]"
+}
+
 // DottedMember joins a map key to a path in the dotted form most packages report.
 func DottedMember(path, name string) string {
 	return path + "." + name
@@ -26,19 +50,26 @@ func DottedMember(path, name string) string {
 // whose encodings form a loop still ends. A media type whose encodings have no
 // headers and hold no other encodings costs no allocation.
 func EncodingHeaders(mt *parser.MediaType, base string, member func(path, name string) string) iter.Seq2[string, map[string]*parser.Header] {
-	return func(yield func(string, map[string]*parser.Header) bool) {
+	return EncodingHeadersAt(mt, base, textPath{member: member})
+}
+
+// EncodingHeadersAt is [EncodingHeaders] for a walk whose places are not text.
+// A place is made only after everything under the place beside it has been
+// yielded, so a walk may keep them as a stack.
+func EncodingHeadersAt[P any](mt *parser.MediaType, base P, at EncodingPath[P]) iter.Seq2[P, map[string]*parser.Header] {
+	return func(yield func(P, map[string]*parser.Header) bool) {
 		if mt == nil || !mayHoldHeaders(mt) {
 			return
 		}
 		// Only an encoding that holds others can close a loop.
 		var seen map[*parser.Encoding]bool
 
-		var held func(byName map[string]*parser.Encoding, item *parser.Encoding, prefix []*parser.Encoding, path string, depth int) bool
-		visit := func(enc *parser.Encoding, path string, depth int) bool {
+		var held func(byName map[string]*parser.Encoding, item *parser.Encoding, prefix []*parser.Encoding, path P, depth int) bool
+		visit := func(enc *parser.Encoding, path P, depth int) bool {
 			if enc == nil || depth > maxEncodingDepth || seen[enc] {
 				return true
 			}
-			if len(enc.Headers) > 0 && !yield(path+".headers", enc.Headers) {
+			if len(enc.Headers) > 0 && !yield(at.Field(path, "headers"), enc.Headers) {
 				return false
 			}
 			if !nests(enc) {
@@ -50,17 +81,17 @@ func EncodingHeaders(mt *parser.MediaType, base string, member func(path, name s
 			seen[enc] = true
 			return held(enc.Encoding, enc.ItemEncoding, enc.PrefixEncoding, path, depth+1)
 		}
-		held = func(byName map[string]*parser.Encoding, item *parser.Encoding, prefix []*parser.Encoding, path string, depth int) bool {
+		held = func(byName map[string]*parser.Encoding, item *parser.Encoding, prefix []*parser.Encoding, path P, depth int) bool {
 			for _, name := range maputil.SortedKeys(byName) {
-				if !visit(byName[name], member(path+".encoding", name), depth) {
+				if !visit(byName[name], at.Key(path, "encoding", name), depth) {
 					return false
 				}
 			}
-			if item != nil && !visit(item, path+".itemEncoding", depth) {
+			if item != nil && !visit(item, at.Field(path, "itemEncoding"), depth) {
 				return false
 			}
 			for i, enc := range prefix {
-				if !visit(enc, path+".prefixEncoding["+strconv.Itoa(i)+"]", depth) {
+				if !visit(enc, at.Index(path, "prefixEncoding", i), depth) {
 					return false
 				}
 			}

@@ -194,7 +194,7 @@ The parser's types (`OAS2Document`, `OAS3Document`, `Schema`, `Operation` and th
 | `internal/serverurl` | Expanding a Server Object's URL with its variable defaults, and splitting it into scheme, host and path. |
 | `internal/uriref` | Reading a URI reference by the RFC 3986 grammar. |
 | `internal/pathutil` | Reading a local `$ref` as a JSON Pointer. |
-| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key before the YAML library's own costly check runs, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
+| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
 
 ### 3.3 Package Chaining
 
@@ -653,7 +653,7 @@ When a strategy refuses paths, every refused path in every document is reported 
 
 ### 8.2 What a Join Preserves
 
-**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
+**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. A join is refused too when stating where each document is served on every path would add over 64 MiB for all of them together, or over 32 times the size of their sources when that is more (512 MiB in place of 64 when a document has no `SourceSize`, such as one built in Go). An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
 
 ```yaml
 # users.yaml: basePath /v1, paths /pets
@@ -1096,7 +1096,8 @@ Errors and warnings are sorted by path (an array index by its number), then mess
 - Security requirements are not checked: a request missing the credentials an operation requires passes.
 - A body larger than the limit (10 MiB by default, `WithMaxBodySize`) is an error.
 - Compiled `pattern` regular expressions are cached, up to 1,000; past that the cache is cleared and refilled. Patterns are compiled with Go's `regexp`, which refuses some ECMA-262 patterns OpenAPI allows.
-- Header and cookie values are left out of error messages. The request path, `Content-Type` and read or parse errors are cut to 200 bytes; a query or body value in a schema error is printed as sent.
+- A result keeps the first 10,000 errors and about 16 MiB of them, and as many warnings, and counts the rest in `OmittedErrors` and `OmittedWarnings` (`WithMaxIssues`, `WithMaxIssueBytes`); `Valid` speaks of every error found.
+- Header and cookie values are left out of error messages. The request path, `Content-Type` and read or parse errors are cut to 200 bytes; a query or body value, and any name, is quoted up to 128 bytes.
 - A schema written as a `$ref` is checked only when the document was parsed with `parser.WithResolveRefs(true)`. A recursive reference stays unchecked below the cycle, and a Path Item that is a `$ref` is not followed.
 
 ### 13.4 Strict Mode
@@ -1122,7 +1123,7 @@ for _, e := range result.Errors {
 limit := result.QueryParams["limit"] // deserialized and coerced
 ```
 
-For a single call, `ValidateRequestWithOptions(req, opts...)` and `ValidateResponseWithOptions` take `WithFilePath` or `WithParsed`, `WithStrictMode`, `WithMaxBodySize`, `WithIncludeWarnings` and `WithSkipBodyValidation`, `WithSkipQueryValidation`, `WithSkipHeaderValidation`, `WithSkipCookieValidation`. `ValidateResponseData(req, status, headers, body)` checks a response a middleware has already captured.
+For a single call, `ValidateRequestWithOptions(req, opts...)` and `ValidateResponseWithOptions` take `WithFilePath` or `WithParsed`, `WithStrictMode`, `WithMaxBodySize`, `WithMaxIssues`, `WithMaxIssueBytes`, `WithIncludeWarnings` and `WithSkipBodyValidation`, `WithSkipQueryValidation`, `WithSkipHeaderValidation`, `WithSkipCookieValidation`. `ValidateResponseData(req, status, headers, body)` checks a response a middleware has already captured.
 
 ---
 
@@ -1217,7 +1218,7 @@ A parse ends in one of two ways, and a caller has to check both.
 
 **The parse fails.** `parser.ParseWithOptions` returns an error and no `ParseResult` when nothing usable could be read: the input cannot be opened or is over the size limit, the YAML or JSON is malformed, a YAML mapping repeats a key, or the document declares neither `swagger` nor `openapi`.
 
-**The parse succeeds with faults.** A document that can be read is returned, and what is wrong with it is listed in `ParseResult.Errors`. A value of the wrong type (`title: 5`) is one entry, reported at its full path (the first 1,000 are listed, then one more entry says how many were left out), and the field is left empty while the rest of the document is kept. `ParseResult.InvalidTypeError()` returns the first such entry, or nil. With `ValidateStructure` set, the parser's structure check adds its findings to `Errors` as well. A `$ref` that cannot be resolved is not an error: it is recorded as text in `ParseResult.Warnings`, and the reference is left as written.
+**The parse succeeds with faults.** A document that can be read is returned, and what is wrong with it is listed in `ParseResult.Errors`. A value of the wrong type (`title: 5`) is one entry, reported at its full path (the first 1,000 are listed, then one more entry says how many were left out), and the field is left empty while the rest of the document is kept. `ParseResult.InvalidTypeError()` returns the first such entry, or nil. With `ValidateStructure` set, the parser's structure check adds its findings to `Errors` as well: the first 100,000 and at most about 64 MiB of them, then an `*OmittedStructureErrors` that counts the rest. A `$ref` that cannot be resolved is not an error: it is recorded as text in `ParseResult.Warnings`, and the reference is left as written.
 
 ```go
 result, err := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
@@ -1565,13 +1566,15 @@ When resolution would pass `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocume
 
 ### 21.2 YAML
 
-The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse builds its map with the library's own pairwise check switched off. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
+The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse and a `$ref` file build their maps with the library's own pairwise check switched off. The library also prints a list or an object used as a key in full, with every alias written out, and writes the prefix a `%TAG` directive declares into every value tagged with it, so `yamlutil.ReadNode` refuses such a key, a tag or tag prefix of more than 128 bytes, and more than 64 `%TAG` directives. The library works out a number or a date again at each alias that leads to it, so `ReadNode` also refuses one of more than 1,024 bytes that has an anchor or is part of a list or an object that has one. It decodes a `!!binary` value again for each alias of it, so `yamlutil.ShareBinary` decodes each one once and every alias reads the same text. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
 
 ### 21.3 Generated Code
 
 Text from a specification reaches generated Go as a string literal through `quote` (`strconv.Quote`) or `tagLiteral`, as a comment through `oneLine`, or as an identifier through the naming functions, so a description or a name cannot close a string or a comment (GitHub security advisory GHSA-6r5q-pr6q-c6hm). `generator/injection_test.go` places a hostile value at each specification site in turn and parses every generated file with `go/parser`. A property, query parameter or discriminator name that `encoding/json` cannot carry in a struct tag is refused, not sanitized, since `encoding/json` would otherwise send the field under its Go name. A generated file name containing a path separator is refused when files are written.
 
 Generated OAuth 2.0 code includes PKCE helpers ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)), and generated clients default to an `http.Client` with a 30-second timeout.
+
+The amount of code is bounded too. A name or a description written once can be used in thousands of places, and `gofmt` pads each struct field to the longest one, so 310 KB of document came to 404 MB of Go. A document whose output is over `MaxOutputBytes` (64 MiB by default, or 32 times the size of the source when that is more) is refused with an error that matches `oaserrors.ErrResourceLimit`.
 
 ### 21.4 Overlays
 

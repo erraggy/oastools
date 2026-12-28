@@ -62,10 +62,10 @@ func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, resu
 			p.schema.Nullable = false
 			message, context := nullableWithoutEffect(result)
 			if schemautil.ReadNull(p.schema, result.SourceOASVersion) == schemautil.NullAdmitted {
-				c.addInfoWithContext(result, p.at, "'nullable: true' dropped, since the schema admits null without it", context)
+				c.addInfoWithContext(result, p.at.String(), "'nullable: true' dropped, since the schema admits null without it", context)
 				continue
 			}
-			c.addIssueWithContext(result, p.at, message, context)
+			c.addIssueWithContext(result, p.at.String(), message, context)
 		}
 	}
 	return found
@@ -95,11 +95,12 @@ func (c *Converter) spellTypesForOAS30(found []placedSchema, held schemaSurvey, 
 			continue
 		}
 		constRefuses := c.constRefusesNull(p.schema, held, result)
+		at := p.at.String()
 		if fromOAS31 {
-			c.nullMemberForOAS30(p.schema, "anyOf", constRefuses, holders, result, p.at)
-			c.nullMemberForOAS30(p.schema, "oneOf", constRefuses, holders, result, p.at)
+			c.nullMemberForOAS30(p.schema, "anyOf", constRefuses, holders, result, at)
+			c.nullMemberForOAS30(p.schema, "oneOf", constRefuses, holders, result, at)
 		}
-		c.typeForOAS30(p.schema, constRefuses, holders, result, p.at)
+		c.typeForOAS30(p.schema, constRefuses, holders, result, at)
 	}
 }
 

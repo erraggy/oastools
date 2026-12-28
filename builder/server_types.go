@@ -126,7 +126,8 @@ type ValidationConfig struct {
 	// OnValidationError is called when validation fails for a request that
 	// matched an operation. An unmatched path or method never reaches
 	// validation; it gets the 404 or 405 response instead.
-	// If nil, a default JSON error response is returned.
+	// If nil, a default JSON error response is returned. It lists the errors the
+	// result kept, and counts any others as omitted_errors.
 	OnValidationError ValidationErrorHandler
 }
 

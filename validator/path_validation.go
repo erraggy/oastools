@@ -12,6 +12,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -70,11 +71,11 @@ func validatePathTemplate(pathPattern string) error {
 			}
 			// Check for invalid characters in parameter name
 			if strings.Contains(paramName, "{") || strings.Contains(paramName, "}") {
-				return fmt.Errorf("invalid parameter name '%s' contains braces", paramName)
+				return fmt.Errorf("invalid parameter name '%s' contains braces", stringutil.Quoted(paramName))
 			}
 			// Check for duplicate parameter names
 			if paramNames[paramName] {
-				return fmt.Errorf("duplicate parameter name '%s' in path template", paramName)
+				return fmt.Errorf("duplicate parameter name '%s' in path template", stringutil.Quoted(paramName))
 			}
 			paramNames[paramName] = true
 		}
@@ -121,7 +122,7 @@ func (v *Validator) validateEquivalentPaths(paths parser.Paths, result *Validati
 			continue
 		}
 		v.addError(result, "paths."+pathPattern,
-			fmt.Sprintf("Equivalent templated path '%s' conflicts with '%s'", pathPattern, earlier),
+			fmt.Sprintf("Equivalent templated path '%s' conflicts with '%s'", stringutil.QuotedPath(pathPattern), stringutil.QuotedPath(earlier)),
 			withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
 			withValue(pathPattern),
 		)
@@ -159,7 +160,7 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 		id := paramutil.Identity(resolved.Name, resolved.In)
 		if first, dup := seen[id]; dup {
 			v.addError(result, path+".parameters["+strconv.Itoa(i)+"]",
-				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", resolved.Name, resolved.In, first),
+				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", stringutil.Quoted(resolved.Name), stringutil.Quoted(resolved.In), first),
 				withSpecRef(v.specRef("#parameter-object")),
 				withField("name"),
 				withValue(resolved.Name),
@@ -221,11 +222,11 @@ func (v *Validator) validateParameterRefs(
 			if !validRefs.namesNonParameter(resolver, param.Ref) {
 				continue
 			}
-			message = fmt.Sprintf("$ref '%s' resolves to a component that is not a parameter definition", param.Ref)
+			message = fmt.Sprintf("$ref '%s' resolves to a component that is not a parameter definition", stringutil.QuotedPath(param.Ref))
 		case paramutil.ReasonCycle:
-			message = fmt.Sprintf("$ref '%s' leads to a reference cycle between parameter definitions", param.Ref)
+			message = fmt.Sprintf("$ref '%s' leads to a reference cycle between parameter definitions", stringutil.QuotedPath(param.Ref))
 		case paramutil.ReasonTooDeep:
-			message = fmt.Sprintf("$ref '%s' leads to a parameter reference chain too long to follow", param.Ref)
+			message = fmt.Sprintf("$ref '%s' leads to a parameter reference chain too long to follow", stringutil.QuotedPath(param.Ref))
 		case paramutil.ReasonResolved, paramutil.ReasonExternal:
 			continue
 		}
@@ -268,7 +269,7 @@ func (v *Validator) validateParameterDefinitionRefs(
 			continue
 		}
 		v.addError(result, prefix+"."+name,
-			fmt.Sprintf("$ref '%s' resolves to a component that is not a parameter definition", param.Ref),
+			fmt.Sprintf("$ref '%s' resolves to a component that is not a parameter definition", stringutil.QuotedPath(param.Ref)),
 			withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
 			withField("$ref"),
 			withValue(param.Ref),
@@ -343,7 +344,7 @@ func (v *Validator) reportUndeclaredPathParams(
 			continue
 		}
 		v.addError(result, opPath,
-			fmt.Sprintf("Path template references parameter '{%s}' but it is not declared in parameters", paramName),
+			fmt.Sprintf("Path template references parameter '{%s}' but it is not declared in parameters", stringutil.Quoted(paramName)),
 			withSpecRef(fmt.Sprintf("%s#path-item-object", baseURL)),
 			withValue(paramName),
 		)
@@ -386,7 +387,7 @@ func (v *Validator) validatePathParamName(name, path string, result *ValidationR
 	}
 	v.addError(result, path,
 		fmt.Sprintf("Path parameter name %q must not contain braces; name the template expression without them (for example %q)",
-			name, strings.NewReplacer("{", "", "}", "").Replace(name)),
+			stringutil.Quoted(name), stringutil.Quoted(strings.NewReplacer("{", "", "}", "").Replace(name))),
 		withSpecRef(v.specRef("#parameter-name")),
 		withField("name"),
 		withValue(name),

@@ -6,6 +6,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -92,13 +93,13 @@ func checkComponentNames[V any](
 
 		case componentNameWhitespace:
 			v.addError(result, prefix+"."+name,
-				fmt.Sprintf("Component name cannot be whitespace-only: %q", name),
+				fmt.Sprintf("Component name cannot be whitespace-only: %q", stringutil.Quoted(name)),
 				specRef, withField("name"), withValue(name),
 			)
 
 		case componentNameCharset:
 			v.addError(result, prefix+"."+name,
-				fmt.Sprintf("Component name %q must match %s", name, naming.ComponentNamePattern),
+				fmt.Sprintf("Component name %q must match %s", stringutil.Quoted(name), naming.ComponentNamePattern),
 				specRef, withField("name"), withValue(name),
 			)
 		}

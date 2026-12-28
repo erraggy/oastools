@@ -9,6 +9,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -114,15 +115,15 @@ func typeCycles(targets map[string][]string) map[string]int {
 func selfTypeMessage(typeName string, through []string) string {
 	if len(through) == 1 {
 		return fmt.Sprintf("type %s refers to itself through the skipped schema %q: "+
-			"the generated package will not build; rename one of the two schemas", typeName, through[0])
+			"the generated package will not build; rename one of the two schemas", stringutil.Quoted(typeName), stringutil.Quoted(through[0]))
 	}
 	quoted := make([]string, len(through))
 	for i, name := range through {
-		quoted[i] = fmt.Sprintf("%q", name)
+		quoted[i] = fmt.Sprintf("%q", stringutil.Quoted(name))
 	}
 	return fmt.Sprintf("type %s refers to itself through the skipped schemas %s: "+
 		"the generated package will not build; rename the schemas so that each has a type name of its own",
-		typeName, strings.Join(quoted, ", "))
+		stringutil.Quoted(typeName), strings.Join(quoted, ", "))
 }
 
 // refsHeldByValue returns the $refs whose types the type generated for schema is

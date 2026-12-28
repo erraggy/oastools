@@ -31,6 +31,11 @@ func WithPreConversionOverlay(o *overlay.Overlay) Option {
 
 // WithPostConversionOverlay sets an overlay to be applied after conversion.
 //
+// What it adds is not held to [WithMaxOutputBytes], which limits the conversion
+// alone. Its author chooses how much it adds at each match, and the author of the
+// document how many matches a wildcard target has, so apply an overlay with such
+// a target to a document from outside only where that is acceptable.
+//
 // This is useful for adding v3-specific extensions or making adjustments
 // to the converted document.
 //

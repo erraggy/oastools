@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -38,7 +39,7 @@ func (v *Validator) validateHeaderName(name, path, field string, result *Validat
 		return
 	}
 	v.addError(result, path,
-		fmt.Sprintf("Header name %q is not a valid HTTP field name; RFC 9110 allows only token characters (alphanumerics and !#$%%&'*+.^_`|~-)", name),
+		fmt.Sprintf("Header name %q is not a valid HTTP field name; RFC 9110 allows only token characters (alphanumerics and !#$%%&'*+.^_`|~-)", stringutil.Quoted(name)),
 		withSpecRef(v.oas32Ref("#header-object")),
 		withField(field),
 		withValue(name),
@@ -90,7 +91,7 @@ func (v *Validator) validateParameterAllowReserved(param *parser.Parameter, path
 		return
 	}
 	v.addError(result, path,
-		fmt.Sprintf("allowReserved is not permitted on a parameter with in: %q%s", param.In, styleSuffix(param.Style)),
+		fmt.Sprintf("allowReserved is not permitted on a parameter with in: %q%s", stringutil.Quoted(param.In), styleSuffix(param.Style)),
 		withSpecRef(v.specRef("#parameter-object")),
 		withField("allowReserved"),
 		withValue(true),
@@ -131,7 +132,7 @@ func styleSuffix(style string) string {
 	if style == "" {
 		return ""
 	}
-	return fmt.Sprintf(" and style: %q", style)
+	return fmt.Sprintf(" and style: %q", stringutil.Quoted(style))
 }
 
 // cookieExplodeRulesApply reports whether the 3.2.1 prohibition on `explode:

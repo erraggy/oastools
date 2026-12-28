@@ -9,6 +9,7 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -63,6 +64,14 @@ func buildRefRenameMap(renames map[string]string, accessor parser.DocumentAccess
 	return refRenames
 }
 
+// quotedName returns a name out of the document as a description quotes it. A
+// long one keeps both ends, since what tells two generated names apart, a type
+// or a number, is often at the end. Names of a few hundred bytes, which fully
+// qualified generic types have, are quoted whole.
+func quotedName(name string) string {
+	return stringutil.QuotedPath(name)
+}
+
 // createMissingPathParameter creates a new path parameter for the given OAS version.
 // OAS 2.0 uses Type/Format directly, OAS 3.x uses Schema.
 func createMissingPathParameter(paramName, paramType, paramFormat string, isOAS2 bool) *parser.Parameter {
@@ -90,7 +99,7 @@ func createMissingPathParameter(paramName, paramType, paramFormat string, isOAS2
 
 // buildMissingParamDescription creates a description for a missing path parameter fix.
 func buildMissingParamDescription(paramName, paramType, paramFormat string) string {
-	desc := fmt.Sprintf("Added missing path parameter '%s' (type: %s", paramName, paramType)
+	desc := fmt.Sprintf("Added missing path parameter '%s' (type: %s", quotedName(paramName), paramType)
 	if paramFormat != "" {
 		desc += fmt.Sprintf(", format: %s", paramFormat)
 	}
@@ -158,12 +167,11 @@ func (f *Fixer) pruneSchemas(
 			fix := Fix{
 				Type:        FixTypePrunedUnusedSchema,
 				Path:        fmt.Sprintf("%s.%s", pathPrefix, name),
-				Description: fmt.Sprintf("removed unreferenced schema '%s'", name),
+				Description: fmt.Sprintf("removed unreferenced schema '%s'", quotedName(name)),
 				Before:      name,
 				After:       nil,
 			}
-			f.populateFixLocation(&fix)
-			result.Fixes = append(result.Fixes, fix)
+			f.addFix(result, fix)
 		}
 	}
 }
@@ -183,7 +191,7 @@ func (f *Fixer) renameInvalidSchemas(
 	// Sort the candidates before assigning new names. Two names can transform to
 	// the same result — "Resp[a/b.Pet]" and "Resp[a.b.Pet]" both reduce to
 	// "RespOfa.b.Pet" — and the loser takes the numeric suffix
-	// resolveNameCollision appends. Ranging over the map instead would hand that
+	// schemaNamer appends. Ranging over the map instead would hand that
 	// suffix to a different schema on each run.
 	charset := charsetForVersion(accessor.GetVersion())
 
@@ -200,14 +208,11 @@ func (f *Fixer) renameInvalidSchemas(
 	// No candidate can transform to itself — it was selected for containing a
 	// character transformSchemaName always removes — so every candidate yields a
 	// real rename and none needs a no-op guard here.
-	renames := make(map[string]string, len(candidates))
-	claimed := make(map[string]bool, len(candidates))
+	namer := newSchemaNamer(schemas, len(candidates))
 	for _, name := range candidates {
-		newName := resolveNameCollision(
-			transformSchemaName(name, f.GenericNamingConfig, charset), schemas, renames, claimed)
-		renames[name] = newName
-		claimed[newName] = true
+		namer.rename(name, transformSchemaName(name, f.GenericNamingConfig, charset))
 	}
+	renames := namer.renames
 
 	if len(renames) == 0 {
 		return nil
@@ -227,12 +232,11 @@ func (f *Fixer) renameInvalidSchemas(
 		fix := Fix{
 			Type:        FixTypeRenamedGenericSchema,
 			Path:        fmt.Sprintf("%s.%s", pathPrefix, oldName),
-			Description: fmt.Sprintf("renamed schema '%s' to '%s'", oldName, newName),
+			Description: fmt.Sprintf("renamed schema '%s' to '%s'", quotedName(oldName), quotedName(newName)),
 			Before:      oldName,
 			After:       newName,
 		}
-		f.populateFixLocation(&fix)
-		result.Fixes = append(result.Fixes, fix)
+		f.addFix(result, fix)
 	}
 
 	// Build and return ref renames map

@@ -3,12 +3,14 @@ package generator
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -61,7 +63,7 @@ func (cg *oas3CodeGenerator) generateSingleTypes() error {
 	data := cg.buildTypesFileData()
 
 	// Execute template
-	formatted, err := executeTemplate("types.go.tmpl", data)
+	formatted, err := executeTemplate("types.go.tmpl", data, cg.result.limit)
 	if err != nil {
 		cg.addIssue(fileNameTypes, fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -128,7 +130,7 @@ func (cg *oas3CodeGenerator) generateTypesFile(fileName, comment string, allSche
 	data := cg.buildTypesFileDataForSchemas(filteredSchemas, comment)
 
 	// Execute template
-	formatted, err := executeTemplate("types.go.tmpl", data)
+	formatted, err := executeTemplate("types.go.tmpl", data, cg.result.limit)
 	if err != nil {
 		cg.addIssue(fileName, fmt.Sprintf("failed to execute template: %v", err), SeverityWarning)
 		return err
@@ -202,7 +204,7 @@ func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 		cg.schemaNames[pathutil.SchemaRef(name)] = typeName
 		if cg.generatedTypes[typeName] {
 			cg.addIssue(fmt.Sprintf("components.schemas.%s", name),
-				fmt.Sprintf("duplicate type name %s - skipping", typeName), SeverityWarning)
+				fmt.Sprintf("duplicate type name %s - skipping", stringutil.Quoted(typeName)), SeverityWarning)
 			skipped = append(skipped, name)
 			continue
 		}
@@ -303,7 +305,7 @@ func (cg *oas3CodeGenerator) buildValidateTag(schema *parser.Schema, required bo
 
 	// Enum constraint
 	if len(schema.Enum) > 0 {
-		parts = append(parts, "oneof="+strings.Join(enumTexts(schema.Enum), " "))
+		parts = append(parts, "oneof="+strings.Join(enumTexts(schema.Enum, cg.result.limit), " "))
 	}
 
 	return strings.Join(parts, ",")
@@ -357,6 +359,7 @@ func (cg *oas3CodeGenerator) generateSingleClient() error {
 			continue
 		}
 		buf.WriteString(code)
+		cg.result.limit.hold(buf.Len())
 		cg.result.GeneratedOperations++
 	}
 
@@ -495,6 +498,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(methodName, path, method strin
 	var pathParams []pathParam
 	var queryParams []*parser.Parameter
 	argNames := map[string]bool{}
+	arguments := 0
 	for _, param := range op.Parameters {
 		if param == nil {
 			continue
@@ -504,6 +508,8 @@ func (cg *oas3CodeGenerator) generateClientMethod(methodName, path, method strin
 			goType := cg.paramToGoType(param)
 			paramName := uniqueName(toParamName(param.Name), "Param", argNames, clientMethodNames())
 			params = append(params, fmt.Sprintf("%s %s", paramName, goType))
+			arguments += len(paramName) + len(goType)
+			cg.result.limit.hold(arguments)
 			pathParams = append(pathParams, pathParam{name: param.Name, varName: paramName})
 		case parser.ParamInQuery:
 			queryParams = append(queryParams, param)
@@ -526,7 +532,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(methodName, path, method strin
 	responseType := cg.getResponseType(op)
 
 	writeClientMethod(&buf, op, methodName, method, path, params, pathParams, queryParams,
-		hasBody, contentType, responseType, cg.paramToGoType)
+		hasBody, contentType, responseType, cg.paramToGoType, cg.result.limit)
 
 	return buf.String(), nil
 }
@@ -652,6 +658,7 @@ func (cg *oas3CodeGenerator) generateSingleServer() {
 func (cg *oas3CodeGenerator) writeRequestTypes(buf *bytes.Buffer) {
 	for o := range cg.operations.named() {
 		buf.WriteString(cg.generateRequestType(o.methodName, o.op))
+		cg.result.limit.hold(buf.Len())
 	}
 }
 
@@ -715,32 +722,10 @@ func (cg *oas3CodeGenerator) generateRequestType(methodName string, op *parser.O
 
 	fields := requestFieldNames(op)
 
-	// Path parameters
-	for _, param := range pathParams {
-		goType := cg.paramToGoType(param)
-		fieldName := fields[param]
-		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
-	}
-
-	// Query parameters - paramToGoType already handles pointer for optional params
-	for _, param := range queryParams {
-		goType := cg.paramToGoType(param)
-		fieldName := fields[param]
-		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
-	}
-
-	// Header parameters - paramToGoType already handles pointer for optional params
-	for _, param := range headerParams {
-		goType := cg.paramToGoType(param)
-		fieldName := fields[param]
-		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
-	}
-
-	// Cookie parameters - paramToGoType already handles pointer for optional params
-	for _, param := range cookieParams {
-		goType := cg.paramToGoType(param)
-		fieldName := fields[param]
-		fmt.Fprintf(&buf, "\t%s %s\n", fieldName, goType)
+	// paramToGoType already handles pointer for optional params
+	for _, param := range slices.Concat(pathParams, queryParams, headerParams, cookieParams) {
+		fmt.Fprintf(&buf, "\t%s %s\n", fields[param], cg.paramToGoType(param))
+		cg.result.limit.hold(buf.Len())
 	}
 
 	// Request body
@@ -889,7 +874,9 @@ func (cg *oas3CodeGenerator) generateReadmeFile(schemes map[string]*parser.Secur
 	}
 	ctx := buildReadmeContextShared(builder, secSummaries)
 
+	g.limit = cg.result.limit
 	content := g.GenerateReadme(ctx)
+	cg.result.limit.add(len(content))
 
 	cg.result.Files = append(cg.result.Files, GeneratedFile{
 		Name:    "README.md",

@@ -22,7 +22,7 @@ func (c *Converter) reportExternalPathItemRef(ref string, result *ConversionResu
 		return
 	}
 	c.addIssueWithContext(result, path,
-		fmt.Sprintf("Path item $ref %q is external; what it names is not converted", ref),
+		fmt.Sprintf("Path item $ref %q is external; what it names is not converted", quotedRef(ref)),
 		"Convert the referenced document too, or bundle it before converting")
 }
 
@@ -74,11 +74,11 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 		switch {
 		case i < 0:
 			c.addIssue(result, path,
-				fmt.Sprintf("Path item $ref %q names no object in the converted document; dropped", item.Ref), SeverityCritical)
+				fmt.Sprintf("Path item $ref %q names no object in the converted document; dropped", quotedRef(item.Ref)), SeverityCritical)
 			item.Ref = ""
 		case !items[pointerKey(spellings[i])]:
 			c.addIssueWithContext(result, path,
-				fmt.Sprintf("Path item $ref %q names no converted path item", item.Ref),
+				fmt.Sprintf("Path item $ref %q names no converted path item", quotedRef(item.Ref)),
 				"What it names, such as the content of an extension, is not converted as a path item")
 		}
 	}
@@ -87,11 +87,11 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 // inlinePathItemRef returns the path item to convert to OAS 2.0 for src. Where
 // src's $ref names a path item that version has no place for, such as one under
 // components or webhooks, the result is src with that item's fields written into
-// it. written holds the operations already written this way, since an
-// operationId must stay unique.
-func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Document, written map[*parser.Operation]bool, result *ConversionResult, path string) *parser.PathItem {
+// it, and copied says which those are. written holds the operations already
+// written this way, since an operationId must stay unique.
+func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Document, written map[*parser.Operation]bool, result *ConversionResult, path string) (inlined *parser.PathItem, copied copiedFields) {
 	if src.Ref == "" {
-		return src
+		return src, copied
 	}
 	item := *src
 	item.Extra, item.AdditionalOperations = maps.Clone(src.Extra), maps.Clone(src.AdditionalOperations)
@@ -104,35 +104,77 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 		}
 		if target == nil || followed[target] {
 			c.addIssue(result, path,
-				fmt.Sprintf("Path item $ref %q reaches no path item; dropped", item.Ref), SeverityCritical)
+				fmt.Sprintf("Path item $ref %q reaches no path item; dropped", quotedRef(item.Ref)), SeverityCritical)
 			item.Ref = ""
 			break
 		}
 		followed[target] = true
 
-		from := target.DeepCopy()
+		// Converting the item copies what it holds, and only what the loop below
+		// changes needs a copy before that.
+		from := *target
 		for _, method := range standardHTTPMethods {
 			original := method.getter(target)
-			if original == nil || original.OperationID == "" || method.getter(&item) != nil {
+			if original == nil || method.getter(&item) != nil {
+				continue
+			}
+			if copied.operations == nil {
+				copied.operations = make(map[*parser.Operation]*parser.Operation)
+			}
+			if original.OperationID == "" {
+				copied.operations[original] = original
 				continue
 			}
 			if written[original] {
 				c.addIssueWithContext(result, fmt.Sprintf("%s.%s.operationId", path, method.name),
-					fmt.Sprintf("operationId %q is dropped: another path already holds a copy of this operation", original.OperationID),
+					fmt.Sprintf("operationId %q is dropped: another path already holds a copy of this operation", quotedName(original.OperationID)),
 					"OAS 2.0 has no reusable path items, so each reference is written out in full")
-				method.getter(from).OperationID = ""
+				unnamed := *original
+				unnamed.OperationID = ""
+				method.setter(&from, &unnamed)
 			}
+			copied.operations[method.getter(&from)] = original
 			written[original] = true
 		}
+		copied.parameters = copied.parameters || item.Parameters == nil && len(from.Parameters) > 0
+		copied.servers = copied.servers || item.Servers == nil && len(from.Servers) > 0
+		c.addTakenExtensions(target, item.Extra)
 
 		item.Ref = from.Ref
-		for _, field := range overlayPathItem(&item, from) {
+		for _, field := range overlayPathItem(&item, &from) {
 			c.addIssueWithContext(result, path+"."+field,
 				fmt.Sprintf("%s is declared both beside a path item $ref and by its target; the one beside the $ref is kept", field),
 				"The specification leaves this undefined")
 		}
 	}
-	return &item
+	return &item, copied
+}
+
+// copiedFields is what the $ref of a path item gave it, which the path item that
+// holds it may give to others.
+type copiedFields struct {
+	// operations holds, for each operation, the one it is a copy of, which is
+	// itself unless its operationId was dropped.
+	operations          map[*parser.Operation]*parser.Operation
+	parameters, servers bool
+}
+
+// addTakenExtensions counts the extensions of target that a path item with those
+// of own takes from it.
+func (c *Converter) addTakenExtensions(target *parser.PathItem, own map[string]any) {
+	if len(target.Extra) == 0 || c.output.max == 0 {
+		return
+	}
+	taken := target.Extra
+	for key := range own {
+		if _, both := target.Extra[key]; both {
+			taken = maps.Clone(target.Extra)
+			maps.DeleteFunc(taken, func(key string, _ any) bool { _, both := own[key]; return both })
+			c.output.add(1, c.output.sizeOf(taken))
+			return
+		}
+	}
+	c.output.addWritten(target, taken, c.output.used)
 }
 
 // placelessPathItem reports whether ref names a path item that OAS 2.0 has no

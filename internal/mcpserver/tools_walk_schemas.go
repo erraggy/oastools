@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
-	"github.com/erraggy/oastools/walker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -69,20 +69,12 @@ func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSche
 		return errResult(err), nil, nil
 	}
 
-	collector, err := walker.CollectSchemas(result)
+	schemas, err := walkcollect.Schemas(result)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
 
-	// Choose base set based on component/inline filter.
-	schemas := collector.All
-	if input.Component {
-		schemas = collector.Components
-	} else if input.Inline {
-		schemas = collector.Inline
-	}
-
-	// Apply additional filters.
+	// Apply filters.
 	filtered, err := filterWalkSchemas(schemas, input)
 	if err != nil {
 		return errResult(err), nil, nil
@@ -90,7 +82,7 @@ func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSche
 
 	// group_by: aggregate matched schemas and return counts.
 	if input.GroupBy != "" {
-		groups := groupAndSort(filtered, func(info *walker.SchemaInfo) []string {
+		groups := groupAndSort(filtered, func(info *walkcollect.Schema) []string {
 			switch strings.ToLower(input.GroupBy) {
 			case "type":
 				t := schemaTypeString(info.Schema.Type)
@@ -107,7 +99,7 @@ func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSche
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkSchemasOutput{
 			TypeErrors: typeErrors(result),
-			Total:      len(collector.All),
+			Total:      len(schemas),
 			Matched:    len(filtered),
 			Returned:   len(paged),
 			Groups:     paged,
@@ -124,7 +116,7 @@ func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSche
 
 	output := walkSchemasOutput{
 		TypeErrors: typeErrors(result),
-		Total:      len(collector.All),
+		Total:      len(schemas),
 		Matched:    len(filtered),
 		Returned:   len(returned),
 	}
@@ -134,7 +126,7 @@ func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSche
 		for _, info := range returned {
 			output.Schemas = append(output.Schemas, schemaDetail{
 				Name:        schemaDisplayName(info),
-				JSONPath:    info.JSONPath,
+				JSONPath:    info.Path.String(),
 				IsComponent: info.IsComponent,
 				Schema:      info.Schema,
 			})
@@ -155,8 +147,8 @@ func handleWalkSchemas(_ context.Context, _ *mcp.CallToolRequest, input walkSche
 	return nil, output, nil
 }
 
-// filterWalkSchemas applies name, type, and extension filters.
-func filterWalkSchemas(schemas []*walker.SchemaInfo, input walkSchemasInput) ([]*walker.SchemaInfo, error) {
+// filterWalkSchemas applies component, inline, name, type, and extension filters.
+func filterWalkSchemas(schemas []*walkcollect.Schema, input walkSchemasInput) ([]*walkcollect.Schema, error) {
 	if err := validateGlobPattern(input.Name); err != nil {
 		return nil, err
 	}
@@ -178,8 +170,11 @@ func filterWalkSchemas(schemas []*walker.SchemaInfo, input walkSchemasInput) ([]
 		return nil, nil
 	}
 
-	filtered := make([]*walker.SchemaInfo, 0, len(schemas))
+	filtered := make([]*walkcollect.Schema, 0, len(schemas))
 	for _, info := range schemas {
+		if (input.Component && !info.IsComponent) || (input.Inline && info.IsComponent) {
+			continue
+		}
 		if input.Name != "" && !matchGlobName(info.Name, input.Name) {
 			continue
 		}
@@ -240,11 +235,11 @@ func schemaTypeString(t any) string {
 // schemaDisplayName returns a display name for a schema.
 // For component schemas, this is the component name.
 // For inline schemas, this falls back to the JSON path.
-func schemaDisplayName(info *walker.SchemaInfo) string {
+func schemaDisplayName(info *walkcollect.Schema) string {
 	if info.Name != "" {
 		return info.Name
 	}
-	return info.JSONPath
+	return info.Path.String()
 }
 
 // schemaLocation returns "component" or "inline" based on the IsComponent flag.

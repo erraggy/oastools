@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/overlay"
 	"github.com/erraggy/oastools/parser"
@@ -41,6 +42,8 @@ type joinConfig struct {
 	deduplicationReport    *bool
 	operationContext       *bool
 	primaryOperationPolicy *PrimaryOperationPolicy
+	maxWarnings            int
+	maxWarningBytes        int
 
 	// Source location tracking
 	sourceMaps map[string]*parser.SourceMap // Maps file paths to their SourceMaps
@@ -103,6 +106,8 @@ func JoinWithOptions(opts ...Option) (*JoinResult, error) {
 		DeduplicationScope:    valueOrDefault(cfg.deduplicationScope, defaults.DeduplicationScope),
 		DeduplicationMode:     valueOrDefault(cfg.deduplicationMode, defaults.DeduplicationMode),
 		DeduplicationReport:   boolValueOrDefault(cfg.deduplicationReport, defaults.DeduplicationReport),
+		MaxWarnings:           cfg.maxWarnings,
+		MaxWarningBytes:       cfg.maxWarningBytes,
 	}
 	if cfg.operationContext != nil {
 		joinerCfg.OperationContext = *cfg.operationContext
@@ -161,7 +166,7 @@ func joinWithoutOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			return nil, fmt.Errorf("joiner: failed to parse %s: %w", path, err)
 		}
 		if len(result.Errors) > 0 {
-			return nil, fmt.Errorf("joiner: %s has %d parse error(s)", path, len(result.Errors))
+			return nil, fmt.Errorf("joiner: %s has %d parse error(s)", path, parseerrors.Count(result.Errors))
 		}
 		allDocs = append(allDocs, *result)
 	}
@@ -204,7 +209,7 @@ func joinWithOverlays(j *Joiner, cfg *joinConfig) (*JoinResult, error) {
 			return nil, fmt.Errorf("joiner: failed to parse %s: %w", path, err)
 		}
 		if len(result.Errors) > 0 {
-			return nil, fmt.Errorf("joiner: %s has %d parse error(s)", path, len(result.Errors))
+			return nil, fmt.Errorf("joiner: %s has %d parse error(s)", path, parseerrors.Count(result.Errors))
 		}
 		allDocs = append(allDocs, *result)
 		docIdentifiers = append(docIdentifiers, path)
@@ -430,6 +435,8 @@ func WithConfig(config JoinerConfig) Option {
 		cfg.deduplicationReport = &config.DeduplicationReport
 		cfg.operationContext = &config.OperationContext
 		cfg.primaryOperationPolicy = &config.PrimaryOperationPolicy
+		cfg.maxWarnings = config.MaxWarnings
+		cfg.maxWarningBytes = config.MaxWarningBytes
 		return nil
 	}
 }
@@ -754,6 +761,27 @@ func WithDeduplicationMode(mode DeduplicationMode) Option {
 func WithDeduplicationReport(enabled bool) Option {
 	return func(cfg *joinConfig) error {
 		cfg.deduplicationReport = &enabled
+		return nil
+	}
+}
+
+// WithMaxWarnings sets the most warnings the result keeps (see
+// JoinerConfig.MaxWarnings). The rest are counted in the result's
+// OmittedWarnings.
+// Default: 0, which is 100,000. A negative number is no limit.
+func WithMaxWarnings(count int) Option {
+	return func(cfg *joinConfig) error {
+		cfg.maxWarnings = count
+		return nil
+	}
+}
+
+// WithMaxWarningBytes sets about how much text the warnings the result keeps
+// may hold (see JoinerConfig.MaxWarningBytes).
+// Default: 0, which is 64 MiB. A negative number is no limit.
+func WithMaxWarningBytes(bytes int) Option {
+	return func(cfg *joinConfig) error {
+		cfg.maxWarningBytes = bytes
 		return nil
 	}
 }

@@ -276,7 +276,7 @@ Append to placeholders with colon syntax: `{operationId:pascal}`, `{path:camel}`
 | `:upper` | UPPERCASE | `getUser` | `GETUSER` |
 | `:lower` | lowercase | `GetUser` | `getuser` |
 
-**Default template:** `{operationId}{n}` produces `getUser`, `getUser2`, `getUser3`, etc.
+**Default template:** `{operationId}{n}` produces `getUser`, `getUser2`, `getUser3`, etc. Every duplicate gets a name of its own, however many there are.
 
 ### Examples
 
@@ -364,7 +364,7 @@ Fixes Applied (3):
 ✓ Applied 3 fix(es)
 ```
 
-With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. A document that needs no fix ends with `✓ No fixes needed - specification is already valid`.
+With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. The list holds the first 100,000 fixes, and at most about 64 MiB of them; a line such as `... and 250 more fixes, which are not listed` counts the rest, which are applied all the same. A document that needs no fix ends with `✓ No fixes needed - specification is already valid`.
 
 When the document has problems no fix covers, they are listed on their own and
 the command exits 1, having still written the fixed document:
@@ -1248,6 +1248,8 @@ oastools generate --client --server -o ./generated -p myapi openapi.yaml
 ```bash
 oastools generate --types -o ./models openapi.yaml
 ```
+
+A document whose output would be over 64 MiB, and over 32 times the document's own size, is refused and nothing is written: one long name or description used in thousands of places can make a small document come to hundreds of megabytes of code. The limit has no flag; a Go program can change it with `generator.WithMaxOutputBytes`.
 
 **Generate from URL:**
 

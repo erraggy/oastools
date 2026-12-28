@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/fileutil"
@@ -26,7 +27,7 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 
 	// YAML decoding handles both YAML and JSON
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	if err := yamlutil.ReadNode(data, &root); err != nil {
 		return nil, &ParseError{Cause: err}
 	}
 	// The keys are compared as the text they are read as, since two `!!binary`
@@ -35,8 +36,9 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 	if err := yamlutil.UniqueKeys(&root); err != nil {
 		return nil, &ParseError{Cause: err}
 	}
+	yamlutil.ShareBinary(&root, false)
 	if err := root.Decode(&o); err != nil {
-		return nil, &ParseError{Cause: err}
+		return nil, &ParseError{Cause: firstTypeErrors(err)}
 	}
 	for i, action := range o.Actions {
 		if !keysAreText(action.Update) {
@@ -45,6 +47,21 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 	}
 
 	return &o, nil
+}
+
+// maxTypeErrors is how many values that fit no field an error names.
+const maxTypeErrors = 10
+
+// firstTypeErrors returns err with the first maxTypeErrors of the values the YAML
+// library could not read into their field, and a count of the rest. It has an
+// error for each alias of such a value, so 1.8 MB of aliases made 190 MB of text.
+func firstTypeErrors(err error) error {
+	var all *yaml.LoadErrors
+	if !errors.As(err, &all) || len(all.Errors) <= maxTypeErrors {
+		return err
+	}
+	first := &yaml.LoadErrors{Errors: slices.Clone(all.Errors[:maxTypeErrors])}
+	return fmt.Errorf("%w\n  and %d more", first, len(all.Errors)-maxTypeErrors)
 }
 
 // updateKeysAsText marks as a string each scalar key of each mapping under n,

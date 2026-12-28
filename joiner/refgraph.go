@@ -385,11 +385,8 @@ func (g *RefGraph) resolve(token string) string {
 // recordSchemaRefs records every reference schema makes to a component schema,
 // attributing each to schemaName.
 func (g *RefGraph) recordSchemaRefs(schemaName string, schema *parser.Schema) {
-	schemarefs.EachRef(schema, "", func(token, at string) {
+	schemarefs.EachRef(schema, func(token string) {
 		name := g.resolve(token)
-		g.schemaRefs[name] = append(g.schemaRefs[name], SchemaRef{
-			FromSchema:  schemaName,
-			RefLocation: at,
-		})
+		g.schemaRefs[name] = append(g.schemaRefs[name], SchemaRef{FromSchema: schemaName})
 	})
 }

@@ -27,7 +27,7 @@ func TestExecuteTemplate(t *testing.T) {
 		},
 	}
 
-	content, err := executeTemplate("types.go.tmpl", data)
+	content, err := executeTemplate("types.go.tmpl", data, nil)
 	require.NoError(t, err, "executeTemplate failed")
 
 	// Verify the output contains expected content

@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -31,7 +32,7 @@ import (
 // placedSchema is a schema a pass changes, with where it is reported.
 type placedSchema struct {
 	schema *parser.Schema
-	at     string
+	at     docpath.Place
 }
 
 // schemasHolding returns the schemas in schema, and everything nested in it,
@@ -40,8 +41,12 @@ type placedSchema struct {
 // moves has already been reported where the document wrote it.
 func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schema) bool) []placedSchema {
 	var found []placedSchema
-	walkSchemasHolding(schema, path, holds, func(s *parser.Schema, at string) {
-		found = append(found, placedSchema{s, at})
+	var trail docpath.Path
+	places := docpath.PlacesUnder(path)
+	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
+		if holds(s) {
+			found = append(found, placedSchema{s, places.Keep(&trail)})
+		}
 	})
 	return found
 }
@@ -57,14 +62,15 @@ func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, held schem
 	}
 	found := schemasHolding(schema, path, holdsOAS2KeywordExtension)
 	for _, p := range slices.Backward(found) {
+		at := p.at.String()
 		if p.schema.Ref != "" && (!c.ApplyExtensionsBesideRef || !holdsTrueOAS2Extension(p.schema)) {
-			c.reportExtensionsBesideRef(p.schema, result, p.at)
+			c.reportExtensionsBesideRef(p.schema, result, at)
 			continue
 		}
-		c.writeOnlyFromExtension(p.schema, result, p.at)
-		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
-		c.nullFromExtension(p.schema, result, p.at)
-		c.wrapRefBesideFlags(p.schema, held, result, p.at)
+		c.writeOnlyFromExtension(p.schema, result, at)
+		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, at)
+		c.nullFromExtension(p.schema, result, at)
+		c.wrapRefBesideFlags(p.schema, held, result, at)
 	}
 }
 
@@ -86,11 +92,11 @@ func (c *Converter) wrapRefBesideFlags(s *parser.Schema, held schemaSurvey, resu
 	}
 	context := c.refSiblingIgnorer(result.TargetOASVersion, "3.0", s, held) + " ignores a keyword beside a $ref"
 	if reading == refSiblingsUnknown {
-		context = fmt.Sprintf("The converter does not know the dialect '%s', which may ignore a keyword beside a $ref", c.dialectOf(s, held))
+		context = fmt.Sprintf("The converter does not know the dialect '%s', which may ignore a keyword beside a $ref", quotedRef(c.dialectOf(s, held)))
 	}
 	ref := moveRefIntoAllOf(s)
 	c.addInfoWithContext(result, at,
-		fmt.Sprintf("$ref %s moved into 'allOf', so the keywords beside it apply", ref), context)
+		fmt.Sprintf("$ref %s moved into 'allOf', so the keywords beside it apply", quotedRef(ref)), context)
 }
 
 // reportExtensionsBesideRef reports the x-nullable, x-write-only and
@@ -240,13 +246,13 @@ func (c *Converter) reportReadOnlyAndWriteOnly(found []placedSchema, result *Con
 	}
 	reason := "Neither says which is meant"
 	if c.isOAS31OrLater(result.SourceOASVersion) {
-		reason = fmt.Sprintf("OAS %s allows the pair", result.SourceVersion)
+		reason = fmt.Sprintf("OAS %s allows the pair", quoted(result.SourceVersion))
 	}
 	for _, p := range found {
 		if p.schema.Ref != "" {
 			continue
 		}
-		c.addIssueWithContext(result, p.at,
+		c.addIssueWithContext(result, p.at.String(),
 			"'readOnly: true' and 'writeOnly: true' both left as written, which OAS "+result.TargetVersion+" forbids together",
 			fmt.Sprintf("%s, so neither is dropped. Remove one of them for a valid OAS %s document", reason, result.TargetVersion))
 	}
@@ -360,19 +366,20 @@ func (c *Converter) writeAsExtensions(found []placedSchema, held schemaSurvey, r
 	// nullable alone there is still to be reported: wrapRefsBesideKeywords has
 	// reported every other keyword.
 	for _, p := range slices.Backward(found) {
+		at := p.at.String()
 		if p.schema.Ref != "" {
 			switch unknown := c.refSiblingsIn(result.SourceOASVersion, p.schema, held) == refSiblingsUnknown; {
 			case !unknown:
-				c.dropFlagsBesideRef(p.schema, held, result, p.at)
+				c.dropFlagsBesideRef(p.schema, held, result, at)
 			case p.schema.Nullable && !hasAppliedRefSibling(p.schema):
-				c.reportUnknownNull(c.dialectOf(p.schema, held), result, p.at)
+				c.reportUnknownNull(c.dialectOf(p.schema, held), result, at)
 			}
-			c.reportExtensionsGainedBesideRef(p.schema, result, p.at)
+			c.reportExtensionsGainedBesideRef(p.schema, result, at)
 			continue
 		}
-		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, p.at)
-		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, p.at)
-		c.nullToExtension(p.schema, c.dialectOf(p.schema, held), result, p.at)
+		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, at)
+		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, at)
+		c.nullToExtension(p.schema, c.dialectOf(p.schema, held), result, at)
 	}
 }
 
@@ -679,7 +686,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 	if refused {
 		c.addInfoWithContext(result, at,
 			dropped+", with no 'x-nullable: true' written, since 'const' is not null and refuses null",
-			fmt.Sprintf("OAS %s applies 'const' whatever the other keywords admit", result.SourceVersion))
+			fmt.Sprintf("OAS %s applies 'const' whatever the other keywords admit", quoted(result.SourceVersion)))
 		return
 	}
 	s.Nullable = false
@@ -758,7 +765,7 @@ func (c *Converter) reportNamedNullMembers(anyOf, oneOf bool, result *Conversion
 // not known, which are left as written.
 func (c *Converter) reportUnknownNull(dialect string, result *ConversionResult, at string) {
 	c.addIssueWithContext(result, at,
-		fmt.Sprintf("Keywords for null left as written: the converter does not know the dialect '%s', so it cannot tell whether null is admitted", dialect),
+		fmt.Sprintf("Keywords for null left as written: the converter does not know the dialect '%s', so it cannot tell whether null is admitted", quotedRef(dialect)),
 		"OAS 2.0 documents admit null with 'x-nullable: true'. Write it in the output if null is meant to be accepted, or name a dialect the converter knows")
 }
 
@@ -768,7 +775,7 @@ func (c *Converter) reportUnknownNull(dialect string, result *ConversionResult, 
 func nullableWithoutEffect(result *ConversionResult) (message, context string) {
 	if result.SourceOASVersion >= parser.OASVersion310 {
 		return "'nullable: true' dropped, where it had no effect",
-			fmt.Sprintf("OAS %s has no 'nullable' keyword, and admits null with \"null\" in 'type'", result.SourceVersion)
+			fmt.Sprintf("OAS %s has no 'nullable' keyword, and admits null with \"null\" in 'type'", quoted(result.SourceVersion))
 	}
 	if result.SourceOASVersion < parser.OASVersion300 {
 		return "'nullable: true' dropped, where it had no effect",
@@ -802,7 +809,7 @@ func (c *Converter) dropFlagsBesideRef(s *parser.Schema, held schemaSurvey, resu
 		c.addInfoWithContext(result, at,
 			fmt.Sprintf("'%s: true' beside a $ref dropped, where it had no effect", f.keyword),
 			fmt.Sprintf("%s ignores a keyword beside a $ref, and OAS 2.0 has no '%s'",
-				c.refSiblingIgnorer(result.SourceOASVersion, result.SourceVersion, s, held), f.keyword))
+				c.refSiblingIgnorer(result.SourceOASVersion, quoted(result.SourceVersion), s, held), f.keyword))
 	}
 }
 
@@ -912,7 +919,7 @@ func (c *Converter) examplesToExtension(examples map[string]*parser.Example, ext
 				*extra = make(map[string]any, 1)
 			}
 			(*extra)[schemautil.ExtensionExample] = parser.DeepCopyExtensionValue(value)
-			message := fmt.Sprintf("The one named example '%s' written as 'x-example'", name)
+			message := fmt.Sprintf("The one named example '%s' written as 'x-example'", quotedName(name))
 			if example.Summary != "" || example.Description != "" {
 				message += ", without its summary and description"
 			}

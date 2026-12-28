@@ -372,10 +372,22 @@ func namesFoldedPath(doc any, paths parser.Paths, renames map[string]string) boo
 }
 
 // followFoldedPaths rewrites, in place, every reference of doc that names a
-// folded key. paths holds the keys the document wrote.
-func followFoldedPaths(doc any, paths parser.Paths, renames map[string]string) {
+// folded key. paths holds the keys the document wrote. Each reference written
+// takes the prefix once more, which size counts, and it stops at size's limit.
+func followFoldedPaths(doc any, paths parser.Paths, renames map[string]string, size *mountSize) {
+	// Equal references share the text each is rewritten to.
+	rewritten := make(map[string]string)
 	walkRefs(doc, func(ref *string) bool {
-		if folded, ok := foldedRef(*ref, paths, renames); ok {
+		folded, ok := rewritten[*ref]
+		if !ok {
+			if folded, ok = foldedRef(*ref, paths, renames); ok {
+				rewritten[*ref] = folded
+			}
+		}
+		if ok {
+			if !size.add(1, max(0, len(folded)-len(*ref))) {
+				return false
+			}
 			*ref = folded
 		}
 		return true

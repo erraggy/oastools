@@ -437,6 +437,17 @@ func TestFixTool_CapsReportedErrors(t *testing.T) {
 	assert.Len(t, output.Errors, maxReportedFixErrors, "the messages must be")
 }
 
+// TestFixTool_CountsErrorsTheParserDidNotList has more errors than a parse lists.
+func TestFixTool_CountsErrorsTheParserDidNotList(t *testing.T) {
+	// Each error holds the long path twice, so a hundred reach the size limit.
+	const faults = 137
+	content := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 500_000) + ":\n    get:\n      responses: {'200': {description: d}}\n      parameters: [" +
+		strings.TrimSuffix(strings.Repeat("{in: query},", faults), ",") + "]\n"
+	_, output, err := handleFix(context.Background(), &mcp.CallToolRequest{}, fixInput{Spec: specInput{Content: content}, DryRun: true})
+	require.NoError(t, err)
+	assert.Equal(t, faults, output.ErrorCount)
+}
+
 // TestFixTool_ReturnsDocumentDespiteErrors keeps the document flowing for a
 // spec with problems no fix covers. ToParseResult now carries those errors, and
 // marshaling must not start refusing because of them.
@@ -451,4 +462,31 @@ func TestFixTool_ReturnsDocumentDespiteErrors(t *testing.T) {
 	assert.Positive(t, output.ErrorCount)
 	assert.NotEmpty(t, output.Document, "the fixed document is still returned")
 	assert.Contains(t, output.Document, "operationId: a")
+}
+
+// TestFixTool_CountsFixesNotListed covers a document that needs more fixes than
+// a result lists: the page is cut from the listed ones, so the caller is told
+// how many no offset reaches.
+func TestFixTool_CountsFixesNotListed(t *testing.T) {
+	// Each fix holds the long path, so 200 of them are over the size limit.
+	const count = 200
+	var sb strings.Builder
+	sb.WriteString("openapi: 3.0.0\ninfo: {title: Many, version: '1'}\npaths:\n  /" + strings.Repeat("a", 500_000))
+	for i := range count {
+		fmt.Fprintf(&sb, "/{v%d}", i)
+	}
+	sb.WriteString(": {get: {responses: {'200': {description: d}}}}\n")
+
+	input := fixInput{Spec: specInput{Content: sb.String()}, Limit: 5}
+	_, output, err := handleFix(context.Background(), &mcp.CallToolRequest{}, input)
+	require.NoError(t, err)
+	assert.Equal(t, count, output.FixCount)
+	require.Positive(t, output.OmittedFixes)
+	require.Less(t, output.OmittedFixes, count-5)
+	assert.Equal(t, 5, output.Returned)
+
+	input.Offset = output.FixCount - output.OmittedFixes - 2
+	_, output, err = handleFix(context.Background(), &mcp.CallToolRequest{}, input)
+	require.NoError(t, err)
+	assert.Equal(t, 2, output.Returned, "the last page of the listed fixes")
 }

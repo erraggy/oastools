@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -28,6 +29,10 @@ type config struct {
 
 	// Resource limits
 	maxBodySize int64 // max request/response body size (0 = default 10 MiB)
+
+	// Limits on the issues a result keeps (see Validator.MaxIssues)
+	maxIssues     int
+	maxIssueBytes int
 }
 
 // defaultConfig returns the default configuration.
@@ -128,6 +133,28 @@ func WithMaxBodySize(n int64) Option {
 	}
 }
 
+// WithMaxIssues sets the most errors, and the most warnings, the result keeps
+// (see Validator.MaxIssues). The rest are counted in the result's OmittedErrors
+// and OmittedWarnings.
+// Default: 10,000. A negative number is no limit.
+func WithMaxIssues(count int) Option {
+	return func(c *config) error {
+		c.maxIssues = count
+		return nil
+	}
+}
+
+// WithMaxIssueBytes sets about how much text the errors, and the warnings, the
+// result keeps may hold: their paths and their messages, and 64 bytes for each
+// (see Validator.MaxIssueBytes).
+// Default: 16 MiB. A negative number is no limit.
+func WithMaxIssueBytes(bytes int) Option {
+	return func(c *config) error {
+		c.maxIssueBytes = bytes
+		return nil
+	}
+}
+
 // ValidateRequestWithOptions validates an HTTP request against an OpenAPI specification
 // using functional options.
 //
@@ -166,6 +193,7 @@ func ValidateRequestWithOptions(req *http.Request, opts ...Option) (*RequestVali
 	v.IncludeWarnings = cfg.includeWarnings
 	v.StrictMode = cfg.strictMode
 	v.maxBodySize = cfg.maxBodySize
+	v.MaxIssues, v.MaxIssueBytes = cfg.maxIssues, cfg.maxIssueBytes
 
 	// For skip options, we need to create a wrapper that respects them
 	if cfg.skipBodyValidation || cfg.skipQueryValidation || cfg.skipHeaderValidation || cfg.skipCookieValidation {
@@ -213,6 +241,7 @@ func ValidateResponseWithOptions(req *http.Request, resp *http.Response, opts ..
 	v.IncludeWarnings = cfg.includeWarnings
 	v.StrictMode = cfg.strictMode
 	v.maxBodySize = cfg.maxBodySize
+	v.MaxIssues, v.MaxIssueBytes = cfg.maxIssues, cfg.maxIssueBytes
 
 	return v.ValidateResponse(req, resp)
 }
@@ -254,6 +283,7 @@ func ValidateResponseDataWithOptions(req *http.Request, statusCode int, headers 
 	v.IncludeWarnings = cfg.includeWarnings
 	v.StrictMode = cfg.strictMode
 	v.maxBodySize = cfg.maxBodySize
+	v.MaxIssues, v.MaxIssueBytes = cfg.maxIssues, cfg.maxIssueBytes
 
 	return v.ValidateResponseData(req, statusCode, headers, body)
 }
@@ -274,6 +304,8 @@ func getParsedSpec(cfg *config) (*parser.ParseResult, error) {
 // validateRequestWithSkips validates a request but skips certain validations.
 func (v *Validator) validateRequestWithSkips(req *http.Request, cfg *config) (*RequestValidationResult, error) {
 	result := newRequestResult()
+	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	defer result.finish()
 
 	// 1. Find matching path
 	matchedPath, pathParams, found := v.matchPath(req.URL.Path)
@@ -290,7 +322,7 @@ func (v *Validator) validateRequestWithSkips(req *http.Request, cfg *config) (*R
 	if operation == nil {
 		result.addError(
 			operationPath(matchedPath, req.Method),
-			fmt.Sprintf("method %s not allowed for path %s", req.Method, matchedPath),
+			fmt.Sprintf("method %s not allowed for path %s", stringutil.Quoted(req.Method), stringutil.QuotedPath(matchedPath)),
 			SeverityError,
 		)
 		return result, nil
@@ -325,6 +357,5 @@ func (v *Validator) validateRequestWithSkips(req *http.Request, cfg *config) (*R
 		v.validateRequestBody(req, matchedPath, operation, result, flags)
 	}
 
-	result.sortIssues()
 	return result, nil
 }

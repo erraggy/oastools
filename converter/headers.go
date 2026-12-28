@@ -35,7 +35,7 @@ func (c *Converter) oas2PrimitiveType(t, subject string, result *ConversionResul
 		return t
 	}
 	c.addIssueWithContext(result, path,
-		fmt.Sprintf("%s has type '%s', which OAS 2.0 cannot name here; recorded as 'string'", subject, t),
+		fmt.Sprintf("%s has type '%s', which OAS 2.0 cannot name here; recorded as 'string'", subject, quoted(t)),
 		"A Swagger 2.0 Header Object, Items Object and non-body parameter accept only string, number, integer, boolean or array. Describe the value with one of those, or carry it in the body where a Schema Object is allowed")
 	return "string"
 }
@@ -204,7 +204,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 			advice = "OAS 2.0 has no components.headers section. Define the header inline, or add the missing component so it can be inlined"
 		}
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Header references %s, which an OAS 2.0 Header Object cannot carry; reference dropped", header.Ref),
+			fmt.Sprintf("Header references %s, which an OAS 2.0 Header Object cannot carry; reference dropped", quotedRef(header.Ref)),
 			advice)
 	}
 
@@ -231,7 +231,7 @@ func (c *Converter) convertOAS3HeaderToOAS2(header *parser.Header, result *Conve
 	// explode says, and csv is the OAS 2.0 default.
 	if header.Style != "" && header.Style != paramutil.StyleSimple {
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Header uses style '%s'", header.Style),
+			fmt.Sprintf("Header uses style '%s'", quoted(header.Style)),
 			"OAS 2.0 has no equivalent; the header is described without it")
 	}
 	if header.Required {
@@ -357,13 +357,17 @@ func (c *Converter) convertHeadersToOAS2(headers map[string]*parser.Header, resu
 	converted := make(map[string]*parser.Header, len(headers))
 	for name, header := range headers {
 		headerPath := fmt.Sprintf("%s.headers.%s", path, name)
-		source := header
 		if header != nil && header.Ref != "" && c.sourceHeaders != nil {
-			if resolved := c.resolveHeaderRef(header.Ref, result, headerPath); resolved != nil {
-				source = resolved
+			if component := c.resolveHeaderRef(header.Ref, result, headerPath); component != nil {
+				used := c.output.used
+				inlined := *component
+				inlined.Ref = ""
+				converted[name] = c.convertOAS3HeaderToOAS2(&inlined, result, headerPath)
+				c.output.addWritten(component, converted[name], used)
+				continue
 			}
 		}
-		converted[name] = c.convertOAS3HeaderToOAS2(source, result, headerPath)
+		converted[name] = c.convertOAS3HeaderToOAS2(header, result, headerPath)
 	}
 	return converted
 }
@@ -432,7 +436,7 @@ func (c *Converter) mergeInlineExtensions(dst *map[string]any, from map[string]a
 		if held, present := (*dst)[key]; present {
 			if !equalutil.JSONEqual(held, from[key]) {
 				c.addIssueWithContext(result, path,
-					fmt.Sprintf("Schema extension '%s' left out: the %s holds another value for it", key, strings.ToLower(subject)),
+					fmt.Sprintf("Schema extension '%s' left out: the %s holds another value for it", quotedName(key), strings.ToLower(subject)),
 					"OAS 2.0 declares the value on the "+strings.ToLower(subject)+" itself, which can hold the extension once")
 			}
 			continue

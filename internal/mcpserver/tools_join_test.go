@@ -2,9 +2,11 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -502,4 +504,32 @@ func TestJoinTool_ValidStrategiesAccepted(t *testing.T) {
 	// Should not be an error result (nil means success in this handler pattern).
 	assert.Nil(t, result)
 	assert.NotEmpty(t, output.Document)
+}
+
+func TestJoinTool_CountsTheWarningsItLeavesOut(t *testing.T) {
+	// Each document holds one path of 4 MiB, and each warning is located by the
+	// whole path, so the 19 collisions are over the default limit on their size.
+	const documents, collisions = 20, 19
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /" + strings.Repeat("a", 4<<20) +
+		": {get: {responses: {'200': {description: ok}}}}\n"
+	input := joinInput{PathStrategy: "accept-left", Output: filepath.Join(t.TempDir(), "joined.yaml")}
+	for range documents {
+		input.Specs = append(input.Specs, specInput{Content: doc})
+	}
+	_, output, err := handleJoin(context.Background(), &mcp.CallToolRequest{}, input)
+	require.NoError(t, err)
+	assert.Equal(t, collisions, output.CollisionCount)
+	assert.GreaterOrEqual(t, output.WarningCount, collisions)
+	assert.Positive(t, output.OmittedWarnings)
+	assert.Len(t, output.Warnings, output.WarningCount-output.OmittedWarnings)
+	assert.Contains(t, output.Summary, fmt.Sprintf("%d warnings", output.WarningCount))
+
+	// Nothing is said of omitted warnings when there are none.
+	_, output, err = handleJoin(context.Background(), &mcp.CallToolRequest{}, joinInput{Specs: []specInput{{Content: joinSpecA}, {Content: joinSpecB}}})
+	require.NoError(t, err)
+	assert.Zero(t, output.OmittedWarnings)
+	assert.Len(t, output.Warnings, output.WarningCount)
+	text, err := json.Marshal(output)
+	require.NoError(t, err)
+	assert.NotContains(t, string(text), "omitted")
 }

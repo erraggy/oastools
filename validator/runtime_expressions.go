@@ -6,6 +6,7 @@ import (
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/runtimeexpr"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -144,7 +145,7 @@ func (v *Validator) reportUndeclared(found []runtimeexpr.Expression, value, path
 			continue
 		}
 		v.addError(result, path,
-			fmt.Sprintf("Runtime expression names the %s parameter %q, which the operation does not declare (request parameters MUST be declared in the parameters of the parent operation)", expr.Source, expr.Name),
+			fmt.Sprintf("Runtime expression names the %s parameter %q, which the operation does not declare (request parameters MUST be declared in the parameters of the parent operation)", expr.Source, stringutil.Quoted(expr.Name)),
 			withSpecRef(v.specRef("#runtime-expressions")),
 			withValue(value),
 		)
