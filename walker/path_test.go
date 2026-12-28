@@ -124,6 +124,9 @@ func eachFixture(t *testing.T, f func(file string, result *parser.ParseResult)) 
 }
 
 func TestEveryPathIsTheOneStringsJoinedStepByStepMake(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	kinds := map[string]int{}
 	eachFixture(t, func(file string, result *parser.ParseResult) {
 		joined := joinedPaths(result.Document)

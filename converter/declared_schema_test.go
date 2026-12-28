@@ -86,6 +86,9 @@ func randomDeclaration(r *rand.Rand, depth int) string {
 // What a declaration leaves out of the copy it is made from reports what it does
 // when all of the schema is copied, at every use, and the declaration is the same.
 func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	declarations := make([]string, 0, 3*len(reportedParts)*len(declarationParts)+3000)
 	for _, part := range declarationParts {
 		for _, sub := range reportedParts {

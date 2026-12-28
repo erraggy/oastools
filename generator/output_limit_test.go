@@ -192,6 +192,9 @@ func outputSize(result *GenerateResult) (size int) {
 }
 
 func TestARepeatedTextStopsAtTheLimit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	short, long := repeatedTexts("a"), repeatedTexts(strings.Repeat("a", textLength))
 	for name, doc := range long {
 		// Other code writes the files of a document that is split.
@@ -221,9 +224,35 @@ func TestARepeatedTextStopsAtTheLimit(t *testing.T) {
 	}
 }
 
+// The field name of a discriminator is made for each union before any template
+// writes it.
+func TestADiscriminatorNameOfManyUnionsStopsAtTheLimit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
+	var unions strings.Builder
+	for i := range 30 * repeats {
+		fmt.Fprintf(&unions, "    U%d: {oneOf: [{$ref: '#/components/schemas/A'}], discriminator: *x}\n", i)
+	}
+	doc := "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\n" +
+		"x-shared: &x {propertyName: " + strings.Repeat("a", textLength) + "}\n" +
+		"components:\n  schemas:\n    A: {type: object}\n" + unions.String()
+	parsed := parseLenient(t, doc)
+	var err error
+	allocated := allocatedBy(func() {
+		_, err = GenerateWithOptions(WithParsed(parsed), WithTypes(true), WithMaxOutputBytes(smallLimit),
+			WithMaxLinesPerFile(0), WithMaxTypesPerFile(0), WithMaxOperationsPerFile(0))
+	})
+	require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+	assert.Less(t, allocated, uint64(16*smallLimit), "allocated %d MB", allocated>>20)
+}
+
 // With no client, which writes the same texts before it, the server has to stop
 // by itself.
 func TestAServerAloneStopsAtTheLimit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	text := strings.Repeat("a", textLength)
 	paths := func(operation string) string {
 		var b strings.Builder
@@ -264,6 +293,9 @@ func TestAServerAloneStopsAtTheLimit(t *testing.T) {
 // Each side of the output has to stop by itself, whatever another one writes
 // before it.
 func TestEachSideStopsAtTheLimit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	docs := repeatedTexts(strings.Repeat("a", textLength))
 	short := repeatedTexts("a")
 	client := []Option{WithClient(true), WithSecurity(true), WithSecurityEnforce(true)}
@@ -348,6 +380,9 @@ func TestARefusedNameIsQuotedInPart(t *testing.T) {
 }
 
 func TestTheDefaultOutputLimit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	assert.Equal(t, int64(64<<20), maxOutput(0, 1))
 	assert.Equal(t, int64(64<<20), maxOutput(0, 2<<20))
 	assert.Equal(t, int64(32*(10<<20)), maxOutput(0, 10<<20))
@@ -417,6 +452,9 @@ func TestAlignmentIsWhatFormattingAdds(t *testing.T) {
 }
 
 func TestAlignmentCoversEveryFileGenerated(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	docs := repeatedTexts("a rather Long_name")
 	aligned := 0
 	for name, doc := range docs {

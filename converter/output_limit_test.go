@@ -253,6 +253,9 @@ func requireRefused(t *testing.T, err error, limit int64) {
 // is the least a document is allowed by default. Some of these are allowed more,
 // for what they take before they are converted.
 func TestARepeatedTextIsRefusedBeforeItIsWritten(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	for _, tt := range repeatedTexts() {
 		t.Run(tt.name, func(t *testing.T) {
 			parsed := parseRepeated(t, tt.doc(1600))

@@ -89,6 +89,9 @@ definitions:
 // quotes one, whatever the document holds, so its text and its number, which
 // follows map order, are never seen.
 func TestNoTextOfADocumentBringsAPlaceholderIntoAnIssue(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	versions := []string{"2.0", "3.0.3", "3.1.0", "3.2.0"}
 	for name, text := range placeholderTexts() {
 		for _, source := range versions {
