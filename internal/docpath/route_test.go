@@ -2,6 +2,7 @@ package docpath
 
 import (
 	"hash/maphash"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -217,6 +218,50 @@ func TestRouteDeeperThanUsualIsWrittenWhole(t *testing.T) {
 	h.SetSeed(seed)
 	route.WriteHash(&h)
 	assert.Equal(t, maphash.String(seed, path.String()), h.Sum64())
+}
+
+func TestRouteWritesTheSameOnEitherSideOfTheUsualDepth(t *testing.T) {
+	seed := maphash.MakeSeed()
+	var path Path
+	route := Route{}
+	for i := range 2*usualRouteDepth + 2 {
+		path.At("items", i)
+		route = route.At("items", i)
+		text := path.String()
+		var h maphash.Hash
+		h.SetSeed(seed)
+		route.WriteHash(&h)
+		assert.Equal(t, maphash.String(seed, text), h.Sum64(), "%d steps", i+1)
+		assert.Equal(t, text, route.String())
+		assert.Equal(t, 0, route.Compare(text))
+	}
+}
+
+func TestADeepRouteIsHashedWithoutAStringOfIt(t *testing.T) {
+	const nameLen = 1 << 20
+	route := RouteOf(strings.Repeat("a", nameLen))
+	for range 2 * usualRouteDepth {
+		route = route.Field("not")
+	}
+	var h maphash.Hash
+	const runs = 50
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	for range runs {
+		route.WriteHash(&h)
+	}
+	runtime.ReadMemStats(&after)
+	// A collection may empty the pool of buffers between two runs.
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(runs*4/5*nameLen))
+}
+
+// The dot before a step is read as part of the path where the difference is in
+// the step before it: a[12.3] holds no index.
+func TestRouteComparesAcrossTheDotOfAStep(t *testing.T) {
+	route := RouteOf("a[12").Key("3]")
+	for _, text := range []string{"a[950000]", "a[13]", "a[123]", "a[12]", "a[1", "a[12.3]", "a[12.4]"} {
+		assert.Equal(t, Compare(route.String(), text), route.Compare(text), text)
+	}
 }
 
 func TestRouteAppendsItsTextToWhatIsThere(t *testing.T) {

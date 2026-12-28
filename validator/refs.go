@@ -2,7 +2,6 @@ package validator
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
@@ -368,17 +367,16 @@ func (v *Validator) validateHeldMediaTypeRefs(mt *parser.MediaType, path docpath
 // heldSteps is the way from a media type to something it holds, for
 // schemautil.EncodingHeadersAt, whose places are allocated: the steps alone are,
 // and only for encodings that have headers, where a Route would take every step
-// above the media type along.
+// above the media type along. The steps are kept as a stack, which
+// EncodingHeadersAt allows.
 type heldSteps struct{}
 
-func (heldSteps) Field(way []heldAt, name string) []heldAt {
-	return append(slices.Clip(way), atField(name))
-}
+func (heldSteps) Field(way []heldAt, name string) []heldAt { return append(way, atField(name)) }
 func (heldSteps) Key(way []heldAt, field, key string) []heldAt {
-	return append(slices.Clip(way), atKey(field, key))
+	return append(way, atKey(field, key))
 }
 func (heldSteps) Index(way []heldAt, field string, i int) []heldAt {
-	return append(slices.Clip(way), atIndex(field, i))
+	return append(way, atIndex(field, i))
 }
 
 // validateMediaTypeRefs validates the refs in a media type, its encoding
