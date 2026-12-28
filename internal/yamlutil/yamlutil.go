@@ -1,8 +1,8 @@
 // Package yamlutil reads YAML that comes from outside the process, and writes
 // YAML that is read back as it was.
 //
-// Marshal and EncodeNode correct the block scalars the YAML library writes with
-// an indentation that a reader mistakes.
+// Marshal and EncodeNode correct the block scalars that versions of the YAML
+// library before v4.0.0 wrote with an indentation a reader mistakes.
 //
 // ReadNode reads text into a node tree, and refuses the documents that cost the
 // library memory or time by the product of two of their parts: a list used as a
@@ -94,7 +94,7 @@ func Unmarshal(data []byte, out *map[string]any) error {
 // that name one field.
 func DecodeMap(root *yaml.Node, out *map[string]any) error {
 	ShareBinary(root, true)
-	return root.Load(out, yaml.WithUniqueKeys(false))
+	return root.Load(out, yaml.WithV3Defaults(), yaml.WithUniqueKeys(false))
 }
 
 // TextKey returns the key to decode in place of key so that it is read as the

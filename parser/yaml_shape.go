@@ -380,7 +380,10 @@ func yamlAsType(value reflect.Value, as reflect.Type) reflect.Value {
 // altogether (a collection as a key below it, a merge of something that is no
 // mapping) it returns that error alone and leaves the earlier refusals in its own
 // list, where nameShapedType could not reword them. It hands them over at the
-// next call, and err is put after them, where the library would have put it.
+// next call, and err is put after them, where the library would have put it:
+// as it is when it is a refusal of the library's that says where it stands,
+// and otherwise as a refusal at the node being read. The library gives no
+// place to a value it cannot read as its tag says (`!!int abc`).
 func yamlWithEarlierRefusals(unmarshal func(any) error, err error) error {
 	var list *yaml.LoadErrors
 	if errors.As(err, &list) {
@@ -390,9 +393,15 @@ func yamlWithEarlierRefusals(unmarshal func(any) error, err error) error {
 	if !errors.As(unmarshal(&probe), &list) {
 		return err
 	}
-	last := *list.Errors[0] // for its type, which the library does not export
-	last.Err, last.Line, last.Column = err, probe.node.Line, probe.node.Column
-	list.Errors = append(list.Errors, &last)
+	var last *yaml.LoadError
+	if !errors.As(err, &last) || last.Mark.Line == 0 {
+		var at yaml.Mark
+		if probe.node != nil { // the library hands a null to no method
+			at = yaml.Mark{Line: probe.node.Line, Column: probe.node.Column}
+		}
+		last = yaml.NewLoadError(yaml.ConstructorStage, err.Error(), at, err)
+	}
+	list.Errors = append(list.Errors, last)
 	return list
 }
 
@@ -402,17 +411,17 @@ func yamlWithEarlierRefusals(unmarshal func(any) error, err error) error {
 //
 // Only the end of a message is reworded, from where it says what type the
 // value was to go into, so a key or a value the document wrote is left as
-// written unless it holds those words itself. The list is the library's, and
-// its entries are changed in place: an error wrapped round it would end up
-// holding itself (see the top of
-// this file).
+// written unless it holds those words itself. The entries are the library's,
+// and their messages are changed in place, which is all of an entry that can
+// be changed: the error under one (errors.Unwrap) is the library's own and
+// still names the type the shape read as.
 //
 // Each entry is then marked as read, so that the shapes above this one, which
-// are handed the same list, pass over it: a refusal is read once, not once for
-// every level it is under. The mark on the first says how many were read with
-// it, so the shape above steps over all of them at once: looking at each mark
-// came to a billion looks for 289 KB of text. The library keeps what one method
-// returns together and in order, which is what that count relies on.
+// are handed the same entries, pass over it: a refusal is read once, not once
+// for every level it is under. The mark on the first says how many were read
+// with it, so the shape above steps over all of them at once: looking at each
+// mark came to a billion looks for 289 KB of text. The library keeps what one
+// method returns together and in order, which is what that count relies on.
 func (s *yamlShape) nameShapedType(err error) {
 	var list *yaml.LoadErrors
 	if !errors.As(err, &list) || len(list.Errors) == 0 {
@@ -420,35 +429,35 @@ func (s *yamlShape) nameShapedType(err error) {
 	}
 	for at := 0; at < len(list.Errors); {
 		refusal := list.Errors[at]
-		if read, ok := refusal.Err.(yamlReadRefusal); ok { //nolint:errorlint // the mark is put outermost
-			at += read.run
+		if run := yamlReadTogether(refusal); run > 0 {
+			at += run
 			continue
 		}
-		read := yamlReadRefusal{error: refusal.Err, run: 1}
-		message := refusal.Err.Error()
+		message := refusal.Message
 		if at := max(strings.LastIndex(message, " into "), strings.LastIndex(message, " in type ")); at >= 0 {
-			if reworded := s.names.Replace(message[at:]); reworded != message[at:] {
-				read.error = errors.New(message[:at] + reworded)
-			}
+			refusal.Message = message[:at] + s.names.Replace(message[at:])
 		}
-		refusal.Err = read
+		yamlMarkRead(refusal, 1)
 		at++
 	}
-	first := list.Errors[0]
-	if read := first.Err.(yamlReadRefusal); read.run != len(list.Errors) { //nolint:errorlint // as above
-		read.run = len(list.Errors)
-		first.Err = read
-	}
+	yamlMarkRead(list.Errors[0], len(list.Errors))
 }
 
-// yamlReadRefusal is a refusal a shape has read, and reworded where it had to.
-type yamlReadRefusal struct {
-	error
-	run int // how many refusals from this one on have been read, itself included
+// A refusal has no field of its own for the mark, so it is kept in the byte
+// offset of the refusal's position, which the library leaves at zero for a
+// refusal of a value (it knows the line and the column of a node, not its
+// offset) and prints nowhere: minus the number of refusals read together.
+
+// yamlReadTogether returns how many refusals from refusal on a shape has read,
+// itself included, or zero when none has read it.
+func yamlReadTogether(refusal *yaml.LoadError) int {
+	return max(-refusal.Mark.Index, 0)
 }
 
-// Unwrap returns the refusal as the library made it, or as it was reworded.
-func (r yamlReadRefusal) Unwrap() error { return r.error }
+// yamlMarkRead marks refusal as read together with the run-1 refusals after it.
+func yamlMarkRead(refusal *yaml.LoadError, run int) {
+	refusal.Mark.Index = -run
+}
 
 // yamlShapeValue returns what the named replaced field of a decoded shape was
 // read as.

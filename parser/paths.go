@@ -438,7 +438,7 @@ func (r *Responses) MarshalYAML() (any, error) {
 	appendPair := func(key string, value any) error {
 		keyNode := scalarNode(yamlTagStr, key)
 		// A plain node says less than the encoder writes for some other keys: it
-		// is refused for a key that is not UTF-8, and leaves "yes" unquoted.
+		// leaves "yes" unquoted.
 		if key != jsonKeyDefault && !httputil.IsStatusCode(key) {
 			var err error
 			if keyNode, err = yamlutil.EncodeNode(key); err != nil {

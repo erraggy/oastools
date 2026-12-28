@@ -4,7 +4,7 @@ document OpenAI  oas 3.1.0  yaml  sha256 d1f351d3f92877951e801480d90329f0eb46f3e
 version 3.1.0  format yaml
 errors 0  warnings 0
 paths 263  operations 458  schemas 2584
-written back sha256 87fe37931add2d5e93cbe3244ebc103df544a6aef6fe2aeda0c4ffab325cb970
+written back sha256 b94666cf60e6f01bc04b321702ca0c37743e4855c8aa8193f2b032e32b7ec716
 
 == validate (strict)
 errors 6  warnings 1
@@ -19,7 +19,7 @@ order sha256 a1fe0269555ab128ff7809bfbda01dcfcb417cd0de24b9e02e1286b73e650029
 
 == fix (default fix types)
 fixes 0
-output sha256 87fe37931add2d5e93cbe3244ebc103df544a6aef6fe2aeda0c4ffab325cb970
+output sha256 b94666cf60e6f01bc04b321702ca0c37743e4855c8aa8193f2b032e32b7ec716
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 6  warnings 1
   error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
@@ -36,7 +36,7 @@ fixes 340
   messages 340  kinds 1
   340 x pruned-unused-schema components: removed unreferenced schema '_'
   sha256 of all 340 lines f4fcca06564abe4d8422fd0e79dcdd94177c231005d3976e207b8fc498eb9ffb
-output sha256 7aa596ef6411aac4f828e50db07129d062dd89fa3323fc6b83d3ffcb91c2349b
+output sha256 74b51eccb474a2a79edfd2b0e3b55bb2fb6783f892230c1351f4852e87f5a16d
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 6  warnings 1
   error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
@@ -91,7 +91,7 @@ issues: critical 169  warning 242  info 1772
   1 x warning paths: RequestBody encoding is dropped (context: An OAS 2.0 body parameter describes its payload by '_' alone)
   1 x warning paths: Response has multiple media types (8), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   sha256 of all 2183 lines 9907470867ae789fb38819f0bfc06fe3ce00c92e63442f8b15b1bb2a3c563570
-output sha256 a8942ffece73569b1c2bf1033e5fd7a820190fbdd72bf2c1f973499a2592010b
+output sha256 6adf743ef155428f6daa6a5c2db9ee578f3aa0179c7fb8247b1e6fbdad7f6d51
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 172  warnings 1
   messages 173  kinds 4
@@ -133,7 +133,7 @@ issues: critical 0  warning 3  info 1755
   1 x info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   sha256 of all 1758 lines aae8dea36dced2bf4bac5a6e032abe373dda26a3329eebd2ec335cdc094731a6
-output sha256 ec2f4c9353f74888c6d704ad83b4e80a66e7744000509ca554268d20d0c5f49b
+output sha256 49b0ce5dce7103b904ace251bdbb186dcabff8b0530be9762e80705b7c55b1b2
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
 output validate (not strict): errors 7  warnings 1
@@ -150,7 +150,7 @@ order sha256 0106cabfe25dad0224d9d633c366519a57937d240326a6b336d61d5d8df91089
 == convert 3.2.0
 issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 8dd08a1f7442a9617df3d2fe5ab742344f53af7bed08ac1ef2570137aaece215
+output sha256 b9bf30f61fafa4cb469a4111d4f5fd292be7897102cde83578f5ea0be020fc9b
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 6  warnings 1
   error paths./responses/compact?beta=true: Invalid path template: path contains reserved character '?' [value "/responses/compact?beta=true"] [op path: /responses/compact?beta=true] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
@@ -185,5 +185,5 @@ warnings 2880
   33 x warning webhook_collision webhooks: webhook '_' kept existing value: <corpus>/openai-openapi.yaml -> <corpus>/openai-openapi.yaml
   sha256 of all 2880 lines bedfaa051a90d167543e572f41fa23042206a20a77a8031741aa0031d8fdeae2
 paths 263  operations 458  schemas 2584
-output sha256 d0c8ff657bad6ab7df12c00ca38a51a49e1217fddaa287aae4ffab1fc54930a9
+output sha256 31545c2861fb2a70ccdc862aec01a3d2584df509386ac7d4351414cfdac12c1e
 changes from source 0

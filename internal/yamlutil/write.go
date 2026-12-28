@@ -8,22 +8,24 @@ const writtenIndent = 4
 // Marshal writes in as yaml.Marshal does, except for the header of a literal
 // block whose text begins with a tab or a space. A reader takes the indentation
 // of a block from its first line of text, so the header of such a block has to
-// state it. The library states it only for a string whose very first character
-// is a space, with a width that is wrong for an item of a sequence and for a key
-// of a mapping that is such an item. Marshal states the right width:
+// state it:
 //
 //	description: |4-
+//
+// The library stated it only for a string whose very first character is a
+// space, with a width that was wrong for an item of a sequence and for a key of
+// a mapping that is such an item, and Marshal states the right width in what
+// such a version wrote. The version in use (v4.0.0) states the right width
+// itself, in a folded block too, so Marshal now changes nothing in what it
+// writes: TestMarshalWritesEveryStringReadably holds the two to the same text.
 //
 // Every string held in a Go value, and every scalar node that asks for no style
 // or for the literal one, is then read back as it was, unless a node has a
 // comment: the library can write one so that it joins or splits the text beside
-// it. A node that asks for the folded style is written as the library writes it,
-// which does not keep every string. This one, whose text begins with a tab, is
-// refused by a reader:
-//
-//	description: >-
-//	    	text
-//	    more
+// it. A node that asks for another style is written as the library writes it,
+// and it does not read all of that back: a single-quoted text that ends in a
+// line break, in a flow mapping below a block, is closed at the start of a line,
+// where the reader refuses the key after it.
 func Marshal(in any) ([]byte, error) {
 	out, err := yaml.Marshal(in)
 	if err != nil {
@@ -33,8 +35,9 @@ func Marshal(in any) ([]byte, error) {
 }
 
 // EncodeNode returns the node that in is written as. The Encode and Dump methods
-// of yaml.Node write the value as text and read that text back, so they refuse
-// or change the strings Marshal corrects. The node says nothing of a block's
+// of yaml.Node write the value as text and read that text back, so with a
+// library version that left a block's indentation out they refused or changed
+// the strings Marshal corrected. The node says nothing of a block's
 // indentation, so it has to be written with Marshal too.
 func EncodeNode(in any) (*yaml.Node, error) {
 	out, err := Marshal(in)
