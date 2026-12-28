@@ -9,16 +9,16 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
-	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
 // collectParamOrHeaderRefs collects refs from *parser.Parameter or *parser.Header,
 // which share identical ref field structures (Ref, Schema, Content, Examples, Items).
-func (c *RefCollector) collectParamOrHeaderRefs(source any, path string, refType RefType, version parser.OASVersion) {
+func (c *RefCollector) collectParamOrHeaderRefs(source any, path docpath.Route, refType RefType, version parser.OASVersion) {
 	var (
 		ref      string
 		schema   *parser.Schema
@@ -38,30 +38,30 @@ func (c *RefCollector) collectParamOrHeaderRefs(source any, path string, refType
 
 	// Check $ref
 	if ref != "" {
-		c.addRef(ref, path, refType)
+		c.addRefAt(ref, path, refType)
 	}
 
 	// Schema (OAS 3.x)
 	if schema != nil {
-		c.collectSchemaRefs(schema, fmt.Sprintf("%s.schema", path))
+		c.collectSchemaRefs(schema, path.Field("schema"))
 	}
 
 	// Content (OAS 3.x)
 	for mediaType, mt := range content {
-		c.collectMediaTypeRefs(mt, fmt.Sprintf("%s.content.%s", path, mediaType))
+		c.collectMediaTypeRefs(mt, path.Child("content", mediaType))
 	}
 
 	// Examples (OAS 3.x)
 	for name, example := range examples {
 		if example != nil && example.Ref != "" {
-			c.addRef(example.Ref, fmt.Sprintf("%s.examples.%s", path, name), RefTypeExample)
+			c.addRefAt(example.Ref, path.Child("examples", name), RefTypeExample)
 		}
 	}
 
 	// Items for OAS 2.0
 	if version == parser.OASVersion20 {
 		if items != nil {
-			c.collectItemsRefs(items, fmt.Sprintf("%s.items", path))
+			c.collectItemsRefs(items, path.Field("items"))
 		}
 	}
 }
@@ -133,6 +133,9 @@ type RefCollector struct {
 	// Refs maps reference paths to their locations in the document.
 	// Key: normalized reference path (e.g., "#/components/schemas/Pet")
 	// Value: list of JSON paths where the reference appears
+	//
+	// Each place is held as its whole text, so a document with many references
+	// under one long name holds that name once for each of them.
 	Refs map[string][]string
 
 	// RefsByType categorizes references by their target type.
@@ -158,6 +161,10 @@ type RefCollector struct {
 	// starts with, in a collector made by newPassCollector, and empty in any
 	// other. When it is set, Refs stays empty and outsidePool takes its place.
 	poolPrefix string
+
+	// inPool is set while the collection is below a reusable schema, as
+	// poolPrefix says where those are.
+	inPool bool
 
 	// outsidePool holds the references written at least once outside the
 	// reusable schemas.
@@ -201,16 +208,27 @@ func (c *RefCollector) logWarnings() {
 	}
 }
 
-// addRef records a reference at the given location.
-func (c *RefCollector) addRef(ref, location string, refType RefType) {
+// collectReusableSchemas collects references from the reusable schemas, which
+// the document holds at root.
+func (c *RefCollector) collectReusableSchemas(schemas map[string]*parser.Schema, root string) {
+	c.inPool = c.poolPrefix == root+"."
+	for name, schema := range schemas {
+		c.collectSchemaRefs(schema, docpath.Route{}.Child(root, name))
+	}
+	c.inPool = false
+}
+
+// addRefAt records a reference at the given location, whose text is written only
+// for a collector that keeps it.
+func (c *RefCollector) addRefAt(ref string, location docpath.Route, refType RefType) {
 	if ref == "" {
 		return
 	}
 
 	// Record the location where this ref appears
 	if c.poolPrefix == "" {
-		c.Refs[ref] = append(c.Refs[ref], location)
-	} else if !strings.HasPrefix(location, c.poolPrefix) {
+		c.Refs[ref] = append(c.Refs[ref], location.String())
+	} else if !c.inPool {
 		c.outsidePool[ref] = true
 	}
 
@@ -235,28 +253,26 @@ func (c *RefCollector) CollectOAS2(doc *parser.OAS2Document) {
 
 	// Collect from paths
 	for pathKey, pathItem := range doc.Paths {
-		c.collectPathItemRefs(pathItem, fmt.Sprintf("paths.%s", pathKey), parser.OASVersion20)
+		c.collectPathItemRefs(pathItem, docpath.Route{}.Child("paths", pathKey), parser.OASVersion20)
 	}
 
 	// Collect from definitions (schemas)
-	for name, schema := range doc.Definitions {
-		c.collectSchemaRefs(schema, fmt.Sprintf("definitions.%s", name))
-	}
+	c.collectReusableSchemas(doc.Definitions, "definitions")
 
 	// Collect from global parameters
 	for name, param := range doc.Parameters {
-		c.collectParameterRefs(param, fmt.Sprintf("parameters.%s", name), parser.OASVersion20)
+		c.collectParameterRefs(param, docpath.Route{}.Child("parameters", name), parser.OASVersion20)
 	}
 
 	// Collect from global responses
 	for name, resp := range doc.Responses {
-		c.collectResponseRefs(resp, fmt.Sprintf("responses.%s", name), parser.OASVersion20)
+		c.collectResponseRefs(resp, docpath.Route{}.Child("responses", name), parser.OASVersion20)
 	}
 
 	// Collect from security definitions
 	for name, scheme := range doc.SecurityDefinitions {
 		if scheme != nil && scheme.Ref != "" {
-			c.addRef(scheme.Ref, fmt.Sprintf("securityDefinitions.%s", name), RefTypeSecurityScheme)
+			c.addRefAt(scheme.Ref, docpath.Route{}.Child("securityDefinitions", name), RefTypeSecurityScheme)
 		}
 	}
 }
@@ -270,12 +286,12 @@ func (c *RefCollector) CollectOAS3(doc *parser.OAS3Document) {
 
 	// Collect from paths
 	for pathKey, pathItem := range doc.Paths {
-		c.collectPathItemRefs(pathItem, fmt.Sprintf("paths.%s", pathKey), doc.OASVersion)
+		c.collectPathItemRefs(pathItem, docpath.Route{}.Child("paths", pathKey), doc.OASVersion)
 	}
 
 	// Collect from webhooks (OAS 3.1+)
 	for name, pathItem := range doc.Webhooks {
-		c.collectPathItemRefs(pathItem, fmt.Sprintf("webhooks.%s", name), doc.OASVersion)
+		c.collectPathItemRefs(pathItem, docpath.Route{}.Child("webhooks", name), doc.OASVersion)
 	}
 
 	// Collect from components
@@ -291,180 +307,178 @@ func (c *RefCollector) collectComponentsRefs(comp *parser.Components, version pa
 	}
 
 	// Schemas
-	for name, schema := range comp.Schemas {
-		c.collectSchemaRefs(schema, fmt.Sprintf("components.schemas.%s", name))
-	}
+	c.collectReusableSchemas(comp.Schemas, "components.schemas")
 
 	// Parameters
 	for name, param := range comp.Parameters {
-		c.collectParameterRefs(param, fmt.Sprintf("components.parameters.%s", name), version)
+		c.collectParameterRefs(param, docpath.Route{}.Child("components.parameters", name), version)
 	}
 
 	// Responses
 	for name, resp := range comp.Responses {
-		c.collectResponseRefs(resp, fmt.Sprintf("components.responses.%s", name), version)
+		c.collectResponseRefs(resp, docpath.Route{}.Child("components.responses", name), version)
 	}
 
 	// Request bodies
 	for name, reqBody := range comp.RequestBodies {
-		c.collectRequestBodyRefs(reqBody, fmt.Sprintf("components.requestBodies.%s", name))
+		c.collectRequestBodyRefs(reqBody, docpath.Route{}.Child("components.requestBodies", name))
 	}
 
 	// Headers
 	for name, header := range comp.Headers {
-		c.collectHeaderRefs(header, fmt.Sprintf("components.headers.%s", name), version)
+		c.collectHeaderRefs(header, docpath.Route{}.Child("components.headers", name), version)
 	}
 
 	// Security schemes
 	for name, scheme := range comp.SecuritySchemes {
 		if scheme != nil && scheme.Ref != "" {
-			c.addRef(scheme.Ref, fmt.Sprintf("components.securitySchemes.%s", name), RefTypeSecurityScheme)
+			c.addRefAt(scheme.Ref, docpath.Route{}.Child("components.securitySchemes", name), RefTypeSecurityScheme)
 		}
 	}
 
 	// Links
 	for name, link := range comp.Links {
-		c.collectLinkRefs(link, fmt.Sprintf("components.links.%s", name))
+		c.collectLinkRefs(link, docpath.Route{}.Child("components.links", name))
 	}
 
 	// Callbacks, in both the forms an entry may take: the Callback Object holds
 	// path items whose refs are collected below, the Reference Object form is
 	// itself a reference. See parser.Callback.
 	for name, callback := range comp.Callbacks {
-		c.collectCallbackRefs(callback, fmt.Sprintf("components.callbacks.%s", name), version)
+		c.collectCallbackRefs(callback, docpath.Route{}.Child("components.callbacks", name), version)
 	}
 	for name, ref := range comp.CallbackRefs {
 		if ref != nil && ref.Ref != "" {
-			c.addRef(ref.Ref, fmt.Sprintf("components.callbacks.%s", name), RefTypeCallback)
+			c.addRefAt(ref.Ref, docpath.Route{}.Child("components.callbacks", name), RefTypeCallback)
 		}
 	}
 
 	// Examples
 	for name, example := range comp.Examples {
 		if example != nil && example.Ref != "" {
-			c.addRef(example.Ref, fmt.Sprintf("components.examples.%s", name), RefTypeExample)
+			c.addRefAt(example.Ref, docpath.Route{}.Child("components.examples", name), RefTypeExample)
 		}
 	}
 
 	// Media types (OAS 3.2+)
 	for name, mt := range comp.MediaTypes {
-		c.collectMediaTypeRefs(mt, "components.mediaTypes."+name)
+		c.collectMediaTypeRefs(mt, docpath.Route{}.Child("components.mediaTypes", name))
 	}
 
 	// Path items (OAS 3.1+)
 	for name, pathItem := range comp.PathItems {
-		c.collectPathItemRefs(pathItem, fmt.Sprintf("components.pathItems.%s", name), version)
+		c.collectPathItemRefs(pathItem, docpath.Route{}.Child("components.pathItems", name), version)
 	}
 }
 
 // collectPathItemRefs collects references from a path item and its operations.
-func (c *RefCollector) collectPathItemRefs(pathItem *parser.PathItem, path string, version parser.OASVersion) {
+func (c *RefCollector) collectPathItemRefs(pathItem *parser.PathItem, path docpath.Route, version parser.OASVersion) {
 	if pathItem == nil {
 		return
 	}
 
 	// PathItem can have its own $ref
 	if pathItem.Ref != "" {
-		c.addRef(pathItem.Ref, path, RefTypePathItem)
+		c.addRefAt(pathItem.Ref, path, RefTypePathItem)
 	}
 
 	// Collect from path-level parameters
 	for i, param := range pathItem.Parameters {
-		c.collectParameterRefs(param, fmt.Sprintf("%s.parameters[%d]", path, i), version)
+		c.collectParameterRefs(param, path.At("parameters", i), version)
 	}
 
 	// Collect from all operations
 	ops := parser.GetOperations(pathItem, version)
 	for method, op := range ops {
 		if op != nil {
-			c.collectOperationRefs(op, fmt.Sprintf("%s.%s", path, method), version)
+			c.collectOperationRefs(op, path.Key(method), version)
 		}
 	}
 }
 
 // collectOperationRefs collects references from an operation.
-func (c *RefCollector) collectOperationRefs(op *parser.Operation, path string, version parser.OASVersion) {
+func (c *RefCollector) collectOperationRefs(op *parser.Operation, path docpath.Route, version parser.OASVersion) {
 	if op == nil {
 		return
 	}
 
 	// Collect from parameters
 	for i, param := range op.Parameters {
-		c.collectParameterRefs(param, fmt.Sprintf("%s.parameters[%d]", path, i), version)
+		c.collectParameterRefs(param, path.At("parameters", i), version)
 	}
 
 	// Collect from request body (OAS 3.x)
 	if op.RequestBody != nil {
-		c.collectRequestBodyRefs(op.RequestBody, fmt.Sprintf("%s.requestBody", path))
+		c.collectRequestBodyRefs(op.RequestBody, path.Field("requestBody"))
 	}
 
 	// Collect from responses
 	if op.Responses != nil {
-		c.collectResponsesRefs(op.Responses, fmt.Sprintf("%s.responses", path), version)
+		c.collectResponsesRefs(op.Responses, path.Field("responses"), version)
 	}
 
 	// Collect from callbacks (OAS 3.x), in both the forms an entry may take
 	for name, callback := range op.Callbacks {
-		c.collectCallbackRefs(callback, fmt.Sprintf("%s.callbacks.%s", path, name), version)
+		c.collectCallbackRefs(callback, path.Child("callbacks", name), version)
 	}
 	for name, ref := range op.CallbackRefs {
 		if ref != nil && ref.Ref != "" {
-			c.addRef(ref.Ref, fmt.Sprintf("%s.callbacks.%s", path, name), RefTypeCallback)
+			c.addRefAt(ref.Ref, path.Child("callbacks", name), RefTypeCallback)
 		}
 	}
 }
 
 // collectResponsesRefs collects references from a responses container.
-func (c *RefCollector) collectResponsesRefs(responses *parser.Responses, path string, version parser.OASVersion) {
+func (c *RefCollector) collectResponsesRefs(responses *parser.Responses, path docpath.Route, version parser.OASVersion) {
 	if responses == nil {
 		return
 	}
 
 	// Default response
 	if responses.Default != nil {
-		c.collectResponseRefs(responses.Default, fmt.Sprintf("%s.default", path), version)
+		c.collectResponseRefs(responses.Default, path.Field("default"), version)
 	}
 
 	// Status code responses
 	for code, resp := range responses.Codes {
-		c.collectResponseRefs(resp, fmt.Sprintf("%s.%s", path, code), version)
+		c.collectResponseRefs(resp, path.Key(code), version)
 	}
 }
 
 // collectResponseRefs collects references from a response.
-func (c *RefCollector) collectResponseRefs(resp *parser.Response, path string, version parser.OASVersion) {
+func (c *RefCollector) collectResponseRefs(resp *parser.Response, path docpath.Route, version parser.OASVersion) {
 	if resp == nil {
 		return
 	}
 
 	// Response can have $ref
 	if resp.Ref != "" {
-		c.addRef(resp.Ref, path, RefTypeResponse)
+		c.addRefAt(resp.Ref, path, RefTypeResponse)
 	}
 
 	// Headers
 	for name, header := range resp.Headers {
-		c.collectHeaderRefs(header, fmt.Sprintf("%s.headers.%s", path, name), version)
+		c.collectHeaderRefs(header, path.Child("headers", name), version)
 	}
 
 	// Content (OAS 3.x)
 	for mediaType, mt := range resp.Content {
-		c.collectMediaTypeRefs(mt, fmt.Sprintf("%s.content.%s", path, mediaType))
+		c.collectMediaTypeRefs(mt, path.Child("content", mediaType))
 	}
 
 	// Links (OAS 3.x)
 	for name, link := range resp.Links {
-		c.collectLinkRefs(link, fmt.Sprintf("%s.links.%s", path, name))
+		c.collectLinkRefs(link, path.Child("links", name))
 	}
 
 	// Schema (OAS 2.0)
 	if resp.Schema != nil {
-		c.collectSchemaRefs(resp.Schema, fmt.Sprintf("%s.schema", path))
+		c.collectSchemaRefs(resp.Schema, path.Field("schema"))
 	}
 }
 
 // collectParameterRefs collects references from a parameter.
-func (c *RefCollector) collectParameterRefs(param *parser.Parameter, path string, version parser.OASVersion) {
+func (c *RefCollector) collectParameterRefs(param *parser.Parameter, path docpath.Route, version parser.OASVersion) {
 	if param == nil {
 		return
 	}
@@ -472,81 +486,90 @@ func (c *RefCollector) collectParameterRefs(param *parser.Parameter, path string
 }
 
 // collectItemsRefs collects references from OAS 2.0 Items.
-func (c *RefCollector) collectItemsRefs(items *parser.Items, path string) {
+func (c *RefCollector) collectItemsRefs(items *parser.Items, path docpath.Route) {
 	if items == nil {
 		return
 	}
 	// Items can contain nested items for array of arrays
 	if items.Items != nil {
-		c.collectItemsRefs(items.Items, fmt.Sprintf("%s.items", path))
+		c.collectItemsRefs(items.Items, path.Field("items"))
 	}
 }
 
 // collectRequestBodyRefs collects references from a request body.
-func (c *RefCollector) collectRequestBodyRefs(reqBody *parser.RequestBody, path string) {
+func (c *RefCollector) collectRequestBodyRefs(reqBody *parser.RequestBody, path docpath.Route) {
 	if reqBody == nil {
 		return
 	}
 
 	// RequestBody can have $ref
 	if reqBody.Ref != "" {
-		c.addRef(reqBody.Ref, path, RefTypeRequestBody)
+		c.addRefAt(reqBody.Ref, path, RefTypeRequestBody)
 	}
 
 	// Content
 	for mediaType, mt := range reqBody.Content {
-		c.collectMediaTypeRefs(mt, fmt.Sprintf("%s.content.%s", path, mediaType))
+		c.collectMediaTypeRefs(mt, path.Child("content", mediaType))
 	}
 }
 
 // collectHeaderRefs collects references from a header.
-func (c *RefCollector) collectHeaderRefs(header *parser.Header, path string, version parser.OASVersion) {
+func (c *RefCollector) collectHeaderRefs(header *parser.Header, path docpath.Route, version parser.OASVersion) {
 	if header == nil {
 		return
 	}
 	c.collectParamOrHeaderRefs(header, path, RefTypeHeader, version)
 }
 
+// routeSteps is how [schemautil.EncodingHeadersAt] takes the steps of a Route.
+type routeSteps struct{}
+
+func (routeSteps) Field(p docpath.Route, name string) docpath.Route { return p.Field(name) }
+
+func (routeSteps) Key(p docpath.Route, field, key string) docpath.Route { return p.Child(field, key) }
+
+func (routeSteps) Index(p docpath.Route, field string, i int) docpath.Route { return p.At(field, i) }
+
 // collectMediaTypeRefs collects references from a media type.
-func (c *RefCollector) collectMediaTypeRefs(mt *parser.MediaType, path string) {
+func (c *RefCollector) collectMediaTypeRefs(mt *parser.MediaType, path docpath.Route) {
 	if mt == nil {
 		return
 	}
 
 	// Schema
 	if mt.Schema != nil {
-		c.collectSchemaRefs(mt.Schema, fmt.Sprintf("%s.schema", path))
+		c.collectSchemaRefs(mt.Schema, path.Field("schema"))
 	}
 
 	// Examples
 	for name, example := range mt.Examples {
 		if example != nil && example.Ref != "" {
-			c.addRef(example.Ref, fmt.Sprintf("%s.examples.%s", path, name), RefTypeExample)
+			c.addRefAt(example.Ref, path.Child("examples", name), RefTypeExample)
 		}
 	}
 
 	// ItemSchema (OAS 3.2+)
 	if mt.ItemSchema != nil {
-		c.collectSchemaRefs(mt.ItemSchema, path+".itemSchema")
+		c.collectSchemaRefs(mt.ItemSchema, path.Field("itemSchema"))
 	}
 
 	// Encoding headers
-	for headersPath, headers := range schemautil.EncodingHeaders(mt, path, schemautil.DottedMember) {
+	for headersPath, headers := range schemautil.EncodingHeadersAt(mt, path, routeSteps{}) {
 		for name, header := range headers {
-			c.collectHeaderRefs(header, headersPath+"."+name, parser.OASVersion300)
+			c.collectHeaderRefs(header, headersPath.Key(name), parser.OASVersion300)
 		}
 	}
 }
 
 // collectLinkRefs collects references from a link.
-func (c *RefCollector) collectLinkRefs(link *parser.Link, path string) {
+func (c *RefCollector) collectLinkRefs(link *parser.Link, path docpath.Route) {
 	if link == nil {
 		return
 	}
 
 	// Link can have $ref
 	if link.Ref != "" {
-		c.addRef(link.Ref, path, RefTypeLink)
+		c.addRefAt(link.Ref, path, RefTypeLink)
 	}
 
 	// OperationRef is a runtime expression, not a JSON reference
@@ -554,35 +577,34 @@ func (c *RefCollector) collectLinkRefs(link *parser.Link, path string) {
 }
 
 // collectCallbackRefs collects references from a callback.
-func (c *RefCollector) collectCallbackRefs(callback *parser.Callback, path string, version parser.OASVersion) {
+func (c *RefCollector) collectCallbackRefs(callback *parser.Callback, path docpath.Route, version parser.OASVersion) {
 	if callback == nil {
 		return
 	}
 
 	// Callback is a map of expressions to path items
 	for expr, pathItem := range *callback {
-		c.collectPathItemRefs(pathItem, fmt.Sprintf("%s.%s", path, expr), version)
+		c.collectPathItemRefs(pathItem, path.Key(expr), version)
 	}
 }
 
-// collectSchemaOrBoolRefs collects references from a schema-or-bool field, plus the
+// collectSchemaOrBoolRefsAt collects references from a schema-or-bool field, plus the
 // raw map form that [schemautil.SchemaOrBoolSchemas] does not cover.
-// The path is put together only for a field that is there, since most are not.
-func (c *RefCollector) collectSchemaOrBoolRefs(field any, parent, member string) {
+// A step is taken only for a field that is there, since most are not.
+func (c *RefCollector) collectSchemaOrBoolRefsAt(field any, parent docpath.Route, member string) {
 	if field == nil {
 		return
 	}
-	path := parent + member
 	for i, s := range schemautil.SchemaOrBoolSchemas(field) {
-		c.collectSchemaRefs(s, path+schemautil.IndexSuffix(i))
+		c.collectSchemaRefs(s, parent.At(member, i))
 	}
 	if m, ok := field.(map[string]any); ok {
-		c.collectRefsFromMap(m, path)
+		c.collectRefsFromMapWithDepth(m, parent.Field(member), 0)
 	}
 }
 
 // collectSchemaRefs recursively collects references from a schema.
-func (c *RefCollector) collectSchemaRefs(schema *parser.Schema, path string) {
+func (c *RefCollector) collectSchemaRefs(schema *parser.Schema, path docpath.Route) {
 	if schema == nil {
 		return
 	}
@@ -596,149 +618,145 @@ func (c *RefCollector) collectSchemaRefs(schema *parser.Schema, path string) {
 
 	// Schema can have $ref
 	if schema.Ref != "" {
-		c.addRef(schema.Ref, path, RefTypeSchema)
+		c.addRefAt(schema.Ref, path, RefTypeSchema)
 	}
 
 	// Properties
 	for propName, propSchema := range schema.Properties {
-		c.collectSchemaRefs(propSchema, fmt.Sprintf("%s.properties.%s", path, propName))
+		c.collectSchemaRefs(propSchema, path.Child("properties", propName))
 	}
 
 	// Schema-or-bool fields
-	c.collectSchemaOrBoolRefs(schema.AdditionalProperties, path, ".additionalProperties")
-	c.collectSchemaOrBoolRefs(schema.Items, path, ".items")
-	c.collectSchemaOrBoolRefs(schema.AdditionalItems, path, ".additionalItems")
-	c.collectSchemaOrBoolRefs(schema.UnevaluatedProperties, path, ".unevaluatedProperties")
-	c.collectSchemaOrBoolRefs(schema.UnevaluatedItems, path, ".unevaluatedItems")
+	c.collectSchemaOrBoolRefsAt(schema.AdditionalProperties, path, "additionalProperties")
+	c.collectSchemaOrBoolRefsAt(schema.Items, path, "items")
+	c.collectSchemaOrBoolRefsAt(schema.AdditionalItems, path, "additionalItems")
+	c.collectSchemaOrBoolRefsAt(schema.UnevaluatedProperties, path, "unevaluatedProperties")
+	c.collectSchemaOrBoolRefsAt(schema.UnevaluatedItems, path, "unevaluatedItems")
 
 	// ContentSchema (JSON Schema Draft 2020-12)
 	if schema.ContentSchema != nil {
-		c.collectSchemaRefs(schema.ContentSchema, fmt.Sprintf("%s.contentSchema", path))
+		c.collectSchemaRefs(schema.ContentSchema, path.Field("contentSchema"))
 	}
 
 	// Schema composition
 	for i, s := range schema.AllOf {
-		c.collectSchemaRefs(s, fmt.Sprintf("%s.allOf[%d]", path, i))
+		c.collectSchemaRefs(s, path.At("allOf", i))
 	}
 	for i, s := range schema.AnyOf {
-		c.collectSchemaRefs(s, fmt.Sprintf("%s.anyOf[%d]", path, i))
+		c.collectSchemaRefs(s, path.At("anyOf", i))
 	}
 	for i, s := range schema.OneOf {
-		c.collectSchemaRefs(s, fmt.Sprintf("%s.oneOf[%d]", path, i))
+		c.collectSchemaRefs(s, path.At("oneOf", i))
 	}
 	if schema.Not != nil {
-		c.collectSchemaRefs(schema.Not, fmt.Sprintf("%s.not", path))
+		c.collectSchemaRefs(schema.Not, path.Field("not"))
 	}
 
 	// OAS 3.1+ / JSON Schema Draft 2020-12 fields
 	for i, s := range schema.PrefixItems {
-		c.collectSchemaRefs(s, fmt.Sprintf("%s.prefixItems[%d]", path, i))
+		c.collectSchemaRefs(s, path.At("prefixItems", i))
 	}
 	if schema.Contains != nil {
-		c.collectSchemaRefs(schema.Contains, fmt.Sprintf("%s.contains", path))
+		c.collectSchemaRefs(schema.Contains, path.Field("contains"))
 	}
 	if schema.PropertyNames != nil {
-		c.collectSchemaRefs(schema.PropertyNames, fmt.Sprintf("%s.propertyNames", path))
+		c.collectSchemaRefs(schema.PropertyNames, path.Field("propertyNames"))
 	}
 	for name, depSchema := range schema.DependentSchemas {
-		c.collectSchemaRefs(depSchema, fmt.Sprintf("%s.dependentSchemas.%s", path, name))
+		c.collectSchemaRefs(depSchema, path.Child("dependentSchemas", name))
 	}
 
 	// Conditional schemas (OAS 3.1+)
 	if schema.If != nil {
-		c.collectSchemaRefs(schema.If, fmt.Sprintf("%s.if", path))
+		c.collectSchemaRefs(schema.If, path.Field("if"))
 	}
 	if schema.Then != nil {
-		c.collectSchemaRefs(schema.Then, fmt.Sprintf("%s.then", path))
+		c.collectSchemaRefs(schema.Then, path.Field("then"))
 	}
 	if schema.Else != nil {
-		c.collectSchemaRefs(schema.Else, fmt.Sprintf("%s.else", path))
+		c.collectSchemaRefs(schema.Else, path.Field("else"))
 	}
 
 	// $defs (OAS 3.1+)
 	for name, defSchema := range schema.Defs {
-		c.collectSchemaRefs(defSchema, fmt.Sprintf("%s.$defs.%s", path, name))
+		c.collectSchemaRefs(defSchema, path.Child("$defs", name))
 	}
 
 	// Pattern properties
 	for pattern, propSchema := range schema.PatternProperties {
-		c.collectSchemaRefs(propSchema, fmt.Sprintf("%s.patternProperties.%s", path, pattern))
+		c.collectSchemaRefs(propSchema, path.Child("patternProperties", pattern))
 	}
 
 	// Discriminator mapping values are references
 	if schema.Discriminator != nil {
 		for key, ref := range schema.Discriminator.Mapping {
-			c.addRef(ref, fmt.Sprintf("%s.discriminator.mapping.%s", path, key), RefTypeSchema)
+			c.addRefAt(ref, path.Child("discriminator.mapping", key), RefTypeSchema)
 		}
 		// defaultMapping (OAS 3.2+) is reference-bearing on the same terms.
 		if schema.Discriminator.DefaultMapping != "" {
-			c.addRef(schema.Discriminator.DefaultMapping,
-				path+".discriminator.defaultMapping", RefTypeSchema)
+			c.addRefAt(schema.Discriminator.DefaultMapping,
+				path.Field("discriminator.defaultMapping"), RefTypeSchema)
 		}
 	}
 }
 
-// maxRefCollectionDepth is the maximum recursion depth for collectRefsFromMap.
+// maxRefCollectionDepth is the maximum recursion depth for collectRefsFromMapWithDepth.
 // This prevents stack overflow from malformed or circular map structures.
 const maxRefCollectionDepth = 100
 
-// collectRefsFromMap extracts schema references from a raw map[string]any.
+// collectRefsFromMapWithDepth extracts schema references from a raw map[string]any.
 // This handles polymorphic schema fields (Items, AdditionalProperties, etc.) that may
 // remain as untyped maps after YAML/JSON unmarshaling. These fields are declared as
 // `any` in parser.Schema to support both *Schema and bool values per the OAS spec.
-func (c *RefCollector) collectRefsFromMap(m map[string]any, path string) {
-	c.collectRefsFromMapWithDepth(m, path, 0)
-}
-
-// collectRefsFromMapWithDepth is the internal implementation with depth tracking.
-func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path string, depth int) {
+// depth is how many maps hold m.
+func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path docpath.Route, depth int) {
 	if depth > maxRefCollectionDepth {
-		c.warnings.Offer(&c.Warnings, fmt.Sprintf("ref collection truncated at depth %d (path: %s): possible circular structure", depth, stringutil.QuotedPath(path)))
+		c.warnings.Offer(&c.Warnings, fmt.Sprintf("ref collection truncated at depth %d (path: %s): possible circular structure", depth, path.Quoted()))
 		return
 	}
 
 	// Check for direct $ref
 	if refStr, ok := m["$ref"].(string); ok && refStr != "" {
-		c.addRef(refStr, path, RefTypeSchema)
+		c.addRefAt(refStr, path, RefTypeSchema)
 	}
 
 	// Check nested properties
 	if props, ok := m["properties"].(map[string]any); ok {
 		for propName, propVal := range props {
 			if propMap, ok := propVal.(map[string]any); ok {
-				c.collectRefsFromMapWithDepth(propMap, fmt.Sprintf("%s.properties.%s", path, propName), depth+1)
+				c.collectRefsFromMapWithDepth(propMap, path.Child("properties", propName), depth+1)
 			}
 		}
 	}
 
 	// Check items
 	if items, ok := m["items"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(items, fmt.Sprintf("%s.items", path), depth+1)
+		c.collectRefsFromMapWithDepth(items, path.Field("items"), depth+1)
 	}
 
 	// Check additionalProperties
 	if addProps, ok := m["additionalProperties"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(addProps, fmt.Sprintf("%s.additionalProperties", path), depth+1)
+		c.collectRefsFromMapWithDepth(addProps, path.Field("additionalProperties"), depth+1)
 	}
 
 	// Check additionalItems
 	if addItems, ok := m["additionalItems"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(addItems, fmt.Sprintf("%s.additionalItems", path), depth+1)
+		c.collectRefsFromMapWithDepth(addItems, path.Field("additionalItems"), depth+1)
 	}
 
 	// Check unevaluatedProperties (JSON Schema Draft 2020-12)
 	if unevalProps, ok := m["unevaluatedProperties"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(unevalProps, fmt.Sprintf("%s.unevaluatedProperties", path), depth+1)
+		c.collectRefsFromMapWithDepth(unevalProps, path.Field("unevaluatedProperties"), depth+1)
 	}
 
 	// Check unevaluatedItems (JSON Schema Draft 2020-12)
 	if unevalItems, ok := m["unevaluatedItems"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(unevalItems, fmt.Sprintf("%s.unevaluatedItems", path), depth+1)
+		c.collectRefsFromMapWithDepth(unevalItems, path.Field("unevaluatedItems"), depth+1)
 	}
 
 	// Check contentSchema (JSON Schema Draft 2020-12)
 	if contentSchema, ok := m["contentSchema"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(contentSchema, fmt.Sprintf("%s.contentSchema", path), depth+1)
+		c.collectRefsFromMapWithDepth(contentSchema, path.Field("contentSchema"), depth+1)
 	}
 
 	// Check allOf, anyOf, oneOf
@@ -746,7 +764,7 @@ func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path string
 		if arr, ok := m[key].([]any); ok {
 			for i, item := range arr {
 				if itemMap, ok := item.(map[string]any); ok {
-					c.collectRefsFromMapWithDepth(itemMap, fmt.Sprintf("%s.%s[%d]", path, key, i), depth+1)
+					c.collectRefsFromMapWithDepth(itemMap, path.At(key, i), depth+1)
 				}
 			}
 		}
@@ -754,13 +772,13 @@ func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path string
 
 	// Check not
 	if notSchema, ok := m["not"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(notSchema, fmt.Sprintf("%s.not", path), depth+1)
+		c.collectRefsFromMapWithDepth(notSchema, path.Field("not"), depth+1)
 	}
 
 	// Check conditional schemas (OAS 3.1+)
 	for _, key := range []string{"if", "then", "else"} {
 		if condSchema, ok := m[key].(map[string]any); ok {
-			c.collectRefsFromMapWithDepth(condSchema, fmt.Sprintf("%s.%s", path, key), depth+1)
+			c.collectRefsFromMapWithDepth(condSchema, path.Field(key), depth+1)
 		}
 	}
 
@@ -768,26 +786,26 @@ func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path string
 	if prefixItems, ok := m["prefixItems"].([]any); ok {
 		for i, item := range prefixItems {
 			if itemMap, ok := item.(map[string]any); ok {
-				c.collectRefsFromMapWithDepth(itemMap, fmt.Sprintf("%s.prefixItems[%d]", path, i), depth+1)
+				c.collectRefsFromMapWithDepth(itemMap, path.At("prefixItems", i), depth+1)
 			}
 		}
 	}
 
 	// Check contains (OAS 3.1+)
 	if contains, ok := m["contains"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(contains, fmt.Sprintf("%s.contains", path), depth+1)
+		c.collectRefsFromMapWithDepth(contains, path.Field("contains"), depth+1)
 	}
 
 	// Check propertyNames (OAS 3.1+)
 	if propNames, ok := m["propertyNames"].(map[string]any); ok {
-		c.collectRefsFromMapWithDepth(propNames, fmt.Sprintf("%s.propertyNames", path), depth+1)
+		c.collectRefsFromMapWithDepth(propNames, path.Field("propertyNames"), depth+1)
 	}
 
 	// Check dependentSchemas (OAS 3.1+)
 	if depSchemas, ok := m["dependentSchemas"].(map[string]any); ok {
 		for name, schemaVal := range depSchemas {
 			if schemaMap, ok := schemaVal.(map[string]any); ok {
-				c.collectRefsFromMapWithDepth(schemaMap, fmt.Sprintf("%s.dependentSchemas.%s", path, name), depth+1)
+				c.collectRefsFromMapWithDepth(schemaMap, path.Child("dependentSchemas", name), depth+1)
 			}
 		}
 	}
@@ -796,7 +814,7 @@ func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path string
 	if patternProps, ok := m["patternProperties"].(map[string]any); ok {
 		for pattern, propVal := range patternProps {
 			if propMap, ok := propVal.(map[string]any); ok {
-				c.collectRefsFromMapWithDepth(propMap, fmt.Sprintf("%s.patternProperties.%s", path, pattern), depth+1)
+				c.collectRefsFromMapWithDepth(propMap, path.Child("patternProperties", pattern), depth+1)
 			}
 		}
 	}
@@ -805,7 +823,7 @@ func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path string
 	if defs, ok := m["$defs"].(map[string]any); ok {
 		for name, defVal := range defs {
 			if defMap, ok := defVal.(map[string]any); ok {
-				c.collectRefsFromMapWithDepth(defMap, fmt.Sprintf("%s.$defs.%s", path, name), depth+1)
+				c.collectRefsFromMapWithDepth(defMap, path.Child("$defs", name), depth+1)
 			}
 		}
 	}
@@ -815,7 +833,7 @@ func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path string
 		if mapping, ok := disc["mapping"].(map[string]any); ok {
 			for key, ref := range mapping {
 				if refStr, ok := ref.(string); ok && refStr != "" {
-					c.addRef(refStr, fmt.Sprintf("%s.discriminator.mapping.%s", path, key), RefTypeSchema)
+					c.addRefAt(refStr, path.Child("discriminator.mapping", key), RefTypeSchema)
 				}
 			}
 		}

@@ -74,8 +74,9 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 				continue
 			}
 			// One text for every parameter the operation is missing, since they
-			// are all added to the same list.
-			fixPath := fmt.Sprintf("paths.%s.%s.parameters", pathPattern, parser.OperationPathSegment(pathItem, method, op))
+			// are all added to the same list. It is written for the first fix the
+			// result lists.
+			fixPath := ""
 			for _, paramName := range missingParams {
 				// Determine type
 				paramType := "string"
@@ -89,14 +90,18 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 				op.Parameters = append(op.Parameters, newParam)
 
 				// Record the fix
-				fix := Fix{
-					Type:        FixTypeMissingPathParameter,
-					Path:        fixPath,
-					Description: buildMissingParamDescription(paramName, paramType, paramFormat),
-					Before:      nil,
-					After:       newParam,
-				}
-				f.addFix(result, fix)
+				f.addFix(result, func() Fix {
+					if fixPath == "" {
+						fixPath = fmt.Sprintf("paths.%s.%s.parameters", pathPattern, parser.OperationPathSegment(pathItem, method, op))
+					}
+					return Fix{
+						Type:        FixTypeMissingPathParameter,
+						Path:        fixPath,
+						Description: buildMissingParamDescription(paramName, paramType, paramFormat),
+						Before:      nil,
+						After:       newParam,
+					}
+				})
 			}
 		}
 	}
