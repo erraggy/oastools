@@ -150,7 +150,8 @@ func findMissingPathParams(undeclared []string, op *parser.Operation, resolver p
 		return nil
 	}
 
-	missing := make([]string, 0, len(undeclared))
+	// No list is made for an operation that declares them all.
+	var missing []string
 	for _, paramName := range undeclared {
 		if !declared[paramName] {
 			missing = append(missing, paramName)
