@@ -203,6 +203,8 @@ type Validator struct {
 	// typeFaults holds the position of each value the parser found to have the
 	// wrong type and left out of the document. Nil when there is none.
 	typeFaults *parser.InvalidTypePositions
+	// faultPlace is the place hasTypeFault or faultEntries asks about.
+	faultPlace faultPlace
 	// ignored is set while the walk is inside what the specification says SHALL be
 	// ignored, or in a field the version does not have. See ignored.go.
 	ignored bool
@@ -306,43 +308,47 @@ func omittedByParser(omitted *parser.OmittedStructureErrors) int {
 // addError adds a validation error to the result, with its source location and
 // its operation, unless the run's limits already rule it out (see MaxIssues),
 // in which case it is only counted and neither is looked up.
-func (v *Validator) addError(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
-	err := ValidationError{
-		Path:     path,
-		Message:  message,
-		Severity: SeverityError,
-	}
-	for _, opt := range opts {
-		opt(&err)
-	}
-	if !v.errs.Wants(err) {
-		return
-	}
-	v.populateIssueLocation(&err)
-	v.populateOperationContext(&err, result.Document)
-	v.errs.Add(&result.Errors, err)
+func (v *Validator) addError(result *ValidationResult, path docpath.Route, message string, opts ...func(*ValidationError)) {
+	v.addIssue(&v.errs, &result.Errors, result.Document, path, ValidationError{Message: message, Severity: SeverityError}, opts)
 }
 
 // addWarning adds a validation warning to the run's, as addError does an error.
 // It does nothing when the result will carry no warnings.
-func (v *Validator) addWarning(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
+func (v *Validator) addWarning(result *ValidationResult, path docpath.Route, message string, opts ...func(*ValidationError)) {
 	if !v.IncludeWarnings {
 		return
 	}
-	warn := ValidationError{
-		Path:     path,
-		Message:  message,
-		Severity: SeverityWarning,
+	v.addIssue(&v.warns, &result.Warnings, result.Document, path, ValidationError{Message: message, Severity: SeverityWarning}, opts)
+}
+
+// addIssue adds issue, found at path, to a list and its keeper. The text of the
+// path, which is as long as every name above the place, is written only where
+// the path does not rule the issue out: compareIssues orders by path first, so
+// one that sorts after the last issue kept cannot be among the first.
+func (v *Validator) addIssue(keeper *issuecap.Keeper[ValidationError], list *[]ValidationError, doc any, path docpath.Route, issue ValidationError, opts []func(*ValidationError)) {
+	order := -1
+	last, cut := keeper.Last()
+	if cut {
+		order = path.Compare(last.Path)
+	}
+	switch {
+	case order > 0:
+		keeper.Omit()
+		return
+	case order == 0:
+		issue.Path = last.Path // the same text, and what comes after it decides
+	default:
+		issue.Path = path.String()
 	}
 	for _, opt := range opts {
-		opt(&warn)
+		opt(&issue)
 	}
-	if !v.warns.Wants(warn) {
+	if !keeper.Wants(issue) {
 		return
 	}
-	v.populateIssueLocation(&warn)
-	v.populateOperationContext(&warn, result.Document)
-	v.warns.Add(&result.Warnings, warn)
+	v.populateIssueLocation(&issue)
+	v.populateOperationContext(&issue, doc)
+	keeper.Add(list, issue)
 }
 
 // withField sets the Field on a ValidationError.
@@ -376,7 +382,9 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	}
 	v.errs, v.warns = v.newKeeper(), v.newKeeper()
 	// Nothing of the run outlives it in the Validator.
-	defer func() { v.errs, v.warns = issuecap.Keeper[ValidationError]{}, issuecap.Keeper[ValidationError]{} }()
+	defer func() {
+		v.errs, v.warns = issuecap.Keeper[ValidationError]{}, issuecap.Keeper[ValidationError]{}
+	}()
 	v.typeFaults = parseResult.InvalidTypePositions()
 	for _, parseErr := range parseResult.Errors {
 		if errors.Is(parseErr, parser.ErrInvalidType) {

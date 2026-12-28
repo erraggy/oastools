@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -116,7 +117,7 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 			src, ok := parsed.OAS3Document()
 			require.True(t, ok)
 
-			convert := func(c *Converter, rewrite func(*parser.Schema, *ConversionResult, string) *parser.Schema, source *parser.Schema, path string) (oas2TypedValue, []ConversionIssue) {
+			convert := func(c *Converter, rewrite func(*parser.Schema, *ConversionResult, docpath.Route) *parser.Schema, source *parser.Schema, path docpath.Route) (oas2TypedValue, []ConversionIssue) {
 				result := &ConversionResult{SourceVersion: version, SourceOASVersion: src.OASVersion, TargetVersion: "2.0", TargetOASVersion: parser.OASVersion20}
 				c.issues = c.newKeeper()
 				declared := c.inlineSchema(source, "Parameter", result, path)
@@ -130,7 +131,7 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 			}
 			// Everything the one remembers is new for each use to the other.
 			var all *Converter
-			whole := func(s *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+			whole := func(s *parser.Schema, result *ConversionResult, path docpath.Route) *parser.Schema {
 				copied := s.DeepCopy()
 				all.spellDeclaration(copied, result, path, path, func(declaredPass) {})
 				return copied
@@ -156,8 +157,8 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 					path := "p[" + string(rune('0'+use)) + "]"
 					all = newConverter()
 					all.sourceSchemas, all.documentDialect = src.Components.Schemas, dialects[0]
-					want, wantIssues := convert(all, whole, source, path)
-					got, gotIssues := convert(kept, kept.rewriteDeclaredSchema, source, path)
+					want, wantIssues := convert(all, whole, source, docpath.RouteOf(path))
+					got, gotIssues := convert(kept, kept.rewriteDeclaredSchema, source, docpath.RouteOf(path))
 					require.Equal(t, want, got, "%s use %d", name, use)
 					require.Equal(t, wantIssues, gotIssues, "%s use %d", name, use)
 					reported += len(gotIssues)
@@ -173,7 +174,7 @@ func TestADeclarationReportsWhatTheWholeSchemaDoes(t *testing.T) {
 func TestADeclarationHasExtensionsOfItsOwn(t *testing.T) {
 	element := &parser.Schema{Type: "string", Extra: map[string]any{"x-e": 1}}
 	source := &parser.Schema{Type: "array", Items: element, Extra: map[string]any{"x-e": 1}}
-	got := newConverter().rewriteDeclaredSchema(source, &ConversionResult{}, "p")
+	got := newConverter().rewriteDeclaredSchema(source, &ConversionResult{}, docpath.RouteOf("p"))
 	assert.Equal(t, source, got)
 	got.Extra["x-f"] = true
 	items, ok := got.Items.(*parser.Schema)

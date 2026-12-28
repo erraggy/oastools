@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -132,7 +133,7 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 
 			if loc, exists := seen[opId]; exists {
 				f.renameDuplicate(op, names, operationLocation{path: actualPath, method: method}, loc,
-					fmt.Sprintf("%s.%s.%s.operationId", pathType, actualPath, parser.OperationPathSegment(pathItem, method, op)), result)
+					docpath.OperationAt(docpath.Route{}.Child(pathType, actualPath), pathItem.AdditionalOperations, method, op).Field("operationId"), result)
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -182,7 +183,7 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 
 			if loc, exists := seen[opId]; exists {
 				f.renameDuplicate(op, names, operationLocation{path: key, method: method}, loc,
-					fmt.Sprintf("%s.%s.%s.operationId", pathType, key, parser.OperationPathSegment(pathItem, method, op)), result)
+					docpath.OperationAt(docpath.Route{}.Child(pathType, key), pathItem.AdditionalOperations, method, op).Field("operationId"), result)
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -196,7 +197,7 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 
 // renameDuplicate gives the operation at a location a name of its own, since the
 // one at first has its operationId, and records the fix at fixPath.
-func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, at, first operationLocation, fixPath string, result *FixResult) {
+func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, at, first operationLocation, fixPath docpath.Route, result *FixResult) {
 	opId := op.OperationID
 	newName := names.next(OperationContext{
 		OperationId: opId,
@@ -209,16 +210,18 @@ func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, a
 		op.OperationID = newName
 	}
 
-	f.addFix(result, Fix{
-		Type: FixTypeDuplicateOperationId,
-		Path: fixPath,
-		Description: fmt.Sprintf(
-			"renamed duplicate operationId %q to %q (first occurrence at %s %s)",
-			quotedName(opId), quotedName(newName),
-			quotedName(strings.ToUpper(first.method)), stringutil.QuotedPath(first.path),
-		),
-		Before: opId,
-		After:  newName,
+	f.addFix(result, func() Fix {
+		return Fix{
+			Type: FixTypeDuplicateOperationId,
+			Path: fixPath.String(),
+			Description: fmt.Sprintf(
+				"renamed duplicate operationId %q to %q (first occurrence at %s %s)",
+				quotedName(opId), quotedName(newName),
+				quotedName(strings.ToUpper(first.method)), stringutil.QuotedPath(first.path),
+			),
+			Before: opId,
+			After:  newName,
+		}
 	})
 }
 

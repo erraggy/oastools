@@ -32,20 +32,19 @@ import (
 // placedSchema is a schema a pass changes, with where it is reported.
 type placedSchema struct {
 	schema *parser.Schema
-	at     docpath.Place
+	at     docpath.Route
 }
 
 // schemasHolding returns the schemas in schema, and everything nested in it,
 // for which holds reports true, deepest last. A pass that changes them in
 // reverse order changes a schema only after everything below it, so a schema it
 // moves has already been reported where the document wrote it.
-func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schema) bool) []placedSchema {
+func schemasHolding(schema *parser.Schema, path docpath.Route, holds func(*parser.Schema) bool) []placedSchema {
 	var found []placedSchema
 	var trail docpath.Path
-	places := docpath.PlacesUnder(path)
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
 		if holds(s) {
-			found = append(found, placedSchema{s, places.Keep(&trail)})
+			found = append(found, placedSchema{s, trail.RouteUnder(path)})
 		}
 	})
 	return found
@@ -56,22 +55,22 @@ func schemasHolding(schema *parser.Schema, path string, holds func(*parser.Schem
 // version has for it. Beside a $ref they are left as written unless
 // ApplyExtensionsBesideRef is set and one of them is true: false and a value
 // that is not a boolean say nothing for the option to apply.
-func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route) {
 	if !held.oas2Extension {
 		return
 	}
 	found := schemasHolding(schema, path, holdsOAS2KeywordExtension)
-	for _, p := range slices.Backward(found) {
-		at := p.at.String()
+	c.eachBackward(found, result, func(p placedSchema) {
+		at := p.at
 		if p.schema.Ref != "" && (!c.ApplyExtensionsBesideRef || !holdsTrueOAS2Extension(p.schema)) {
 			c.reportExtensionsBesideRef(p.schema, result, at)
-			continue
+			return
 		}
 		c.writeOnlyFromExtension(p.schema, result, at)
 		c.flagFromExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, at)
 		c.nullFromExtension(p.schema, result, at)
 		c.wrapRefBesideFlags(p.schema, held, result, at)
-	}
+	})
 }
 
 // wrapRefBesideFlags moves the $ref of s into an allOf where the output, which
@@ -82,7 +81,7 @@ func (c *Converter) keywordsFromOAS2Extensions(schema *parser.Schema, held schem
 // Its caller passes only a schema with a true extension, from which
 // dropIgnoredRefSiblings has dropped every keyword the source wrote beside the
 // $ref, so a writeOnly or deprecated here is one an extension set.
-func (c *Converter) wrapRefBesideFlags(s *parser.Schema, held schemaSurvey, result *ConversionResult, at string) {
+func (c *Converter) wrapRefBesideFlags(s *parser.Schema, held schemaSurvey, result *ConversionResult, at docpath.Route) {
 	if s.Ref == "" || !s.WriteOnly && !s.Deprecated {
 		return
 	}
@@ -105,7 +104,7 @@ func (c *Converter) wrapRefBesideFlags(s *parser.Schema, held schemaSurvey, resu
 // reported. Only a true one is something ApplyExtensionsBesideRef would
 // convert, so only for that is the option named: a value that is not a boolean
 // is left as written by either reading.
-func (c *Converter) reportExtensionsBesideRef(s *parser.Schema, result *ConversionResult, at string) {
+func (c *Converter) reportExtensionsBesideRef(s *parser.Schema, result *ConversionResult, at docpath.Route) {
 	var flags, others []string
 	for _, key := range []string{schemautil.ExtensionNullable, schemautil.ExtensionWriteOnly, schemautil.ExtensionDeprecated} {
 		switch v, present := s.Extra[key]; {
@@ -150,7 +149,7 @@ func holdsTrueOAS2Extension(s *parser.Schema) bool {
 
 // extensionFlag reads the boolean extension key from extra. It reports a value
 // that is not a boolean, which is left where it is.
-func (c *Converter) extensionFlag(extra map[string]any, key string, result *ConversionResult, at string) (value, ok bool) {
+func (c *Converter) extensionFlag(extra map[string]any, key string, result *ConversionResult, at docpath.Route) (value, ok bool) {
 	v, present := extra[key]
 	if !present {
 		return false, false
@@ -166,7 +165,7 @@ func (c *Converter) extensionFlag(extra map[string]any, key string, result *Conv
 
 // reportDisagreement reports a keyword and its extension that say opposite
 // things, both of which are left as written.
-func (c *Converter) reportDisagreement(keyword, key string, result *ConversionResult, at string) {
+func (c *Converter) reportDisagreement(keyword, key string, result *ConversionResult, at docpath.Route) {
 	context := fmt.Sprintf("The output says what '%s' says", keyword)
 	if keyword == "nullable" && c.isOAS31OrLater(result.TargetOASVersion) {
 		context = fmt.Sprintf("OAS %s has no 'nullable' keyword, so 'nullable: true' says nothing in the output", result.TargetVersion)
@@ -187,7 +186,7 @@ func deleteExtension(extra *map[string]any, key string) {
 // flagFromExtension replaces the boolean extension key with keyword, held in
 // field. false is what the missing keyword says, so it is removed with no
 // report; true is reported as the replacement it is.
-func (c *Converter) flagFromExtension(extra *map[string]any, key, keyword string, field *bool, result *ConversionResult, at string) {
+func (c *Converter) flagFromExtension(extra *map[string]any, key, keyword string, field *bool, result *ConversionResult, at docpath.Route) {
 	value, ok := c.extensionFlag(*extra, key, result, at)
 	if !ok {
 		return
@@ -211,7 +210,7 @@ func (c *Converter) flagFromExtension(extra *map[string]any, key, keyword string
 // keywords from JSON Schema, which allows the pair. Beside a writeOnly already
 // written the extension adds nothing, and reportReadOnlyAndWriteOnly reports the
 // two keywords.
-func (c *Converter) writeOnlyFromExtension(s *parser.Schema, result *ConversionResult, at string) {
+func (c *Converter) writeOnlyFromExtension(s *parser.Schema, result *ConversionResult, at docpath.Route) {
 	if s.ReadOnly && !s.WriteOnly && s.Extra[schemautil.ExtensionWriteOnly] == true && c.isOAS30(result.TargetOASVersion) {
 		c.addIssueWithContext(result, at,
 			"'readOnly: true' and 'x-write-only: true' contradict each other in OAS "+result.TargetVersion+"; both left as written",
@@ -224,7 +223,7 @@ func (c *Converter) writeOnlyFromExtension(s *parser.Schema, result *ConversionR
 // readAndWriteOnlySchemas returns the schemas in schema, and everything nested in
 // it, that reportReadOnlyAndWriteOnly is to read, each with the path the source
 // wrote it at. It is called before the passes that move a schema.
-func readAndWriteOnlySchemas(schema *parser.Schema, held schemaSurvey, path string) []placedSchema {
+func readAndWriteOnlySchemas(schema *parser.Schema, held schemaSurvey, path docpath.Route) []placedSchema {
 	if !held.readAndWriteOnly {
 		return nil
 	}
@@ -252,7 +251,7 @@ func (c *Converter) reportReadOnlyAndWriteOnly(found []placedSchema, result *Con
 		if p.schema.Ref != "" {
 			continue
 		}
-		c.addIssueWithContext(result, p.at.String(),
+		c.addIssueWithContext(result, p.at,
 			"'readOnly: true' and 'writeOnly: true' both left as written, which OAS "+result.TargetVersion+" forbids together",
 			fmt.Sprintf("%s, so neither is dropped. Remove one of them for a valid OAS %s document", reason, result.TargetVersion))
 	}
@@ -260,7 +259,7 @@ func (c *Converter) reportReadOnlyAndWriteOnly(found []placedSchema, result *Con
 
 // nullFromExtension replaces x-nullable on s with what admits null at the
 // target version, by [schemautil.AdmitNull], the builder's rule.
-func (c *Converter) nullFromExtension(s *parser.Schema, result *ConversionResult, at string) {
+func (c *Converter) nullFromExtension(s *parser.Schema, result *ConversionResult, at docpath.Route) {
 	value, ok := c.extensionFlag(s.Extra, schemautil.ExtensionNullable, result, at)
 	if !ok {
 		return
@@ -313,7 +312,7 @@ func (c *Converter) nullFromExtension(s *parser.Schema, result *ConversionResult
 
 // exampleFromExtension replaces x-example in extra with example, held in field.
 // An example of null cannot be told from no example, so it is left as written.
-func (c *Converter) exampleFromExtension(extra *map[string]any, field *any, result *ConversionResult, at string) {
+func (c *Converter) exampleFromExtension(extra *map[string]any, field *any, result *ConversionResult, at docpath.Route) {
 	v, present := (*extra)[schemautil.ExtensionExample]
 	if !present {
 		return
@@ -333,7 +332,7 @@ func (c *Converter) exampleFromExtension(extra *map[string]any, field *any, resu
 // extensionsFromOAS3Keywords writes, in schema and everything nested in it,
 // nullable, "null" in type, an anyOf or oneOf of a schema and null, writeOnly
 // and deprecated as the extensions OAS 2.0 documents use for them.
-func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+func (c *Converter) extensionsFromOAS3Keywords(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route) {
 	if !held.oas3Keyword {
 		return
 	}
@@ -365,8 +364,8 @@ func (c *Converter) writeAsExtensions(found []placedSchema, held schemaSurvey, r
 	// Beside a $ref whose dialect is not known nothing is dropped, and only a
 	// nullable alone there is still to be reported: wrapRefsBesideKeywords has
 	// reported every other keyword.
-	for _, p := range slices.Backward(found) {
-		at := p.at.String()
+	c.eachBackward(found, result, func(p placedSchema) {
+		at := p.at
 		if p.schema.Ref != "" {
 			switch unknown := c.refSiblingsIn(result.SourceOASVersion, p.schema, held) == refSiblingsUnknown; {
 			case !unknown:
@@ -375,18 +374,18 @@ func (c *Converter) writeAsExtensions(found []placedSchema, held schemaSurvey, r
 				c.reportUnknownNull(c.dialectOf(p.schema, held), result, at)
 			}
 			c.reportExtensionsGainedBesideRef(p.schema, result, at)
-			continue
+			return
 		}
 		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionWriteOnly, "writeOnly", &p.schema.WriteOnly, result, at)
 		c.flagToExtension(&p.schema.Extra, schemautil.ExtensionDeprecated, "deprecated", &p.schema.Deprecated, result, at)
 		c.nullToExtension(p.schema, c.dialectOf(p.schema, held), result, at)
-	}
+	})
 }
 
 // flagToExtension writes keyword, held in field, as the boolean extension key.
 // An extension already there that says otherwise is reported, and both are left
 // as written.
-func (c *Converter) flagToExtension(extra *map[string]any, key, keyword string, field *bool, result *ConversionResult, at string) {
+func (c *Converter) flagToExtension(extra *map[string]any, key, keyword string, field *bool, result *ConversionResult, at docpath.Route) {
 	if !*field {
 		if (*extra)[key] == true {
 			c.reportGainedMeaning(fmt.Sprintf("'%s: true'", key), fmt.Sprintf("'%s: true'", keyword), result, at)
@@ -574,7 +573,7 @@ func hasRefMark(extra map[string]any) bool {
 // the source. What an OAS 3.1 or later source says about null in a dialect that
 // is not known is not known either, so there every keyword for it, a nullable
 // included, is left as written with one report.
-func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *ConversionResult, at string) {
+func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *ConversionResult, at docpath.Route) {
 	member, keyword, phrase := nullAnyOfMember(s.AnyOf, result.SourceOASVersion), "anyOf", "An 'anyOf' of a schema and null"
 	unsureOneOf := false
 	if alternative := nullAnyOfMember(s.OneOf, result.SourceOASVersion); alternative != nil && member == nil {
@@ -700,7 +699,7 @@ func (c *Converter) nullToExtension(s *parser.Schema, dialect string, result *Co
 // reportGainedNull reports an x-nullable of true that s wrote itself, where the
 // output admits null by it and source, which is s as its dialect reads it, may not.
 // unknown says that the dialect is not known.
-func (c *Converter) reportGainedNull(s, source *parser.Schema, unknown bool, result *ConversionResult, at string) {
+func (c *Converter) reportGainedNull(s, source *parser.Schema, unknown bool, result *ConversionResult, at docpath.Route) {
 	// Nothing is gained where the output refuses null whatever x-nullable says.
 	if !schemautil.HasNullableExtension(s) || schemautil.ReadNull(s, result.TargetOASVersion) == schemautil.NullRefused {
 		return
@@ -724,7 +723,7 @@ func (c *Converter) reportGainedNull(s, source *parser.Schema, unknown bool, res
 // memberRefusesNull does not find to refuse null, so that it is left as written.
 // The keywords beside it are read first, as beside an anyOf: where they refuse
 // null the oneOf says nothing about it.
-func (c *Converter) reportUnsureOneOf(s *parser.Schema, result *ConversionResult, at string) {
+func (c *Converter) reportUnsureOneOf(s *parser.Schema, result *ConversionResult, at docpath.Route) {
 	beside := *s
 	beside.OneOf = nil
 	switch schemautil.ReadNull(&beside, result.SourceOASVersion) {
@@ -739,7 +738,7 @@ func (c *Converter) reportUnsureOneOf(s *parser.Schema, result *ConversionResult
 
 // reportNullLeftOpen reports an anyOf or oneOf of a schema and null, whichever
 // keyword names, that is left as written for what stands beside it.
-func (c *Converter) reportNullLeftOpen(phrase, keyword string, result *ConversionResult, at string) {
+func (c *Converter) reportNullLeftOpen(phrase, keyword string, result *ConversionResult, at docpath.Route) {
 	c.addIssueWithContext(result, at,
 		phrase+" left as written, since the keywords beside it leave open whether null is admitted",
 		"OAS 2.0 defines no '"+keyword+"', and 'x-nullable' would admit null whatever the $dynamicRef, allOf, oneOf, not or if beside it say, so it cannot stand in here")
@@ -747,7 +746,7 @@ func (c *Converter) reportNullLeftOpen(phrase, keyword string, result *Conversio
 
 // reportNamedNullMembers reports the anyOf and the oneOf of a schema and null that
 // are left as written so that a $ref keeps its target.
-func (c *Converter) reportNamedNullMembers(anyOf, oneOf bool, result *ConversionResult, at string) {
+func (c *Converter) reportNamedNullMembers(anyOf, oneOf bool, result *ConversionResult, at docpath.Route) {
 	report := func(phrase, keyword string) {
 		c.addIssueWithContext(result, at,
 			phrase+" of a schema and null left as written, since a $ref points to its null member, which 'x-nullable: true' would leave nothing to point to",
@@ -763,7 +762,7 @@ func (c *Converter) reportNamedNullMembers(anyOf, oneOf bool, result *Conversion
 
 // reportUnknownNull reports the keywords for null of a schema whose dialect is
 // not known, which are left as written.
-func (c *Converter) reportUnknownNull(dialect string, result *ConversionResult, at string) {
+func (c *Converter) reportUnknownNull(dialect string, result *ConversionResult, at docpath.Route) {
 	c.addIssueWithContext(result, at,
 		fmt.Sprintf("Keywords for null left as written: the converter does not know the dialect '%s', so it cannot tell whether null is admitted", quotedRef(dialect)),
 		"OAS 2.0 documents admit null with 'x-nullable: true'. Write it in the output if null is meant to be accepted, or name a dialect the converter knows")
@@ -792,7 +791,7 @@ func nullableWithoutEffect(result *ConversionResult) (message, context string) {
 // $ref into an allOf. OAS 2.0 has none of the three, and
 // the extensions that spell them are read beside a $ref by tools such as
 // go-swagger, so writing one would give the schema a meaning it did not have.
-func (c *Converter) dropFlagsBesideRef(s *parser.Schema, held schemaSurvey, result *ConversionResult, at string) {
+func (c *Converter) dropFlagsBesideRef(s *parser.Schema, held schemaSurvey, result *ConversionResult, at docpath.Route) {
 	if s.Nullable && c.isOAS31OrLater(result.SourceOASVersion) {
 		s.Nullable = false
 		message, context := nullableWithoutEffect(result)
@@ -818,7 +817,7 @@ func (c *Converter) dropFlagsBesideRef(s *parser.Schema, held schemaSurvey, resu
 // no meaning. OAS 2.0 ignores them there too, but go-swagger reads them there,
 // so they are left as written and what such a tool would take them to say is
 // reported.
-func (c *Converter) reportExtensionsGainedBesideRef(s *parser.Schema, result *ConversionResult, at string) {
+func (c *Converter) reportExtensionsGainedBesideRef(s *parser.Schema, result *ConversionResult, at docpath.Route) {
 	for _, e := range []struct{ key, meaning string }{
 		{schemautil.ExtensionNullable, "admitting null"},
 		{schemautil.ExtensionWriteOnly, "'writeOnly: true'"},
@@ -837,7 +836,7 @@ func (c *Converter) reportExtensionsGainedBesideRef(s *parser.Schema, result *Co
 // says nothing, but where OAS 2.0 reads it as a keyword. It is left as written,
 // as this package leaves what it cannot convert, and the report says what the
 // output now means that the source did not.
-func (c *Converter) reportGainedMeaning(extension, meaning string, result *ConversionResult, at string) {
+func (c *Converter) reportGainedMeaning(extension, meaning string, result *ConversionResult, at docpath.Route) {
 	c.addIssueWithContext(result, at,
 		fmt.Sprintf("%s left as written, which OAS 2.0 reads as %s though the source does not say so", extension, meaning),
 		noExtensionMeaning)
@@ -867,7 +866,7 @@ func stringsToAny(types []string) []any {
 //
 // examples is the map beside it, which says the example too where one of its
 // values is the one x-example holds.
-func (c *Converter) exampleToExtension(extra *map[string]any, field *any, examples map[string]*parser.Example, result *ConversionResult, at string) {
+func (c *Converter) exampleToExtension(extra *map[string]any, field *any, examples map[string]*parser.Example, result *ConversionResult, at docpath.Route) {
 	if *field == nil {
 		if v := (*extra)[schemautil.ExtensionExample]; v != nil && !namesExample(examples, v) {
 			c.reportGainedMeaning("'x-example'", "the example", result, at)
@@ -904,7 +903,7 @@ func namesExample(examples map[string]*parser.Example, value any) bool {
 // dropped, since x-example holds one value and keeping one of several would
 // choose, and x-example has no place for the form of an example given by $ref or
 // with an external or serialized value.
-func (c *Converter) examplesToExtension(examples map[string]*parser.Example, extra *map[string]any, subject string, result *ConversionResult, path string) {
+func (c *Converter) examplesToExtension(examples map[string]*parser.Example, extra *map[string]any, subject string, result *ConversionResult, path docpath.Route) {
 	if len(examples) == 0 {
 		return
 	}

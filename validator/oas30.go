@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -23,7 +24,7 @@ import (
 //
 // The Value of the error is the list, or for a long one its text as the message
 // cuts it: a document can repeat one list in every schema by alias.
-func (v *Validator) validateOAS30Type(schema *parser.Schema, path string, result *ValidationResult) {
+func (v *Validator) validateOAS30Type(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	if !isOAS30x(v.oasVersion) || v.ignored {
 		return
 	}
@@ -43,7 +44,7 @@ func (v *Validator) validateOAS30Type(schema *parser.Schema, path string, result
 		if !whole {
 			value = list
 		}
-		v.addError(result, path+".type", typeListMessage(t, list),
+		v.addError(result, path.Field("type"), typeListMessage(t, list),
 			withSpecRef(v.specRef("#schema-object")),
 			withField("type"),
 			withValue(value),

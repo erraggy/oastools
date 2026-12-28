@@ -564,12 +564,17 @@ func (f *Fixer) isFixEnabled(fixType FixType) bool {
 
 // addFix records a fix that was applied, or that a dry run would apply. Every
 // pass records through it. Past the run's limits (see MaxFixes) the fix is only
-// counted, and its place in the source is not looked up.
-func (f *Fixer) addFix(result *FixResult, fix Fix) {
+// counted: it is not written, which costs its whole path, and its place in the
+// source is not looked up. A pass changes the document itself, not in write.
+func (f *Fixer) addFix(result *FixResult, write func() Fix) {
 	result.FixCount++
-	if !result.keeper.Wants(fix) {
+	// The result lists the first fixes in the order made, so once it has left one
+	// out it keeps no other.
+	if _, full := result.keeper.Last(); full {
+		result.keeper.Omit()
 		return
 	}
+	fix := write()
 	f.populateFixLocation(&fix)
 	result.keeper.Add(&result.Fixes, fix)
 }

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -66,7 +67,7 @@ func (m *mediaTypeNames) sorted() []string {
 }
 
 // convertOAS2ParameterToOAS3 converts an OAS 2.0 parameter to OAS 3.x format
-func (c *Converter) convertOAS2ParameterToOAS3(param *parser.Parameter, result *ConversionResult, path string) *parser.Parameter {
+func (c *Converter) convertOAS2ParameterToOAS3(param *parser.Parameter, result *ConversionResult, path docpath.Route) *parser.Parameter {
 	if param == nil {
 		return nil
 	}
@@ -84,7 +85,7 @@ func (c *Converter) convertOAS2ParameterToOAS3(param *parser.Parameter, result *
 
 	// Handle schema
 	if param.Schema != nil {
-		converted.Schema = c.convertOAS2SchemaToOAS3(param.Schema, result.TargetOASVersion, result, path+".schema")
+		converted.Schema = c.convertOAS2SchemaToOAS3(param.Schema, result.TargetOASVersion, result, path.Field("schema"))
 	} else if param.Type != "" {
 		converted.Schema = c.oas2TypedValueToSchema(oas2TypedValueOfParameter(param), "Parameter", result, path)
 	}
@@ -102,7 +103,7 @@ func (c *Converter) convertOAS2ParameterToOAS3(param *parser.Parameter, result *
 }
 
 // convertOAS3ParameterToOAS2 converts an OAS 3.x parameter to OAS 2.0 format
-func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *ConversionResult, path string) *parser.Parameter {
+func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *ConversionResult, path docpath.Route) *parser.Parameter {
 	if param == nil {
 		return nil
 	}
@@ -133,7 +134,7 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 	if param.Schema != nil {
 		if param.In == parser.ParamInBody {
 			// The one position OAS 2.0 describes with a Schema Object.
-			converted.Schema = c.convertOAS3SchemaToOAS2(param.Schema, result, path+".schema")
+			converted.Schema = c.convertOAS3SchemaToOAS2(param.Schema, result, path.Field("schema"))
 		} else if schema := c.convertOAS3InlineSchemaToOAS2(param.Schema, "Parameter", result, path); schema != nil {
 			// Elsewhere OAS 2.0 defines no 'schema' field, so it is read into
 			// the type declaration rather than carried alongside it.
@@ -163,7 +164,7 @@ func (c *Converter) convertOAS3ParameterToOAS2(param *parser.Parameter, result *
 
 // resolveHeaderRef returns the component a #/components/headers/* ref names, to be
 // written in its place, or nil where there is none.
-func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path string) *parser.Header {
+func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path docpath.Route) *parser.Header {
 	if !strings.HasPrefix(ref, componentHeadersPrefix) {
 		return nil
 	}
@@ -194,7 +195,7 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 // A response with no schema still names the media types the operation produces,
 // as schemaless Media Type Objects, unless its status code admits no body.
 // code is the response's status code, empty for a component response.
-func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, produces []string, code string, targetVersion parser.OASVersion, result *ConversionResult, path string) *parser.Response {
+func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, produces []string, code string, targetVersion parser.OASVersion, result *ConversionResult, path docpath.Route) *parser.Response {
 	if response == nil {
 		return nil
 	}
@@ -215,7 +216,7 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 			mediaTypes = []string{getDefaultMediaType()}
 		}
 
-		schemaPath := path + ".schema"
+		schemaPath := path.Field("schema")
 		convertedSchema := c.convertOAS2SchemaToOAS3(c.oas2ResponseSchema(response.Schema, result, schemaPath), targetVersion, result, schemaPath)
 		converted.Content = c.contentOf(mediaTypes, convertedSchema)
 	} else if response.Ref == "" && len(produces) > 0 && statusAllowsBody(code) {
@@ -232,7 +233,7 @@ func statusAllowsBody(code string) bool {
 }
 
 // convertOAS3ResponseToOAS2 converts an OAS 3.x response to OAS 2.0 format
-func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result *ConversionResult, path string) (*parser.Response, []string) {
+func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result *ConversionResult, path docpath.Route) (*parser.Response, []string) {
 	if response == nil {
 		return nil, nil
 	}
@@ -262,7 +263,7 @@ func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result 
 		}
 
 		if media != nil {
-			converted.Schema = c.convertOAS3SchemaToOAS2(media.Schema, result, fmt.Sprintf("%s.content.%s.schema", path, selected))
+			converted.Schema = c.convertOAS3SchemaToOAS2(media.Schema, result, path.Child("content", selected).Field("schema"))
 		}
 	}
 
@@ -297,20 +298,20 @@ var standardHTTPMethods = []httpMethod{
 // convertStandardOperations converts all standard HTTP method operations from src to dst.
 // The convert function is called for each non-nil operation with its path prefix.
 // This is the shared implementation for both OAS2->OAS3 and OAS3->OAS2 path item conversion.
-func convertStandardOperations(src, dst *parser.PathItem, pathPrefix string, convert func(*parser.Operation, string) *parser.Operation) {
+func convertStandardOperations(src, dst *parser.PathItem, pathPrefix docpath.Route, convert func(*parser.Operation, docpath.Route) *parser.Operation) {
 	for _, method := range standardHTTPMethods {
 		if op := method.getter(src); op != nil {
-			method.setter(dst, convert(op, fmt.Sprintf("%s.%s", pathPrefix, method.name)))
+			method.setter(dst, convert(op, pathPrefix.Field(method.name)))
 		}
 	}
 }
 
 // paramConvertFunc is the signature for parameter conversion functions.
-type paramConvertFunc func(param *parser.Parameter, result *ConversionResult, path string) *parser.Parameter
+type paramConvertFunc func(param *parser.Parameter, result *ConversionResult, path docpath.Route) *parser.Parameter
 
 // convertParameterSlice converts a slice of parameters using the provided conversion function.
 // This helper reduces duplication between OAS2->OAS3 and OAS3->OAS2 parameter list conversion.
-func (c *Converter) convertParameterSlice(params []*parser.Parameter, result *ConversionResult, path string, convert paramConvertFunc) []*parser.Parameter {
+func (c *Converter) convertParameterSlice(params []*parser.Parameter, result *ConversionResult, path docpath.Route, convert paramConvertFunc) []*parser.Parameter {
 	if len(params) == 0 {
 		return nil
 	}
@@ -320,7 +321,7 @@ func (c *Converter) convertParameterSlice(params []*parser.Parameter, result *Co
 		if param == nil {
 			continue
 		}
-		paramPath := fmt.Sprintf("%s[%d]", path, i)
+		paramPath := path.Index(i)
 		convertedParam := convert(param, result, paramPath)
 		if convertedParam != nil {
 			converted = append(converted, convertedParam)

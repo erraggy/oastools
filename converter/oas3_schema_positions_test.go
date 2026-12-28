@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -148,8 +149,8 @@ components:
 	// Each schema's title is the path that locates it, so a schema handed over
 	// with another position's path shows up as a mismatch.
 	var visits []string
-	forEachOAS3Schema(doc, func(schema *parser.Schema, path string) {
-		visits = append(visits, path+" holds "+schema.Title)
+	forEachOAS3Schema(doc, func(schema *parser.Schema, path docpath.Route) {
+		visits = append(visits, path.String()+" holds "+schema.Title)
 	})
 	slices.Sort(visits)
 
@@ -224,7 +225,7 @@ func TestForEachOAS3SchemaWritesNoPathWithoutASchema(t *testing.T) {
 
 	visited := 0
 	allocs := testing.AllocsPerRun(10, func() {
-		forEachOAS3Schema(doc, func(*parser.Schema, string) { visited++ })
+		forEachOAS3Schema(doc, func(*parser.Schema, docpath.Route) { visited++ })
 	})
 	assert.Zero(t, visited)
 	assert.Less(t, allocs, float64(items)/10)

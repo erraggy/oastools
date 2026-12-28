@@ -317,14 +317,15 @@ func (f *Fixer) pruneEmptyPaths(paths parser.Paths, result *FixResult, version p
 		pathItem := paths[pathKey]
 		if isPathItemEmpty(pathItem, version) {
 			delete(paths, pathKey)
-			fix := Fix{
-				Type:        FixTypePrunedEmptyPath,
-				Path:        fmt.Sprintf("paths.%s", pathKey),
-				Description: fmt.Sprintf("removed empty path item '%s' with no operations", stringutil.QuotedPath(pathKey)),
-				Before:      pathItem,
-				After:       nil,
-			}
-			f.addFix(result, fix)
+			f.addFix(result, func() Fix {
+				return Fix{
+					Type:        FixTypePrunedEmptyPath,
+					Path:        fmt.Sprintf("paths.%s", pathKey),
+					Description: fmt.Sprintf("removed empty path item '%s' with no operations", stringutil.QuotedPath(pathKey)),
+					Before:      pathItem,
+					After:       nil,
+				}
+			})
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -563,9 +564,9 @@ func TestAnIssueWithNoSourcePathComesBeforeOneWithIt(t *testing.T) {
 			c.issues = c.newKeeper()
 			result := &ConversionResult{}
 			add := []func(){
-				func() { c.addIssue(result, "info", "m", SeverityCritical) },
+				func() { c.addIssue(result, docpath.RouteOf("info"), "m", SeverityCritical) },
 				func() {
-					c.addIssueAt(result, ConversionIssue{Path: "info", Message: "m", Severity: SeverityCritical}, false)
+					c.addIssueAt(result, docpath.RouteOf("info"), ConversionIssue{Message: "m", Severity: SeverityCritical}, false)
 				},
 			}
 			if !locatedFirst {
@@ -866,7 +867,7 @@ func TestAnIssueQuotesTheRefAPlaceholderStandsFor(t *testing.T) {
 	moved.originals[2] = long
 	c := &Converter{conversion: conversion{moved: moved}}
 	result := &ConversionResult{}
-	c.addIssueWithContext(result, "p", "one #/p/1, ten #/p/10", "two #/p/2")
+	c.addIssueWithContext(result, docpath.RouteOf("p"), "one #/p/1, ten #/p/10", "two #/p/2")
 	require.Len(t, result.Issues, 1)
 	assert.Equal(t, "one #/original/b, ten #/original/k", result.Issues[0].Message)
 	assert.Equal(t, "two "+quotedRef(long), result.Issues[0].Context)

@@ -164,14 +164,15 @@ func (f *Fixer) pruneSchemas(
 		if !referenced[name] {
 			delete(schemas, name)
 
-			fix := Fix{
-				Type:        FixTypePrunedUnusedSchema,
-				Path:        fmt.Sprintf("%s.%s", pathPrefix, name),
-				Description: fmt.Sprintf("removed unreferenced schema '%s'", quotedName(name)),
-				Before:      name,
-				After:       nil,
-			}
-			f.addFix(result, fix)
+			f.addFix(result, func() Fix {
+				return Fix{
+					Type:        FixTypePrunedUnusedSchema,
+					Path:        fmt.Sprintf("%s.%s", pathPrefix, name),
+					Description: fmt.Sprintf("removed unreferenced schema '%s'", quotedName(name)),
+					Before:      name,
+					After:       nil,
+				}
+			})
 		}
 	}
 }
@@ -229,14 +230,15 @@ func (f *Fixer) renameInvalidSchemas(
 		delete(schemas, oldName)
 		schemas[newName] = schema
 
-		fix := Fix{
-			Type:        FixTypeRenamedGenericSchema,
-			Path:        fmt.Sprintf("%s.%s", pathPrefix, oldName),
-			Description: fmt.Sprintf("renamed schema '%s' to '%s'", quotedName(oldName), quotedName(newName)),
-			Before:      oldName,
-			After:       newName,
-		}
-		f.addFix(result, fix)
+		f.addFix(result, func() Fix {
+			return Fix{
+				Type:        FixTypeRenamedGenericSchema,
+				Path:        fmt.Sprintf("%s.%s", pathPrefix, oldName),
+				Description: fmt.Sprintf("renamed schema '%s' to '%s'", quotedName(oldName), quotedName(newName)),
+				Before:      oldName,
+				After:       newName,
+			}
+		})
 	}
 
 	// Build and return ref renames map

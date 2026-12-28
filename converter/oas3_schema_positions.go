@@ -10,7 +10,7 @@ import (
 )
 
 // schemaVisitor receives each Schema Object with the path that locates it.
-type schemaVisitor func(schema *parser.Schema, path string)
+type schemaVisitor func(schema *parser.Schema, path docpath.Route)
 
 // forEachOAS3Schema visits the outermost Schema Object at every position in an
 // OAS 3.x document. Subschemas are left to the passes, which walk them
@@ -56,7 +56,7 @@ func forEachComponentsSchema(comp *parser.Components, at *docpath.Path, visit sc
 	for name, schema := range comp.Schemas {
 		if schema != nil {
 			at.Child("schemas", name)
-			visit(schema, at.String())
+			visit(schema, at.RouteUnder(docpath.Route{}))
 			at.Pop()
 		}
 	}
@@ -278,6 +278,6 @@ func visitSchema(schema *parser.Schema, field string, at *docpath.Path, visit sc
 		return
 	}
 	at.Field(field)
-	visit(schema, at.String())
+	visit(schema, at.RouteUnder(docpath.Route{}))
 	at.Pop()
 }

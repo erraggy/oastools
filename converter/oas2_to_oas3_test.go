@@ -3,6 +3,7 @@ package converter
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -250,7 +251,7 @@ func TestConvertOAS2OperationToOAS3_EdgeCases(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := New()
 			result := &ConversionResult{}
-			converted := c.convertOAS2OperationToOAS3(tt.operation, tt.doc, result, "paths./test.get")
+			converted := c.convertOAS2OperationToOAS3(tt.operation, tt.doc, result, docpath.RouteOf("paths./test.get"))
 
 			tt.checkResult(t, converted)
 		})
@@ -297,7 +298,7 @@ func TestConvertOAS2PathItemToOAS3_AllMethods(t *testing.T) {
 	doc := &parser.OAS2Document{}
 	result := &ConversionResult{}
 
-	converted := c.convertOAS2PathItemToOAS3(pathItem, doc, result, "paths./test")
+	converted := c.convertOAS2PathItemToOAS3(pathItem, doc, result, docpath.RouteOf("paths./test"))
 
 	assert.NotNil(t, converted)
 	assert.Equal(t, pathItem.Summary, converted.Summary)
@@ -317,7 +318,7 @@ func TestConvertOAS2PathItemToOAS3_NilInput(t *testing.T) {
 	doc := &parser.OAS2Document{}
 	result := &ConversionResult{}
 
-	converted := c.convertOAS2PathItemToOAS3(nil, doc, result, "paths./test")
+	converted := c.convertOAS2PathItemToOAS3(nil, doc, result, docpath.RouteOf("paths./test"))
 
 	assert.Nil(t, converted, "Should return nil for nil input")
 }
@@ -530,7 +531,7 @@ func TestConvertOAS2FormDataToRequestBody(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := New()
 			result := &ConversionResult{}
-			converted := c.convertOAS2OperationToOAS3(tt.operation, tt.doc, result, "paths./test.post")
+			converted := c.convertOAS2OperationToOAS3(tt.operation, tt.doc, result, docpath.RouteOf("paths./test.post"))
 
 			require.NotNil(t, converted.RequestBody, "expected requestBody from formData params")
 			require.Contains(t, converted.RequestBody.Content, tt.expectedMediaType)
@@ -615,7 +616,7 @@ func TestConvertParameters(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := New()
 			result := &ConversionResult{}
-			converted := c.convertParameters(tt.params, result, "test.path")
+			converted := c.convertParameters(tt.params, result, docpath.RouteOf("test.path"))
 
 			if tt.wantNil {
 				assert.Nil(t, converted, "Expected nil for empty parameters")

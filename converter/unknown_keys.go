@@ -3,6 +3,7 @@ package converter
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -15,14 +16,10 @@ import (
 // declares is the target type's parser.Declares, which answers for the type in
 // every version, so a key is left out even where the target version lacks the
 // field: the document would be read with it all the same. source and target
-// name the two objects in the message, and path is the source object's.
-func (c *Converter) leaveOutTargetFields(extra map[string]any, declares func(string) bool, result *ConversionResult, path, source, target string) {
+// name the two objects in the message, and path is where the source object is.
+func (c *Converter) leaveOutTargetFields(extra map[string]any, declares func(string) bool, result *ConversionResult, path docpath.Route, source, target string) {
 	for _, key := range takeTargetFields(extra, declares) {
-		keyPath := key
-		if path != "" {
-			keyPath = path + "." + key
-		}
-		c.addIssueWithContext(result, keyPath,
+		c.addIssueWithContext(result, path.Key(key),
 			fmt.Sprintf("Key '%s' is left out: it is no field of %s, and would be read as a field of %s it becomes", key, source, target),
 			leftOutAdvice)
 	}
@@ -56,7 +53,7 @@ func takeTargetFields(extra map[string]any, declares func(string) bool) []string
 // leaveOutBodyParameterFields applies leaveOutTargetFields to a body parameter
 // made from the Request Body Object at path, or standing for a reference
 // written there.
-func (c *Converter) leaveOutBodyParameterFields(param *parser.Parameter, result *ConversionResult, path string) {
+func (c *Converter) leaveOutBodyParameterFields(param *parser.Parameter, result *ConversionResult, path docpath.Route) {
 	c.leaveOutTargetFields(param.Extra, parser.Declares[parser.Parameter], result, path,
 		fmt.Sprintf("an OAS %s Request Body Object", quoted(result.SourceVersion)), "the body parameter")
 }
@@ -64,7 +61,7 @@ func (c *Converter) leaveOutBodyParameterFields(param *parser.Parameter, result 
 // leaveOutCopiedBodyFields does the same for a body parameter that is a copy of
 // the Request Body Object a reference at path leads to. The keys are written on
 // that object and not at path, so the issue is placed on the reference.
-func (c *Converter) leaveOutCopiedBodyFields(param *parser.Parameter, result *ConversionResult, path string) {
+func (c *Converter) leaveOutCopiedBodyFields(param *parser.Parameter, result *ConversionResult, path docpath.Route) {
 	for _, key := range takeTargetFields(param.Extra, parser.Declares[parser.Parameter]) {
 		c.addIssueWithContext(result, path,
 			fmt.Sprintf("Key '%s' of the request body referenced here is left out of the copy written for it: it is no field of an OAS %s Request Body Object, and would be read as a field of the body parameter it becomes", key, quoted(result.SourceVersion)),
