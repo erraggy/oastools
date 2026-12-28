@@ -1207,6 +1207,12 @@ components:
         size: {type: string}   # added
 ```
 
+Three more places are read on the careful side, and can give an ERROR where no client breaks:
+
+- A parameter of a path item counts as sent though every operation replaces it with its own, since a `$ref` into the path item can still lead to it.
+- A `$defs` entry counts as applied where it is written, whether or not a `$ref` names it. What it refers to takes the direction of the schema around it, and a change inside it is graded under an `unevaluatedProperties` around that schema.
+- A response media type that is removed is an ERROR though a range the response still lists (`application/*`) covers it with the same schema.
+
 A `$ref` that is not followed can lead to any schema, so its direction, and an `unevaluatedProperties` or `unevaluatedItems` around it, count for every schema of the document. That is a `$ref` to another document, which can refer back to this one, to this document by its own URI, or to a place outside `components`. For one to a whole path item or callback, both directions count. An `$anchor` or a full `$id` that a component holds is looked up. Here a change to `Order`, which only responses use, is graded for both directions:
 
 ```yaml
