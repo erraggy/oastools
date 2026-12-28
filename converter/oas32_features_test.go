@@ -268,6 +268,92 @@ paths:
 	}
 }
 
+// A 3.2 field in a parameter's schema, a header's schema or an encoding's
+// header is reported once, at the path the validator names. An OAS 2.0 output
+// holds none of the three.
+func TestDownconvertReportsParameterAndHeaderSchemas(t *testing.T) {
+	const spec = `openapi: 3.2.0
+info:
+  title: t
+  version: "1"
+paths:
+  /a:
+    post:
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            xml:
+              nodeType: attribute
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+            encoding:
+              file:
+                headers:
+                  X-Part:
+                    schema:
+                      type: string
+                      xml:
+                        nodeType: attribute
+                    examples:
+                      e:
+                        dataValue: 1
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Top:
+              schema:
+                type: string
+                xml:
+                  nodeType: attribute
+components:
+  parameters:
+    P:
+      name: p
+      in: query
+      schema:
+        properties:
+          a:
+            xml:
+              nodeType: element
+  headers:
+    H:
+      schema:
+        xml:
+          nodeType: text
+`
+	all := []string{
+		"components.headers.H.schema.xml",
+		"components.parameters.P.schema.properties.a.xml",
+		"paths./a.post.parameters[0].schema.xml",
+		"paths./a.post.requestBody.content.multipart/form-data.encoding.file.headers.X-Part.examples.e",
+		"paths./a.post.requestBody.content.multipart/form-data.encoding.file.headers.X-Part.schema.xml",
+		"paths./a.post.responses.200.headers.X-Top.schema.xml",
+	}
+	for target, want := range map[string][]string{"3.1.0": all, "3.0.3": all, "2.0": nil} {
+		t.Run(target, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+			require.NoError(t, err)
+			result, err := New().ConvertParsed(*parsed, target)
+			require.NoError(t, err)
+
+			var got []string
+			for _, issue := range result.Issues {
+				if strings.Contains(issue.Message, "OAS 3.2+ only") {
+					got = append(got, issue.Path)
+				}
+			}
+			slices.Sort(got)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
 // cyclicEncoding returns an Encoding Object whose nested encodings all lead back
 // to it, so the graph is a cycle that branches `cycling` ways at every step.
 //
@@ -305,7 +391,7 @@ func TestDetectOAS32EncodingFeaturesTerminatesOnACycle(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			detectOAS32EncodingFeatures(cyclicEncoding(cycling), &at, report, nil, 0)
+			New().detectOAS32EncodingFeatures(cyclicEncoding(cycling), &at, parser.OASVersion310, report, nil, 0)
 		}()
 		select {
 		case <-done:
@@ -336,7 +422,7 @@ func TestDetectOAS32EncodingFeaturesStopsAtTheDepthBound(t *testing.T) {
 	report := func(*docpath.Path, string) { reported++ }
 	var at docpath.Path
 	at.Field("content.x")
-	detectOAS32EncodingFeatures(head, &at, report, nil, 0)
+	New().detectOAS32EncodingFeatures(head, &at, parser.OASVersion310, report, nil, 0)
 
 	// Every link but the last holds a nested encoding to report, and the head
 	// sits at depth 0, so the bound admits one more link than it names.
