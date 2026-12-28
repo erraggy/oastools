@@ -317,9 +317,9 @@ func HandleFix(args []string) error {
 			for _, fix := range result.Fixes {
 				if flags.SourceMap && fix.HasLocation() {
 					// IDE-friendly format: file:line:column: path: description
-					Writef(os.Stderr, "  - %s: [%s] %s: %s\n", fix.Location(), fix.Type, fix.Path, fix.Description)
+					Writef(os.Stderr, "  - %s: [%s] %s: %s\n", escapeControl(fix.Location()), fix.Type, escapeControl(fix.Path), escapeControl(fix.Description))
 				} else {
-					Writef(os.Stderr, "  - [%s] %s: %s\n", fix.Type, fix.Path, fix.Description)
+					Writef(os.Stderr, "  - [%s] %s: %s\n", fix.Type, escapeControl(fix.Path), escapeControl(fix.Description))
 				}
 			}
 			if result.OmittedFixes > 0 {
@@ -334,7 +334,7 @@ func HandleFix(args []string) error {
 		if result.HasParseErrors() {
 			Writef(os.Stderr, "Errors Not Fixed (%d):\n", parseerrors.Count(result.ParseErrors))
 			for _, parseErr := range result.ParseErrors {
-				Writef(os.Stderr, "  ✗ %s\n", parseErr)
+				Writef(os.Stderr, "  ✗ %s\n", escapeControl(parseErr.Error()))
 			}
 			Writef(os.Stderr, "\n")
 		}

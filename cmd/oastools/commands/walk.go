@@ -83,7 +83,7 @@ func parseSpec(specPath string, resolveRefs bool) (*parser.ParseResult, error) {
 			continue
 		}
 		if found++; found <= maxWarnings {
-			Writef(os.Stderr, "Warning: not shown: %s\n", parseErr)
+			Writef(os.Stderr, "Warning: not shown: %s\n", escapeControl(parseErr.Error()))
 		}
 	}
 	if found > maxWarnings {

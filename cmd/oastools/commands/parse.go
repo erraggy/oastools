@@ -106,7 +106,7 @@ func HandleParse(args []string) error {
 	if len(result.Errors) > 0 {
 		Writef(os.Stderr, "Validation Errors:\n")
 		for _, err := range result.Errors {
-			Writef(os.Stderr, "  - %s\n", err)
+			Writef(os.Stderr, "  - %s\n", escapeControl(err.Error()))
 		}
 		Writef(os.Stderr, "\n")
 		os.Exit(1)
@@ -124,7 +124,7 @@ func HandleParse(args []string) error {
 		if len(result.Warnings) > 0 {
 			Writef(os.Stderr, "Warnings:\n")
 			for _, warning := range result.Warnings {
-				Writef(os.Stderr, "  - %s\n", warning)
+				Writef(os.Stderr, "  - %s\n", escapeControl(warning))
 			}
 			Writef(os.Stderr, "\n")
 		}

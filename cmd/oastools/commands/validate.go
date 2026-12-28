@@ -179,12 +179,7 @@ func HandleValidate(args []string) error {
 		if len(result.Errors) > 0 || result.OmittedErrors > 0 {
 			Writef(os.Stderr, "Errors (%d):\n", result.ErrorCount)
 			for _, e := range result.Errors {
-				if flags.SourceMap && e.HasLocation() {
-					// IDE-friendly format: file:line:column: path: message
-					Writef(os.Stderr, "  %s: %s: %s\n", e.Location(), e.Path, e.Message)
-				} else {
-					Writef(os.Stderr, "  %s\n", e.String())
-				}
+				Writef(os.Stderr, "  %s\n", issueText(e, flags.SourceMap))
 			}
 			if result.OmittedErrors > 0 {
 				Writef(os.Stderr, "  ... and %d more errors, which are not listed\n", result.OmittedErrors)
@@ -196,12 +191,7 @@ func HandleValidate(args []string) error {
 		if len(result.Warnings) > 0 || result.OmittedWarnings > 0 {
 			Writef(os.Stderr, "Warnings (%d):\n", result.WarningCount)
 			for _, warning := range result.Warnings {
-				if flags.SourceMap && warning.HasLocation() {
-					// IDE-friendly format: file:line:column: path: message
-					Writef(os.Stderr, "  %s: %s: %s\n", warning.Location(), warning.Path, warning.Message)
-				} else {
-					Writef(os.Stderr, "  %s\n", warning.String())
-				}
+				Writef(os.Stderr, "  %s\n", issueText(warning, flags.SourceMap))
 			}
 			if result.OmittedWarnings > 0 {
 				Writef(os.Stderr, "  ... and %d more warnings, which are not listed\n", result.OmittedWarnings)
