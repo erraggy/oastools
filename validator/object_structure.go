@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -34,7 +35,7 @@ func parameterLocations(version parser.OASVersion) []string {
 }
 
 // validateParameterStructure checks the fields of a Parameter Object.
-func (v *Validator) validateParameterStructure(param *parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateParameterStructure(param *parser.Parameter, path docpath.Route, result *ValidationResult) {
 	if v.ignored {
 		return
 	}
@@ -82,7 +83,7 @@ func (v *Validator) validateParameterStructure(param *parser.Parameter, path str
 
 // validatePathParamRequired checks that a parameter with `in: path` has
 // `required: true`.
-func (v *Validator) validatePathParamRequired(param *parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validatePathParamRequired(param *parser.Parameter, path docpath.Route, result *ValidationResult) {
 	if paramutil.NeedsRequiredTrue(param) {
 		v.addStructureError(result, path, "Path parameters must have required: true", "#parameter-object", "required", nil)
 	}
@@ -90,7 +91,7 @@ func (v *Validator) validatePathParamRequired(param *parser.Parameter, path stri
 
 // validateHeaderStructure checks the fields of an OAS 3.x Header Object, which
 // follows the structure of a parameter with `in: header`.
-func (v *Validator) validateHeaderStructure(header *parser.Header, path string, result *ValidationResult) {
+func (v *Validator) validateHeaderStructure(header *parser.Header, path docpath.Route, result *ValidationResult) {
 	if v.ignored {
 		return
 	}
@@ -107,11 +108,11 @@ func (v *Validator) validateHeaderStructure(header *parser.Header, path string, 
 // validateSchemaOrContent checks that an object is described by a schema or by a
 // content map with one entry, and not by both. A content map written empty is
 // there, and has no entry.
-func (v *Validator) validateSchemaOrContent(object string, schema *parser.Schema, content map[string]*parser.MediaType, path, anchor string, result *ValidationResult) {
+func (v *Validator) validateSchemaOrContent(object string, schema *parser.Schema, content map[string]*parser.MediaType, path docpath.Route, anchor string, result *ValidationResult) {
 	switch {
 	case schema == nil && content == nil:
 		// The wrong type for content is reported as that, and leaves it empty.
-		if !v.typeFaults.Has(path, "content") {
+		if !v.hasTypeFault(path, "content") {
 			v.addStructureError(result, path, object+" must have either a schema or content", anchor, "schema", nil)
 		}
 	case schema != nil && content != nil:
@@ -129,14 +130,11 @@ func (v *Validator) validateSchemaOrContent(object string, schema *parser.Schema
 // contentEntries returns how many entries the document wrote in the content map
 // of the object at path. An entry of the wrong type is one, though the parser
 // leaves it out of the map.
-func (v *Validator) contentEntries(content map[string]*parser.MediaType, path string) int {
-	if v.typeFaults == nil {
-		return len(content)
-	}
-	return len(content) + v.typeFaults.Entries(path, "content")
+func (v *Validator) contentEntries(content map[string]*parser.MediaType, path docpath.Route) int {
+	return len(content) + v.faultEntries(path, "content")
 }
 
-func (v *Validator) addContentCountError(result *ValidationResult, object string, entries int, path, anchor string) {
+func (v *Validator) addContentCountError(result *ValidationResult, object string, entries int, path docpath.Route, anchor string) {
 	v.addStructureError(result, path,
 		fmt.Sprintf("%s content must have exactly one entry, not %d", object, entries), anchor, "content", nil)
 }
@@ -148,7 +146,7 @@ func (v *Validator) addContentCountError(result *ValidationResult, object string
 // "Combinations not represented in this table are not permitted" came with OAS
 // 3.2. Before that no sentence forbids a style, even one the version does not
 // define, so it is a warning.
-func (v *Validator) validateParameterStyle(param *parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateParameterStyle(param *parser.Parameter, path docpath.Route, result *ValidationResult) {
 	styles := paramutil.Styles(param.In, v.oasVersion)
 	if slices.Contains(styles, param.Style) {
 		return
@@ -163,7 +161,7 @@ func (v *Validator) validateParameterStyle(param *parser.Parameter, path string,
 		withSpecRef(v.specRef("#style-values")), withField("style"), withValue(cutText(param.Style)))
 }
 
-func (v *Validator) addStyleError(result *ValidationResult, object, style string, styles []string, path, anchor string) {
+func (v *Validator) addStyleError(result *ValidationResult, object, style string, styles []string, path docpath.Route, anchor string) {
 	v.addStructureError(result, path,
 		fmt.Sprintf("style %s is not permitted on %s; it must be one of: %s", describeValue(style), object, strings.Join(styles, ", ")),
 		anchor, "style", cutText(style))
@@ -177,7 +175,7 @@ func responseDescriptionRequired(version parser.OASVersion) bool {
 
 // validateResponseStructure checks the fields of a Response Object. An empty
 // description is one.
-func (v *Validator) validateResponseStructure(response *parser.Response, path string, result *ValidationResult) {
+func (v *Validator) validateResponseStructure(response *parser.Response, path docpath.Route, result *ValidationResult) {
 	if v.ignored || response.HasDescription() || !responseDescriptionRequired(v.oasVersion) {
 		return
 	}
@@ -189,11 +187,9 @@ func (v *Validator) validateResponseStructure(response *parser.Response, path st
 // it is not also called missing, and neither are the fields of an object whose own
 // value has the wrong type. In a document parsed with $ref resolution the
 // value was reported where it was written, and a copy of the object says missing.
-func (v *Validator) addStructureError(result *ValidationResult, path, message, anchor, field string, value any) {
-	if v.typeFaults != nil && (v.typeFaults.Has(path) || v.typeFaults.Has(path, field)) {
+func (v *Validator) addStructureError(result *ValidationResult, path docpath.Route, message, anchor, field string, value any) {
+	if v.hasTypeFault(path) || v.hasTypeFault(path, field) {
 		return
 	}
-	// The copy keeps path from escaping, so a caller whose object has no fault can
-	// build it without allocating.
-	v.addError(result, strings.Clone(path), message, withSpecRef(v.specRef(anchor)), withField(field), withValue(value))
+	v.addError(result, path, message, withSpecRef(v.specRef(anchor)), withField(field), withValue(value))
 }

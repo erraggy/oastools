@@ -1,10 +1,10 @@
 // schema_traversal.go reaches the Schema Objects the rest of the validator does
 // not.
 //
-// [Validator.validateSchema] was called from two places: the Request Body media
+// [Validator.validateSchemaAt] was called from two places: the Request Body media
 // type loop and `components.schemas`. Every schema in a response, a parameter or
 // a header was therefore never validated at all — by any of the rules
-// validateSchema runs, not only the OAS 3.2 ones that exposed it. Issue #423 has
+// validateSchemaAt runs, not only the OAS 3.2 ones that exposed it. Issue #423 has
 // the four-position reproduction.
 //
 // Sections are walked in map order, since [ValidationResult] is sorted at the end.
@@ -14,16 +14,15 @@
 package validator
 
 import (
-	"strconv"
-
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
 
-// validateOAS3OperationSchemas validates the schemas an operation carries that
+// validateOAS3OperationSchemasAt validates the schemas an operation carries that
 // [Validator.validateOAS3RequestBody] does not already reach.
-func (v *Validator) validateOAS3OperationSchemas(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult) {
+func (v *Validator) validateOAS3OperationSchemasAt(op *parser.Operation, item *parser.PathItem, path docpath.Route, result *ValidationResult) {
 	// The visited set exists only for the callback traversal, and most operations
 	// carry no callbacks. Allocating it unconditionally cost one map per operation
 	// in the document; nil is never written, because validatePathItemSchemas is
@@ -37,7 +36,7 @@ func (v *Validator) validateOAS3OperationSchemas(op *parser.Operation, item *par
 
 // validateOperationSchemasAtDepth carries the callback traversal's cycle state,
 // which only that traversal needs.
-func (v *Validator) validateOperationSchemasAtDepth(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+func (v *Validator) validateOperationSchemasAtDepth(op *parser.Operation, item *parser.PathItem, path docpath.Route, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
 	if op == nil {
 		return
 	}
@@ -52,10 +51,10 @@ func (v *Validator) validateOperationSchemasAtDepth(op *parser.Operation, item *
 		return
 	}
 	if op.Responses.Default != nil {
-		v.validateResponseSchemas(op.Responses.Default, path+".responses.default", scope, result)
+		v.validateResponseSchemas(op.Responses.Default, path.Field("responses.default"), scope, result)
 	}
 	for code, resp := range op.Responses.Codes {
-		v.validateResponseSchemas(resp, path+".responses."+code, scope, result)
+		v.validateResponseSchemas(resp, path.Child("responses", code), scope, result)
 	}
 }
 
@@ -88,7 +87,7 @@ var pathItemOperations = []struct {
 const maxCallbackNestingDepth = 100
 
 // validateCallbackMapSchemas validates the schemas held by a named callback map.
-func (v *Validator) validateCallbackMapSchemas(callbacks map[string]*parser.Callback, path string, scope exprScope, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+func (v *Validator) validateCallbackMapSchemas(callbacks map[string]*parser.Callback, path docpath.Route, scope exprScope, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
 	// Sorted, so that a path item two callbacks share is always reported at the
 	// same one.
 	for _, name := range maputil.SortedKeys(callbacks) {
@@ -101,17 +100,26 @@ func (v *Validator) validateCallbackMapSchemas(callbacks map[string]*parser.Call
 			if httputil.IsExtensionKey(expr) {
 				continue
 			}
-			v.checkRuntimeExpression(expr, path+".callbacks."+name+"."+expr, scope, result)
-			v.validatePathItemSchemas(item, path+".callbacks."+name+"."+expr, result, visited, depth)
+			v.validateCallbackEntrySchemas(item, path, name, expr, scope, result, visited, depth)
 		}
 	}
+}
+
+// validateCallbackEntrySchemas validates the entry expr of the callback name, which
+// the object at path holds. It is not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) validateCallbackEntrySchemas(item *parser.PathItem, path docpath.Route, name, expr string, scope exprScope, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+	path = path.Child("callbacks", name).Key(expr)
+	v.checkRuntimeExpression(expr, path, scope, result)
+	v.validatePathItemSchemas(item, path, result, visited, depth)
 }
 
 // validatePathItemSchemas validates the schemas a Path Item and its operations
 // carry. Used for the path items inside callbacks; the ones under `paths`,
 // `webhooks` and `components.pathItems` are reached by the walks that already
 // visit them.
-func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path docpath.Route, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
 	if item == nil || depth > maxCallbackNestingDepth {
 		return
 	}
@@ -133,29 +141,32 @@ func (v *Validator) validatePathItemSchemas(item *parser.PathItem, path string, 
 	beforeOAS32 := oas32FieldGateApplies(v.oasVersion)
 	for _, entry := range pathItemOperations {
 		outer := v.enterIgnored(beforeOAS32 && entry.method == httputil.MethodQuery)
-		v.validateCallbackOperationSchemas(entry.get(item), item, entry.method, path+"."+entry.method, result, visited, depth+1)
+		v.validateCallbackOperationSchemas(entry.get(item), item, entry.method, path, result, visited, depth+1)
 		v.leaveIgnored(outer)
 	}
 	if len(item.AdditionalOperations) == 0 {
 		return
 	}
 	defer v.leaveIgnored(v.enterIgnored(beforeOAS32))
+	path = path.Field("additionalOperations")
 	for _, method := range maputil.SortedKeys(item.AdditionalOperations) {
-		v.validateCallbackOperationSchemas(item.AdditionalOperations[method], item, method, path+".additionalOperations."+method, result, visited, depth+1)
+		v.validateCallbackOperationSchemas(item.AdditionalOperations[method], item, method, path, result, visited, depth+1)
 	}
 }
 
 // validateCallbackOperationSchemas validates every schema an operation inside a
-// callback carries, the request body's included. What is ignored in that body is
+// callback carries, the request body's included. prefix is the path of what holds
+// it under method. What is ignored in that body is
 // read by no rule for a schema or a header, where in the body of an operation under
 // `paths` the older rules read it.
-func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item *parser.PathItem, method, path string, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item *parser.PathItem, method string, prefix docpath.Route, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
 	if op == nil {
 		return
 	}
-	if body := op.RequestBody; body != nil && !v.isReference(body.Ref, path+".requestBody") {
+	path := prefix.Key(method)
+	if body := op.RequestBody; body != nil && !v.isReference(body.Ref, path.Field("requestBody")) {
 		outer := v.enterIgnored(v.ignoresRequestBody(method))
-		v.withIgnoredSkipped(func() { v.validateContentSchemas(body.Content, path+".requestBody", true, result) })
+		v.withIgnoredSkipped(func() { v.validateContentSchemas(body.Content, path.Field("requestBody"), true, result) })
 		v.leaveIgnored(outer)
 	}
 	v.validateOperationSchemasAtDepth(op, item, path, result, visited, depth)
@@ -163,7 +174,7 @@ func (v *Validator) validateCallbackOperationSchemas(op *parser.Operation, item 
 
 // validateResponseSchemas validates a Response Object's content and header
 // schemas, and the rules about the response itself.
-func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) validateResponseSchemas(resp *parser.Response, path docpath.Route, scope exprScope, result *ValidationResult) {
 	if resp == nil {
 		return
 	}
@@ -182,38 +193,46 @@ func (v *Validator) validateResponseSchemas(resp *parser.Response, path string, 
 
 // validateContentSchemas validates the schema of each media type in a content map,
 // which is a request body's or another object's.
-func (v *Validator) validateContentSchemas(content map[string]*parser.MediaType, path string, inRequestBody bool, result *ValidationResult) {
+func (v *Validator) validateContentSchemas(content map[string]*parser.MediaType, path docpath.Route, inRequestBody bool, result *ValidationResult) {
 	if len(content) == 0 {
 		return
 	}
 	for mediaType, mt := range content {
-		v.validateMediaTypeSchemas(mt, path+".content."+mediaType, v.encodingUseIn(mt, mediaType, inRequestBody), result)
+		v.validateHeldMediaType(mt, path, atKey("content", mediaType), v.encodingUseIn(mt, mediaType, inRequestBody), result)
 	}
 }
 
-// validateMediaTypeSchemas validates a Media Type Object's schema and, at 3.2, the
+// validateHeldMediaType validates the schemas of a media type that the object at
+// path holds at the given step. It is not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) validateHeldMediaType(mt *parser.MediaType, path docpath.Route, at heldAt, use encodingUse, result *ValidationResult) {
+	v.validateMediaTypeSchemasAt(mt, at.from(path), use, result)
+}
+
+// validateMediaTypeSchemasAt validates a Media Type Object's schema and, at 3.2, the
 // itemSchema beside it. use is how much of its encoding applies.
-func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, use encodingUse, result *ValidationResult) {
+func (v *Validator) validateMediaTypeSchemasAt(mt *parser.MediaType, path docpath.Route, use encodingUse, result *ValidationResult) {
 	if mt == nil {
 		return
 	}
 	defer v.leaveIgnored(v.enterIgnored(v.mediaTypeIsRef(mt)))
 	if mt.Schema != nil {
-		v.validateSchema(mt.Schema, path+".schema", result)
+		v.validateSchemaAt(mt.Schema, path.Field("schema"), result)
 	}
 	if mt.ItemSchema != nil {
 		outer := v.enterIgnored(oas32FieldGateApplies(v.oasVersion))
-		v.validateSchema(mt.ItemSchema, path+".itemSchema", result)
+		v.validateSchemaAt(mt.ItemSchema, path.Field("itemSchema"), result)
 		v.leaveIgnored(outer)
 	}
 
 	for name, enc := range mt.Encoding {
-		v.validateEncodingSchemas(enc, path+".encoding."+name, use, result, nil, 0)
+		v.validateHeldEncoding(enc, path, atKey("encoding", name), use, result, nil, 0)
 	}
 	byPosition := v.positionalUse(use)
-	v.validateEncodingSchemas(mt.ItemEncoding, path+".itemEncoding", byPosition, result, nil, 0)
+	v.validateHeldEncoding(mt.ItemEncoding, path, atField("itemEncoding"), byPosition, result, nil, 0)
 	for i, enc := range mt.PrefixEncoding {
-		v.validateEncodingSchemas(enc, path+".prefixEncoding["+strconv.Itoa(i)+"]", byPosition, result, nil, 0)
+		v.validateHeldEncoding(enc, path, atIndex("prefixEncoding", i), byPosition, result, nil, 0)
 	}
 }
 
@@ -232,7 +251,7 @@ type encodingVisit struct {
 // its headers are not read again once they have counted. The rules that speak in
 // an ignored place report what they find at each visit where the headers do not
 // count. Only a document built in Go can hold one encoding twice.
-func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, use encodingUse, result *ValidationResult, visited map[*parser.Encoding]encodingVisit, depth int) {
+func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path docpath.Route, use encodingUse, result *ValidationResult, visited map[*parser.Encoding]encodingVisit, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth {
 		return
 	}
@@ -268,26 +287,34 @@ func (v *Validator) validateEncodingSchemas(enc *parser.Encoding, path string, u
 	byPosition := v.positionalUse(nested)
 
 	for _, name := range maputil.SortedKeys(enc.Encoding) {
-		v.validateEncodingSchemas(enc.Encoding[name], path+".encoding."+name, nested, result, visited, depth+1)
+		v.validateHeldEncoding(enc.Encoding[name], path, atKey("encoding", name), nested, result, visited, depth+1)
 	}
-	v.validateEncodingSchemas(enc.ItemEncoding, path+".itemEncoding", byPosition, result, visited, depth+1)
+	v.validateHeldEncoding(enc.ItemEncoding, path, atField("itemEncoding"), byPosition, result, visited, depth+1)
 	for i, held := range enc.PrefixEncoding {
-		v.validateEncodingSchemas(held, path+".prefixEncoding["+strconv.Itoa(i)+"]", byPosition, result, visited, depth+1)
+		v.validateHeldEncoding(held, path, atIndex("prefixEncoding", i), byPosition, result, visited, depth+1)
 	}
+}
+
+// validateHeldEncoding validates the schemas of an encoding that the object at
+// path holds at the given step. It is not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) validateHeldEncoding(enc *parser.Encoding, path docpath.Route, at heldAt, use encodingUse, result *ValidationResult, visited map[*parser.Encoding]encodingVisit, depth int) {
+	v.validateEncodingSchemas(enc, at.from(path), use, result, visited, depth)
 }
 
 // validateParameterListSchemas validates a parameter list: the schemas of its
 // parameters, and that no two of them are the same parameter.
-func (v *Validator) validateParameterListSchemas(params []*parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateParameterListSchemas(params []*parser.Parameter, path docpath.Route, result *ValidationResult) {
 	v.validateDuplicateParameters(params, path, result)
 	for i, param := range params {
-		v.validateParameterSchemas(param, path+".parameters["+strconv.Itoa(i)+"]", result)
+		v.validateParameterSchemas(param, path.At("parameters", i), result)
 	}
 }
 
 // validateParameterSchemas validates a Parameter Object's schema and content
 // schemas, and the rules about the parameter itself.
-func (v *Validator) validateParameterSchemas(param *parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateParameterSchemas(param *parser.Parameter, path docpath.Route, result *ValidationResult) {
 	if param == nil {
 		return
 	}
@@ -308,28 +335,36 @@ func (v *Validator) validateParameterSchemas(param *parser.Parameter, path strin
 		v.validatePathParamName(param.Name, path, result)
 	}
 	if param.Schema != nil {
-		v.validateSchema(param.Schema, path+".schema", result)
+		v.validateSchemaAt(param.Schema, path.Field("schema"), result)
 	}
 	v.validateContentSchemas(param.Content, path, false, result)
 }
 
 // validateHeaderMapSchemas validates the schemas of a named header map.
-func (v *Validator) validateHeaderMapSchemas(headers map[string]*parser.Header, path string, result *ValidationResult) {
+func (v *Validator) validateHeaderMapSchemas(headers map[string]*parser.Header, path docpath.Route, result *ValidationResult) {
 	if len(headers) == 0 {
 		return
 	}
 	for name, header := range headers {
-		headerPath := path + ".headers." + name
-		v.validateHeaderName(name, headerPath, "headers", result)
-		outer := v.enterIgnored(httputil.IsIgnoredHeaderField(name))
-		v.validateHeaderSchemas(header, headerPath, result)
-		v.leaveIgnored(outer)
+		v.validateHeldHeader(header, path, name, result)
 	}
+}
+
+// validateHeldHeader validates the header that the object at path has under name.
+// It is not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) validateHeldHeader(header *parser.Header, path docpath.Route, name string, result *ValidationResult) {
+	headerPath := path.Child("headers", name)
+	v.validateHeaderName(name, headerPath, "headers", result)
+	outer := v.enterIgnored(httputil.IsIgnoredHeaderField(name))
+	v.validateHeaderSchemas(header, headerPath, result)
+	v.leaveIgnored(outer)
 }
 
 // validateHeaderSchemas validates a Header Object's schema and content schemas,
 // and the rules about the header itself.
-func (v *Validator) validateHeaderSchemas(header *parser.Header, path string, result *ValidationResult) {
+func (v *Validator) validateHeaderSchemas(header *parser.Header, path docpath.Route, result *ValidationResult) {
 	if header == nil {
 		return
 	}
@@ -338,9 +373,9 @@ func (v *Validator) validateHeaderSchemas(header *parser.Header, path string, re
 		return
 	}
 	v.validateHeaderStructure(header, path, result)
-	v.validateHeaderAllowReserved(header, path, result)
+	v.validateHeaderAllowReservedAt(header, path, result)
 	if header.Schema != nil {
-		v.validateSchema(header.Schema, path+".schema", result)
+		v.validateSchemaAt(header.Schema, path.Field("schema"), result)
 	}
 	v.validateContentSchemas(header.Content, path, false, result)
 }
@@ -357,26 +392,26 @@ func (v *Validator) validateOAS3ComponentSchemas(c *parser.Components, result *V
 		return
 	}
 	for name, resp := range c.Responses {
-		v.validateResponseSchemas(resp, "components.responses."+name, exprScope{}, result)
+		v.validateResponseSchemas(resp, docpath.Route{}.Child("components.responses", name), exprScope{}, result)
 	}
 	for name, link := range c.Links {
-		v.validateLinkObjectExpressions(link, "components.links."+name, exprScope{}, result)
+		v.validateLinkObjectExpressions(link, docpath.Route{}.Child("components.links", name), exprScope{}, result)
 	}
 	for name, param := range c.Parameters {
-		v.validateParameterSchemas(param, "components.parameters."+name, result)
+		v.validateParameterSchemas(param, docpath.Route{}.Child("components.parameters", name), result)
 	}
 	for name, header := range c.Headers {
-		headerPath := "components.headers." + name
+		headerPath := docpath.Route{}.Child("components.headers", name)
 		v.validateHeaderName(name, headerPath, "headers", result)
 		v.validateHeaderSchemas(header, headerPath, result)
 	}
 	outer := v.enterIgnored(oas32FieldGateApplies(v.oasVersion))
 	for name, mt := range c.MediaTypes {
 		// Nothing here says which media type it is, or where it is used.
-		v.validateMediaTypeSchemas(mt, "components.mediaTypes."+name, encodingApplies, result)
+		v.validateMediaTypeSchemasAt(mt, docpath.Route{}.Child("components.mediaTypes", name), encodingApplies, result)
 	}
 	v.leaveIgnored(outer)
 	if len(c.Callbacks) > 0 {
-		v.validateCallbackMapSchemas(c.Callbacks, "components", exprScope{}, result, make(map[*parser.PathItem]bool), 0)
+		v.validateCallbackMapSchemas(c.Callbacks, docpath.RouteOf("components"), exprScope{}, result, make(map[*parser.PathItem]bool), 0)
 	}
 }

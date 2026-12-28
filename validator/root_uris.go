@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -27,7 +28,7 @@ func (v *Validator) validateOAS3RootURIs(doc *parser.OAS3Document, result *Valid
 
 	if doc.JSONSchemaDialect != "" && (!v.oasVersion.IsValid() || v.oasVersion >= parser.OASVersion310) &&
 		!stringutil.IsValidURIReference(doc.JSONSchemaDialect) {
-		v.addError(result, "jsonSchemaDialect",
+		v.addError(result, docpath.RouteOf("jsonSchemaDialect"),
 			fmt.Sprintf("jsonSchemaDialect must be a URI reference (RFC 3986), but %q is not one", stringutil.QuotedPath(doc.JSONSchemaDialect)),
 			withSpecRef(ref),
 			withField("jsonSchemaDialect"),
@@ -40,14 +41,14 @@ func (v *Validator) validateOAS3RootURIs(doc *parser.OAS3Document, result *Valid
 	}
 	switch {
 	case !stringutil.IsValidURIReference(doc.Self):
-		v.addError(result, "$self",
+		v.addError(result, docpath.RouteOf("$self"),
 			fmt.Sprintf("$self must be a URI reference (RFC 3986), but %q is not one", stringutil.QuotedPath(doc.Self)),
 			withSpecRef(ref),
 			withField("$self"),
 			withValue(doc.Self),
 		)
 	case strings.Contains(doc.Self, "#"):
-		v.addError(result, "$self",
+		v.addError(result, docpath.RouteOf("$self"),
 			fmt.Sprintf("$self must not contain a fragment, but %q does: it is the document's base URI", stringutil.QuotedPath(doc.Self)),
 			withSpecRef(ref),
 			withField("$self"),

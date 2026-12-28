@@ -52,10 +52,9 @@ type oas32Gate struct {
 	v       *Validator
 	version parser.OASVersion
 	result  *ValidationResult
-	// path accumulates the JSON path without building one. Building it eagerly
-	// cost roughly 20% more validator allocations (see [oas3TraversalApplies]),
-	// so it is written out only where a violation is reported, which on a real
-	// pre-3.2 document is nowhere.
+	// path accumulates the JSON path without building one. It is made a Route only
+	// where a violation is reported, which on a real pre-3.2 document is nowhere,
+	// and written out only where the violation is kept.
 	path docpath.Path
 	// visited records the path items already walked, and is what makes a cyclic
 	// graph terminate: the depth bound alone does not contain one, because a path
@@ -98,7 +97,7 @@ func (v *Validator) validateOAS32FieldsNotYetIntroduced(doc *parser.OAS3Document
 
 // report names the field, the version lacking it, and the object defining it.
 func (g *oas32Gate) report(field, ref string) {
-	g.v.addError(g.result, g.path.String(),
+	g.v.addError(g.result, g.path.Route(),
 		field+" was introduced in OpenAPI 3.2.0, but this document declares "+g.version.String(),
 		withSpecRef(ref),
 		withField(field),

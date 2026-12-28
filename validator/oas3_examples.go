@@ -13,8 +13,7 @@
 package validator
 
 import (
-	"strconv"
-
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -27,15 +26,14 @@ import (
 // versions stating them. Each rule carries its own version, so the walk's reach
 // is not any rule's reach.
 //
-// The walk is not free: it builds a JSON path per operation, response and media
-// type it passes. An unrecognized version counts as in scope, so a document the
-// parser could not classify is still checked.
+// An unrecognized version counts as in scope, so a document the parser could not
+// classify is still checked.
 func oas3TraversalApplies(version parser.OASVersion) bool {
 	return !version.IsValid() || version >= parser.OASVersion300
 }
 
 // validateOAS3TraversalComponents runs these rules over the Components sections.
-// Path items go through [Validator.validateOAS3TraversalPathItem], called from
+// Path items go through [Validator.validateOAS3TraversalPathItemAt], called from
 // the passes that already hold their operations map.
 func (v *Validator) validateOAS3TraversalComponents(doc *parser.OAS3Document, result *ValidationResult) {
 	if !oas3TraversalApplies(doc.OASVersion) || doc.Components == nil {
@@ -44,41 +42,41 @@ func (v *Validator) validateOAS3TraversalComponents(doc *parser.OAS3Document, re
 	c := doc.Components
 
 	for name, ex := range c.Examples {
-		v.validateExampleValueExclusivity(ex, "components.examples."+name, result)
+		v.validateExampleValueExclusivity(ex, docpath.Route{}.Child("components.examples", name), result)
 	}
 	for name, param := range c.Parameters {
-		prefix := "components.parameters." + name
+		prefix := docpath.Route{}.Child("components.parameters", name)
 		v.visitParameterExamples(param, prefix, result)
 		// Declaration-site rules only: which operations reference this definition is
 		// not knowable here, so the interaction rules are left to the use sites.
 		v.validateQueryStringParam(param, prefix, result)
 	}
 	for name, header := range c.Headers {
-		v.visitHeaderExamples(header, "components.headers."+name, result)
+		v.visitHeaderExamples(header, docpath.Route{}.Child("components.headers", name), result)
 	}
 	for name, rb := range c.RequestBodies {
 		if rb != nil {
-			v.visitContentExamples(rb.Content, "components.requestBodies."+name, result)
+			v.visitContentExamples(rb.Content, docpath.Route{}.Child("components.requestBodies", name), result)
 		}
 	}
 	for name, resp := range c.Responses {
-		v.visitResponseExamples(resp, "components.responses."+name, result)
+		v.visitResponseExamples(resp, docpath.Route{}.Child("components.responses", name), result)
 	}
 	for name, mt := range c.MediaTypes {
-		v.visitMediaTypeExamples(mt, "components.mediaTypes."+name, result)
+		v.visitMediaTypeExamplesAt(mt, docpath.Route{}.Child("components.mediaTypes", name), result)
 	}
 	// components.pathItems and webhooks are reached by the passes that already
 	// hold their operations maps. Callbacks have no such pass.
-	v.visitCallbacks(c.Callbacks, "components", doc.OASVersion, result, nil, 0)
+	v.visitCallbacks(c.Callbacks, docpath.RouteOf("components"), doc.OASVersion, result, nil, 0)
 }
 
-// validateOAS3TraversalPathItem applies the Example and `querystring` rules to
+// validateOAS3TraversalPathItemAt applies the Example and `querystring` rules to
 // one path item. ops and version come from the caller because every caller
 // already holds them; building another operations map here costs roughly 20%
 // more validator allocations, for rules that fire on almost no document.
-func (v *Validator) validateOAS3TraversalPathItem(
+func (v *Validator) validateOAS3TraversalPathItemAt(
 	item *parser.PathItem,
-	prefix string,
+	prefix docpath.Route,
 	version parser.OASVersion,
 	ops map[string]*parser.Operation,
 	result *ValidationResult,
@@ -86,13 +84,13 @@ func (v *Validator) validateOAS3TraversalPathItem(
 	v.traversePathItem(item, prefix, version, ops, result, nil, 0)
 }
 
-// traversePathItem is [Validator.validateOAS3TraversalPathItem] carrying the
+// traversePathItem is [Validator.validateOAS3TraversalPathItemAt] carrying the
 // state only the recursion through callbacks needs. visited stays nil until a
 // path item inside a callback is reached, so a document with none allocates
 // nothing.
 func (v *Validator) traversePathItem(
 	item *parser.PathItem,
-	prefix string,
+	prefix docpath.Route,
 	version parser.OASVersion,
 	ops map[string]*parser.Operation,
 	result *ValidationResult,
@@ -107,7 +105,7 @@ func (v *Validator) traversePathItem(
 		if !paramNeedsPath(param) {
 			continue
 		}
-		paramPath := prefix + ".parameters[" + strconv.Itoa(i) + "]"
+		paramPath := prefix.At("parameters", i)
 		v.visitParameterExamples(param, paramPath, result)
 		v.validateQueryStringParam(param, paramPath, result)
 	}
@@ -127,13 +125,13 @@ func (v *Validator) traversePathItem(
 		if op == nil {
 			continue
 		}
-		opPath := prefix + "." + parser.OperationPathSegment(item, method, op)
+		opPath := prefix.Key(parser.OperationPathSegment(item, method, op))
 
 		for i, param := range op.Parameters {
 			if !paramNeedsPath(param) {
 				continue
 			}
-			paramPath := opPath + ".parameters[" + strconv.Itoa(i) + "]"
+			paramPath := opPath.At("parameters", i)
 			v.visitParameterExamples(param, paramPath, result)
 			v.validateQueryStringParam(param, paramPath, result)
 		}
@@ -145,19 +143,19 @@ func (v *Validator) traversePathItem(
 		}
 
 		if op.RequestBody != nil {
-			v.visitContentExamples(op.RequestBody.Content, opPath+".requestBody", result)
+			v.visitContentExamples(op.RequestBody.Content, opPath.Field("requestBody"), result)
 		}
 		if op.Responses != nil {
 			// The default response is a sibling of the coded ones, not one of
 			// them: it carries its own content and headers.
 			if responseNeedsVisit(op.Responses.Default) {
-				v.visitResponseExamples(op.Responses.Default, opPath+".responses.default", result)
+				v.visitResponseExamples(op.Responses.Default, opPath.Field("responses.default"), result)
 			}
 			for code, resp := range op.Responses.Codes {
 				if !responseNeedsVisit(resp) {
 					continue
 				}
-				v.visitResponseExamples(resp, opPath+".responses."+code, result)
+				v.visitResponseExamples(resp, opPath.Child("responses", code), result)
 			}
 		}
 
@@ -176,16 +174,23 @@ func (v *Validator) traversePathItem(
 	visited[item] = true
 	for _, method := range maputil.SortedKeys(ops) {
 		if op := ops[method]; op != nil {
-			opPath := prefix + "." + parser.OperationPathSegment(item, method, op)
-			v.visitCallbacks(op.Callbacks, opPath, version, result, visited, depth)
+			v.visitOperationCallbacks(op, prefix, parser.OperationPathSegment(item, method, op), version, result, visited, depth)
 		}
 	}
+}
+
+// visitOperationCallbacks walks the callbacks of the operation that the path item
+// at prefix holds at segment. It is not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) visitOperationCallbacks(op *parser.Operation, prefix docpath.Route, segment string, version parser.OASVersion, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+	v.visitCallbacks(op.Callbacks, prefix.Key(segment), version, result, visited, depth)
 }
 
 // visitCallbacks walks the path items a Callback Object holds, so the rules
 // reach every position inside one. Each of those path items needs its own
 // operations map, which the callers of
-// [Validator.validateOAS3TraversalPathItem] cannot supply; only a document
+// [Validator.validateOAS3TraversalPathItemAt] cannot supply; only a document
 // declaring callbacks pays for building them.
 //
 // visited is what makes this terminate. The depth bound alone does not contain a
@@ -194,7 +199,7 @@ func (v *Validator) traversePathItem(
 // reasoning as [Validator.validatePathItemSchemas], which hit exactly that.
 func (v *Validator) visitCallbacks(
 	callbacks map[string]*parser.Callback,
-	prefix string,
+	prefix docpath.Route,
 	version parser.OASVersion,
 	result *ValidationResult,
 	visited map[*parser.PathItem]bool,
@@ -222,14 +227,21 @@ func (v *Validator) visitCallbacks(
 				visited = make(map[*parser.PathItem]bool)
 			}
 			visited[item] = true
-			v.traversePathItem(item, prefix+".callbacks."+name+"."+expr, version,
-				parser.GetOperations(item, version), result, visited, depth+1)
+			v.traverseCallbackEntry(item, prefix, name, expr, version, result, visited, depth+1)
 		}
 	}
 }
 
+// traverseCallbackEntry traverses the entry expr of the callback name, which the
+// object at prefix holds. It is not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) traverseCallbackEntry(item *parser.PathItem, prefix docpath.Route, name, expr string, version parser.OASVersion, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+	v.traversePathItem(item, prefix.Child("callbacks", name).Key(expr), version, parser.GetOperations(item, version), result, visited, depth)
+}
+
 // paramNeedsPath reports whether a parameter can produce a report from either
-// rule family reached with its path, so the caller can skip building one.
+// rule family reached with its path, so the caller can skip it.
 // Wider than [parameterNeedsVisit] because the same path also carries the
 // `querystring` rules, which read `in` rather than any example field.
 func paramNeedsPath(param *parser.Parameter) bool {
@@ -243,7 +255,7 @@ func paramNeedsPath(param *parser.Parameter) bool {
 
 // validateExampleValueExclusivity enforces the Example Object's mutual
 // exclusions. The rules and their version scoping live in [exampleExclusions].
-func (v *Validator) validateExampleValueExclusivity(ex *parser.Example, path string, result *ValidationResult) {
+func (v *Validator) validateExampleValueExclusivity(ex *parser.Example, path docpath.Route, result *ValidationResult) {
 	if ex == nil {
 		return
 	}
@@ -264,7 +276,7 @@ func (v *Validator) validateExampleValueExclusivity(ex *parser.Example, path str
 	}, path, result)
 }
 
-func (v *Validator) visitParameterExamples(param *parser.Parameter, prefix string, result *ValidationResult) {
+func (v *Validator) visitParameterExamples(param *parser.Parameter, prefix docpath.Route, result *ValidationResult) {
 	if !parameterNeedsVisit(param) {
 		return
 	}
@@ -275,12 +287,12 @@ func (v *Validator) visitParameterExamples(param *parser.Parameter, prefix strin
 		}, prefix, result)
 	}
 	for name, ex := range param.Examples {
-		v.validateExampleValueExclusivity(ex, prefix+".examples."+name, result)
+		v.validateExampleValueExclusivity(ex, prefix.Child("examples", name), result)
 	}
 	v.visitContentExamples(param.Content, prefix, result)
 }
 
-func (v *Validator) visitHeaderExamples(header *parser.Header, prefix string, result *ValidationResult) {
+func (v *Validator) visitHeaderExamples(header *parser.Header, prefix docpath.Route, result *ValidationResult) {
 	if !headerNeedsVisit(header) {
 		return
 	}
@@ -291,15 +303,14 @@ func (v *Validator) visitHeaderExamples(header *parser.Header, prefix string, re
 		}, prefix, result)
 	}
 	for name, ex := range header.Examples {
-		v.validateExampleValueExclusivity(ex, prefix+".examples."+name, result)
+		v.validateExampleValueExclusivity(ex, prefix.Child("examples", name), result)
 	}
 	v.visitContentExamples(header.Content, prefix, result)
 }
 
 // The visit predicates below decide whether a node can hold anything this walk
-// reports, so the caller can skip it before building its JSON path. On a
-// document carrying none of these fields, that path building is the entire cost
-// of the walk.
+// reports, so the caller can skip it. A document carrying none of these fields
+// then costs the walk next to nothing.
 //
 // Each predicate must admit every field its visit function reads. A predicate
 // that is too narrow silently stops reporting, which is why the reachability
@@ -350,26 +361,39 @@ func encodingNests(enc *parser.Encoding) bool {
 		len(enc.PrefixEncoding) > 0)
 }
 
-func (v *Validator) visitResponseExamples(resp *parser.Response, prefix string, result *ValidationResult) {
+func (v *Validator) visitResponseExamples(resp *parser.Response, prefix docpath.Route, result *ValidationResult) {
 	if !responseNeedsVisit(resp) {
 		return
 	}
 	v.visitContentExamples(resp.Content, prefix, result)
 	for name, header := range resp.Headers {
-		v.visitHeaderExamples(header, prefix+".headers."+name, result)
+		v.visitHeldHeader(header, prefix, atKey("headers", name), result)
 	}
 }
 
-func (v *Validator) visitContentExamples(content map[string]*parser.MediaType, prefix string, result *ValidationResult) {
+func (v *Validator) visitContentExamples(content map[string]*parser.MediaType, prefix docpath.Route, result *ValidationResult) {
 	for mediaType, mt := range content {
 		if !mediaTypeNeedsVisit(mt) {
 			continue
 		}
-		v.visitMediaTypeExamples(mt, prefix+".content."+mediaType, result)
+		v.visitHeldMediaType(mt, prefix, atKey("content", mediaType), result)
 	}
 }
 
-func (v *Validator) visitMediaTypeExamples(mt *parser.MediaType, prefix string, result *ValidationResult) {
+// visitHeldMediaType and visitHeldHeader visit a media type and a header that the
+// object at prefix holds at the given step. They are not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) visitHeldMediaType(mt *parser.MediaType, prefix docpath.Route, at heldAt, result *ValidationResult) {
+	v.visitMediaTypeExamplesAt(mt, at.from(prefix), result)
+}
+
+//go:noinline
+func (v *Validator) visitHeldHeader(header *parser.Header, prefix docpath.Route, at heldAt, result *ValidationResult) {
+	v.visitHeaderExamples(header, at.from(prefix), result)
+}
+
+func (v *Validator) visitMediaTypeExamplesAt(mt *parser.MediaType, prefix docpath.Route, result *ValidationResult) {
 	if !mediaTypeNeedsVisit(mt) {
 		return
 	}
@@ -385,16 +409,16 @@ func (v *Validator) visitMediaTypeExamples(mt *parser.MediaType, prefix string, 
 	}, prefix, result)
 
 	for name, ex := range mt.Examples {
-		v.validateExampleValueExclusivity(ex, prefix+".examples."+name, result)
+		v.validateExampleValueExclusivity(ex, prefix.Child("examples", name), result)
 	}
 	// Encoding Objects carry Headers, which carry Examples, including through the
 	// nested encodings 3.2 added.
 	for name, enc := range mt.Encoding {
-		v.visitEncodingExamples(enc, prefix+".encoding."+name, result, nil, 0)
+		v.visitHeldEncoding(enc, prefix, atKey("encoding", name), result, nil, 0)
 	}
-	v.visitEncodingExamples(mt.ItemEncoding, prefix+".itemEncoding", result, nil, 0)
+	v.visitHeldEncoding(mt.ItemEncoding, prefix, atField("itemEncoding"), result, nil, 0)
 	for i, enc := range mt.PrefixEncoding {
-		v.visitEncodingExamples(enc, prefix+".prefixEncoding["+strconv.Itoa(i)+"]", result, nil, 0)
+		v.visitHeldEncoding(enc, prefix, atIndex("prefixEncoding", i), result, nil, 0)
 	}
 }
 
@@ -413,7 +437,7 @@ const maxEncodingNestingDepth = 100
 // encoding actually nests.
 func (v *Validator) visitEncodingExamples(
 	enc *parser.Encoding,
-	prefix string,
+	prefix docpath.Route,
 	result *ValidationResult,
 	visited map[*parser.Encoding]bool,
 	depth int,
@@ -428,7 +452,7 @@ func (v *Validator) visitEncodingExamples(
 	}, prefix, result)
 
 	for name, header := range enc.Headers {
-		v.visitHeaderExamples(header, prefix+".headers."+name, result)
+		v.visitHeldHeader(header, prefix, atKey("headers", name), result)
 	}
 
 	// Nothing below to reach, so nothing can repeat. Reading a nil map is legal,
@@ -443,10 +467,18 @@ func (v *Validator) visitEncodingExamples(
 	visited[enc] = true
 
 	for _, name := range maputil.SortedKeys(enc.Encoding) {
-		v.visitEncodingExamples(enc.Encoding[name], prefix+".encoding."+name, result, visited, depth+1)
+		v.visitHeldEncoding(enc.Encoding[name], prefix, atKey("encoding", name), result, visited, depth+1)
 	}
-	v.visitEncodingExamples(enc.ItemEncoding, prefix+".itemEncoding", result, visited, depth+1)
+	v.visitHeldEncoding(enc.ItemEncoding, prefix, atField("itemEncoding"), result, visited, depth+1)
 	for i, nested := range enc.PrefixEncoding {
-		v.visitEncodingExamples(nested, prefix+".prefixEncoding["+strconv.Itoa(i)+"]", result, visited, depth+1)
+		v.visitHeldEncoding(nested, prefix, atIndex("prefixEncoding", i), result, visited, depth+1)
 	}
+}
+
+// visitHeldEncoding visits an encoding that the object at prefix holds at the
+// given step. It is not inlined: see heldAt.
+//
+//go:noinline
+func (v *Validator) visitHeldEncoding(enc *parser.Encoding, prefix docpath.Route, at heldAt, result *ValidationResult, visited map[*parser.Encoding]bool, depth int) {
+	v.visitEncodingExamples(enc, at.from(prefix), result, visited, depth)
 }
