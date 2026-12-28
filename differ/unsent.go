@@ -154,16 +154,13 @@ func (u *unsentEntries) besideUnfollowed(schema *parser.Schema) bool {
 type entryState struct {
 	unsent      unsentness
 	both, other bool
-	// always says that a schema applied to every value says the annotation asked about, and
-	// not only an entry of an anyOf or the like that requires the property.
-	always bool
 }
 
 // inValue returns the state of each required entry of the schemas applied to the value a schema
 // is applied to, for the names asked about. An annotation that an entry of an anyOf or the like
 // writes holds for some values alone, so there it may be so.
 func (u *unsentEntries) inValue(whole *parser.Schema, asked func(name string) bool) map[string]entryState {
-	states, says, sure := make(map[string]entryState), make(map[string][annotations]answer), make(map[string]bool)
+	states, says := make(map[string]entryState), make(map[string][annotations]answer)
 	doc, unfollowed := u.uses.doc, answer(no)
 	followed := doc.eachApplied(whole, func(part *parser.Schema, always bool) bool {
 		for _, name := range part.Required {
@@ -178,10 +175,7 @@ func (u *unsentEntries) inValue(whole *parser.Schema, asked func(name string) bo
 			said := says[name]
 			for what := range annotations {
 				found := doc.annotated(property, what)
-				switch {
-				case found == yes && always:
-					sure[name] = true
-				case found == yes && !isPropertyRequired(name, part.Required):
+				if found == yes && !always && !isPropertyRequired(name, part.Required) {
 					found = maybe
 				}
 				said[what] |= found
@@ -201,7 +195,7 @@ func (u *unsentEntries) inValue(whole *parser.Schema, asked func(name string) bo
 		case other:
 			states[name] = entryState{both: true, other: true}
 		default:
-			states[name] = entryState{unsent: isUnsent, always: sure[name]}
+			states[name] = entryState{unsent: isUnsent}
 		}
 	}
 	return states
@@ -252,15 +246,6 @@ func (r *refDoc) eachApplied(whole *parser.Schema, visit func(part *parser.Schem
 	return followed
 }
 
-// conditional returns the if of a schema with its then and else, which say nothing where no if
-// stands beside them.
-func conditional(schema *parser.Schema) []*parser.Schema {
-	if schema.If == nil {
-		return nil
-	}
-	return []*parser.Schema{schema.If, schema.Then, schema.Else}
-}
-
 // diffRequiredInValueUnified reports the required entries that hold, or hold no more, for the
 // value at d.at, where [unsentEntries.of] cannot tell: it answers alike in both documents when
 // the entry holds for nothing somewhere in each, which can be at another use of its schema.
@@ -291,10 +276,10 @@ func (d *Differ) diffRequiredInValueUnified(source, target *parser.Schema, repor
 		}
 		for name, was := range from.inValue(source, asked) {
 			is, inBoth := after[name]
-			if !inBoth || was.unsent == is.unsent && was.always == is.always || was.other && was.unsent == mayBeUnsent || is.other && is.unsent == mayBeUnsent {
+			if !inBoth || was.unsent == is.unsent || was.other && was.unsent == mayBeUnsent || is.other && is.unsent == mayBeUnsent {
 				continue
 			}
-			required := was.unsent > is.unsent || was.unsent == is.unsent && was.always
+			required := was.unsent > is.unsent
 			if d.at.ignored || !(ways & d.direction()).breaks(requiredEffect(required)) || d.gradedElsewhere(from, to, source, target, name, required) {
 				continue
 			}
@@ -383,7 +368,7 @@ func (d *Differ) inSomeUse(s side, u *unsentEntries, whole *parser.Schema, name 
 			continue
 		}
 		seen[at] = true
-		if state := u.inValue(at, only)[name]; holds && state.unsent == isUnsent && state.always || !holds && state.other {
+		if state := u.inValue(at, only)[name]; holds && state.unsent == isUnsent || !holds && state.other {
 			continue
 		}
 		component, isComponent := doc.rootName(at)
@@ -405,10 +390,6 @@ func entryChange(name string, what annotation, was, is entryState) string {
 		value, says = "response", "writeOnly"
 	}
 	switch {
-	case was.unsent == isUnsent && is.unsent == isUnsent && is.always:
-		return fmt.Sprintf("required field %q no longer holds for a %s: the property is %s for every value now", name, value, says)
-	case was.unsent == isUnsent && is.unsent == isUnsent:
-		return fmt.Sprintf("required field %q may hold for a %s now: the property is no longer %s for every value", name, value, says)
 	case was.unsent == isUnsent && is.both:
 		return fmt.Sprintf("required field %q holds for a %s now: the property is readOnly and writeOnly now", name, value)
 	case was.unsent == isUnsent && is.unsent == isSent:
@@ -1243,7 +1224,7 @@ func (w *appliedWalk) parts(a applied) (parts []appliedPart, followed bool) {
 		for _, entry := range a.schema.OneOf {
 			parts = append(parts, appliedPart{applied{entry, true}, oneOf})
 		}
-		for _, entry := range conditional(a.schema) {
+		for _, entry := range [...]*parser.Schema{a.schema.If, a.schema.Then, a.schema.Else} {
 			parts = append(parts, appliedPart{applied{entry, true}, allOf})
 		}
 		for _, entry := range a.schema.DependentSchemas {

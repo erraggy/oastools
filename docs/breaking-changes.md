@@ -222,7 +222,7 @@ These changes produce no output today:
 - OAS 2.0 parameter constraints, and `style` or `explode` ([#582](https://github.com/erraggy/oastools/issues/582))
 - Deprecating a response header, and OAS 3.x response examples
 - Any change to `exclusiveMaximum` or `exclusiveMinimum`
-- A `required` entry that stops holding because a `patternProperties` entry of another schema applied to the same object makes its property `readOnly` or `writeOnly`
+- A `required` entry that stops holding because a `patternProperties` entry of another schema applied to the same object makes its property `readOnly` or `writeOnly`, or because a schema says so for every value where an `anyOf` entry that requires the property said so before
 
 A reusable definition is compared where it is declared, whether or not an operation uses it.
 

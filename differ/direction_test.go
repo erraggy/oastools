@@ -2260,44 +2260,6 @@ func usedDoc(version, sent, received, components string) string {
 	return strings.ReplaceAll(doc, "REF/", "#/components/schemas/")
 }
 
-// An entry of an anyOf applies to the values it accepts, so what it says of a property holds
-// for those alone, though it requires the property too. A schema that makes the property
-// writeOnly for every value takes it from the responses the entry refused.
-func TestDiffAnnotationOfAnEntryThatRequiresTheProperty(t *testing.T) {
-	components := func(more string) string {
-		return `
-U:
-  required: [b]
-  properties: {b: {type: string}}
-S:
-  allOf: [{$ref: "REF/U"}` + more + `]
-  anyOf:
-    - required: [b]
-      properties: {b: {writeOnly: true}, kind: {const: private}}
-    - properties: {kind: {const: public}}
-`
-	}
-	const used = `{$ref: "REF/S"}`
-	got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.1.0", "", used, components("")),
-		usedDoc("3.1.0", "", used, components(`, {properties: {b: {writeOnly: true}}}`))))
-	assert.Equal(t, []string{
-		"info added document.components.schemas.S.allOf[1]",
-		"error modified document.components.schemas.S.required[b]",
-	}, got)
-	added := diffCaseSpecs(t, usedDoc("3.1.0", "", used, components("")), usedDoc("3.1.0", "", used, components(`, {properties: {b: {writeOnly: true}}}`)))
-	assert.Equal(t, `required field "b" no longer holds for a response: the property is writeOnly for every value now`, added.Changes[1].Message)
-
-	// Before OAS 3.1 the same holds of readOnly in a request, where taking the schema away
-	// again is what refuses a request that left the property out.
-	readOnly := func(more string) string { return strings.ReplaceAll(components(more), "writeOnly", "readOnly") }
-	removed := diffCaseSpecs(t, usedDoc("3.0.3", used, "", readOnly(`, {properties: {b: {readOnly: true}}}`)), usedDoc("3.0.3", used, "", readOnly("")))
-	require.Equal(t, []string{
-		"info removed document.components.schemas.S.allOf[1]",
-		"error modified document.components.schemas.S.required[b]",
-	}, gradedSummaries(removed))
-	assert.Equal(t, `required field "b" may hold for a request now: the property is no longer readOnly for every value`, removed.Changes[1].Message)
-}
-
 // The entry of an anyOf that says a property is writeOnly, and requires it, can give way to
 // another entry that says so for other values.
 func TestDiffAnnotationMovedToAnotherEntry(t *testing.T) {
@@ -2345,26 +2307,6 @@ func TestDiffUseWrittenBesideAnIgnoredReference(t *testing.T) {
 		got := gradedSummaries(diffCaseSpecs(t, usedDoc(version, sent, received, components("a")), usedDoc(version, sent, received, components("a, b"))))
 		assert.Equal(t, []string{want + " added document.components.schemas.S.enum"}, got, version)
 	}
-}
-
-// A then or an else with no if beside it says nothing, so an annotation written there takes no
-// required entry out of effect.
-func TestDiffAnnotationUnderAThenWithNoIf(t *testing.T) {
-	components := func(condition, annotation string) string {
-		return `
-S:
-  required: [id]
-  properties: {id: {type: string}}
-  ` + condition + `then: {properties: {id: {` + annotation + `}}}
-`
-	}
-	const used, entry = `{$ref: "REF/S"}`, "document.components.schemas.S.required[id]"
-	paths := func(condition string) []string {
-		return changePaths(diffCaseSpecs(t, usedDoc("3.1.0", "", used, components(condition, "")),
-			usedDoc("3.1.0", "", used, components(condition, "writeOnly: true"))))
-	}
-	assert.NotContains(t, paths(""), entry+" modified")
-	assert.Contains(t, paths("if: {required: [kind]}\n  "), entry+" modified")
 }
 
 // A contains beside minContains: 0 and no maxContains refuses no array.
@@ -2465,27 +2407,6 @@ S:
 	got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.1.0", "", used, rest("")),
 		usedDoc("3.1.0", "", used, rest("\n  properties:\n    b: {type: object, properties: {x: {}}}"))))
 	assert.Equal(t, []string{"error" + at}, got)
-}
-
-// The same for an entry that another schema applied to the object writes.
-func TestDiffAnnotationUnderAThenWithNoIfBesideAnotherSchema(t *testing.T) {
-	components := func(condition, annotation string) string {
-		return `
-U:
-  required: [id]
-  properties: {id: {type: string}}
-S:
-  allOf: [{$ref: "REF/U"}]
-  ` + condition + `then: {properties: {id: {` + annotation + `}}}
-`
-	}
-	const used, entry = `{$ref: "REF/S"}`, "document.components.schemas.U.required[id] modified"
-	paths := func(condition string) []string {
-		return changePaths(diffCaseSpecs(t, usedDoc("3.1.0", "", used, components(condition, "")),
-			usedDoc("3.1.0", "", used, components(condition, "writeOnly: true"))))
-	}
-	assert.NotContains(t, paths(""), entry)
-	assert.Contains(t, paths("if: {required: [kind]}\n  "), entry)
 }
 
 // Two schemas may each leave a property writeOnly for some values, and not for the same ones. An
