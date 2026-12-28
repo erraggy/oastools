@@ -28,7 +28,9 @@ func (f *Fixer) fixOAS2(parseResult parser.ParseResult, result *FixResult) (*Fix
 	}
 
 	// Apply fixes using shared pipeline
-	f.applyFixPipeline(doc, result, oas2Pipeline)
+	if err := f.applyFixPipeline(doc, result, oas2Pipeline); err != nil {
+		return nil, err
+	}
 
 	return result, nil
 }
@@ -76,6 +78,9 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 			missingParams := findMissingPathParams(undeclared, op, resolver)
 			if len(missingParams) == 0 {
 				continue
+			}
+			if !result.output.add(FixTypeMissingPathParameter, addedParametersSize(missingParams, version == parser.OASVersion20)) {
+				return
 			}
 			// One text for every parameter the operation is missing, since they
 			// are all added to the same list. It is written for the first fix the

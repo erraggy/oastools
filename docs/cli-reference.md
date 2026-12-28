@@ -368,6 +368,8 @@ Fixes Applied (3):
 
 With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. The list holds the first 100,000 fixes, and at most about 64 MiB of them; a line such as `... and 250 more fixes, which are not listed` counts the rest, which are applied all the same. A document that needs no fix ends with `✓ No fixes needed - specification is already valid`.
 
+A document whose fixes would bring it to far more than its source is refused and nothing is written: the limit is the larger of 64 MiB and 32 times the size of the source, and `--dry-run` is refused where the fix would be. The limit has no flag; a Go program can change it with `fixer.WithMaxOutputBytes`.
+
 When the document has problems no fix covers, they are listed on their own and
 the command exits 1, having still written the fixed document:
 

@@ -303,6 +303,8 @@ Read `error_count` alongside `fix_count`: a zero `fix_count` with a non-zero
 `error_count` means the document still needs work, not that it was already in
 good shape.
 
+A document whose fixes would bring it to more than 64 MiB, and more than 32 times the document's own size, is refused and nothing is written, with `dry_run` as well. The tool has no setting for the limit.
+
 ---
 
 ### convert

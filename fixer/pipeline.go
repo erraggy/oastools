@@ -18,55 +18,53 @@ type fixPipeline struct {
 	getVersion               func(any) parser.OASVersion
 }
 
-// applyFixPipeline runs the shared fix pipeline on a document.
-func (f *Fixer) applyFixPipeline(doc any, result *FixResult, pipeline fixPipeline) {
+// applyFixPipeline runs the shared fix pipeline on a document. It returns the
+// refusal of a run that reached MaxOutputBytes, after the pass that reached it:
+// no later pass runs, and the result is not finished.
+func (f *Fixer) applyFixPipeline(doc any, result *FixResult, pipeline fixPipeline) error {
 	// Apply enabled fixes in order:
-	// 0. Stub missing refs (must happen FIRST, before other fixes traverse refs)
-	if f.isFixEnabled(FixTypeStubMissingRef) && !f.DryRun {
-		pipeline.stubMissingRefs(f, doc, result)
+	passes := []struct {
+		fix     FixType
+		enabled bool
+		run     func(*Fixer, any, *FixResult)
+	}{
+		// 0. Stub missing refs (must happen FIRST, before other fixes traverse refs)
+		{FixTypeStubMissingRef, !f.DryRun, pipeline.stubMissingRefs},
+		// 1. Missing path parameters
+		{FixTypeMissingPathParameter, true, pipeline.fixMissingPathParams},
+		// 2. Path parameters missing required: true. Runs after the pass above,
+		// whose added parameters already carry required: true, so this pass sees
+		// only parameters the document itself declared.
+		{FixTypePathParameterNotRequired, true, pipeline.fixPathParamsRequired},
+		// 3. Duplicate operationIds
+		{FixTypeDuplicateOperationId, true, pipeline.fixDuplicateOperationIds},
+		// 4. Rename invalid schema names (must happen BEFORE pruning)
+		{FixTypeRenamedGenericSchema, true, pipeline.fixInvalidSchemas},
+		// 5. Expand CSV enums
+		{FixTypeEnumCSVExpanded, true, pipeline.fixCSVEnums},
+		// 6. Prune unused schemas
+		{FixTypePrunedUnusedSchema, true, pipeline.pruneUnusedSchemas},
+		// 7. Prune empty paths
+		{FixTypePrunedEmptyPath, true, func(f *Fixer, doc any, result *FixResult) {
+			f.pruneEmptyPaths(pipeline.getPaths(doc), result, pipeline.getVersion(doc))
+		}},
 	}
-
-	// 1. Missing path parameters
-	if f.isFixEnabled(FixTypeMissingPathParameter) {
-		pipeline.fixMissingPathParams(f, doc, result)
-	}
-
-	// 2. Path parameters missing required: true. Runs after the pass above,
-	// whose added parameters already carry required: true, so this pass sees
-	// only parameters the document itself declared.
-	if f.isFixEnabled(FixTypePathParameterNotRequired) {
-		pipeline.fixPathParamsRequired(f, doc, result)
-	}
-
-	// 3. Duplicate operationIds
-	if f.isFixEnabled(FixTypeDuplicateOperationId) {
-		pipeline.fixDuplicateOperationIds(f, doc, result)
-	}
-
-	// 4. Rename invalid schema names (must happen BEFORE pruning)
-	if f.isFixEnabled(FixTypeRenamedGenericSchema) {
-		pipeline.fixInvalidSchemas(f, doc, result)
-	}
-
-	// 5. Expand CSV enums
-	if f.isFixEnabled(FixTypeEnumCSVExpanded) {
-		pipeline.fixCSVEnums(f, doc, result)
-	}
-
-	// 6. Prune unused schemas
-	if f.isFixEnabled(FixTypePrunedUnusedSchema) {
-		pipeline.pruneUnusedSchemas(f, doc, result)
-	}
-
-	// 7. Prune empty paths
-	if f.isFixEnabled(FixTypePrunedEmptyPath) {
-		f.pruneEmptyPaths(pipeline.getPaths(doc), result, pipeline.getVersion(doc))
+	for _, pass := range passes {
+		if !pass.enabled || !f.isFixEnabled(pass.fix) {
+			continue
+		}
+		pass.run(f, doc, result)
+		if err := result.output.refusal(); err != nil {
+			return err
+		}
 	}
 
 	// Update result
 	result.Document = doc
 	result.OmittedFixes = result.keeper.Finish(&result.Fixes)
 	result.keeper = issuecap.Keeper[Fix]{}
+	result.output = outputBudget{}
+	return nil
 }
 
 // mustOAS2 asserts that doc is an OAS 2.0 document, panicking with a clear message if not.
