@@ -23,10 +23,6 @@ import (
 // twelve lines on the second. The options the caller set, such as KnownFields,
 // live there too.
 //
-// Responses is the one type that still starts a decoder: it writes each response
-// out and reads it back, as it did before, so what is below a response is held
-// to a count of its own.
-//
 // A method that needs to see the node asks for it with yamlNodeOf, a type that
 // can hold itself asks with yamlCheckedNodeOf, and one that has to read a field
 // as another type than its own decodes through a yamlShape.

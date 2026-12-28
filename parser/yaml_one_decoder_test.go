@@ -938,3 +938,420 @@ func TestYAMLRefusalsNameTheDeclaredFieldType(t *testing.T) {
 	assert.Contains(t, err.Error(), "into interface {}")
 	assert.NotContains(t, err.Error(), "parser.yaml")
 }
+
+// A response written once and used through aliases is read where it stands. It
+// used to be written out as text and read back, once for each use, so a long
+// description cost its length for every alias of it.
+func TestYAMLResponsesDoNotWriteAliasedTextOut(t *testing.T) {
+	const length, uses = 100_000, 100
+	var text strings.Builder
+	fmt.Fprintf(&text, "x-base: &r {description: %s}\n", strings.Repeat("d", length))
+	for i := range uses {
+		fmt.Fprintf(&text, "%d: *r\n", 200+i)
+	}
+	input := []byte(text.String())
+
+	var responses Responses
+	allocated := allocatedBy(func() { require.NoError(t, yaml.Unmarshal(input, &responses)) })
+	require.Len(t, responses.Codes, uses)
+	assert.Len(t, responses.Codes["299"].Description, length)
+	assert.Less(t, allocated, uint64(30*length))
+}
+
+// Which of several faulty responses is reported does not depend on the order a
+// map is ranged in.
+func TestYAMLResponsesReportTheFirstFaultInKeyOrder(t *testing.T) {
+	input := []byte(`{"404": {headers: 1}, "200": {headers: 2}, default: {headers: 3}, "500": {headers: 4}}`)
+	seen := map[string]bool{}
+	for range 50 {
+		err := yaml.Unmarshal(input, new(Responses))
+		require.Error(t, err)
+		seen[err.Error()] = true
+	}
+	require.Len(t, seen, 1)
+	for message := range seen {
+		assert.Contains(t, message, "status code 200")
+		// Its own refusal, not one a later response left in the same place.
+		assert.Contains(t, message, "cannot construct !!int `2` into")
+		assert.Equal(t, 1, strings.Count(message, "cannot construct"))
+	}
+
+	err := yaml.Unmarshal([]byte(`{default: {headers: 3}, "200": {description: fine}}`), new(Responses))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to unmarshal default response: ")
+}
+
+// What a response decodes to under `responses` is what it decodes to alone.
+func TestYAMLResponsesDecodeEachResponseAsOne(t *testing.T) {
+	var responses Responses
+	require.NoError(t, yaml.Unmarshal([]byte(`
+x-base: &base {description: "", headers: {X-A: {type: string}}}
+x-note: [1, two, {three: 3.5}]
+default: {description: d, schema: {type: array, items: {type: string}}}
+"200": *base
+201:
+4XX: {<<: *base, description: later}
+not-a-code: {description: kept}
+`), &responses))
+
+	var base Response
+	require.NoError(t, yaml.Unmarshal([]byte(`{description: "", headers: {X-A: {type: string}}}`), &base))
+	require.True(t, base.EmptyDescription)
+
+	assert.Equal(t, "d", responses.Default.Description)
+	assert.Equal(t, &Schema{Type: "string"}, responses.Default.Schema.Items)
+	assert.Equal(t, &base, responses.Codes["200"])
+	assert.Equal(t, &Response{}, responses.Codes["201"])
+	assert.Equal(t, "later", responses.Codes["4XX"].Description)
+	assert.Equal(t, base.Headers, responses.Codes["4XX"].Headers)
+	assert.Equal(t, "kept", responses.Codes["not-a-code"].Description)
+	assert.Len(t, responses.Codes, 4)
+	assert.Equal(t, map[string]any{
+		"x-base": map[string]any{"description": "", "headers": map[string]any{"X-A": map[string]any{"type": "string"}}},
+		"x-note": []any{1, "two", map[string]any{"three": 3.5}},
+	}, responses.Extra)
+}
+
+// A response is decoded by the caller's decoder, so a document that uses an
+// alias for a large response, or inside one, is held to the limit on aliases as
+// a whole and not response by response.
+func TestYAMLResponsesStayInTheCallersDecoder(t *testing.T) {
+	var headers, properties strings.Builder
+	for i := range 150 {
+		fmt.Fprintf(&headers, "H%d: {schema: {type: string}}, ", i)
+	}
+	for i := range 200 {
+		fmt.Fprintf(&properties, "p%d: {type: string}, ", i)
+	}
+	for name, input := range map[string]string{
+		"a response used through an alias": `{x-big: &big {description: d, headers: {` + headers.String() + `}}, "200": *big}`,
+		"a schema used through an alias":   `{x-big: &big {type: object, properties: {` + properties.String() + `}}, "200": {description: d, content: {a/b: {schema: *big}}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var responses Responses
+			require.NoError(t, yaml.Unmarshal([]byte(input), &responses))
+			assert.Equal(t, "d", responses.Codes["200"].Description)
+		})
+	}
+
+	// The caller's options reach into a response.
+	var responses Responses
+	require.NoError(t, yaml.Load([]byte(`{"200": {description: a, description: b}}`), &responses, yaml.WithUniqueKeys(false)))
+	assert.Equal(t, "b", responses.Codes["200"].Description)
+	err := yaml.Unmarshal([]byte(`{"200": {headers: 1}, x-a: {headers: 2}}`), &responses)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to unmarshal response for status code 200: yaml: construct errors:")
+	assert.Equal(t, 1, strings.Count(err.Error(), "cannot construct"), err.Error())
+
+	// A refusal names the line the document has it on.
+	err = yaml.Unmarshal([]byte("\"200\":\n  description: a\n\"404\":\n  headers: 1\n"), &responses)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to unmarshal response for status code 404: yaml: construct errors:\n  line 4: ")
+
+	// An extension is not a response, whatever it holds, and a value that is
+	// not a response under a code is refused.
+	require.NoError(t, yaml.Unmarshal([]byte(`{x-a: 1, x-b: {headers: 1}, x-c: [1]}`), &responses))
+	assert.Equal(t, map[string]any{"x-a": 1, "x-b": map[string]any{"headers": 1}, "x-c": []any{1}}, responses.Extra)
+	err = yaml.Unmarshal([]byte(`{"200": 5}`), &responses)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to unmarshal response for status code 200: ")
+
+	// The library calls no method for a mapping tagged as a null. It is still
+	// the response, or the extension, it was before.
+	require.NoError(t, yaml.Unmarshal([]byte(`{"200": !!null {description: a, headers: {X: {type: string}}}, x-a: !!null {b: 1}}`), &responses))
+	assert.Equal(t, &Response{Description: "a", Headers: map[string]*Header{"X": {Type: "string"}}}, responses.Codes["200"])
+	assert.Equal(t, map[string]any{"x-a": map[string]any{"b": 1}}, responses.Extra)
+	require.NoError(t, yaml.Load([]byte(`{"200": !!null {description: a}}`), &responses, yaml.WithKnownFields(true)))
+	assert.Equal(t, "a", responses.Codes["200"].Description)
+
+	// Another YAML library, which hands over no node and cannot fill one.
+	another := func(v any) error {
+		if _, ok := v.(*yamlNodeProbe); ok {
+			return nil
+		}
+		if t := reflect.TypeOf(v).Elem(); t.Kind() == reflect.Map && t.Elem() == reflect.TypeFor[yaml.Node]() {
+			return errors.New("cannot fill a node")
+		}
+		return yaml.Unmarshal([]byte(`{"200": {description: ok}, x-a: hi}`), v)
+	}
+	require.NoError(t, responses.UnmarshalYAML(another))
+	assert.Equal(t, "ok", responses.Codes["200"].Description)
+	assert.Equal(t, map[string]any{"x-a": "hi"}, responses.Extra)
+
+	// There too the first of several faulty responses is the one reported.
+	faulty := func(v any) error {
+		if _, ok := v.(*yamlNodeProbe); ok {
+			return nil
+		}
+		return yaml.Unmarshal([]byte(`{"404": {headers: 1}, "200": {headers: 2}, "500": {headers: 3}, "301": {headers: 4}}`), v)
+	}
+	for range 30 {
+		err := responses.UnmarshalYAML(faulty)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "status code 200")
+	}
+}
+
+// A value under `responses` is built once, so a document that uses one response
+// through aliases many times is not held to the limit on aliases twice over.
+func TestYAMLResponsesBuildEachValueOnce(t *testing.T) {
+	var text strings.Builder
+	text.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\nx-shared: &shared\n  description: d\n  headers:\n")
+	for i := range 20 {
+		fmt.Fprintf(&text, "    H%d: {schema: {type: string}}\n", i)
+	}
+	text.WriteString("paths:\n")
+	// Built twice, such a document was refused from 405 operations on. Built
+	// once, the library takes about 740 of them.
+	for i := range 600 {
+		fmt.Fprintf(&text, "  /p%d:\n    get:\n      responses: {\"200\": *shared, \"400\": *shared, \"404\": *shared, default: *shared}\n", i)
+	}
+	var document OAS3Document
+	require.NoError(t, yaml.Unmarshal([]byte(text.String()), &document))
+	assert.Len(t, document.Paths["/p599"].Get.Responses.Codes["404"].Headers, 20)
+	assert.Equal(t, "d", document.Paths["/p0"].Get.Responses.Default.Description)
+
+	// The limit still holds, and what it refuses is refused aloud.
+	for i := 600; i < 3000; i++ {
+		fmt.Fprintf(&text, "  /p%d:\n    get:\n      responses: {\"200\": *shared, \"400\": *shared, \"404\": *shared, default: *shared}\n", i)
+	}
+	err := yaml.Unmarshal([]byte(text.String()), new(OAS3Document))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "excessive aliasing")
+
+	// An extension that is an alias of something large is read as what the
+	// alias stands for, not as a document made of nothing but an alias.
+	var entries strings.Builder
+	for i := range 1500 {
+		fmt.Fprintf(&entries, "k%d: [1, 2], ", i)
+	}
+	var responses Responses
+	require.NoError(t, yaml.Unmarshal([]byte(`{x-big: &big {`+entries.String()+`}, x-copy: *big, "200": {description: d}}`), &responses))
+	assert.Len(t, responses.Extra["x-copy"], 1500)
+
+	// An extension the library cannot read is refused.
+	err = yaml.Unmarshal([]byte(`{x-a: &a [*a], "200": {description: d}}`), &responses)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "anchor 'a' value contains itself")
+}
+
+// A mapping tagged as a null under a code is the response it was before the
+// tag, with its merges, its keys that are not text and its faults.
+func TestYAMLResponsesTaggedAsNull(t *testing.T) {
+	var responses Responses
+	require.NoError(t, yaml.Unmarshal([]byte(`
+x-b: &b {description: base, x-q: 1}
+"200": !!null {<<: *b, description: own, headers: {404: {type: string}}}
+x-a: !!null {b: 1}
+`), &responses))
+	assert.Equal(t, &Response{
+		Description: "own",
+		Headers:     map[string]*Header{"404": {Type: "string"}},
+		Extra:       map[string]any{"x-q": 1},
+	}, responses.Codes["200"])
+	assert.Equal(t, map[string]any{"b": 1}, responses.Extra["x-a"])
+
+	// Also when it is reached through an alias.
+	require.NoError(t, yaml.Unmarshal([]byte(`{x-t: &t !!null {description: tagged}, "200": *t}`), &responses))
+	assert.Equal(t, "tagged", responses.Codes["200"].Description)
+
+	err := yaml.Unmarshal([]byte(`{"200": !!null {description: a, headers: 1}}`), &responses)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to unmarshal response for status code 200: ")
+
+	err = yaml.Unmarshal([]byte(`{"200": !!null [1]}`), &responses)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to unmarshal response for status code 200: ")
+	assert.NotContains(t, err.Error(), "parser.yaml")
+
+	require.NoError(t, yaml.Unmarshal([]byte(`{x-a: !!null [1], "200": {description: a}}`), &responses))
+	assert.Equal(t, "a", responses.Codes["200"].Description)
+	assert.Equal(t, []any{1}, responses.Extra["x-a"])
+
+	// Text tagged as a null is a null: a response with nothing set.
+	require.NoError(t, yaml.Unmarshal([]byte(`{"200": !!null "null", default: !!null "~"}`), &responses))
+	assert.Equal(t, &Response{}, responses.Codes["200"])
+	assert.Equal(t, &Response{}, responses.Default)
+}
+
+// What is no mapping is refused as it was, by the name of nothing of this
+// package's own.
+func TestYAMLResponsesThatAreNoMapping(t *testing.T) {
+	err := yaml.Unmarshal([]byte(`[1, 2]`), new(Responses))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot construct !!seq into map[string]interface {}")
+}
+
+// An extension is built by the caller's decoder too. A decoder of its own
+// would see little but what an alias inside the extension leads to, and refuse
+// one use of a 499 key anchor as excessive aliasing.
+func TestYAMLResponsesBuildAnExtensionInTheCallersDecoder(t *testing.T) {
+	var document strings.Builder
+	document.WriteString("x-big: &big\n")
+	for i := range 2000 {
+		fmt.Fprintf(&document, "  k%d: 1\n", i)
+	}
+	document.WriteString(`"200": {description: d}
+x-copy: {v: *big}
+x-list: [*big, 2]
+`)
+	var responses Responses
+	require.NoError(t, yaml.Unmarshal([]byte(document.String()), &responses))
+	assert.Equal(t, "d", responses.Codes["200"].Description)
+	big, ok := responses.Extra["x-big"].(map[string]any)
+	require.True(t, ok)
+	assert.Len(t, big, 2000)
+	assert.Equal(t, map[string]any{"v": big}, responses.Extra["x-copy"])
+	assert.Equal(t, []any{big, 2}, responses.Extra["x-list"])
+
+	// The caller's options reach it.
+	var loose Responses
+	require.NoError(t, yaml.Load([]byte(`{x-a: {k: 1, k: 2}}`), &loose, yaml.WithUniqueKeys(false)))
+	assert.Equal(t, map[string]any{"k": 2}, loose.Extra["x-a"])
+	err := yaml.Unmarshal([]byte(`{x-a: {k: 1, k: 2}}`), &loose)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `mapping key "k" already defined`)
+}
+
+// An extension is not built as a response. One that was, was refused as one,
+// with the whole of a long tag in the refusal, once for each alias of it.
+func TestYAMLResponsesBuildAValueByItsKey(t *testing.T) {
+	const length, uses = 100_000, 1000
+	var text strings.Builder
+	fmt.Fprintf(&text, "x-b: &b !%s 1\nx-c: &c {headers: !%s 1}\n", strings.Repeat("k", length), strings.Repeat("k", length))
+	for i := range uses {
+		fmt.Fprintf(&text, "x-%d: *b\nx-c%d: *c\n", i, i)
+	}
+	input := []byte(text.String())
+	var responses Responses
+	allocated := allocatedBy(func() { require.NoError(t, yaml.Unmarshal(input, &responses)) })
+	require.Len(t, responses.Extra, 2*uses+2)
+	assert.Equal(t, "1", responses.Extra["x-999"])
+	assert.Equal(t, map[string]any{"headers": "1"}, responses.Extra["x-c999"])
+	assert.Less(t, allocated, uint64(100*length))
+
+	// Nor is a response built as an extension: with one beside them, as many
+	// aliases of a response are taken as without.
+	text.Reset()
+	text.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\nx-shared: &shared\n  description: d\n  headers:\n")
+	for i := range 20 {
+		fmt.Fprintf(&text, "    H%d: {schema: {type: string}}\n", i)
+	}
+	text.WriteString("paths:\n")
+	for i := range 600 {
+		fmt.Fprintf(&text, "  /p%d:\n    get:\n      responses: {\"200\": *shared, \"400\": *shared, \"404\": *shared, default: *shared, x-a: 1}\n", i)
+	}
+	var document OAS3Document
+	require.NoError(t, yaml.Unmarshal([]byte(text.String()), &document))
+	assert.Len(t, document.Paths["/p599"].Get.Responses.Codes["404"].Headers, 20)
+	assert.Equal(t, map[string]any{"x-a": 1}, document.Paths["/p599"].Get.Responses.Extra)
+
+	// A mapping below an extension is the map a read with no type to go by
+	// gives it: string keys where every key is a string.
+	require.NoError(t, yaml.Unmarshal([]byte(`{x-a: {b: {c: 1}, 5: [{d: 2}]}, x-n: null, "200": null}`), &responses))
+	assert.Equal(t, map[string]any{
+		"x-a": map[any]any{"b": map[string]any{"c": 1}, 5: []any{map[string]any{"d": 2}}},
+		"x-n": nil,
+	}, responses.Extra)
+	assert.Equal(t, map[string]*Response{"200": {}}, responses.Codes)
+}
+
+// A document that is refused leaves the value it was read into as it was.
+func TestYAMLResponsesRefusedLeaveTheValueAlone(t *testing.T) {
+	for _, refused := range []string{
+		`{"404": {description: new}, x-a: {k: 1, k: 2}}`,
+		`{"404": {description: new}, "500": {headers: 1}}`,
+	} {
+		var responses Responses
+		require.NoError(t, yaml.Unmarshal([]byte(`{"200": {description: old}, default: {description: d}, x-old: 1}`), &responses))
+		require.Error(t, yaml.Unmarshal([]byte(refused), &responses))
+		assert.Equal(t, Responses{
+			Default: &Response{Description: "d"},
+			Codes:   map[string]*Response{"200": {Description: "old"}},
+			Extra:   map[string]any{"x-old": 1},
+		}, responses, refused)
+	}
+}
+
+// A value read into again holds the later document alone, and no map where
+// that document has nothing to put in one.
+func TestYAMLResponsesReadIntoAgain(t *testing.T) {
+	var responses Responses
+	require.NoError(t, yaml.Unmarshal([]byte(`{"200": {description: old}, default: {description: d}, x-old: 1}`), &responses))
+	require.NoError(t, yaml.Unmarshal([]byte(`{"404": {description: new}}`), &responses))
+	assert.Equal(t, Responses{Codes: map[string]*Response{"404": {Description: "new"}}}, responses)
+	assert.Nil(t, responses.Extra)
+}
+
+// A merge key directly under `responses`: what is written beside it wins over
+// what it brings in, for a response and for an extension, as the library has
+// it for any map of strings.
+func TestYAMLResponsesWithAMergeKey(t *testing.T) {
+	var document OAS3Document
+	require.NoError(t, yaml.Unmarshal([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+x-common: &common
+  "400": {description: Bad request}
+  "404": {description: Not found}
+  default: {description: merged default}
+  x-a: merged
+  x-b: only merged
+paths:
+  /pets/{id}:
+    get:
+      responses:
+        <<: *common
+        "200": {description: A pet}
+        "404": {description: No pet with this id}
+        default: {description: own default}
+        x-a: own
+`), &document))
+	responses := document.Paths["/pets/{id}"].Get.Responses
+	assert.Equal(t, map[string]*Response{
+		"200": {Description: "A pet"},
+		"400": {Description: "Bad request"},
+		"404": {Description: "No pet with this id"},
+	}, responses.Codes)
+	assert.Equal(t, &Response{Description: "own default"}, responses.Default)
+	assert.Equal(t, map[string]any{"x-a": "own", "x-b": "only merged"}, responses.Extra)
+
+	for name, test := range map[string]struct {
+		input string
+		want  Responses
+	}{
+		"an extension written as a null": {
+			input: "<<: {x-a: merged}\nx-a:\n",
+			want:  Responses{Codes: map[string]*Response{}, Extra: map[string]any{"x-a": nil}},
+		},
+		"a response written as a null": {
+			input: "<<: {\"200\": {description: merged}}\n\"200\":\n",
+			want:  Responses{Codes: map[string]*Response{"200": {}}},
+		},
+		"a fault in what is merged over": {
+			input: "<<: {\"200\": {headers: 5}}\n\"200\": {description: own}\n",
+			want:  Responses{Codes: map[string]*Response{"200": {Description: "own"}}},
+		},
+		"the first of a list of merges": {
+			input: "<<: [{\"200\": {description: first}, x-a: 1}, {\"200\": {description: second}, x-a: 2}]\n",
+			want:  Responses{Codes: map[string]*Response{"200": {Description: "first"}}, Extra: map[string]any{"x-a": 1}},
+		},
+		"a merge key written last": {
+			input: "\"200\": {description: own}\nx-a: own\n<<: {\"200\": {description: merged}, x-a: merged}\n",
+			want:  Responses{Codes: map[string]*Response{"200": {Description: "own"}}, Extra: map[string]any{"x-a": "own"}},
+		},
+		"a null merged over a number key": {
+			input: "200: {description: own}\n<<: {\"200\": ~}\n",
+			want:  Responses{Codes: map[string]*Response{"200": {}}},
+		},
+	} {
+		var responses Responses
+		require.NoError(t, yaml.Unmarshal([]byte(test.input), &responses), name)
+		assert.Equal(t, test.want, responses, name)
+	}
+
+	// A fault in what is written is reported, whatever the merge brings.
+	err := yaml.Unmarshal([]byte("<<: {\"200\": {description: merged}}\n\"200\": {headers: 5}\n"), new(Responses))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to unmarshal response for status code 200: ")
+}
