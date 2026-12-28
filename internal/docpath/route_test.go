@@ -211,6 +211,57 @@ func TestRouteDeeperThanUsualIsWrittenWhole(t *testing.T) {
 	assert.Equal(t, path.String(), route.String())
 	assert.Equal(t, 0, route.Compare(path.String()))
 	assert.Equal(t, stringutil.QuotedPath(path.String()), route.Quoted())
+	assert.Equal(t, path.String(), string(route.AppendTo(nil)))
+	seed := maphash.MakeSeed()
+	var h maphash.Hash
+	h.SetSeed(seed)
+	route.WriteHash(&h)
+	assert.Equal(t, maphash.String(seed, path.String()), h.Sum64())
+}
+
+func TestRouteAppendsItsTextToWhatIsThere(t *testing.T) {
+	route := RouteOf("paths").Key("/pets").At("parameters", 120).Text("x").Index(4)
+	buf := append(make([]byte, 0, 256), "at "...)
+	got := route.AppendTo(buf)
+	assert.Equal(t, "at paths./pets.parameters[120]x[4]", string(got))
+	assert.Same(t, &buf[0], &got[0], "a buffer with room was not used")
+	assert.Equal(t, "at ", string(Route{}.AppendTo(buf)))
+}
+
+func TestAPathGivesTheRouteOfWhereItIs(t *testing.T) {
+	var path Path
+	assert.True(t, path.Route().IsZero())
+	path.Field("paths")
+	path.Key("/pets")
+	path.At("parameters", 2)
+	path.Child("examples", "a.b")
+	route := path.Route()
+	assert.Equal(t, "paths./pets.parameters[2].examples.a.b", route.String())
+	path.Pop()
+	path.Field("schema")
+	assert.Equal(t, "paths./pets.parameters[2].examples.a.b", route.String(), "the route moved with the path")
+	assert.True(t, (*Path)(nil).Route().IsZero())
+}
+
+// The steps of a walk that keeps none of them stay on the stack, whatever it asks
+// a Route along the way.
+func TestRouteStepsThatAreNotKeptCostNothing(t *testing.T) {
+	const last = "paths./pets.get.parameters[7].schema.type"
+	var h maphash.Hash
+	buf := make([]byte, 0, 256)
+	order, size := 0, 0
+	allocated := testing.AllocsPerRun(100, func() {
+		operation := Route{}.Child("paths", "/pets").Key("get")
+		for i := range 10 {
+			schema := operation.At("parameters", i).Field("schema")
+			order += schema.Compare(last)
+			size += schema.Len()
+			schema.WriteHash(&h)
+			buf = schema.AppendTo(buf[:0])
+		}
+	})
+	assert.Zero(t, allocated)
+	assert.NotZero(t, size+order)
 }
 
 func TestRouteWriteHashIsTheHashOfItsText(t *testing.T) {

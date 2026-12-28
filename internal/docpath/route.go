@@ -3,8 +3,10 @@ package docpath
 import (
 	"cmp"
 	"hash/maphash"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/erraggy/oastools/internal/stringutil"
 )
@@ -23,6 +25,11 @@ import (
 //
 // Two Routes cannot be compared with ==, which would tell apart two Routes to
 // one place.
+//
+// A walk that hands a Route down and does not keep it allocates nothing for its
+// steps, which then stay on the stack. That holds because the methods that take
+// a step are small enough to be inlined, and because none of the others keeps a
+// step, or returns a string a step holds.
 type Route struct {
 	_    [0]func() // makes a use of == or of a Route as a map key a compile error
 	last *routeStep
@@ -34,8 +41,6 @@ type routeStep struct {
 	seg segment
 	// glued is set for a step written right after the one before, with no dot.
 	glued bool
-	// size is the length of the text of the route that ends with this step.
-	size int
 }
 
 // textOnly is the at of a segment that writes its field as it is. A Route
@@ -53,33 +58,34 @@ func (r Route) IsZero() bool { return r.last == nil }
 
 // Len returns the length of the text [Route.String] writes, without writing it.
 func (r Route) Len() int {
-	if r.last == nil {
-		return 0
+	size := 0
+	for s := r.last; s != nil; s = s.up {
+		size += s.len()
 	}
-	return r.last.size
+	return size
 }
 
 // Field takes the step to a fixed field, such as items or responses.
 func (r Route) Field(name string) Route {
-	return r.step(segment{field: name, at: fieldOnly}, false)
+	return Route{last: &routeStep{up: r.last, seg: segment{field: name, at: fieldOnly}}}
 }
 
 // Key takes the step to a key the document's author chose, written exactly as
 // given.
 func (r Route) Key(key string) Route {
-	return r.step(segment{key: key, at: keyOnly}, false)
+	return Route{last: &routeStep{up: r.last, seg: segment{key: key, at: keyOnly}}}
 }
 
 // Child takes the step to a key under a field, written field.key. An empty key
 // is still written, after its dot.
 func (r Route) Child(field, key string) Route {
-	return r.step(segment{field: field, key: key, at: fieldAndKey}, false)
+	return Route{last: &routeStep{up: r.last, seg: segment{field: field, key: key, at: fieldAndKey}}}
 }
 
 // At takes the step to a position in the list a field holds, written field[i].
 // A negative i names no position and writes the field alone.
 func (r Route) At(field string, i int) Route {
-	return r.step(segment{field: field, at: max(i, fieldOnly)}, false)
+	return Route{last: &routeStep{up: r.last, seg: segment{field: field, at: max(i, fieldOnly)}}}
 }
 
 // Index takes the step to a position in the list the Route stands at, written
@@ -89,7 +95,7 @@ func (r Route) Index(i int) Route {
 	if i < 0 {
 		return r
 	}
-	return r.step(segment{at: i}, true)
+	return Route{last: &routeStep{up: r.last, seg: segment{at: i}, glued: true}}
 }
 
 // Text takes a step that writes text right after the Route, with no dot. Empty
@@ -98,18 +104,7 @@ func (r Route) Text(text string) Route {
 	if text == "" {
 		return r
 	}
-	return r.step(segment{field: text, at: textOnly}, true)
-}
-
-func (r Route) step(seg segment, glued bool) Route {
-	size := seg.routeLen()
-	if r.last != nil {
-		size += r.last.size
-		if !glued {
-			size++
-		}
-	}
-	return Route{last: &routeStep{up: r.last, seg: seg, glued: glued, size: size}}
+	return Route{last: &routeStep{up: r.last, seg: segment{field: text, at: textOnly}, glued: true}}
 }
 
 // routeLen is the length a Route writes for a segment, which may be text.
@@ -120,33 +115,69 @@ func (s *segment) routeLen() int {
 	return s.len()
 }
 
+// hasDot reports whether the step writes a dot before its segment, which the
+// first step of a route does not.
+func (s *routeStep) hasDot() bool { return !s.glued && s.up != nil }
+
+// len is the length of what the step writes.
+func (s *routeStep) len() int {
+	if s.hasDot() {
+		return s.seg.routeLen() + 1
+	}
+	return s.seg.routeLen()
+}
+
 // String writes the path. It builds the text on every call.
 func (r Route) String() string {
-	if r.last == nil {
+	size := r.Len()
+	if size == 0 {
 		return ""
 	}
-	if r.last.up == nil {
-		switch s := &r.last.seg; s.at {
-		case fieldOnly, textOnly:
-			return s.field
-		case keyOnly:
-			return s.key
-		}
+	near, count := r.nearSteps()
+	if count > len(near) {
+		return string(r.AppendTo(nil))
 	}
 	var b strings.Builder
-	b.Grow(r.last.size)
-	reader := r.reader()
-	for piece := reader.next(); piece != ""; piece = reader.next() {
-		b.WriteString(piece)
+	b.Grow(size)
+	for _, s := range near[:count] {
+		for _, piece := range s.pieces() {
+			b.WriteString(piece)
+		}
 	}
 	return b.String()
 }
 
-// WriteHash adds the text of the path to a hash, without building it.
+// AppendTo adds the text of the path to dst, as append does.
+func (r Route) AppendTo(dst []byte) []byte {
+	end := len(dst) + r.Len()
+	dst = slices.Grow(dst, end-len(dst))[:end]
+	for s := r.last; s != nil; s = s.up {
+		pieces := s.pieces()
+		for i := len(pieces) - 1; i >= 0; i-- {
+			end -= len(pieces[i])
+			copy(dst[end:], pieces[i])
+		}
+	}
+	return dst
+}
+
+// hashTexts holds the buffers WriteHash writes the text of a deep Route in.
+var hashTexts = sync.Pool{New: func() any { return new([]byte) }}
+
+// WriteHash adds the text of the path to a hash, without making a string of it.
 func (r Route) WriteHash(h *maphash.Hash) {
-	reader := r.reader()
-	for piece := reader.next(); piece != ""; piece = reader.next() {
-		_, _ = h.WriteString(piece)
+	near, count := r.nearSteps()
+	if count > len(near) {
+		text, _ := hashTexts.Get().(*[]byte)
+		*text = r.AppendTo((*text)[:0])
+		_, _ = h.Write(*text)
+		hashTexts.Put(text)
+		return
+	}
+	for _, s := range near[:count] {
+		for _, piece := range s.pieces() {
+			_, _ = h.WriteString(piece)
+		}
 	}
 }
 
@@ -159,20 +190,23 @@ func (r Route) Quoted() string {
 		return r.String()
 	}
 	const half = stringutil.MaxQuotedPath / 2
-	var ends [2 * half]byte
-	head, tail := ends[:0], ends[half:half]
-	reader := r.reader()
-	at := 0
-	for piece := reader.next(); piece != ""; piece = reader.next() {
-		if at < half {
-			head = append(head, piece[:min(len(piece), half-at)]...)
+	var head, tail [half]byte
+	end := size
+	for s := r.last; s != nil; s = s.up {
+		pieces := s.pieces()
+		for i := len(pieces) - 1; i >= 0; i-- {
+			piece := pieces[i]
+			at := end - len(piece)
+			if at < half {
+				copy(head[at:], piece)
+			}
+			if from := size - half; end > from {
+				copy(tail[max(at-from, 0):], piece[max(from-at, 0):])
+			}
+			end = at
 		}
-		if from := size - half - at; from < len(piece) {
-			tail = append(tail, piece[max(from, 0):]...)
-		}
-		at += len(piece)
 	}
-	return strings.ToValidUTF8(string(head), "") + "..." + strings.ToValidUTF8(string(tail), "")
+	return strings.ToValidUTF8(string(head[:]), "") + "..." + strings.ToValidUTF8(string(tail[:]), "")
 }
 
 // Compare returns what [Compare] returns for the text of the Route and text,
@@ -180,24 +214,28 @@ func (r Route) Quoted() string {
 // learns from it whether this one can still be among them.
 func (r Route) Compare(text string) int {
 	size := r.Len()
-	reader := r.reader()
 	// same is how many bytes the two begin with alike, and rest what the Route
-	// writes from there on.
-	same := 0
-	piece := reader.next()
-	for piece != "" && same < len(text) {
-		n := 0
-		for n < len(piece) && same+n < len(text) && piece[n] == text[same+n] {
-			n++
+	// writes from there on. The pieces are read from the last to the first, so
+	// the difference found last is the first one.
+	same, rest := min(size, len(text)), routeRest{last: r.last}
+	end := size
+	for s := r.last; s != nil; s = s.up {
+		pieces := s.pieces()
+		for part := len(pieces) - 1; part >= 0; part-- {
+			piece := pieces[part]
+			at := end - len(piece)
+			end = at
+			if at > len(text) || piece == "" {
+				continue
+			}
+			facing := text[at:min(at+len(piece), len(text))]
+			if facing == piece {
+				continue
+			}
+			n := Same(piece, facing, 0)
+			same, rest = at+n, routeRest{piece: piece[n:], step: s, part: part, last: r.last}
 		}
-		same += n
-		if n < len(piece) {
-			piece = piece[n:]
-			break
-		}
-		piece = reader.next()
 	}
-	rest := routeRest{piece, reader}
 	if same == size && same == len(text) {
 		return 0
 	}
@@ -214,7 +252,7 @@ func (r Route) Compare(text string) int {
 	// The run of digits each has from start, and whether a ] closes it.
 	digitsR, closedR := rest.digits()
 	digitsR += same - start
-	end := same
+	end = same
 	for end < len(text) && isASCIIDigit(text[end]) {
 		end++
 	}
@@ -285,11 +323,35 @@ func (r Route) compareIndexes(text string, rest routeRest, start, same, digitsR,
 	return cmp.Compare(rest.first(), text[same])
 }
 
-// routeRest is what a Route writes from some byte on: the rest of one piece and
-// the pieces after it. It is a value, so a copy reads the same bytes again.
+// routeRest is what a Route writes from some byte on: the rest of one piece, which
+// is one part of what a step writes, and the pieces after it. It is a value, so a
+// copy reads the same bytes again.
 type routeRest struct {
-	piece  string
-	reader routeReader
+	piece string
+	step  *routeStep
+	part  int
+	// last is the last step of the Route.
+	last *routeStep
+}
+
+// next returns the rest after its piece. Its piece is empty at the end of the
+// Route alone.
+func (rest routeRest) next() routeRest {
+	for rest.step != nil {
+		pieces := rest.step.pieces()
+		for part := rest.part + 1; part < len(pieces); part++ {
+			if pieces[part] != "" {
+				rest.piece, rest.part = pieces[part], part
+				return rest
+			}
+		}
+		after := rest.last
+		for after != nil && after.up != rest.step {
+			after = after.up
+		}
+		rest.step, rest.part = after, -1
+	}
+	return routeRest{}
 }
 
 // first returns the first byte, or 0 when there is none.
@@ -303,7 +365,8 @@ func (rest routeRest) first() byte {
 // digits counts the digits the rest begins with, and reports whether a ]
 // follows them.
 func (rest routeRest) digits() (count int, closed bool) {
-	for piece := rest.piece; piece != ""; piece = rest.reader.next() {
+	for ; rest.piece != ""; rest = rest.next() {
+		piece := rest.piece
 		for i := range len(piece) {
 			if !isASCIIDigit(piece[i]) {
 				return count, piece[i] == ']'
@@ -317,7 +380,8 @@ func (rest routeRest) digits() (count int, closed bool) {
 // zeros counts the zeros the rest begins with.
 func (rest routeRest) zeros() int {
 	count := 0
-	for piece := rest.piece; piece != ""; piece = rest.reader.next() {
+	for ; rest.piece != ""; rest = rest.next() {
+		piece := rest.piece
 		for i := range len(piece) {
 			if piece[i] != '0' {
 				return count
@@ -332,14 +396,15 @@ func (rest routeRest) zeros() int {
 // digits, of which the rest has at least as many.
 func (rest routeRest) compareDigits(skip int, digits string) int {
 	at := 0
-	for piece := rest.piece; piece != "" && at < len(digits); piece = rest.reader.next() {
+	for ; rest.piece != "" && at < len(digits); rest = rest.next() {
+		piece := rest.piece
 		if skip >= len(piece) {
 			skip -= len(piece)
 			continue
 		}
 		piece, skip = piece[skip:], 0
 		n := min(len(piece), len(digits)-at)
-		if c := strings.Compare(piece[:n], digits[at:at+n]); c != 0 {
+		if c := cmp.Compare(piece[:n], digits[at:at+n]); c != 0 {
 			return c
 		}
 		at += n
@@ -347,65 +412,31 @@ func (rest routeRest) compareDigits(skip int, digits string) int {
 	return 0
 }
 
-// usualRouteDepth is how many steps of a route are read without an allocation.
+// usualRouteDepth is how many steps of a route are held in order at once.
 const usualRouteDepth = 32
 
-// routeReader gives the text of a Route a piece at a time, from the start. It
-// is a value: a copy goes on from where the original stood.
-type routeReader struct {
-	near  [usualRouteDepth]*routeStep
-	far   []*routeStep
-	count int
-	// step and part say which piece is next.
-	step, part int
-}
-
-// reader returns a reader at the start of the Route's text.
-func (r Route) reader() routeReader {
-	var reader routeReader
+// nearSteps returns the steps from the first to the last, and how many there
+// are. A Route of more steps than the array holds has none of them in it.
+func (r Route) nearSteps() (near [usualRouteDepth]*routeStep, count int) {
 	for s := r.last; s != nil; s = s.up {
-		reader.count++
+		count++
 	}
-	steps := reader.near[:]
-	if reader.count > len(steps) {
-		reader.far = make([]*routeStep, reader.count)
-		steps = reader.far
+	if count > len(near) {
+		return near, count
 	}
-	at := reader.count
+	at := count
 	for s := r.last; s != nil; s = s.up {
 		at--
-		steps[at] = s
+		near[at] = s
 	}
-	return reader
+	return near, count
 }
 
-// next returns the next piece that is not empty, or "" after the last one.
-func (reader *routeReader) next() string {
-	steps := reader.near[:]
-	if reader.far != nil {
-		steps = reader.far
-	}
-	for reader.step < reader.count {
-		s := steps[reader.step]
-		pieces := s.pieces(reader.step == 0)
-		for reader.part < len(pieces) {
-			piece := pieces[reader.part]
-			reader.part++
-			if piece != "" {
-				return piece
-			}
-		}
-		reader.step, reader.part = reader.step+1, 0
-	}
-	return ""
-}
-
-// pieces is what a step writes, in the strings it is made of. The first step
-// of a route has no dot before it.
-func (s *routeStep) pieces(first bool) [5]string {
-	dot := "."
-	if first || s.glued {
-		dot = ""
+// pieces is what a step writes, in the strings it is made of.
+func (s *routeStep) pieces() [5]string {
+	dot := ""
+	if s.hasDot() {
+		dot = "."
 	}
 	switch seg := &s.seg; seg.at {
 	case fieldOnly, textOnly:

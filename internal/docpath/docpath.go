@@ -120,6 +120,19 @@ func (p *Path) String() string {
 	return b.String()
 }
 
+// Route returns the place the path describes now as a [Route], which stays what
+// it is when the path moves on. It costs a step for each segment and writes no
+// text.
+func (p *Path) Route() Route {
+	var r Route
+	if p != nil {
+		for _, seg := range p.segs {
+			r = Route{last: &routeStep{up: r.last, seg: seg}}
+		}
+	}
+	return r
+}
+
 // size is the length String writes for a path that has a segment: every
 // segment, and a dot between each two.
 func (p *Path) size() int {
