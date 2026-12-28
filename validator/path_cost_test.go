@@ -764,6 +764,8 @@ func TestIssuesPastTheLimitCostNoPathText(t *testing.T) {
 		template string
 		// warnings is set when it is the warnings there are many of.
 		warnings bool
+		// copies is the bound for a case that has one of its own.
+		copies int
 	}{
 		{
 			name: "faults of parameters",
@@ -794,7 +796,12 @@ paths:
 `,
 		},
 		{
-			name: "references that lead nowhere",
+			// The document is written out as JSON once, whatever the number of
+			// references, for them to be looked for in it. That copies the name
+			// for each object around it, and the encoder grows its buffers again
+			// after each garbage collection, which empties the pool they are in.
+			name:   "references that lead nowhere",
+			copies: 64,
 			template: `openapi: 3.0.3
 info: {title: t, version: "1"}
 paths: {}
@@ -892,7 +899,7 @@ paths:
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pathcosttest.Check(t, tt.template, 0, validating(t, WithMaxIssues(limit)))
+			pathcosttest.Check(t, tt.template, tt.copies, validating(t, WithMaxIssues(limit)))
 
 			doc := string(pathcosttest.Document(tt.template, "s", pathcosttest.Count))
 			all := validateWith(t, doc, WithMaxIssues(-1), WithMaxIssueBytes(-1))

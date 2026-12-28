@@ -62,9 +62,37 @@ type TestingT interface {
 // over the long name allocates at most copies times that name more than the
 // run over the short one; zero copies is [Copies].
 //
+// In a build with the race detector nothing is measured (see [SkipInRaceBuild]):
+// the run is made once, over the short name, for what else it checks.
+//
 // Whatever is not to be measured, such as the parse a run works on, belongs in
 // prepare and not in the function it returns.
 func Check(t TestingT, template string, copies int, prepare func(doc []byte) (run func())) {
+	if helper, ok := t.(interface{ Helper() }); ok {
+		helper.Helper()
+	}
+	check(t, template, copies, raceBuild, prepare)
+}
+
+// SkipInRaceBuild skips a test that measures allocations in a build with the
+// race detector. A sync.Pool there drops some of what it is given, at random, so
+// what a run allocates is not a measure of what the code does.
+func SkipInRaceBuild(t SkippingT) {
+	t.Helper()
+	if raceBuild {
+		t.Skip(raceMessage)
+	}
+}
+
+// SkippingT is what SkipInRaceBuild asks of a test, which a *testing.T is.
+type SkippingT interface {
+	Helper()
+	Skip(args ...any)
+}
+
+const raceMessage = "allocations are not measured in a build with the race detector, where a sync.Pool drops part of what it holds"
+
+func check(t TestingT, template string, copies int, race bool, prepare func(doc []byte) (run func())) {
 	if helper, ok := t.(interface{ Helper() }); ok {
 		helper.Helper()
 	}
@@ -73,6 +101,13 @@ func Check(t TestingT, template string, copies int, prepare func(doc []byte) (ru
 	}
 	require.Contains(t, template, "LONG", "the template names no place for the long name")
 	require.Contains(t, template, "EACH", "the template has no line to repeat")
+	if race {
+		if logger, ok := t.(interface{ Log(args ...any) }); ok {
+			logger.Log(raceMessage)
+		}
+		prepare(Document(template, "s", Count))()
+		return
+	}
 	measure := func(name string) uint64 {
 		run := prepare(Document(template, name, Count))
 		// The smaller of two runs, so that what a first run alone pays for

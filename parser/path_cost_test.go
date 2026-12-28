@@ -90,6 +90,7 @@ func TestStructureErrorsPastTheLimitCostNoPathText(t *testing.T) {
 	if testing.Short() {
 		t.Skip("allocates about 200 MB")
 	}
+	pathcosttest.SkipInRaceBuild(t)
 	const nameLen, params = 1 << 20, 600
 	templates := map[string]string{
 		"no value of the wrong type": `openapi: 3.0.3

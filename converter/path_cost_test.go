@@ -949,7 +949,11 @@ func TestIssuesPastTheLimitCostNoPathText(t *testing.T) {
 					})
 
 					// A long path is held and offered later than a short one.
-					for _, name := range []string{"LONG", pathcosttest.LongName()} {
+					names := []string{"LONG", pathcosttest.LongName()}
+					if testing.Short() {
+						names = names[:1]
+					}
+					for _, name := range names {
 						parsed := parse(pathcosttest.Document(tt.template, name, pathcosttest.Count))
 						all, few := convert(parsed, -1), convert(parsed, kept)
 						require.GreaterOrEqual(t, len(all.Issues), pathcosttest.Count, "the document has too few issues")
@@ -1015,6 +1019,7 @@ func TestHeldIssuesAreOfferedOnceTheyHoldMuchText(t *testing.T) {
 // Many issues at one place share its text, both those that reach it by one Route
 // and, once the list was cut, those that made a Route each.
 func TestIssuesAtOnePlaceShareItsText(t *testing.T) {
+	pathcosttest.SkipInRaceBuild(t)
 	long := pathcosttest.LongName()
 	for _, tt := range []struct {
 		name string

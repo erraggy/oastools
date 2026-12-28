@@ -498,6 +498,7 @@ func rawSchemaMap(count int) map[string]any {
 }
 
 func TestCollectingRefsFromARawMapCostsNoPathTextPerNode(t *testing.T) {
+	pathcosttest.SkipInRaceBuild(t)
 	collect := func(name string) uint64 {
 		doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
 			name: {Items: rawSchemaMap(20)},
@@ -608,6 +609,7 @@ webhooks:
 // Every parameter an operation is missing is added to one list, so the fixes for
 // all of them share the text of its path.
 func TestTheFixesOfOneParameterListShareItsPath(t *testing.T) {
+	pathcosttest.SkipInRaceBuild(t)
 	const count = 200
 	parse := func(name string) parser.ParseResult {
 		var path strings.Builder

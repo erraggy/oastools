@@ -46,9 +46,27 @@ EACH
 		}
 	}
 	var failing recorded
-	Check(&failing, template, 0, perNode)
+	check(&failing, template, Copies, false, perNode)
 	assert.Equal(t, recorded{errors: 1}, failing, "a copy of the name for each node passed the check")
 	Check(t, template, 0, once)
+}
+
+func TestCheckRunsOnceAndMeasuresNothingInARaceBuild(t *testing.T) {
+	var docs []string
+	runs := 0
+	var got recorded
+	check(&got, `LONG EACH
+`, 0, true, func(doc []byte) func() {
+		docs = append(docs, string(doc))
+		return func() {
+			runs++
+			kept = append(kept[:0], strings.Repeat("a", Count*NameLen))
+		}
+	})
+	assert.Equal(t, recorded{}, got)
+	assert.Equal(t, []string{string(Document(`LONG EACH
+`, "s", Count))}, docs)
+	assert.Equal(t, 1, runs)
 }
 
 // recorded counts what a check reports.

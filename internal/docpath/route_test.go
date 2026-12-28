@@ -161,6 +161,9 @@ func TestRouteUnderALongKeyCostsNoTextUntilItIsWritten(t *testing.T) {
 // Paths made of the few bytes Compare reads in a way of their own, cut into
 // steps at every place, compare as their texts do.
 func TestRouteComparesAsItsTextDoesForEveryCut(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compares over 250,000 pairs")
+	}
 	alphabet := []string{"[", "]", "0", "1", "9", ".", "a", "-"}
 	var texts []string
 	var build func(prefix string, left int)
