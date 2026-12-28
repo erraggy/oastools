@@ -703,18 +703,19 @@ func (d *Differ) positionNamedBeside(s side, position int, element *parser.Schem
 }
 
 // namesPositions reports whether a schema of one document, or one applied with it to every array
-// at d.at, defines positions at all, in prefixItems or in an OAS 2.0 tuple. A schema that
-// applies to some of those arrays only does not count: an entry of an anyOf, one beside
-// another use of the component, one behind a reference that is not followed.
+// it is asked of, defines a position, in prefixItems or in an OAS 2.0 tuple: what the schema
+// itself always applies, and what the outermost schema at d.at does. A schema that applies to
+// some of those arrays only does not count: another entry of an anyOf, one beside another use
+// of the component, one behind a reference that is not followed.
 func (d *Differ) namesPositions(s side, schema *parser.Schema) bool {
-	names := func(other *parser.Schema) bool {
-		_, isTuple := schemautil.SchemaTuple(other.Items)
-		return isTuple || len(other.PrefixItems) > 0
-	}
-	found := names(schema)
-	if whole := d.at.whole[s]; !found && whole != nil {
-		d.refsOf(s).eachApplied(whole, func(part *parser.Schema, always bool) bool {
-			found = always && names(part)
+	found := false
+	for _, from := range [...]*parser.Schema{schema, d.at.whole[s]} {
+		if found || from == nil {
+			continue
+		}
+		d.refsOf(s).eachApplied(from, func(part *parser.Schema, always bool) bool {
+			tuple, _ := schemautil.SchemaTuple(part.Items)
+			found = always && len(tuple)+len(part.PrefixItems) > 0
 			return !found
 		})
 	}

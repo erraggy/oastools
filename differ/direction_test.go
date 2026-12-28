@@ -2176,3 +2176,20 @@ func TestDiffFirstPositionsWhereOnlySomeArraysHadThem(t *testing.T) {
 		versionDoc("3.1.0", `{allOf: [`+positions+`, `+positions+`]}`, "", "sent")))
 	assert.Equal(t, []string{"info added document.components.schemas.S.allOf[0].prefixItems"}, always)
 }
+
+// What an entry of an anyOf applies to every array it takes counts for a schema in that entry,
+// though the entry is not for every value of the whole schema. An empty tuple defines no position.
+func TestDiffFirstPositionsInsideAnEntry(t *testing.T) {
+	const positions = `{type: array, prefixItems: [{type: string}]}`
+	path := "document.paths./s0.post.requestBody.content.application/json.schema"
+	unwrapped := gradedSummaries(diffCaseSpecs(t, sentDoc("Pair: "+positions, `{anyOf: [{type: array, allOf: [{$ref: "REF/Pair"}]}, {type: "null"}]}`),
+		sentDoc("Pair: "+positions, `{anyOf: [`+positions+`, {type: "null"}]}`)))
+	assert.Contains(t, unwrapped, "info added "+path+".anyOf[0].prefixItems")
+	restated := gradedSummaries(diffCaseSpecs(t, sentDoc("Pair: "+positions, `{anyOf: [{$ref: "REF/Pair"}, {type: "null"}]}`),
+		sentDoc("Pair: "+positions, `{anyOf: [{$ref: "REF/Pair", prefixItems: [{type: string}]}, {type: "null"}]}`)))
+	assert.Equal(t, []string{"info added " + path + ".anyOf[0].prefixItems"}, restated)
+
+	empty := gradedSummaries(diffCaseSpecs(t, sentDoc("A: {}", `{type: array, items: []}`),
+		sentDoc("A: {}", `{type: array, items: [], prefixItems: [{type: string}]}`)))
+	assert.Equal(t, []string{"error added " + path + ".prefixItems"}, empty)
+}
