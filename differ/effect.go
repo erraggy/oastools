@@ -702,6 +702,25 @@ func (d *Differ) positionNamedBeside(s side, position int, element *parser.Schem
 	return d.anyBeside(s, func(other *parser.Schema) bool { return d.namesPosition(s, other, position, element) })
 }
 
+// namesPositions reports whether a schema of one document, or one applied with it to every array
+// at d.at, defines positions at all, in prefixItems or in an OAS 2.0 tuple. A schema that
+// applies to some of those arrays only does not count: an entry of an anyOf, one beside
+// another use of the component, one behind a reference that is not followed.
+func (d *Differ) namesPositions(s side, schema *parser.Schema) bool {
+	names := func(other *parser.Schema) bool {
+		_, isTuple := schemautil.SchemaTuple(other.Items)
+		return isTuple || len(other.PrefixItems) > 0
+	}
+	found := names(schema)
+	if whole := d.at.whole[s]; !found && whole != nil {
+		d.refsOf(s).eachApplied(whole, func(part *parser.Schema, always bool) bool {
+			found = always && names(part)
+			return !found
+		})
+	}
+	return found
+}
+
 // namesPosition reports whether prefixItems, or an OAS 2.0 tuple, of a schema of one
 // document holds the given position with a schema that is not known to accept only what
 // the given element schema of the other does.

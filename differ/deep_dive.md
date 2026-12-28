@@ -837,7 +837,7 @@ properties:
 additionalProperties: {type: string}
 ```
 
-A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`. A position added where none of them is written is INFO, and one added beside `items: true` is an ERROR in a request. So is one added where a schema applied to the same array defines that position otherwise in its own `prefixItems` or tuple.
+A `prefixItems` entry is graded the same way by `items`, or else by `unevaluatedItems`, and an OAS 2.0 tuple element by `additionalItems`. A position added after others where none of them is written is INFO, and one added beside `items: true` is an ERROR in a request. The first positions an array is given, where no schema applied to every such array defined any (one entry of an `anyOf`, or a schema beside another use of the component, does not count), are graded as a new `items` is: a `prefixItems` that asks something of an element is an ERROR in a request, since `[1]` was accepted and `prefixItems: [{type: string}]` refuses it. So is one added where a schema applied to the same array defines that position otherwise in its own `prefixItems` or tuple.
 
 A tuple of 2.0 is a `prefixItems` from 3.1, so where one takes the other's place each position is compared with what stood there. The added `prefixItems` is an ERROR in a request here, wherever the array stands, since `["a"]` was accepted and is refused:
 

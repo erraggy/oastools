@@ -1165,7 +1165,7 @@ func TestDiffReadOnlyRuleAdded(t *testing.T) {
 		{"items for true", `{items: true}`, `{items: {readOnly: true}}`, "modified .items", breaks, warning, ""},
 		{"patternProperties", `{type: object}`, `{type: object, patternProperties: {"^b": {readOnly: true}}}`, "added .patternProperties.^b", breaks, warning, ""},
 		{"patternProperties where such a name was refused", `{additionalProperties: false}`, `{additionalProperties: false, patternProperties: {"^b": {readOnly: true}}}`, "added .patternProperties.^b", warning, breaks, ""},
-		{"prefixItems", `{type: array}`, `{type: array, prefixItems: [{readOnly: true}]}`, "added .prefixItems", info, info, ""},
+		{"prefixItems", `{type: array}`, `{type: array, prefixItems: [{readOnly: true}]}`, "added .prefixItems", breaks, info, ""},
 		{"prefixItems beside items: true", `{items: true}`, `{items: true, prefixItems: [{readOnly: true}]}`, "added .prefixItems", breaks, info, ""},
 		{"a prefixItems entry beside items: true", `{items: true, prefixItems: [{}]}`, `{items: true, prefixItems: [{}, {readOnly: true}]}`, "added .prefixItems[1]", breaks, info, ""},
 		{"a prefixItems entry beside items: false", `{items: false, prefixItems: [{}]}`, `{items: false, prefixItems: [{}, {readOnly: true}]}`, "added .prefixItems[1]", info, breaks, ""},

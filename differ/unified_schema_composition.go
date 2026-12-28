@@ -427,8 +427,14 @@ func (d *Differ) diffSchemaPrefixItemsUnified(sourceSchema, targetSchema *parser
 
 	// Added
 	if len(source) == 0 && len(target) > 0 {
+		rest := sourceRest()
+		if !d.namesPositions(inSource, sourceSchema) {
+			// Positions are new to the array, as an items would be: its elements were
+			// accepted whatever they were, though no keyword said so.
+			rest.unstated = false
+		}
 		d.addChange(result, prefixPath, ChangeTypeAdded, CategorySchema,
-			d.elementAdded(sourceRest(), 0, target...), nil, target, "prefixItems added")
+			d.elementAdded(rest, 0, target...), nil, target, "prefixItems added")
 		return
 	}
 

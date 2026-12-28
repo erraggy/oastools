@@ -202,6 +202,9 @@ func TestDiffGradesByDirection(t *testing.T) {
 		{"items removed", `{type: array, items: {type: string}}`, `{type: array}`, "removed .items", warning, breaks, breaks},
 		{"items schema to false", `{items: {type: string}}`, `{items: false}`, "modified .items", breaks, warning, breaks},
 		{"items false to true", `{items: false}`, `{items: true}`, "modified .items", warning, breaks, breaks},
+		{"prefixItems added", `{type: array}`, `{type: array, prefixItems: [{type: string}]}`, "added .prefixItems", breaks, info, breaks},
+		{"prefixItems added, the second of them asking something", `{type: array}`, `{type: array, prefixItems: [{}, {type: string}]}`, "added .prefixItems", breaks, info, breaks},
+		{"prefixItems that ask nothing added", `{type: array}`, `{type: array, prefixItems: [{}, {title: t}]}`, "added .prefixItems", info, info, info},
 		{"prefixItems entry added", `{prefixItems: [{}]}`, `{prefixItems: [{}, {type: string}]}`, "added .prefixItems[1]", info, info, info},
 		{"prefixItems entry added beside items: true", `{prefixItems: [{}], items: true}`, `{prefixItems: [{}, {type: string}], items: true}`, "added .prefixItems[1]", breaks, info, breaks},
 		{"contains added", `{type: array}`, `{type: array, contains: {type: string}}`, "added .contains", breaks, info, breaks},
@@ -597,6 +600,8 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 		{"additionalItems false without a tuple before it", `{prefixItems: [{}, {type: integer}], additionalItems: false}`, `{prefixItems: [{}], additionalItems: false}`, ".prefixItems[1]", warning, info, ""},
 		{"every position, items false", `{prefixItems: [{type: integer}], items: false}`, `{items: false}`, ".prefixItems", breaks, breaks, ""},
 		{"every position, open", `{prefixItems: [{type: integer}]}`, `{title: t}`, ".prefixItems", warning, info, ""},
+		{"every position, open, where an allOf entry names them alike", `{prefixItems: [{type: integer}], allOf: [{prefixItems: [{type: integer}]}]}`,
+			`{allOf: [{prefixItems: [{type: integer}]}]}`, ".prefixItems", warning, info, ""},
 		{"an open tuple", `{items: [{}, {type: integer}]}`, `{items: [{}]}`, ".items[1]", warning, info, ""},
 		{"additionalItems false", `{items: [{}, {type: integer}], additionalItems: false}`, `{items: [{}], additionalItems: false}`, ".items[1]", breaks, breaks, ""},
 		{"additionalProperties alike", `{properties: {a: {}, b: {type: integer}}, additionalProperties: {type: integer}}`,
@@ -633,6 +638,9 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 		{"unevaluatedItems false, an allOf entry has items", `{prefixItems: [{}, {type: integer}], allOf: [{items: {type: string}}], unevaluatedItems: false}`,
 			`{prefixItems: [{}], allOf: [{items: {type: string}}], unevaluatedItems: false}`, ".prefixItems[1]", careful, careful, breaks},
 	}
+	// Positions added where no schema applied to the array defined any are graded as a new
+	// items is: a request that held any element there can be refused.
+	newPositions := map[string]bool{"every position, open": true}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			grade := func(source, target, use, how string) string {
@@ -650,6 +658,9 @@ func TestDiffGradesOnlyWhatIsRefused(t *testing.T) {
 			}
 			assertGrade(t, loosened, grade(tt.with, tt.without, "received", "removed"), "removed, received")
 			assertGrade(t, tt.added, grade(tt.without, tt.with, "received", "added"), "added, received")
+			if newPositions[tt.name] {
+				refused = breaks
+			}
 			assertGrade(t, refused, grade(tt.without, tt.with, "sent", "added"), "added, sent")
 		})
 	}
@@ -2111,4 +2122,57 @@ func TestEffectsOfRelatedValues(t *testing.T) {
 	assert.NotPanics(t, func() { multipleOfEffect(0, 2) })
 	assert.Equal(t, unknown, multipleOfEffect(math.NaN(), 2))
 	assert.Equal(t, unknown, multipleOfEffect(2, math.Inf(1)))
+}
+
+// sentDoc returns an OAS 3.1 document with the given component schemas and one request body
+// for each schema of sent.
+func sentDoc(components string, sent ...string) string {
+	var b strings.Builder
+	b.WriteString("openapi: 3.1.0\ninfo: {title: T, version: \"1\"}\npaths:\n")
+	for i, schema := range sent {
+		fmt.Fprintf(&b, "  /s%d: {post: {requestBody: {content: {application/json: {schema: %s}}}, responses: {\"204\": {description: ok}}}}\n", i, schema)
+	}
+	b.WriteString("components:\n  schemas:\n    " + components + "\n")
+	return strings.ReplaceAll(b.String(), "REF/", "#/components/schemas/")
+}
+
+// A position added after those of an OAS 2.0 tuple is one more position, not the first that the
+// array is given, whether the tuple stands in the schema or in one applied beside it.
+func TestDiffPositionAddedAfterAnOlderTuple(t *testing.T) {
+	own := gradedSummaries(diffCaseSpecs(t, versionDoc("2.0", `{type: array, items: [{}]}`, "", "sent"),
+		versionDoc("3.1.0", `{type: array, prefixItems: [{}, {type: string}]}`, "", "sent")))
+	assert.Contains(t, own, "info added document.definitions.S.prefixItems")
+	beside := gradedSummaries(diffCaseSpecs(t, versionDoc("3.1.0", `{allOf: [{type: array}, {items: [{}]}]}`, "", "sent"),
+		versionDoc("3.1.0", `{allOf: [{type: array, prefixItems: [{}, {type: string}]}, {items: [{}]}]}`, "", "sent")))
+	assert.Equal(t, []string{"info added document.components.schemas.S.allOf[0].prefixItems"}, beside)
+	inline := gradedSummaries(diffCaseSpecs(t, sentDoc("A: {}", `{type: array, items: [{}]}`),
+		sentDoc("A: {}", `{type: array, items: [{}], prefixItems: [{}, {type: string}]}`)))
+	assert.Equal(t, []string{"info added document.paths./s0.post.requestBody.content.application/json.schema.prefixItems"}, inline)
+	entry := gradedSummaries(diffCaseSpecs(t, versionDoc("3.1.0", `{anyOf: [{type: array, items: [{}]}, {type: string}]}`, "", "sent"),
+		versionDoc("3.1.0", `{anyOf: [{type: array, items: [{}], prefixItems: [{}, {type: string}]}, {type: string}]}`, "", "sent")))
+	assert.Equal(t, []string{"info added document.components.schemas.S.anyOf[0].prefixItems"}, entry)
+}
+
+// Positions that another schema defines for some arrays only are new to the others: one entry
+// of an anyOf, another use of the component, or a schema behind a reference that is not followed.
+func TestDiffFirstPositionsWhereOnlySomeArraysHadThem(t *testing.T) {
+	const positions = `{type: array, prefixItems: [{type: string}]}`
+	alternative := gradedSummaries(diffCaseSpecs(t, versionDoc("3.1.0", `{anyOf: [`+positions+`, {type: array}]}`, "", "sent"),
+		versionDoc("3.1.0", `{anyOf: [`+positions+`, `+positions+`]}`, "", "sent")))
+	assert.Equal(t, []string{"error added document.components.schemas.S.anyOf[1].prefixItems"}, alternative)
+
+	otherUse := `{type: object, properties: {x: {$ref: "REF/A"}, y: {allOf: [{$ref: "REF/A"}, ` + positions + `]}}}`
+	component := gradedSummaries(diffCaseSpecs(t, sentDoc("A: {type: array}", otherUse),
+		sentDoc("A: "+positions, otherUse)))
+	assert.Equal(t, []string{"error added document.components.schemas.A.prefixItems"}, component)
+
+	elsewhere := `, y: {allOf: [{$ref: "other.yaml#/X"}, ` + positions + `]}}}`
+	unfollowed := gradedSummaries(diffCaseSpecs(t, sentDoc("A: {}", `{type: object, properties: {x: {type: array}`+elsewhere),
+		sentDoc("A: {}", `{type: object, properties: {x: `+positions+elsewhere)))
+	assert.Equal(t, []string{"error added document.paths./s0.post.requestBody.content.application/json.schema.properties.x.prefixItems"}, unfollowed)
+
+	// Positions that a schema applied to every such array defines alike are not new.
+	always := gradedSummaries(diffCaseSpecs(t, versionDoc("3.1.0", `{allOf: [{type: array}, `+positions+`]}`, "", "sent"),
+		versionDoc("3.1.0", `{allOf: [`+positions+`, `+positions+`]}`, "", "sent")))
+	assert.Equal(t, []string{"info added document.components.schemas.S.allOf[0].prefixItems"}, always)
 }
