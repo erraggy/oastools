@@ -269,18 +269,18 @@ responses: {R: {description: ok, schema: {not: {minLength: 2, maxLength: 1, type
 definitions: {A: {type: object}}
 `,
 		"requestBody of a callback's GET at OAS 3.0": callbackBody("3.0.3", "get", `{content: {
-  a/b: {schema: {type: "null", minLength: 2, maxLength: 1, discriminator: p, properties: {p: true, q: `+enum+`}}},
-  multipart/mixed: {encoding: {p: {headers: {Content-Type: {}, "b d": {}, X: {allowReserved: true, schema: true}, x: {}}}}}}}`),
+          a/b: {schema: {type: "null", minLength: 2, maxLength: 1, discriminator: p, properties: {p: true, q: `+enum+`}}},
+          multipart/mixed: {encoding: {p: {headers: {Content-Type: {}, "b d": {}, X: {allowReserved: true, schema: true}, x: {}}}}}}}`),
 		"beside a $ref in a callback's body at OAS 3.0": callbackBody("3.0.3", "post", `{content: {
-  a/b: {schema: {$ref: '#/components/schemas/A', type: "null", properties: {p: true}, items: {$ref: '#/components/schemas/A', enum: [a], type: integer}}}}}`),
+          a/b: {schema: {$ref: '#/components/schemas/A', type: "null", properties: {p: true}, items: {$ref: '#/components/schemas/A', enum: [a], type: integer}}}}}`),
 		"encoding that does not apply in a callback's body": callbackBody("3.0.3", "post", `{content: {
-  application/json: {encoding: {p: {headers: {Content-Type: {}, "b d": {}, X: {allowReserved: true, schema: true}, x: {}}}}}}}`),
+          application/json: {encoding: {p: {headers: {Content-Type: {}, "b d": {}, X: {allowReserved: true, schema: true}, x: {}}}}}}}`),
 		"nested encoding that does not apply in a callback's body": callbackBody("3.2.0", "post", `{content: {
-  multipart/mixed: {encoding: {p: {contentType: text/plain, encoding: {q: {headers: {Content-Type: {}, X: {schema: {discriminator: p}}}}}}}}}}`),
+          multipart/mixed: {encoding: {p: {contentType: text/plain, encoding: {q: {headers: {Content-Type: {}, X: {schema: {discriminator: p}}}}}}}}}}`),
 		"header beside a $ref in a callback's body": callbackBody("3.1.0", "post", `{content: {
-  multipart/mixed: {encoding: {p: {headers: {X: {$ref: '#/components/headers/H', allowReserved: true, schema: {discriminator: p}, content: {a/b: {schema: {discriminator: p}}}}}}}}}}`),
+          multipart/mixed: {encoding: {p: {headers: {X: {$ref: '#/components/headers/H', allowReserved: true, schema: {discriminator: p}, content: {a/b: {schema: {discriminator: p}}}}}}}}}}`),
 		"beside a media type's $ref in a callback's body": callbackBody("3.2.0", "post", `{content: {
-  multipart/mixed: {$ref: '#/components/mediaTypes/M', schema: {discriminator: p}, encoding: {p: {headers: {Content-Type: {}, X: {schema: {discriminator: p}}}}}}}}`),
+          multipart/mixed: {$ref: '#/components/mediaTypes/M', schema: {discriminator: p}, encoding: {p: {headers: {Content-Type: {}, X: {schema: {discriminator: p}}}}}}}}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			result := validateSpec(t, spec)
@@ -315,8 +315,8 @@ components:
 func TestEverySchemaRuleReadsACallbackBody(t *testing.T) {
 	const content = "paths./a.post.callbacks.c.https://h.post.requestBody.content."
 	result := validateSpec(t, callbackBody("3.0.3", "post", `{content: {
-  a/b: {schema: {properties: {p: true, q: {type: integer, enum: [a]}}}},
-  multipart/mixed: {encoding: {p: {headers: {Content-Type: {}, X: {schema: true}}}}}}}`))
+          a/b: {schema: {properties: {p: true, q: {type: integer, enum: [a]}}}},
+          multipart/mixed: {encoding: {p: {headers: {Content-Type: {}, X: {schema: true}}}}}}}`))
 	assert.Equal(t, []string{
 		content + "a/b.schema.properties.p",
 		content + "multipart/mixed.encoding.p.headers.X.schema",
@@ -327,7 +327,7 @@ func TestEverySchemaRuleReadsACallbackBody(t *testing.T) {
 	}, issuePaths(result.Warnings))
 
 	result = validateSpec(t, callbackBody("3.1.0", "post", `{content: {
-  a/b: {schema: {$ref: '#/components/schemas/A', type: integer, enum: [a]}}}}`))
+          a/b: {schema: {$ref: '#/components/schemas/A', type: integer, enum: [a]}}}}`))
 	assert.Empty(t, result.Errors)
 	assert.Equal(t, []string{content + "a/b.schema.enum[0]"}, issuePaths(result.Warnings),
 		"what is beside a schema's $ref counts from 3.1")

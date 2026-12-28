@@ -41,11 +41,30 @@ func EncodeNode(in any) (*yaml.Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	var document parsedNode
-	if err := yaml.Unmarshal(out, &document); err != nil {
+	var parsed parsedNode
+	if err := yaml.Unmarshal(out, &parsed); err != nil {
 		return nil, err
 	}
-	return document.Content[0], nil
+	return writtenValue(parsed.Node, out)
+}
+
+// writtenValue returns the node of the one value that out, a text Marshal wrote,
+// holds. parsed is what the library handed the method of a type that out was
+// read into, and versions of the library differ in that. One hands over the
+// document that holds the value. Another hands over the value itself, and calls
+// no method for a null, so that parsed is nil: a null is then read into a node,
+// which keeps the comment and the anchor a null node was written with.
+func writtenValue(parsed *yaml.Node, out []byte) (*yaml.Node, error) {
+	if parsed == nil {
+		parsed = new(yaml.Node)
+		if err := yaml.Unmarshal(out, parsed); err != nil {
+			return nil, err
+		}
+	}
+	if parsed.Kind == yaml.DocumentNode {
+		return parsed.Content[0], nil
+	}
+	return parsed, nil
 }
 
 // parsedNode takes the node the library parsed as it is, where decoding into a
