@@ -46,6 +46,9 @@ func requireAsFresh(t *testing.T, c *Converter, parsed *parser.ParseResult, targ
 // One Converter gives each of many documents what a new one gives it, in any
 // order, with conversions that are refused or fail between them.
 func TestAReusedConverterConvertsAsAFreshOne(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	type run struct {
 		name, target string
 		parsed       *parser.ParseResult

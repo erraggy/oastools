@@ -128,6 +128,9 @@ func TestAPathIsWrittenAsTextInJSON(t *testing.T) {
 // Compare answers as the texts do, whether the steps are shared, made apart or
 // cut in other places, and however deep they are.
 func TestComparePathsAsTheirTexts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	var paths []Path
 	eachFixture(t, func(file string, result *parser.ParseResult) {
 		if len(paths) > 1_000 {

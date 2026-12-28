@@ -553,6 +553,9 @@ func TestHandleJoin_InvalidExtensionStrategy(t *testing.T) {
 }
 
 func TestHandleJoin_CountsTheWarningsItDoesNotList(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	// Twenty documents hold one path of 4 MiB, and each warning is located by the
 	// whole path, so the 19 of them are over the default limit on their size.
 	const documents, collisions = 20, 19

@@ -445,6 +445,8 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 
 	// Handle discriminator
 	if schema.Discriminator != nil && schema.Discriminator.PropertyName != "" {
+		// Counted before the field name is made from it, once for each union.
+		cg.result.limit.build(len(schema.Discriminator.PropertyName))
 		oneOfData.Discriminator = schema.Discriminator.PropertyName
 		oneOfData.DiscriminatorField = toFieldName(schema.Discriminator.PropertyName)
 		oneOfData.DiscriminatorJSONName = schema.Discriminator.PropertyName

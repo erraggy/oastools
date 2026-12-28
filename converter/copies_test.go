@@ -68,6 +68,9 @@ func bytesAllocatedBy(f func()) uint64 {
 // A copy that nothing keeps is not made: what these conversions allocate stays
 // near what their output holds.
 func TestACopyIsNotMadeToBeDropped(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	properties := func(n int) string {
 		var b strings.Builder
 		for i := range n {

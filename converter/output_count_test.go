@@ -181,6 +181,9 @@ func TestASizeIsReadNoFurtherThanTheLimit(t *testing.T) {
 // Whatever reads a size stops at the limit: a value an operation takes from its
 // path item, and each value a declaration takes from its schema.
 func TestEveryReaderOfASizeStopsAtTheLimit(t *testing.T) {
+	if testing.Short() {
+		t.Skip("large documents: skipped in short mode, which the race detector run uses")
+	}
 	type pair struct{ Left, Right *pair }
 	value := &pair{}
 	for range 80 {
