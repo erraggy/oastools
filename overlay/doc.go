@@ -51,6 +51,18 @@
 //   - For objects: Properties are recursively merged
 //   - For arrays: The update value is appended
 //   - Same-name properties are replaced, new properties are added
+//   - A null leaves an object or a list as it is, with a warning
+//
+// A key written with no value is a null. The Structured Overlay example of the
+// Overlay 1.0.0 text ends with two, so applying it to a document that has
+// components and tags keeps both and reports each:
+//
+//	update:
+//	  components:
+//	  tags:
+//
+// A null that meets any other value replaces it, and one for a key the target
+// lacks is added.
 //
 // Remove actions delete matched nodes from their parent container.
 // When both update and remove are specified, remove takes precedence.
@@ -125,6 +137,8 @@
 // Warning categories include:
 //   - WarnNoMatch: Action target matched no nodes in the document
 //   - WarnActionError: Error executing an action (with cause)
+//   - WarnNullKeepsTarget: A null in an update met an object or a list, which
+//     was left as it is. The action is still applied, also under strict targets
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.
 //

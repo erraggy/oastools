@@ -38,6 +38,19 @@ func (p *Path) String() string {
 	return p.raw
 }
 
+// Recursive reports whether the path has a recursive descent segment (..),
+// the one segment that can select both a node and a node inside it. Every
+// other segment selects one level down, so the matches of a path without one
+// all sit at the same depth and, in a tree, none holds another.
+func (p *Path) Recursive() bool {
+	for _, seg := range p.segments {
+		if _, ok := seg.(RecursiveSegment); ok {
+			return true
+		}
+	}
+	return false
+}
+
 // Segment represents a single segment in a JSONPath expression.
 type Segment interface {
 	// segment is a marker method that restricts the Segment interface
