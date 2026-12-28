@@ -125,7 +125,7 @@ Within a schema the pass follows every keyword that can nest another schema:
 A path item's parameters are visited once, not once per operation it holds. Every
 map is walked in sorted key order, so the fixes one document produces are
 reported in the same sequence on every run. Under `DryRun` the pass still
-traverses and still records each fix; only the write is suppressed.
+traverses and still records each fix; it writes to a copy the run keeps to itself.
 
 **How a name that is taken gets a number**
 
@@ -249,6 +249,15 @@ result, err := fixer.FixWithOptions(
 fmt.Printf("Would apply %d fixes\n", result.FixCount)
 // result.Document is unchanged
 ```
+
+A dry run lists the fixes a real run makes, missing reference stubs included. The
+passes run in full on a copy the fixer keeps to itself, because a later pass
+reads what an earlier one wrote (a stub, a schema's new name), so the document
+passed in is never changed, with `WithMutableInput(true)` either, and
+`result.Document` is that document as given. The copy is the cost of a preview.
+It is a tree, like the copy a run without `WithMutableInput(true)` makes: for a
+document built in Go that holds one object at several places, a dry run lists a
+fix at each place, and one that holds itself cannot be copied at all.
 
 ### Generic Schema Renaming
 
@@ -402,7 +411,7 @@ lists take, which is mostly more than JSON takes (over 800 bytes on a 64-bit sys
 parameter's schema). A dry run counts as the real run does, so a preview is
 refused where the fix would be. A refused run returns no result; with
 `WithMutableInput(true)` the document has been changed up to where the run
-stopped, and should not be used.
+stopped, and should not be used (a dry run changes nothing).
 
 [Back to top](#top)
 

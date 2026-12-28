@@ -481,13 +481,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 ### 6.3 Limits
 
-Dry run (`WithDryRun`, `--dry-run`) is meant to record what each pass would do without changing the document. Not every pass honors it (tracked as issue #546):
-
-| Pass | Under dry run |
-|------|---------------|
-| path `required`, duplicate operationId, CSV enum | records the fix, leaves the document alone |
-| missing path parameter, schema rename, unused-schema pruning, empty-path pruning | records the fix and still changes the document it works on (the fixer's own copy unless `WithMutableInput(true)`) |
-| missing-reference stubs | does not run, so a preview reports none of them |
+Dry run (`WithDryRun`, `--dry-run`) records what each pass would do without changing the document. It lists the fixes a real run makes, missing-reference stubs included, because the passes run in full on a copy the fixer keeps to itself, with `WithMutableInput(true)` too; `FixResult.Document` is then the document as given. That copy is what a preview costs.
 
 ### 6.4 Example
 

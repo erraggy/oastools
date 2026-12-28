@@ -424,11 +424,7 @@ func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path docpath.Rou
 	}
 
 	before := *enum
-	// DryRun suppresses the write, not the report: a preview that omits a fix is
-	// worse than one that mutates, because nothing signals the omission.
-	if !f.DryRun {
-		*enum = expanded
-	}
+	*enum = expanded
 
 	f.addFix(result, func() Fix {
 		description := fmt.Sprintf("expanded CSV enum string to %d individual values", len(expanded))

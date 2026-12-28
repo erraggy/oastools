@@ -218,8 +218,6 @@ func demonstrateAllFixes(specPath string) {
 	for _, fixType := range types {
 		fmt.Printf("    - %s: %d\n", fixType, fixCounts[fixType])
 	}
-	fmt.Println("    (stub-missing-ref is absent above: stubbing is skipped in")
-	fmt.Println("     dry-run mode, so the applied count below is higher)")
 
 	// Now apply all fixes
 	fmt.Println()
