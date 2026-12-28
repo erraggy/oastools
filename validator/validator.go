@@ -203,8 +203,8 @@ type Validator struct {
 	// typeFaults holds the position of each value the parser found to have the
 	// wrong type and left out of the document. Nil when there is none.
 	typeFaults *parser.InvalidTypePositions
-	// faultPath is the buffer hasTypeFault and faultEntries write a path in.
-	faultPath pathText
+	// faultPlace is the place hasTypeFault or faultEntries asks about.
+	faultPlace faultPlace
 	// ignored is set while the walk is inside what the specification says SHALL be
 	// ignored, or in a field the version does not have. See ignored.go.
 	ignored bool
@@ -384,7 +384,6 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	// Nothing of the run outlives it in the Validator.
 	defer func() {
 		v.errs, v.warns = issuecap.Keeper[ValidationError]{}, issuecap.Keeper[ValidationError]{}
-		v.faultPath = nil
 	}()
 	v.typeFaults = parseResult.InvalidTypePositions()
 	for _, parseErr := range parseResult.Errors {

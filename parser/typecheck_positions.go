@@ -39,11 +39,9 @@ type InvalidTypePositions struct {
 // as fast as it is copied, and a field is asked about without building its path.
 type positionHash uint64
 
-var positionSeed = maphash.MakeSeed()
-
 func hashPosition(path string, fields []string) positionHash {
 	var h maphash.Hash
-	h.SetSeed(positionSeed)
+	h.SetSeed(docpath.PositionSeed)
 	_, _ = h.WriteString(path)
 	for i, field := range fields {
 		if i > 0 || path != "" {
@@ -57,9 +55,7 @@ func hashPosition(path string, fields []string) positionHash {
 // hashRoute is hashPosition for a path held as its steps, and for the field
 // under it when one is named.
 func hashRoute(path docpath.Route, field string) positionHash {
-	var h maphash.Hash
-	h.SetSeed(positionSeed)
-	path.WriteHash(&h)
+	h := path.PositionHash()
 	if field != "" {
 		if !path.IsZero() {
 			_ = h.WriteByte('.')
@@ -112,7 +108,7 @@ var positionHashes = sync.Pool{New: func() any { return new(maphash.Hash) }}
 
 func hashPositionAt(path PositionPath, fields []string) positionHash {
 	h, _ := positionHashes.Get().(*maphash.Hash)
-	h.SetSeed(positionSeed)
+	h.SetSeed(docpath.PositionSeed)
 	path.WriteHash(h)
 	for i, field := range fields {
 		if i > 0 || path.Len() > 0 {
@@ -173,7 +169,7 @@ func (f *faults) addPosition() {
 	if from > 0 {
 		h = *f.segs[from-1].hash
 	} else {
-		h.SetSeed(positionSeed)
+		h.SetSeed(docpath.PositionSeed)
 	}
 	for i := from; i < last; i++ {
 		f.segs[i].writeTo(&h, i == 0)

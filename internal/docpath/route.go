@@ -35,12 +35,14 @@ type Route struct {
 	last *routeStep
 }
 
-// routeStep is one step of a Route. It is never changed once made.
+// routeStep is one step of a Route. What it writes is never changed once made.
 type routeStep struct {
 	up  *routeStep
 	seg segment
 	// glued is set for a step written right after the one before, with no dot.
 	glued bool
+	// hashed is the state [Route.PositionHash] kept for the path up to here.
+	hashed *maphash.Hash
 }
 
 // textOnly is the at of a segment that writes its field as it is. A Route
@@ -152,6 +154,7 @@ func (r Route) Join(under Route) Route {
 	steps := make([]routeStep, count)
 	for i, s := count-1, under.last; i >= 0; i, s = i-1, s.up {
 		steps[i] = *s
+		steps[i].hashed = nil // its path is another one here
 		if i > 0 {
 			steps[i].up = &steps[i-1]
 		}
@@ -262,7 +265,7 @@ func (r Route) String() string {
 // steps than are held at once is written a stretch at a time, the first first,
 // so that no step is put in a list, which would move every step to the heap.
 func (s *routeStep) writeString(b *strings.Builder) {
-	near, from, before := s.nearSteps()
+	near, from, before := s.nearSteps(nil)
 	if before != nil {
 		before.writeString(b)
 	}
@@ -288,13 +291,14 @@ func (r Route) AppendTo(dst []byte) []byte {
 }
 
 // WriteHash adds the text of the path to a hash, without writing that text.
-func (r Route) WriteHash(h *maphash.Hash) { r.last.writeHash(h) }
+func (r Route) WriteHash(h *maphash.Hash) { r.last.writeHash(h, nil) }
 
-// writeHash is writeString for a hash.
-func (s *routeStep) writeHash(h *maphash.Hash) {
-	near, from, before := s.nearSteps()
-	if before != nil {
-		before.writeHash(h)
+// writeHash is writeString for a hash, of the steps below after: of every step
+// when that is nil.
+func (s *routeStep) writeHash(h *maphash.Hash, after *routeStep) {
+	near, from, before := s.nearSteps(after)
+	if before != after {
+		before.writeHash(h, after)
 	}
 	for _, step := range near[from:] {
 		for _, piece := range step.pieces() {
@@ -539,11 +543,12 @@ func (rest routeRest) compareDigits(skip int, digits string) int {
 const usualRouteDepth = 32
 
 // nearSteps returns the step and those right before it in the order they are
-// written, from the index from on, and the step before them all: nil where the
-// array holds every one.
-func (s *routeStep) nearSteps() (near [usualRouteDepth]*routeStep, from int, before *routeStep) {
+// written, from the index from on, and the step before them all. It goes no
+// further up than after, which is what before is once every step below it is in
+// the array.
+func (s *routeStep) nearSteps(after *routeStep) (near [usualRouteDepth]*routeStep, from int, before *routeStep) {
 	from = len(near)
-	for ; s != nil && from > 0; s = s.up {
+	for ; s != after && from > 0; s = s.up {
 		from--
 		near[from] = s
 	}

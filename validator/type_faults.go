@@ -8,24 +8,29 @@ import (
 	"github.com/erraggy/oastools/internal/docpath"
 )
 
-// pathText is the text of a path as [parser.PositionPath] reads it.
-type pathText []byte
+// faultPlace is a path as [parser.PositionPath] reads it: the state of a hash that
+// has read the whole of it, and its length.
+type faultPlace struct {
+	hash maphash.Hash
+	size int
+}
 
-func (p *pathText) WriteHash(h *maphash.Hash) { _, _ = h.Write(*p) }
-func (p *pathText) Len() int                  { return len(*p) }
+// WriteHash gives h, which has read nothing, what the path writes.
+func (p *faultPlace) WriteHash(h *maphash.Hash) { *h = p.hash }
+func (p *faultPlace) Len() int                  { return p.size }
 
-// writePath writes path in the run's buffer. A Route handed over as the interface
+// placeOf reads path into the run's place. A Route handed over as the interface
 // itself would be allocated, and with it every step of every walk that asks, in
 // a document with no fault too.
-func (v *Validator) writePath(path docpath.Route) *pathText {
-	v.faultPath = path.AppendTo(v.faultPath[:0])
-	return &v.faultPath
+func (v *Validator) placeOf(path docpath.Route) *faultPlace {
+	v.faultPlace = faultPlace{hash: path.PositionHash(), size: path.Len()}
+	return &v.faultPlace
 }
 
 // hasTypeFault reports whether the value at path, or the one fields lead to from
 // there, had the wrong type, so that the parser left it out and reported it.
 func (v *Validator) hasTypeFault(path docpath.Route, fields ...string) bool {
-	return v.typeFaults != nil && v.typeFaults.HasAt(v.writePath(path), fields...)
+	return v.typeFaults != nil && v.typeFaults.HasAt(v.placeOf(path), fields...)
 }
 
 // faultEntries returns how many entries of the map that fields lead to from path
@@ -34,5 +39,5 @@ func (v *Validator) faultEntries(path docpath.Route, fields ...string) int {
 	if v.typeFaults == nil {
 		return 0
 	}
-	return v.typeFaults.EntriesAt(v.writePath(path), fields...)
+	return v.typeFaults.EntriesAt(v.placeOf(path), fields...)
 }
