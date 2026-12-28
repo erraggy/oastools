@@ -142,14 +142,17 @@ func (v *Validator) validateResponseStatusCodes(responses *parser.Responses, pat
 	}
 }
 
-// operationSite is where an operation is: in the path item name of the map
-// pathType, at segment (see [parser.OperationPathSegment]).
+// operationSite is where an operation is: under method in item, the path item
+// name of the map pathType.
 type operationSite struct {
-	pathType, name, segment string
+	pathType, name string
+	item           *parser.PathItem
+	method         string
+	op             *parser.Operation
 }
 
 func (s operationSite) route() docpath.Route {
-	return docpath.Route{}.Child(s.pathType, s.name).Key(s.segment)
+	return docpath.OperationAt(docpath.Route{}.Child(s.pathType, s.name), s.item.AdditionalOperations, s.method, s.op)
 }
 
 // checkDuplicateOperationIds checks for duplicate operationIds in a set of operations
@@ -171,7 +174,7 @@ func (v *Validator) checkDuplicateOperationIds(
 			continue
 		}
 
-		site := operationSite{pathType: pathType, name: pathPattern, segment: parser.OperationPathSegment(pathItem, method, op)}
+		site := operationSite{pathType: pathType, name: pathPattern, item: pathItem, method: method, op: op}
 
 		if firstSeenAt, exists := operationIds[op.OperationID]; exists {
 			v.addError(result, site.route(),

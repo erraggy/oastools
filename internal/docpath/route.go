@@ -189,6 +189,18 @@ func (r Route) Child(field, key string) Route {
 	return Route{last: &routeStep{up: r.last, seg: segment{field: field, key: key, at: fieldAndKey}}}
 }
 
+// OperationAt takes the step from a path item to the operation op, which
+// parser.GetOperations returned under the key method. additional is what the
+// path item holds under additionalOperations: an operation found there is one
+// step below that field, and any other is under its method. It writes what
+// parser.OperationPathSegment returns, and joins no text for it.
+func OperationAt[Op any](item Route, additional map[string]*Op, method string, op *Op) Route {
+	if op != nil && additional[method] == op {
+		return item.Child("additionalOperations", method)
+	}
+	return item.Key(method)
+}
+
 // At takes the step to a position in the list a field holds, written field[i].
 // A negative i names no position and writes the field alone.
 func (r Route) At(field string, i int) Route {

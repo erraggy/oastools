@@ -970,7 +970,7 @@ func (p *Parser) validateOAS3PathItem(errs *structureErrorList, pathItem *PathIt
 			continue
 		}
 
-		p.validateOAS3Operation(errs, op, prefix.Key(OperationPathSegment(pathItem, method, op)), operationIDs, version)
+		p.validateOAS3Operation(errs, op, docpath.OperationAt(prefix, pathItem.AdditionalOperations, method, op), operationIDs, version)
 	}
 }
 

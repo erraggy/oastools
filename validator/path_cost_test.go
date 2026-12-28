@@ -65,6 +65,27 @@ paths:
 `,
 	},
 	{
+		name: "OAS 3.2 custom method in many path items",
+		template: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /first: &item
+    additionalOperations:
+      LONG:
+        summary: s
+        callbacks: {c: {"https://host/hook": {get: {summary: s, responses: {"200": {description: ok}}}}}}
+        responses: {"200": {description: ok}}
+  /pEACH: *item
+webhooks:
+  first: *item
+  hEACH: *item
+components:
+  pathItems:
+    first: *item
+    iEACH: *item
+`,
+	},
+	{
 		name: "OAS 3 path item over its own parameters",
 		template: `openapi: 3.0.3
 info: {title: t, version: "1"}
@@ -835,6 +856,17 @@ paths:
   /LONG:
     additionalOperations:
       MEACH: {summary: s, operationId: op, responses: {"200": {description: ok}}}
+`,
+		},
+		{
+			name: "operations with one operationId in many path items",
+			template: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /first: &item
+    additionalOperations:
+      LONG: {summary: s, operationId: op, responses: {"200": {description: ok}}}
+  /pEACH: *item
 `,
 		},
 		{

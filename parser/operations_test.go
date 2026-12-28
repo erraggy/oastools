@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/internal/docpath"
 )
 
 // TestOperationPathSegment pins the segment that names one operation of a path
@@ -34,6 +36,20 @@ func TestOperationPathSegment(t *testing.T) {
 	assert.Equal(t, "PURGE", OperationPathSegment(item, "PURGE", nil), "no operation to compare")
 	assert.Equal(t, "get", OperationPathSegment(&PathItem{}, "get", get), "no additionalOperations at all")
 	assert.Equal(t, "get", OperationPathSegment(nil, "get", get), "no path item")
+}
+
+// A walk takes the step to an operation without joining the segment, and has to
+// arrive where the segment says.
+func TestAStepToAnOperationIsWrittenAsItsSegment(t *testing.T) {
+	get, purge, shadow := &Operation{}, &Operation{}, &Operation{}
+	item := &PathItem{Get: get, AdditionalOperations: map[string]*Operation{"PURGE": purge, "M.X": purge, "get": shadow, "NONE": nil}}
+	at := docpath.RouteOf("paths./pets")
+	for _, method := range []string{"get", "PURGE", "M.X", "NONE", "post"} {
+		for _, op := range []*Operation{get, purge, shadow, nil} {
+			want := "paths./pets." + OperationPathSegment(item, method, op)
+			assert.Equal(t, want, docpath.OperationAt(at, item.AdditionalOperations, method, op).String())
+		}
+	}
 }
 
 // TestStructureCheckNamesOperationsWhereTheDocumentSpellsThem pins the paths the

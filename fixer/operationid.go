@@ -133,7 +133,7 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 
 			if loc, exists := seen[opId]; exists {
 				f.renameDuplicate(op, names, operationLocation{path: actualPath, method: method}, loc,
-					docpath.Route{}.Child(pathType, actualPath).Key(parser.OperationPathSegment(pathItem, method, op)).Field("operationId"), result)
+					docpath.OperationAt(docpath.Route{}.Child(pathType, actualPath), pathItem.AdditionalOperations, method, op).Field("operationId"), result)
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -183,7 +183,7 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 
 			if loc, exists := seen[opId]; exists {
 				f.renameDuplicate(op, names, operationLocation{path: key, method: method}, loc,
-					docpath.Route{}.Child(pathType, key).Key(parser.OperationPathSegment(pathItem, method, op)).Field("operationId"), result)
+					docpath.OperationAt(docpath.Route{}.Child(pathType, key), pathItem.AdditionalOperations, method, op).Field("operationId"), result)
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{

@@ -125,7 +125,7 @@ func (v *Validator) traversePathItem(
 		if op == nil {
 			continue
 		}
-		opPath := prefix.Key(parser.OperationPathSegment(item, method, op))
+		opPath := docpath.OperationAt(prefix, item.AdditionalOperations, method, op)
 
 		for i, param := range op.Parameters {
 			if !paramNeedsPath(param) {
@@ -174,17 +174,17 @@ func (v *Validator) traversePathItem(
 	visited[item] = true
 	for _, method := range maputil.SortedKeys(ops) {
 		if op := ops[method]; op != nil {
-			v.visitOperationCallbacks(op, prefix, parser.OperationPathSegment(item, method, op), version, result, visited, depth)
+			v.visitOperationCallbacks(op, prefix, item, method, version, result, visited, depth)
 		}
 	}
 }
 
-// visitOperationCallbacks walks the callbacks of the operation that the path item
-// at prefix holds at segment. It is not inlined: see heldAt.
+// visitOperationCallbacks walks the callbacks of op, which the path item at
+// prefix has under method. It is not inlined: see heldAt.
 //
 //go:noinline
-func (v *Validator) visitOperationCallbacks(op *parser.Operation, prefix docpath.Route, segment string, version parser.OASVersion, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
-	v.visitCallbacks(op.Callbacks, prefix.Key(segment), version, result, visited, depth)
+func (v *Validator) visitOperationCallbacks(op *parser.Operation, prefix docpath.Route, item *parser.PathItem, method string, version parser.OASVersion, result *ValidationResult, visited map[*parser.PathItem]bool, depth int) {
+	v.visitCallbacks(op.Callbacks, docpath.OperationAt(prefix, item.AdditionalOperations, method, op), version, result, visited, depth)
 }
 
 // visitCallbacks walks the path items a Callback Object holds, so the rules

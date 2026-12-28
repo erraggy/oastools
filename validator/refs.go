@@ -685,24 +685,24 @@ func (v *Validator) validatePathItemOperationRefs(pathItem *parser.PathItem, pat
 	if seen == nil {
 		for method, op := range operations {
 			if op != nil {
-				v.validateOperationRefs(op, pathPrefix, parser.OperationPathSegment(pathItem, method, op), version, validRefs, result, baseURL, nil)
+				v.validateOperationRefs(op, pathPrefix, pathItem, method, version, validRefs, result, baseURL, nil)
 			}
 		}
 		return
 	}
 	for _, method := range maputil.SortedKeys(operations) {
 		if op := operations[method]; op != nil {
-			v.validateOperationRefs(op, pathPrefix, parser.OperationPathSegment(pathItem, method, op), version, validRefs, result, baseURL, seen)
+			v.validateOperationRefs(op, pathPrefix, pathItem, method, version, validRefs, result, baseURL, seen)
 		}
 	}
 }
 
 // validateOperationRefs validates the $ref values of the operation that the path
-// item at pathPrefix holds at segment. It is not inlined: see heldAt.
+// item at pathPrefix has under method. It is not inlined: see heldAt.
 //
 //go:noinline
-func (v *Validator) validateOperationRefs(op *parser.Operation, pathPrefix docpath.Route, segment string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
-	opPath := pathPrefix.Key(segment)
+func (v *Validator) validateOperationRefs(op *parser.Operation, pathPrefix docpath.Route, pathItem *parser.PathItem, method string, version parser.OASVersion, validRefs *refIndex, result *ValidationResult, baseURL string, seen map[*parser.PathItem]bool) {
+	opPath := docpath.OperationAt(pathPrefix, pathItem.AdditionalOperations, method, op)
 
 	// Validate operation parameters
 	for i, param := range op.Parameters {

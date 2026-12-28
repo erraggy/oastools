@@ -81,7 +81,7 @@ func (f *Fixer) fixPathParamsRequiredInPaths(paths parser.Paths, version parser.
 			if op == nil {
 				continue
 			}
-			f.setPathParamsRequired(op.Parameters, prefix.Key(parser.OperationPathSegment(pathItem, method, op)), result)
+			f.setPathParamsRequired(op.Parameters, docpath.OperationAt(prefix, pathItem.AdditionalOperations, method, op), result)
 		}
 	}
 }

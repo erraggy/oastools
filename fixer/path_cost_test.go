@@ -24,6 +24,19 @@ paths:
         - {name: pEACH, in: query, schema: {type: string}}
       responses: {"200": {description: ok}}
 `},
+	{"OAS 3.2 custom method in many path items", `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /first: &item
+    additionalOperations:
+      LONG:
+        parameters: [{name: p, in: query, schema: {type: string}}]
+        responses: {"200": {description: ok}}
+  /pEACH: *item
+webhooks:
+  first: *item
+  hEACH: *item
+`},
 	{"OAS 3 path item parameters", `openapi: 3.0.3
 info: {title: t, version: "1"}
 paths:
@@ -575,6 +588,14 @@ paths:
   /LONG:
     additionalOperations:
       MEACH: {operationId: same, responses: {"200": {description: ok}}}
+`},
+		{"operations with one operationId in many path items", FixTypeDuplicateOperationId, pathcosttest.Count, `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /first: &item
+    additionalOperations:
+      LONG: {operationId: same, responses: {"200": {description: ok}}}
+  /pEACH: *item
 `},
 		{"operations with one operationId under a webhook", FixTypeDuplicateOperationId, pathcosttest.Count - 1, `openapi: 3.2.0
 info: {title: t, version: "1"}

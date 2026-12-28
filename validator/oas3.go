@@ -257,7 +257,7 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 				continue
 			}
 
-			opPath := pathPrefix.Key(parser.OperationPathSegment(pathItem, method, op))
+			opPath := docpath.OperationAt(pathPrefix, pathItem.AdditionalOperations, method, op)
 			v.validateOAS3Operation(op, pathItem, method, opPath, result, baseURL)
 
 			// Warning: recommend description
@@ -546,7 +546,7 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 				continue
 			}
 
-			opPath := pathPrefix.Key(parser.OperationPathSegment(pathItem, method, op))
+			opPath := docpath.OperationAt(pathPrefix, pathItem.AdditionalOperations, method, op)
 			v.validateOAS3Operation(op, pathItem, method, opPath, result, baseURL)
 		}
 	}
@@ -611,7 +611,7 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 			if op == nil {
 				continue
 			}
-			v.validateOAS3Operation(op, pathItem, method, prefix.Key(parser.OperationPathSegment(pathItem, method, op)), result, baseURL)
+			v.validateOAS3Operation(op, pathItem, method, docpath.OperationAt(prefix, pathItem.AdditionalOperations, method, op), result, baseURL)
 		}
 	}
 }
@@ -668,7 +668,7 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 				continue
 			}
 
-			opPath := pathPrefix.Key(parser.OperationPathSegment(pathItem, method, op))
+			opPath := docpath.OperationAt(pathPrefix, pathItem.AdditionalOperations, method, op)
 			resolver = validRefs.withInlineParameters(resolver, op.Parameters)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 

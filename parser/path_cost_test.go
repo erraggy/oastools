@@ -58,6 +58,17 @@ paths:
 `,
 		},
 		{
+			name: "one long custom method in many path items",
+			template: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /first: &item
+    additionalOperations:
+      LONG: {responses: {"200": {description: ok}}}
+  /pEACH: *item
+`,
+		},
+		{
 			name: "OAS 3.2 operations under a long webhook name",
 			template: `openapi: 3.2.0
 info: {title: t, version: "1"}
