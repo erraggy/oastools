@@ -237,22 +237,43 @@ func TestRouteWritesTheSameOnEitherSideOfTheUsualDepth(t *testing.T) {
 	}
 }
 
-func TestADeepRouteIsHashedWithoutAStringOfIt(t *testing.T) {
+func TestADeepRouteIsHashedWithoutItsText(t *testing.T) {
 	const nameLen = 1 << 20
 	route := RouteOf(strings.Repeat("a", nameLen))
 	for range 2 * usualRouteDepth {
 		route = route.Field("not")
 	}
 	var h maphash.Hash
-	const runs = 50
+	allocated := allocatedBytes(func() {
+		for range 50 {
+			route.WriteHash(&h)
+		}
+	})
+	assert.Less(t, allocated, uint64(nameLen/2))
+}
+
+// The text of a Route is allocated once, whatever the number of its steps.
+func TestRouteStringAllocatesItsTextOnce(t *testing.T) {
+	const nameLen = 1 << 20
+	for _, depth := range []int{1, usualRouteDepth - 1, usualRouteDepth, usualRouteDepth + 8, 5 * usualRouteDepth} {
+		route := RouteOf(strings.Repeat("a", nameLen))
+		for range depth {
+			route = route.Field("not")
+		}
+		var text string
+		allocated := allocatedBytes(func() { text = route.String() })
+		assert.Len(t, text, route.Len(), "%d steps", depth)
+		assert.Less(t, allocated, uint64(len(text)*3/2), "%d steps", depth)
+	}
+}
+
+// allocatedBytes returns how many bytes run allocates.
+func allocatedBytes(run func()) uint64 {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	for range runs {
-		route.WriteHash(&h)
-	}
+	run()
 	runtime.ReadMemStats(&after)
-	// A collection may empty the pool of buffers between two runs.
-	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(runs*4/5*nameLen))
+	return after.TotalAlloc - before.TotalAlloc
 }
 
 // The dot before a step is read as part of the path where the difference is in

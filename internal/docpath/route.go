@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/erraggy/oastools/internal/stringutil"
 )
@@ -241,18 +240,25 @@ func (r Route) String() string {
 	if size == 0 {
 		return ""
 	}
-	near, count := r.nearSteps()
-	if count > len(near) {
-		return string(r.AppendTo(nil))
-	}
 	var b strings.Builder
 	b.Grow(size)
-	for _, s := range near[:count] {
-		for _, piece := range s.pieces() {
+	r.last.writeString(&b)
+	return b.String()
+}
+
+// writeString writes what the step and those before it write. A route of more
+// steps than are held at once is written a stretch at a time, the first first,
+// so that no step is put in a list, which would move every step to the heap.
+func (s *routeStep) writeString(b *strings.Builder) {
+	near, from, before := s.nearSteps()
+	if before != nil {
+		before.writeString(b)
+	}
+	for _, step := range near[from:] {
+		for _, piece := range step.pieces() {
 			b.WriteString(piece)
 		}
 	}
-	return b.String()
 }
 
 // AppendTo adds the text of the path to dst, as append does.
@@ -269,21 +275,17 @@ func (r Route) AppendTo(dst []byte) []byte {
 	return dst
 }
 
-// hashTexts holds the buffers WriteHash writes the text of a deep Route in.
-var hashTexts = sync.Pool{New: func() any { return new([]byte) }}
+// WriteHash adds the text of the path to a hash, without writing that text.
+func (r Route) WriteHash(h *maphash.Hash) { r.last.writeHash(h) }
 
-// WriteHash adds the text of the path to a hash, without making a string of it.
-func (r Route) WriteHash(h *maphash.Hash) {
-	near, count := r.nearSteps()
-	if count > len(near) {
-		text, _ := hashTexts.Get().(*[]byte)
-		*text = r.AppendTo((*text)[:0])
-		_, _ = h.Write(*text)
-		hashTexts.Put(text)
-		return
+// writeHash is writeString for a hash.
+func (s *routeStep) writeHash(h *maphash.Hash) {
+	near, from, before := s.nearSteps()
+	if before != nil {
+		before.writeHash(h)
 	}
-	for _, s := range near[:count] {
-		for _, piece := range s.pieces() {
+	for _, step := range near[from:] {
+		for _, piece := range step.pieces() {
 			_, _ = h.WriteString(piece)
 		}
 	}
@@ -520,24 +522,20 @@ func (rest routeRest) compareDigits(skip int, digits string) int {
 	return 0
 }
 
-// usualRouteDepth is how many steps of a route are held in order at once.
+// usualRouteDepth is how many steps of a route are held in order at once, which
+// is more than most routes have.
 const usualRouteDepth = 32
 
-// nearSteps returns the steps from the first to the last, and how many there
-// are. A Route of more steps than the array holds has none of them in it.
-func (r Route) nearSteps() (near [usualRouteDepth]*routeStep, count int) {
-	for s := r.last; s != nil; s = s.up {
-		count++
+// nearSteps returns the step and those right before it in the order they are
+// written, from the index from on, and the step before them all: nil where the
+// array holds every one.
+func (s *routeStep) nearSteps() (near [usualRouteDepth]*routeStep, from int, before *routeStep) {
+	from = len(near)
+	for ; s != nil && from > 0; s = s.up {
+		from--
+		near[from] = s
 	}
-	if count > len(near) {
-		return near, count
-	}
-	at := count
-	for s := r.last; s != nil; s = s.up {
-		at--
-		near[at] = s
-	}
-	return near, count
+	return near, from, s
 }
 
 // pieces is what a step writes, in the strings it is made of.
