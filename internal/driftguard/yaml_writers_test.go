@@ -39,6 +39,7 @@ func TestTheLibraryReadsOnlyHere(t *testing.T) {
 		"github.com/erraggy/oastools/internal/yamlutil/read.go NewLoader",
 		"github.com/erraggy/oastools/internal/yamlutil/read.go Unmarshal",
 		"github.com/erraggy/oastools/internal/yamlutil/write.go Unmarshal",
+		"github.com/erraggy/oastools/internal/yamlutil/write.go Unmarshal",
 		"github.com/erraggy/oastools/internal/yamlutil/yamlutil.go Load",
 		"github.com/erraggy/oastools/parser/paths.go Unmarshal",
 		"github.com/erraggy/oastools/validator/ref_index.go Unmarshal",

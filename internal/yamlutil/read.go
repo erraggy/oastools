@@ -52,6 +52,17 @@ var tagDirectiveLine = regexp.MustCompile(`(?:\A\x{FEFF}?|[\r\n\x{85}\x{2028}\x{
 //     value again at each alias.
 //
 // The tree may still hold a key more than once, which UniqueKeys refuses.
+//
+// A `<<` that is no key is given the tag of a string in the tree, as is any other
+// scalar tagged `!!merge` that is no key. The library tags a plain `<<` as a merge
+// key wherever it stands, and some versions of it leave such a value, with the
+// key that holds it, out of what they decode:
+//
+//	enum: [<<, a]
+//	default: <<
+//
+// An alias of a merge key becomes a string scalar of its own for the same reason,
+// as a value and as a key: the library merges only at a key written out.
 func ReadNode(data []byte, root *yaml.Node) error {
 	if err := checkTagDirectives(data); err != nil {
 		return err
@@ -175,6 +186,9 @@ func decodedUTF16(data []byte) ([]byte, binary.ByteOrder) {
 // A node's tag says what the library will do with its text: it tried the text of
 // a plain scalar when it built the node, and gave what is no number the tag of a
 // string, which it does not try again however the text begins.
+//
+// Each node under n that is no key written out goes through textIsNoMerge on the
+// way.
 func checkNodes(n *yaml.Node, aliased bool) error {
 	if len(n.Tag) > maxTagLength {
 		return fmt.Errorf("yaml: line %d, column %d: a tag is %d bytes long, and may have at most %d",
@@ -197,10 +211,38 @@ func checkNodes(n *yaml.Node, aliased bool) error {
 			}
 		}
 	}
-	for _, c := range n.Content {
+	keys := n.Kind == yaml.MappingNode
+	for i, c := range n.Content {
+		if !keys || i%2 == 1 || c.Kind == yaml.AliasNode {
+			textIsNoMerge(c)
+		}
 		if err := checkNodes(c, aliased); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// mergeTag is the tag the library gives a plain `<<`, as a node holds it however
+// the document spelled it.
+const mergeTag = "!!merge"
+
+// textIsNoMerge makes value the string it was written as where the library has it
+// as a merge key: a scalar with that tag, or an alias of a key that has it. value
+// is a node at which no version of the library merges, which is every node but a
+// key of a mapping that is written out. Such an alias becomes a scalar of its
+// own, since the key it names has to keep its tag to merge. A list or an object
+// with that tag is read as what it is, and stays as it is.
+func textIsNoMerge(value *yaml.Node) {
+	scalar := value
+	if value.Kind == yaml.AliasNode && value.Alias != nil {
+		scalar = value.Alias
+	}
+	if scalar.Kind != yaml.ScalarNode || scalar.Tag != mergeTag {
+		return
+	}
+	if scalar != value {
+		value.Kind, value.Value, value.Alias = yaml.ScalarNode, scalar.Value, nil
+	}
+	value.Tag = strTag
 }

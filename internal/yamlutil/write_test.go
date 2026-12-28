@@ -851,3 +851,104 @@ func BenchmarkMarshal(b *testing.B) {
 		})
 	}
 }
+
+// EncodeNode returns the value's own node, whatever kind of value it is: a null,
+// a scalar, a list or an object.
+func TestEncodeNodeReturnsTheNodeOfTheValue(t *testing.T) {
+	type object struct {
+		Name string `yaml:"name"`
+	}
+	tests := map[string]struct {
+		in    any
+		kind  yaml.Kind
+		tag   string
+		value string
+		want  any
+	}{
+		"nil":             {in: nil, kind: yaml.ScalarNode, tag: "!!null", value: "null"},
+		"a nil pointer":   {in: (*object)(nil), kind: yaml.ScalarNode, tag: "!!null", value: "null"},
+		"a string":        {in: "a", kind: yaml.ScalarNode, tag: "!!str", value: "a", want: "a"},
+		"an empty string": {in: "", kind: yaml.ScalarNode, tag: "!!str", want: ""},
+		"a number":        {in: 3, kind: yaml.ScalarNode, tag: "!!int", value: "3", want: 3},
+		"a boolean":       {in: true, kind: yaml.ScalarNode, tag: "!!bool", value: "true", want: true},
+		"a list":          {in: []int{1, 2}, kind: yaml.SequenceNode, tag: "!!seq", want: []any{1, 2}},
+		"an empty list":   {in: []int{}, kind: yaml.SequenceNode, tag: "!!seq", want: []any{}},
+		"an object":       {in: object{Name: "a"}, kind: yaml.MappingNode, tag: "!!map", want: map[string]any{"name": "a"}},
+		"an empty object": {in: map[string]any{}, kind: yaml.MappingNode, tag: "!!map", want: map[string]any{}},
+		"a list of nulls": {in: []any{nil}, kind: yaml.SequenceNode, tag: "!!seq", want: []any{nil}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			node, err := EncodeNode(tt.in)
+			require.NoError(t, err)
+			require.NotNil(t, node)
+			assert.Equal(t, tt.kind, node.Kind)
+			assert.Equal(t, tt.tag, node.Tag)
+			assert.Equal(t, tt.value, node.Value)
+			assert.Equal(t, 1, node.Line)
+			assert.Equal(t, 1, node.Column)
+
+			var got any
+			require.NoError(t, node.Decode(&got))
+			assert.Equal(t, tt.want, got)
+
+			want, err := Marshal(tt.in)
+			require.NoError(t, err)
+			written, err := Marshal(node)
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(written))
+		})
+	}
+}
+
+// The library hands a type's method the document, the value or, for a null,
+// nothing, and each is the one value written.
+func TestWrittenValueTakesWhatEachLibraryVersionHandsOver(t *testing.T) {
+	value := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: 1, Column: 1, Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "key", Line: 1, Column: 1},
+		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "value", Line: 1, Column: 6},
+	}}
+	written := []byte("key: value\n")
+
+	got, err := writtenValue(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{value}}, written)
+	require.NoError(t, err)
+	assert.Same(t, value, got, "the document that holds the value")
+
+	got, err = writtenValue(value, written)
+	require.NoError(t, err)
+	assert.Same(t, value, got, "the value itself")
+
+	// No call for a null: it is read from the text, as it was written.
+	for text, want := range map[string]yaml.Node{
+		"null\n":          {Kind: yaml.ScalarNode, Tag: "!!null", Value: "null", Line: 1, Column: 1},
+		"~\n":             {Kind: yaml.ScalarNode, Tag: "!!null", Value: "~", Line: 1, Column: 1},
+		"&a null # why\n": {Kind: yaml.ScalarNode, Tag: "!!null", Value: "null", Anchor: "a", LineComment: "# why", Line: 1, Column: 1},
+		"!!null \"\"\n":   {Kind: yaml.ScalarNode, Tag: "!!null", Style: yaml.TaggedStyle | yaml.DoubleQuotedStyle, Line: 1, Column: 1},
+	} {
+		got, err = writtenValue(nil, []byte(text))
+		require.NoError(t, err, "%q", text)
+		assert.Equal(t, want, *got, "%q", text)
+	}
+
+	_, err = writtenValue(nil, []byte("{"))
+	assert.Error(t, err, "a text the library cannot read")
+}
+
+// A null node keeps how it was written.
+func TestEncodeNodeKeepsANullNodeAsWritten(t *testing.T) {
+	for name, in := range map[string]*yaml.Node{
+		"a tilde":   {Kind: yaml.ScalarNode, Tag: "!!null", Value: "~"},
+		"a comment": {Kind: yaml.ScalarNode, Tag: "!!null", Value: "null", LineComment: "# why"},
+		"an anchor": {Kind: yaml.ScalarNode, Tag: "!!null", Value: "null", Anchor: "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			node, err := EncodeNode(in)
+			require.NoError(t, err)
+			want, err := Marshal(in)
+			require.NoError(t, err)
+			written, err := Marshal(node)
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(written))
+		})
+	}
+}
