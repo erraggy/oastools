@@ -2042,7 +2042,7 @@ func main() {
     }
     
     fmt.Printf("Merged with custom strategies\n")
-    fmt.Printf("Warnings: %d\n", len(result.Warnings))
+    fmt.Printf("Warnings: %d\n", len(result.Warnings)+result.OmittedWarnings)
 }
 ```
 

@@ -1268,6 +1268,8 @@ result := srv.MustBuildServer()
 | `WithRouter(strategy)` | Set the routing strategy (the stdlib router is the only implementation) |
 | `WithStdlibRouter()` | Use net/http with PathMatcherSet for routing (default) |
 
+A request that fails validation gets a 400 with a JSON body that lists the errors the validator kept in `errors`, and any warnings in `warnings`. When there were more than its limit, `omitted_errors` and `omitted_warnings` count the rest. Set `OnValidationError` in the `ValidationConfig` to write another response.
+
 [↑ Back to top](#top)
 
 ## Configuration Reference

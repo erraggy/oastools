@@ -331,6 +331,8 @@ Convert an OAS document between versions.
 | `written_to` | string | File path where the converted document was written (when `output` is set) |
 | `document` | string | Converted document (when no output file specified) |
 
+A document that would come to far more than its source is refused with an error (see [A Limit on the Converted Document](packages/converter.md#a-limit-on-the-converted-document)). The tool has no setting for the limit.
+
 ---
 
 ### diff
@@ -439,6 +441,8 @@ Generate Go code from an OAS document.
 | `client` | boolean | Generate HTTP client |
 | `server` | boolean | Generate server interface |
 | `types` | boolean | Generate type definitions (default: true) |
+
+A document whose output would be over 64 MiB, and over 32 times the document's own size, is refused and nothing is written. The tool has no setting for the limit.
 
 ---
 

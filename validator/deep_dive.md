@@ -566,6 +566,10 @@ produces always passes these checks.
 - `summary`, `license.identifier` (an error before 3.1, which introduced them)
 - `license.identifier` (from 3.1: an SPDX license expression, and mutually exclusive with `license.url`)
 
+### Tag Object Validation
+
+- `name` is required in every version. A tag without one, or with an empty one, is an error at `tags[i]`.
+
 ### Path Validation
 
 Paths receive thorough structural and semantic validation.
@@ -963,15 +967,21 @@ type ValidationResult struct {
     // SourcePath is the original source path from the parsed document
     SourcePath string
 
-    // Errors contains all validation errors, sorted by path then message
+    // Errors contains the validation errors, sorted by path then message, up to
+    // the limits (see Limits on what a result keeps)
     Errors []ValidationError
 
-    // Warnings contains all validation warnings (if IncludeWarnings is true), sorted by path then message
+    // Warnings contains the validation warnings (if IncludeWarnings is true), in
+    // the same order and within the same limits
     Warnings []ValidationError
 
-    // Counts
+    // Counts of every issue found, listed or not
     ErrorCount   int
     WarningCount int
+
+    // Issues found and not kept in Errors and Warnings
+    OmittedErrors   int
+    OmittedWarnings int
 
     // Performance metrics
     LoadTime   time.Duration
@@ -1076,6 +1086,12 @@ type Validator struct {
     // SourceMap provides source location lookup for validation errors.
     // When set, validation errors will include Line, Column, and File fields.
     SourceMap *parser.SourceMap
+
+    // MaxIssues is the most errors, and the most warnings, a result keeps
+    MaxIssues int  // Default: 0 (100,000), negative = no limit
+
+    // MaxIssueBytes is about how much text the kept errors, and the kept warnings, may hold
+    MaxIssueBytes int  // Default: 0 (64 MiB), negative = no limit
 }
 ```
 
