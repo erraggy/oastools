@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/stringutil"
@@ -88,7 +88,7 @@ func validatePathTemplate(pathPattern string) error {
 // Trailing slashes are discouraged by REST best practices but not forbidden by OAS spec
 func checkTrailingSlash(v *Validator, pathPattern string, result *ValidationResult, baseURL string) {
 	if v.IncludeWarnings && len(pathPattern) > 1 && strings.HasSuffix(pathPattern, "/") {
-		v.addWarning(result, "paths."+pathPattern,
+		v.addWarning(result, docpath.Route{}.Child("paths", pathPattern),
 			"Path has trailing slash, which is discouraged by REST best practices",
 			withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
 			withValue(pathPattern),
@@ -121,7 +121,7 @@ func (v *Validator) validateEquivalentPaths(paths parser.Paths, result *Validati
 			first[shape] = pathPattern
 			continue
 		}
-		v.addError(result, "paths."+pathPattern,
+		v.addError(result, docpath.Route{}.Child("paths", pathPattern),
 			fmt.Sprintf("Equivalent templated path '%s' conflicts with '%s'", stringutil.QuotedPath(pathPattern), stringutil.QuotedPath(earlier)),
 			withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
 			withValue(pathPattern),
@@ -140,7 +140,7 @@ func (v *Validator) validateEquivalentPaths(paths parser.Paths, result *Validati
 // is skipped, since validateParameterRefs reports it. Each list stands alone: a
 // path item parameter and an operation one with the same name and location is an
 // override, which the specification allows.
-func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path string, result *ValidationResult) {
+func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path docpath.Route, result *ValidationResult) {
 	if len(params) < 2 {
 		return
 	}
@@ -159,7 +159,7 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 		}
 		id := paramutil.Identity(resolved.Name, resolved.In)
 		if first, dup := seen[id]; dup {
-			v.addError(result, path+".parameters["+strconv.Itoa(i)+"]",
+			v.addError(result, path.At("parameters", i),
 				fmt.Sprintf("Duplicate parameter '%s' in '%s' (first at parameters[%d])", stringutil.Quoted(resolved.Name), stringutil.Quoted(resolved.In), first),
 				withSpecRef(v.specRef("#parameter-object")),
 				withField("name"),
@@ -199,7 +199,7 @@ func (v *Validator) validateDuplicateParameters(params []*parser.Parameter, path
 // Operations contained within
 func (v *Validator) validateParameterRefs(
 	params []*parser.Parameter,
-	prefix string,
+	prefix docpath.Route,
 	resolver paramutil.Resolver,
 	validRefs *refIndex,
 	result *ValidationResult,
@@ -231,7 +231,7 @@ func (v *Validator) validateParameterRefs(
 			continue
 		}
 
-		v.addError(result, prefix+".parameters["+strconv.Itoa(i)+"]", message,
+		v.addError(result, prefix.At("parameters", i), message,
 			withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
 			withField("$ref"),
 			withValue(param.Ref),
@@ -255,7 +255,7 @@ func (v *Validator) validateParameterRefs(
 // unreferenced cyclic definition, which no operation can be affected by.
 func (v *Validator) validateParameterDefinitionRefs(
 	defs map[string]*parser.Parameter,
-	prefix string,
+	prefix docpath.Route,
 	resolver paramutil.Resolver,
 	validRefs *refIndex,
 	result *ValidationResult,
@@ -268,7 +268,7 @@ func (v *Validator) validateParameterDefinitionRefs(
 		if param == nil || param.Ref == "" || !validRefs.namesNonParameter(resolver, param.Ref) {
 			continue
 		}
-		v.addError(result, prefix+"."+name,
+		v.addError(result, prefix.Key(name),
 			fmt.Sprintf("$ref '%s' resolves to a component that is not a parameter definition", stringutil.QuotedPath(param.Ref)),
 			withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
 			withField("$ref"),
@@ -332,7 +332,7 @@ func (d pathParamDeclarations) operationOnly() map[string]bool {
 func (v *Validator) reportUndeclaredPathParams(
 	decls pathParamDeclarations,
 	pathParams map[string]bool,
-	opPath string,
+	opPath docpath.Route,
 	result *ValidationResult,
 	baseURL string,
 ) {
@@ -381,7 +381,7 @@ func extractPathParameters(pathPattern string) map[string]bool {
 // this the document is refused only for the template expression it appears to
 // leave undeclared.
 // https://spec.openapis.org/oas/v3.2.1.html#parameter-name
-func (v *Validator) validatePathParamName(name, path string, result *ValidationResult) {
+func (v *Validator) validatePathParamName(name string, path docpath.Route, result *ValidationResult) {
 	if !strings.ContainsAny(name, "{}") {
 		return
 	}
