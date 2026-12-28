@@ -189,10 +189,24 @@ func coversAll(general, other any) bool {
 	if !isSchema || !otherIsSchema || b == nil {
 		return false
 	}
-	// Equals reads an empty enum, which allows nothing, as none written. Only one
-	// written directly in either schema is told apart here.
+	// Equals reads an empty enum, which allows nothing, as none written, so two
+	// schemas that hold one anywhere are not known to be alike.
 	rules, otherRules := withoutAnnotations(a), withoutAnnotations(b)
-	return (a.Enum == nil) == (b.Enum == nil) && rules.Equals(&otherRules)
+	return rules.Equals(&otherRules) && !holdsEmptyEnum(a, make(map[*parser.Schema]bool)) && !holdsEmptyEnum(b, make(map[*parser.Schema]bool))
+}
+
+// holdsEmptyEnum reports whether a schema or one written inside it has an enum with no
+// values.
+func holdsEmptyEnum(schema *parser.Schema, seen map[*parser.Schema]bool) bool {
+	if schema == nil || seen[schema] {
+		return false
+	}
+	seen[schema] = true
+	found := schema.Enum != nil && len(schema.Enum) == 0
+	eachSubschema(schema, func(child *parser.Schema, _ keyword) {
+		found = found || holdsEmptyEnum(child, seen)
+	})
+	return found
 }
 
 // covers is [coversAll] for a value of one document, on the given side, and one of the

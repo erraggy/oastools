@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -653,6 +654,12 @@ func (r *refDoc) schemaAt(ref string) (*parser.Schema, bool) {
 	rest, ok := pathutil.CutRefPrefix(ref, r.schemaPrefix)
 	if !ok {
 		return nil, false
+	}
+	if !strings.Contains(rest, "/") {
+		// A pointer can be written with its slashes percent-encoded.
+		if decoded, err := url.PathUnescape(rest); err == nil {
+			rest = decoded
+		}
 	}
 	tokens := strings.Split(rest, "/")
 	_, at, ok := pathutil.LookupComponent(r.schemas, r.schemaPrefix+tokens[0], r.schemaPrefix)

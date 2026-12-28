@@ -413,7 +413,7 @@ func TestDiffSchemaContains(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaContainsUnified(tt.source, tt.target, "schema", visited, result)
+			d.diffSchemaContainsUnified(&parser.Schema{Contains: tt.source}, &parser.Schema{Contains: tt.target}, "schema", visited, result)
 
 			if tt.expectChanges {
 				assert.NotEmpty(t, result.Changes, "Expected changes but got none")

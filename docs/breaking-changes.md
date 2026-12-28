@@ -132,6 +132,8 @@ Whether a schema change breaks a client depends on which way the values travel. 
 | Optional property removed beside `additionalProperties: true` | Warning | Error |
 | Field added to `required` | Error | Info |
 | Field removed from `required` | Info | Error |
+
+The rows for a schema with no `additionalProperties` written hold where no other keyword says anything of the property either. An `unevaluatedProperties` around the schema, a `patternProperties` entry that matches the name or a `required` entry for it can each make the same edit an Error. The differ's deep dive has [the rule for each](packages/differ.md#properties-and-elements-defined-on-one-side-only).
 | Maximum raised, minimum lowered, bound or `multipleOf` removed | Warning | Error |
 | Maximum lowered, minimum raised, bound or `multipleOf` added | Error | Warning |
 | `nullable` added, `integer` → `number` | Warning | Error |
@@ -220,6 +222,7 @@ These changes produce no output today:
 - OAS 2.0 parameter constraints, and `style` or `explode` ([#582](https://github.com/erraggy/oastools/issues/582))
 - Deprecating a response header, and OAS 3.x response examples
 - Any change to `exclusiveMaximum` or `exclusiveMinimum`
+- A `required` entry that stops holding because a `patternProperties` entry of another schema applied to the same object makes its property `readOnly` or `writeOnly`
 
 A reusable definition is compared where it is declared, whether or not an operation uses it.
 

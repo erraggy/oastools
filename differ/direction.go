@@ -839,6 +839,8 @@ func placedDirection(ref string) direction {
 			i += 2 // its name and its expression
 		case "responses":
 			in = in.reversed()
+		case "headers", "encoding", "additionalOperations":
+			i++ // the name of a header, a property or a method, which the document chooses
 		case "schema", "itemSchema":
 			if slices.ContainsFunc(tokens[i+1:], func(token string) bool {
 				return token == "properties" || token == "not" || token == "if"
@@ -1086,6 +1088,9 @@ func (w *useWalk) applied(schema *parser.Schema, in direction, instance bool) {
 		return
 	}
 	w.read[read] |= in
+	if w.doc.onlyRef(schema) {
+		return // what stands beside the reference is ignored
+	}
 	inPlace = in.inPlace(schema)
 	eachSubschema(schema, func(child *parser.Schema, under keyword) {
 		switch under {

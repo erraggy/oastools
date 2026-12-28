@@ -717,6 +717,10 @@ properties:
       - writeOnly: true
 ```
 
+An annotation is read from the `properties` of each schema applied to the object. One that reaches the property only through a `patternProperties` entry is not read for this, so a `required` entry that such an entry takes out of effect is not reported. An entry of an `anyOf` or a `oneOf` speaks for the values it accepts, so what it says of a property may hold or not, and a `then` or an `else` with no `if` beside it says nothing. Where both documents leave it at that, one more entry that says so, or one fewer, is graded as a change that is not worked out.
+
+A parse puts each schema at one place. A document built in Go can put one `*parser.Schema` inside two others, and a reference inside it is then read with what stands beside the first of them.
+
 A `$ref` that is not followed may say either. In 2.0 and 3.0 removing one can leave a request refused for the lack of `id`, so `required[id]` is an ERROR in a request here. Adding one can leave a client without `id`, so the entry is an ERROR in a response then, at every version. The message says that it is not worked out:
 
 ```yaml
@@ -1207,11 +1211,12 @@ components:
         size: {type: string}   # added
 ```
 
-Three more places are read on the careful side, and can give an ERROR where no client breaks:
+Four more places are read on the careful side, and can give an ERROR where no client breaks:
 
 - A parameter of a path item counts as sent though every operation replaces it with its own, since a `$ref` into the path item can still lead to it.
 - A `$defs` entry counts as applied where it is written, whether or not a `$ref` names it. What it refers to takes the direction of the schema around it, and a change inside it is graded under an `unevaluatedProperties` around that schema.
 - A response media type that is removed is an ERROR though a range the response still lists (`application/*`) covers it with the same schema.
+- A request media type removed under such a range is an ERROR too, and so is one added under it in a webhook: the two entries are compared by their schemas, and an `encoding` can still tell them apart.
 
 A `$ref` that is not followed can lead to any schema, so its direction, and an `unevaluatedProperties` or `unevaluatedItems` around it, count for every schema of the document. That is a `$ref` to another document, which can refer back to this one, to this document by its own URI, or to a place outside `components`. For one to a whole path item or callback, both directions count. An `$anchor` or a full `$id` that a component holds is looked up. Here a change to `Order`, which only responses use, is graded for both directions:
 

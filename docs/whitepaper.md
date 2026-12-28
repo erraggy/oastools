@@ -857,7 +857,7 @@ Each change also carries one of ten categories (`CategoryEndpoint`, `CategoryOpe
 
 - A parse result holding a value of the wrong type is refused (`ParseResult.InvalidTypeError()`), since a change to the missing value would not be reported. Diffing from file paths refuses any parse error.
 - Not compared: the exclusive bounds, `minContains`, `maxContains`, `dependentRequired`, `discriminator`, OAS 3.x media type examples, and keys on Contact, License, External Docs, Server Variable, Items, Example, Encoding, XML and OAuth flow objects.
-- Only a `$ref` to a component of the same document is followed. A `$ref` to another document, a pointer into a component or an anchor is compared as a string, and a changed one is an Error.
+- Only a `$ref` to a component of the same document is followed. A `$ref` to another document, a pointer into a component or an anchor is compared as a string, and a changed one is an Error, or a Warning in a Link Object.
 - Between OAS 2.0 and 3.x, schemas both documents declare under one name are compared; shared responses are not.
 - From OAS 3.1, a keyword written next to a `$ref` applies on top of the target. The differ does not merge them for the comparison, so these two are reported as different:
 

@@ -2240,3 +2240,243 @@ components:
 	assert.Equal(t, []string{"error added document.components.schemas.C.properties.note"},
 		gradedSummaries(diffCaseSpecs(t, doc(""), doc(", note: {type: string}"))))
 }
+
+// usedDoc is a document of the given OAS 3 version with one operation, whose request body and
+// response have the schemas given, where one is. REF/ stands for the start of a reference to a
+// component schema.
+func usedDoc(version, sent, received, components string) string {
+	doc := "openapi: " + version + "\ninfo: {title: T, version: \"1\"}\npaths:\n  /a:\n    post:\n"
+	if sent != "" {
+		doc += "      requestBody: {content: {application/json: {schema: " + sent + "}}}\n"
+	}
+	doc += "      responses: {\"200\": {description: ok"
+	if received != "" {
+		doc += ", content: {application/json: {schema: " + received + "}}"
+	}
+	doc += "}}\ncomponents:\n  schemas:\n"
+	for line := range strings.SplitSeq(strings.Trim(components, "\n"), "\n") {
+		doc += "    " + line + "\n"
+	}
+	return strings.ReplaceAll(doc, "REF/", "#/components/schemas/")
+}
+
+// An entry of an anyOf applies to the values it accepts, so what it says of a property holds
+// for those alone, though it requires the property too. A schema that makes the property
+// writeOnly for every value takes it from the responses the entry refused.
+func TestDiffAnnotationOfAnEntryThatRequiresTheProperty(t *testing.T) {
+	components := func(more string) string {
+		return `
+U:
+  required: [b]
+  properties: {b: {type: string}}
+S:
+  allOf: [{$ref: "REF/U"}` + more + `]
+  anyOf:
+    - required: [b]
+      properties: {b: {writeOnly: true}, kind: {const: private}}
+    - properties: {kind: {const: public}}
+`
+	}
+	const used = `{$ref: "REF/S"}`
+	got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.1.0", "", used, components("")),
+		usedDoc("3.1.0", "", used, components(`, {properties: {b: {writeOnly: true}}}`))))
+	assert.Equal(t, []string{
+		"info added document.components.schemas.S.allOf[1]",
+		"error modified document.components.schemas.S.required[b]",
+	}, got)
+}
+
+// Before OAS 3.1 what stands beside a $ref is ignored, so a schema written there uses no
+// component.
+func TestDiffUseWrittenBesideAnIgnoredReference(t *testing.T) {
+	components := func(values string) string {
+		return "Plain: {type: object}\nS: {type: string, enum: [" + values + "]}"
+	}
+	const sent, received = `{$ref: "REF/S"}`, `{$ref: "REF/Plain", properties: {p: {$ref: "REF/S"}}}`
+	for version, want := range map[string]string{"3.0.3": "info", "3.1.0": "error"} {
+		got := gradedSummaries(diffCaseSpecs(t, usedDoc(version, sent, received, components("a")), usedDoc(version, sent, received, components("a, b"))))
+		assert.Equal(t, []string{want + " added document.components.schemas.S.enum"}, got, version)
+	}
+}
+
+// A then or an else with no if beside it says nothing, so an annotation written there takes no
+// required entry out of effect.
+func TestDiffAnnotationUnderAThenWithNoIf(t *testing.T) {
+	components := func(condition, annotation string) string {
+		return `
+S:
+  required: [id]
+  properties: {id: {type: string}}
+  ` + condition + `then: {properties: {id: {` + annotation + `}}}
+`
+	}
+	const used, entry = `{$ref: "REF/S"}`, "document.components.schemas.S.required[id]"
+	paths := func(condition string) []string {
+		return changePaths(diffCaseSpecs(t, usedDoc("3.1.0", "", used, components(condition, "")),
+			usedDoc("3.1.0", "", used, components(condition, "writeOnly: true"))))
+	}
+	assert.NotContains(t, paths(""), entry+" modified")
+	assert.Contains(t, paths("if: {required: [kind]}\n  "), entry+" modified")
+}
+
+// A contains beside minContains: 0 and no maxContains refuses no array.
+func TestDiffContainsThatAsksForNoElement(t *testing.T) {
+	const used, plain, at = `{$ref: "REF/S"}`, `S: {type: array}`, " document.components.schemas.S.contains"
+	for _, tt := range []struct {
+		name, contains                                         string
+		sentAdded, sentRemoved, receivedAdded, receivedRemoved string
+	}{
+		{"one element at least", `contains: {type: string}`, "error", "warning", "info", "error"},
+		{"no element", `contains: {type: string}, minContains: 0`, "info", "info", "info", "info"},
+		{"no element, and so many at most", `contains: {type: string}, minContains: 0, maxContains: 2`, "error", "warning", "info", "error"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			with := `S: {type: array, ` + tt.contains + `}`
+			for uses, want := range map[[2]string][2]string{{used, ""}: {tt.sentAdded, tt.sentRemoved}, {"", used}: {tt.receivedAdded, tt.receivedRemoved}} {
+				before, after := usedDoc("3.1.0", uses[0], uses[1], plain), usedDoc("3.1.0", uses[0], uses[1], with)
+				assert.Contains(t, gradedSummaries(diffCaseSpecs(t, before, after)), want[0]+" added"+at)
+				assert.Contains(t, gradedSummaries(diffCaseSpecs(t, after, before)), want[1]+" removed"+at)
+			}
+		})
+	}
+}
+
+// A contains that asks for no element still names the elements it matches, so one added under
+// an unevaluatedItems lets through what that refused.
+func TestDiffContainsThatAsksForNoElementUnderUnevaluatedItems(t *testing.T) {
+	const used = `{$ref: "REF/S"}`
+	before := usedDoc("3.1.0", "", used, `S: {type: array, unevaluatedItems: false}`)
+	after := usedDoc("3.1.0", "", used, `S: {type: array, unevaluatedItems: false, contains: {type: string}, minContains: 0}`)
+	assert.Contains(t, gradedSummaries(diffCaseSpecs(t, before, after)), "error added document.components.schemas.S.contains")
+}
+
+// A property whose reference is not followed may be writeOnly, so an entry of a oneOf that
+// requires it is not known to refuse the objects another entry takes.
+func TestDiffOneOfEntryRequiringAPropertyThatIsNotFollowed(t *testing.T) {
+	components := func(property, values string) string {
+		return `
+K: {type: string}
+S:
+  oneOf:
+    - type: object
+      required: [k]
+      properties:
+        k: {$ref: "` + property + `"}
+        z: {type: string` + values + `}
+    - type: object
+      properties: {o: {}}
+      additionalProperties: false
+`
+	}
+	const used, at = `{$ref: "REF/S"}`, " added document.components.schemas.S.oneOf[0].properties.z.enum"
+	for property, want := range map[string]string{"REF/K": "info", "./other.yaml#/K": "error"} {
+		got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.1.0", "", used, components(property, "")), usedDoc("3.1.0", "", used, components(property, ", enum: [a]"))))
+		assert.Equal(t, []string{want + at}, got, property)
+	}
+}
+
+// A reference to a schema inside a component is read alike with its slashes percent-encoded.
+func TestDiffEncodedReferenceIntoAComponent(t *testing.T) {
+	components := func(ref, required string) string {
+		return `
+H: {properties: {p: {type: string, readOnly: true}}}
+S:
+  type: object` + required + `
+  properties:
+    q: {$ref: "` + ref + `"}
+`
+	}
+	const used = `{$ref: "REF/S"}`
+	for _, ref := range []string{"#/components/schemas/H/properties/p", "#%2Fcomponents%2Fschemas%2FH%2Fproperties%2Fp"} {
+		got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.0.3", used, "", components(ref, "")), usedDoc("3.0.3", used, "", components(ref, "\n  required: [q]"))))
+		assert.Equal(t, []string{"info added document.components.schemas.S.required[q]"}, got, ref)
+	}
+}
+
+// An enum with no values allows nothing, wherever in a schema it is written, so a schema that
+// holds one is not taken to accept what another written alike does.
+func TestDiffPropertyAddedWithAnEmptyEnumInside(t *testing.T) {
+	components := func(more string) string {
+		return `
+S:
+  type: object` + more + `
+  additionalProperties: {type: object, properties: {x: {}}}
+`
+	}
+	const used, at = `{$ref: "REF/S"}`, " added document.components.schemas.S.properties.b"
+	for inside, want := range map[string]string{"{}": "info", "{enum: []}": "error"} {
+		after := components("\n  properties:\n    b: {type: object, properties: {x: " + inside + "}}")
+		got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.1.0", used, "", components("")), usedDoc("3.1.0", used, "", after)))
+		assert.Equal(t, []string{want + at}, got, inside)
+	}
+
+	// The other way round the property takes what the rest refused, which a response can hold now.
+	rest := func(more string) string {
+		return "S:\n  type: object" + more + "\n  additionalProperties: {type: object, properties: {x: {enum: []}}}"
+	}
+	got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.1.0", "", used, rest("")),
+		usedDoc("3.1.0", "", used, rest("\n  properties:\n    b: {type: object, properties: {x: {}}}"))))
+	assert.Equal(t, []string{"error" + at}, got)
+}
+
+// The same for an entry that another schema applied to the object writes.
+func TestDiffAnnotationUnderAThenWithNoIfBesideAnotherSchema(t *testing.T) {
+	components := func(condition, annotation string) string {
+		return `
+U:
+  required: [id]
+  properties: {id: {type: string}}
+S:
+  allOf: [{$ref: "REF/U"}]
+  ` + condition + `then: {properties: {id: {` + annotation + `}}}
+`
+	}
+	const used, entry = `{$ref: "REF/S"}`, "document.components.schemas.U.required[id] modified"
+	paths := func(condition string) []string {
+		return changePaths(diffCaseSpecs(t, usedDoc("3.1.0", "", used, components(condition, "")),
+			usedDoc("3.1.0", "", used, components(condition, "writeOnly: true"))))
+	}
+	assert.NotContains(t, paths(""), entry)
+	assert.Contains(t, paths("if: {required: [kind]}\n  "), entry)
+}
+
+// Two schemas may each leave a property writeOnly for some values, and not for the same ones. An
+// entry that says so for more values than before is a change, though all that is known of either
+// document is that it may be so.
+func TestDiffAnnotationSaidByOneMoreEntry(t *testing.T) {
+	const first = `{type: object, required: [a], properties: {k: {enum: [x, y]}, a: {type: string}}, anyOf: [{properties: {k: {const: x}, a: {writeOnly: true}}}, {properties: {k: {const: y}}}]`
+	const second = `, oneOf: [{required: [a], properties: {k: {const: y}, a: {writeOnly: true}}}, {properties: {k: {const: x}}}]`
+	const entry = "document.paths./a.post.responses[200].content.application/json.schema.required[a]"
+	added := diffCaseSpecs(t, usedDoc("3.1.0", "", first+"}", "X: {}"), usedDoc("3.1.0", "", first+second+"}", "X: {}"))
+	require.Contains(t, gradedSummaries(added), "error modified "+entry)
+	for _, change := range added.Changes {
+		if change.Path == entry {
+			assert.Equal(t, `required field "a" may no longer hold for a response: whether the property is writeOnly now is not worked out`, change.Message)
+		}
+	}
+
+	// An entry that says the other annotation is not one more that says this one.
+	const other = `, oneOf: [{required: [a], properties: {k: {const: y}, a: {readOnly: true}}}, {properties: {k: {const: x}}}]`
+	assert.NotContains(t, gradedSummaries(diffCaseSpecs(t, usedDoc("3.1.0", "", first+"}", "X: {}"), usedDoc("3.1.0", "", first+other+"}", "X: {}"))), "error modified "+entry)
+
+	// Taken away again the entry may hold for more responses, which breaks no client that reads them.
+	removed := diffCaseSpecs(t, usedDoc("3.1.0", "", first+second+"}", "X: {}"), usedDoc("3.1.0", "", first+"}", "X: {}"))
+	assert.NotContains(t, changePaths(removed), entry+" modified")
+}
+
+// Before OAS 3.1 a readOnly property is left out of a request, so there the entry that may hold
+// only now is the one that breaks a client.
+func TestDiffAnnotationSaidByOneEntryFewer(t *testing.T) {
+	const first = `{type: object, required: [a], properties: {k: {enum: [x, y]}, a: {type: string}}, anyOf: [{properties: {k: {enum: [x]}, a: {readOnly: true}}}, {properties: {k: {enum: [y]}}}]`
+	const second = `, oneOf: [{required: [a], properties: {k: {enum: [y]}, a: {readOnly: true}}}, {properties: {k: {enum: [x]}}}]`
+	const entry = "document.paths./a.post.requestBody.content.application/json.schema.required[a]"
+	removed := diffCaseSpecs(t, usedDoc("3.0.3", first+second+"}", "", "X: {}"), usedDoc("3.0.3", first+"}", "", "X: {}"))
+	require.Contains(t, gradedSummaries(removed), "error modified "+entry)
+	for _, change := range removed.Changes {
+		if change.Path == entry {
+			assert.Equal(t, `required field "a" may hold for a request only now: whether the property was readOnly is not worked out`, change.Message)
+		}
+	}
+	added := diffCaseSpecs(t, usedDoc("3.0.3", first+"}", "", "X: {}"), usedDoc("3.0.3", first+second+"}", "", "X: {}"))
+	assert.NotContains(t, changePaths(added), entry+" modified")
+}

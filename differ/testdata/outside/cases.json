@@ -545,6 +545,22 @@
         "3.2.0": "defines the expectations of these keywords, including that a resource (described as the \"owning authority\") MAY either ignore a `readOnly` field or treat it as an error."
       },
       "grades": {"request": "error", "response": "warning", "both": "error"}
+    },
+    {
+      "name": "an enum member written like a reference gives way to a type",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"enum": [{"$ref": "REF/Id"}]}},
+      "new": {"S": {"type": "string"}},
+      "values": [{"$ref": "REF/Id"}, "a"]
+    },
+    {
+      "name": "a limit added to the schema that a property named enum refers to",
+      "kind": "verdict",
+      "draft": "2020-12",
+      "old": {"S": {"type": "object", "properties": {"enum": {"$ref": "REF/Id"}}}, "Id": {"type": "string"}},
+      "new": {"S": {"type": "object", "properties": {"enum": {"$ref": "REF/Id"}}}, "Id": {"type": "string", "maxLength": 1}},
+      "values": [{"enum": "ab"}, {"enum": "a"}]
     }
   ]
 }

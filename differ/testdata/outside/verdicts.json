@@ -1,9 +1,25 @@
 {
-  "cases_sha256": "213bd83672ec37b41948ce8f6cb3db0a9f67eae3b4a0fc7c56306dccee713b9e",
+  "cases_sha256": "c07b9e012979ee94344c5df2b87c8d958376497a430961a257220f2c6257e577",
   "jsonschema": "4.26.0",
-  "script_sha256": "bc156a1d1bb4952b6a735c99c597d16543a45d4033f46a9ea8413c242ff4c0bc",
+  "script_sha256": "19252e675c0a1327b981fbb8d5324925cc8a97204ab8c9c1945587ecae46600e",
   "verdicts": {
     "2020-12": {
+      "a limit added to the schema that a property named enum refers to": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "enum": "ab"
+          }
+        },
+        {
+          "new": true,
+          "old": true,
+          "value": {
+            "enum": "a"
+          }
+        }
+      ],
       "a maximum replaced by that number as the exclusive one": [
         {
           "new": false,
@@ -198,6 +214,20 @@
           "value": {
             "b": "x"
           }
+        }
+      ],
+      "an enum member written like a reference gives way to a type": [
+        {
+          "new": false,
+          "old": true,
+          "value": {
+            "$ref": "REF/Id"
+          }
+        },
+        {
+          "new": true,
+          "old": false,
+          "value": "a"
         }
       ],
       "an enum value added to a readOnly property": [
@@ -404,5 +434,5 @@
       ]
     }
   },
-  "verdicts_sha256": "ed5fe23766a3c4e66eb89390446288b2adc19bb792e4bd9ecbc2f32ac2dd2d2f"
+  "verdicts_sha256": "f1f2d771ae6e20ef6c2f1df673a3b95ee38b93a8d4d9517c5d9f01e6c2dd45f1"
 }

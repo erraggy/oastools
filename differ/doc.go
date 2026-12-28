@@ -455,7 +455,10 @@ two are the other way round.
     wrote a keyword for what it did not name (additionalProperties: true, items:
     true) that took a value the definition refuses. Removed: ERROR in a response
     where the target writes one that takes more. Where no such keyword is written
-    the author said nothing of other properties, and an addition is INFO
+    the author said nothing of other properties, and an addition is INFO. The
+    first positions an array is given are the exception: where no schema applied
+    to every such array defined any, a prefixItems entry that asks something of an
+    element is an ERROR in a request, as a new items is
   - A changed pattern, and any other change where it is not worked out which side
     accepts more: ERROR
 

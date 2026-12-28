@@ -40,20 +40,30 @@ DRAFTS = {
 }
 
 
-def place_refs(value, prefix):
-    """Return value with each $ref that begins REF/ pointing below prefix.
+# The keywords whose value is data, and those that hold schemas by name.
+LITERAL = {"enum", "const", "default", "example", "examples"}
+NAMED = {"properties", "patternProperties", "definitions", "$defs", "dependentSchemas"}
 
-    Only a reference is rewritten: an enum member, a const or a property name
-    that happens to begin REF/ is data and stays as written.
+
+def place_refs(schema, prefix):
+    """Return a schema with each $ref that begins REF/ pointing below prefix.
+
+    Only a reference is rewritten: an enum member, a const or any other value
+    that happens to hold a $ref is data and stays as written, and so does a
+    property that happens to be named as a keyword is.
     """
-    if isinstance(value, list):
-        return [place_refs(item, prefix) for item in value]
-    if not isinstance(value, dict):
-        return value
+    if isinstance(schema, list):
+        return [place_refs(item, prefix) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
     placed = {}
-    for key, item in value.items():
-        if key == "$ref" and isinstance(item, str) and item.startswith("REF/"):
+    for key, item in schema.items():
+        if key in LITERAL:
+            placed[key] = item
+        elif key == "$ref" and isinstance(item, str) and item.startswith("REF/"):
             placed[key] = prefix + item[len("REF/"):]
+        elif key in NAMED and isinstance(item, dict):
+            placed[key] = {name: place_refs(named, prefix) for name, named in item.items()}
         else:
             placed[key] = place_refs(item, prefix)
     return placed
@@ -63,7 +73,7 @@ def validator_of(schemas, draft):
     """Return a validator of the schema S among schemas."""
     validator, keyword = DRAFTS[draft]
     prefix = f"#/{keyword}"
-    placed = place_refs(schemas, prefix + "/")
+    placed = {name: place_refs(schema, prefix + "/") for name, schema in schemas.items()}
     for schema in placed.values():
         validator.check_schema(schema)
     return validator({"$ref": prefix + "/S", keyword: placed})

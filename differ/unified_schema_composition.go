@@ -462,9 +462,19 @@ func (d *Differ) diffSchemaPrefixItemsUnified(sourceSchema, targetSchema *parser
 	}
 }
 
-// diffSchemaContainsUnified compares contains schema (JSON Schema 2020-12)
-func (d *Differ) diffSchemaContainsUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+// diffSchemaContainsUnified compares the contains of two schemas (JSON Schema 2020-12).
+// One beside minContains: 0 and no maxContains refuses no array. It still names the
+// elements it matches, so an unevaluatedItems around it lets those through, and the
+// change keeps the grade it has there.
+func (d *Differ) diffSchemaContainsUnified(sourceSchema, targetSchema *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
 	containsPath := path + ".contains"
+	source, target := sourceSchema.Contains, targetSchema.Contains
+	grade := func(holder *parser.Schema, change impact, plain effect, harmless Severity) Severity {
+		if holder.MinContains != nil && *holder.MinContains == 0 && holder.MaxContains == nil && change.effect == plain {
+			change.effect, harmless = 0, SeverityInfo
+		}
+		return d.gradeImpact(change, harmless)
+	}
 
 	if source == nil && target == nil {
 		return
@@ -472,13 +482,13 @@ func (d *Differ) diffSchemaContainsUnified(source, target *parser.Schema, path s
 
 	if source == nil {
 		d.addChange(result, containsPath, ChangeTypeAdded, CategorySchema,
-			d.gradeImpact(d.entryAdded(&parser.Schema{Contains: target}), SeverityInfo), nil, target, "contains constraint added")
+			grade(targetSchema, d.entryAdded(&parser.Schema{Contains: target}), narrowed, SeverityInfo), nil, target, "contains constraint added")
 		return
 	}
 
 	if target == nil {
 		d.addChange(result, containsPath, ChangeTypeRemoved, CategorySchema,
-			d.gradeImpact(d.entryRemoved(&parser.Schema{Contains: source}), SeverityWarning), source, nil, "contains constraint removed")
+			grade(sourceSchema, d.entryRemoved(&parser.Schema{Contains: source}), widened, SeverityWarning), source, nil, "contains constraint removed")
 		return
 	}
 

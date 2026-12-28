@@ -17,7 +17,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 		mode          DiffMode
 		expectedCount int
 		checkPath     string
-		checkSeverity Severity
+		checkSeverity *Severity
 	}{
 		{
 			name: "multipleOf changed to one of its multiples",
@@ -30,7 +30,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.multipleOf",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "maximum tightened (lowered) - error",
@@ -43,7 +43,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maximum",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "maximum relaxed (raised) - warning",
@@ -56,7 +56,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maximum",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "maximum added - error",
@@ -69,7 +69,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maximum",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "minimum tightened (raised) - error",
@@ -82,7 +82,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minimum",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "minimum relaxed (lowered) - warning",
@@ -95,7 +95,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minimum",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "minimum added - error",
@@ -108,7 +108,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minimum",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "no changes",
@@ -141,8 +141,8 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
+						if tt.checkSeverity != nil {
+							assert.Equal(t, *tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
 						}
 						break
 					}
@@ -162,7 +162,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 		mode          DiffMode
 		expectedCount int
 		checkPath     string
-		checkSeverity Severity
+		checkSeverity *Severity
 	}{
 		{
 			name: "maxLength tightened (lowered) - error",
@@ -175,7 +175,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxLength",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "maxLength relaxed (raised) - warning",
@@ -188,7 +188,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxLength",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "maxLength added - error",
@@ -201,7 +201,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxLength",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "minLength tightened (raised) - error",
@@ -214,7 +214,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minLength",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "minLength relaxed (lowered) - warning",
@@ -227,7 +227,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minLength",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "minLength added - error",
@@ -240,7 +240,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minLength",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "pattern added - error",
@@ -253,7 +253,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.pattern",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "pattern changed - error",
@@ -266,7 +266,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.pattern",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "pattern removed",
@@ -313,8 +313,8 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
+						if tt.checkSeverity != nil {
+							assert.Equal(t, *tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
 						}
 						break
 					}
@@ -334,7 +334,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 		mode          DiffMode
 		expectedCount int
 		checkPath     string
-		checkSeverity Severity
+		checkSeverity *Severity
 	}{
 		{
 			name: "maxItems tightened (lowered) - error",
@@ -347,7 +347,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxItems",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "maxItems relaxed (raised) - warning",
@@ -360,7 +360,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxItems",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "maxItems added - error",
@@ -373,7 +373,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxItems",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "minItems tightened (raised) - error",
@@ -386,7 +386,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minItems",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "minItems relaxed (lowered) - warning",
@@ -399,7 +399,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minItems",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "minItems added - error",
@@ -412,7 +412,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minItems",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "uniqueItems enabled - error",
@@ -425,7 +425,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.uniqueItems",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "uniqueItems disabled - warning",
@@ -438,7 +438,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.uniqueItems",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "no changes",
@@ -473,8 +473,8 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
+						if tt.checkSeverity != nil {
+							assert.Equal(t, *tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
 						}
 						break
 					}
@@ -494,7 +494,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 		mode          DiffMode
 		expectedCount int
 		checkPath     string
-		checkSeverity Severity
+		checkSeverity *Severity
 	}{
 		{
 			name: "maxProperties tightened (lowered) - error",
@@ -507,7 +507,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxProperties",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "maxProperties relaxed (raised) - warning",
@@ -520,7 +520,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxProperties",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "maxProperties added - error",
@@ -533,7 +533,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.maxProperties",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "minProperties tightened (raised) - error",
@@ -546,7 +546,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minProperties",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "minProperties relaxed (lowered) - warning",
@@ -559,7 +559,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minProperties",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "minProperties added - error",
@@ -572,7 +572,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.minProperties",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "no changes",
@@ -605,8 +605,8 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
+						if tt.checkSeverity != nil {
+							assert.Equal(t, *tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
 						}
 						break
 					}
@@ -695,7 +695,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 		mode          DiffMode
 		expectedCount int
 		checkPath     string
-		checkSeverity Severity
+		checkSeverity *Severity
 	}{
 		{
 			name: "nullable removed - error",
@@ -708,7 +708,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.nullable",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "nullable added - warning",
@@ -721,7 +721,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.nullable",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "readOnly changed",
@@ -734,7 +734,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.readOnly",
-			checkSeverity: SeverityError,
+			checkSeverity: new(SeverityError),
 		},
 		{
 			name: "writeOnly changed",
@@ -747,7 +747,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.writeOnly",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "deprecated enabled - warning",
@@ -760,7 +760,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.deprecated",
-			checkSeverity: SeverityWarning,
+			checkSeverity: new(SeverityWarning),
 		},
 		{
 			name: "deprecated disabled - info",
@@ -773,7 +773,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 1,
 			checkPath:     "test.deprecated",
-			checkSeverity: SeverityInfo,
+			checkSeverity: new(SeverityInfo),
 		},
 		{
 			name: "no changes",
@@ -810,8 +810,8 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
-						if tt.checkSeverity != 0 {
-							assert.Equal(t, tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
+						if tt.checkSeverity != nil {
+							assert.Equal(t, *tt.checkSeverity, c.Severity, "unexpected severity for path %s", c.Path)
 						}
 						break
 					}

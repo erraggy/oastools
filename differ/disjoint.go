@@ -165,7 +165,8 @@ func (r *refDoc) alwaysRequired(schema *parser.Schema, names []string) []string 
 	left := make(map[string]bool)
 	if r.anyInPlace(schema, func(part *parser.Schema) bool {
 		for name, property := range part.Properties {
-			left[name] = left[name] || r.unusedWays(property) != 0
+			// A reference that is not followed may lead to either annotation.
+			left[name] = left[name] || r.unusedWays(property) != 0 || r.anyInPlace(property, func(*parser.Schema) bool { return false })
 		}
 		return false
 	}) {
