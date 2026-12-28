@@ -408,8 +408,16 @@ func (f *Fixer) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route, r
 // schema's or an OAS 2.0 parameter's, header's, or items' own, and those share
 // no type.
 func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path docpath.Route, result *FixResult) {
+	// A run that has reached MaxOutputBytes expands nothing more. The walk goes
+	// on to its end, which costs no more than reading the document.
+	if result.output.reached {
+		return
+	}
 	expanded, skippedParts, hadExpansion := expandCSVEnumValues(schemaType, *enum)
 	if !hadExpansion || len(expanded) == 0 {
+		return
+	}
+	if !result.output.add(FixTypeEnumCSVExpanded, int64(len(expanded))*enumValueBytes) {
 		return
 	}
 

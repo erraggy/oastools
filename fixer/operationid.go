@@ -132,8 +132,10 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 			opId := op.OperationID
 
 			if loc, exists := seen[opId]; exists {
-				f.renameDuplicate(op, names, operationLocation{path: actualPath, method: method}, loc,
-					docpath.OperationAt(docpath.Route{}.Child(pathType, actualPath), pathItem.AdditionalOperations, method, op).Field("operationId"), result)
+				if !f.renameDuplicate(op, names, operationLocation{path: actualPath, method: method}, loc,
+					docpath.OperationAt(docpath.Route{}.Child(pathType, actualPath), pathItem.AdditionalOperations, method, op).Field("operationId"), result) {
+					return
+				}
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -182,8 +184,10 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 			opId := op.OperationID
 
 			if loc, exists := seen[opId]; exists {
-				f.renameDuplicate(op, names, operationLocation{path: key, method: method}, loc,
-					docpath.OperationAt(docpath.Route{}.Child(pathType, key), pathItem.AdditionalOperations, method, op).Field("operationId"), result)
+				if !f.renameDuplicate(op, names, operationLocation{path: key, method: method}, loc,
+					docpath.OperationAt(docpath.Route{}.Child(pathType, key), pathItem.AdditionalOperations, method, op).Field("operationId"), result) {
+					return
+				}
 			} else {
 				// First occurrence - record it
 				seen[opId] = operationLocation{
@@ -196,8 +200,10 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 }
 
 // renameDuplicate gives the operation at a location a name of its own, since the
-// one at first has its operationId, and records the fix at fixPath.
-func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, at, first operationLocation, fixPath docpath.Route, result *FixResult) {
+// one at first has its operationId, and records the fix at fixPath. It reports
+// whether the run may go on: the new name is as long as the template makes it,
+// and one more than MaxOutputBytes allows is not kept.
+func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, at, first operationLocation, fixPath docpath.Route, result *FixResult) bool {
 	opId := op.OperationID
 	newName := names.next(OperationContext{
 		OperationId: opId,
@@ -205,6 +211,9 @@ func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, a
 		Path:        at.path,
 		Tags:        op.Tags,
 	})
+	if !result.output.add(FixTypeDuplicateOperationId, int64(len(newName))+stringBytes) {
+		return false
+	}
 
 	if !f.DryRun {
 		op.OperationID = newName
@@ -223,6 +232,7 @@ func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, a
 			After:  newName,
 		}
 	})
+	return true
 }
 
 // initOperationIdTracking initializes the tracking maps for duplicate operationId detection.

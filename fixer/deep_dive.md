@@ -308,6 +308,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `WithStubResponseDescription(desc string)` | Default description for stubbed responses |
 | `WithMaxFixes(int)` | The most fixes the result lists; the rest are still applied (default: 100,000; negative for no limit) |
 | `WithMaxFixBytes(int)` | About how much the listed fixes may hold (default: 64 MiB; negative for no limit) |
+| `WithMaxOutputBytes(int)` | About how large the fixed document may be (default: the larger of 64 MiB and 32 times the source; negative for no limit); see [A limit on the fixed document](#a-limit-on-the-fixed-document) |
 
 ### Fixer Fields
 
@@ -324,6 +325,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `MutableInput` | `bool` | Skip defensive copy |
 | `MaxFixes` | `int` | The most fixes the result lists (0 = 100,000, negative = no limit) |
 | `MaxFixBytes` | `int` | About how much the listed fixes may hold (0 = 64 MiB, negative = no limit) |
+| `MaxOutputBytes` | `int` | About how large the fixed document may be (0 = at least 64 MiB, negative = no limit) |
 
 ### FixResult Fields
 
@@ -368,6 +370,39 @@ the limit. `WithMaxFixes(-1)` and
 quotes a long name or value from the document in part, with `...` where it was
 cut, and says how many skipped enum values it does not name; `Path`, `Before` and
 `After` are whole.
+
+### A limit on the fixed document
+
+Three fixes write something once for each use of what the document writes once:
+
+| Fix | Written for each use |
+|-----|----------------------|
+| `missing-path-parameter` | A parameter, for each name of a path template in each operation of the path item |
+| `duplicate-operation-id` | A new operationId, as long as the template makes it, for each operation that shares one |
+| `enum-csv-expanded` | A value for each part of a CSV enum, for each schema or parameter the enum is written for |
+
+The author of a document chooses both the size and the number of uses, so a
+small document can come to more than a process has room for. A run counts the
+size of its source and what each of these fixes adds, and one that comes to more
+than the limit is refused before what would pass it is kept:
+
+```go
+result, err := fixer.FixWithOptions(
+    fixer.WithFilePath("api.yaml"),
+    fixer.WithMaxOutputBytes(256<<20), // 256 MiB; -1 for no limit
+)
+if errors.Is(err, oaserrors.ErrResourceLimit) {
+    // The fixed document would be larger than that.
+}
+```
+
+The default is the larger of 64 MiB and 32 times the size of the source. The
+count is an estimate: the text of what is added, and the memory its objects and
+lists take, which is mostly more than JSON takes (over 800 bytes for an added
+parameter's schema). A dry run counts as the real run does, so a preview is
+refused where the fix would be. A refused run returns no result; with
+`WithMutableInput(true)` the document has been changed up to where the run
+stopped, and should not be used.
 
 [Back to top](#top)
 

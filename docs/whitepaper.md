@@ -473,7 +473,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds what the parser reported and `HasParseErrors()` says whether there were any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
 
-**The list of fixes has a limit, the fixing has none.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`).
+**The list of fixes has a limit, the fixing has none.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`). The fixed document has a limit of its own: a run whose fixes would bring it past the larger of 64 MiB and 32 times its source is refused with an error matching `oaserrors.ErrResourceLimit` (`WithMaxOutputBytes`).
 
 **Duplicate operationIds** are renamed by a template. The default `{operationId}{n}` gives `getUser`, `getUser2`, `getUser3`. Placeholders are `{operationId}`, `{method}`, `{path}`, `{tag}`, `{tags}` and `{n}`, each with optional modifiers such as `:pascal` or `:upper` (`WithOperationIdNamingConfig`, `--operationid-template`).
 

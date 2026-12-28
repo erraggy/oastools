@@ -109,6 +109,9 @@ type FixResult struct {
 	// everything. It is here and not in the Fixer so that runs of one Fixer do
 	// not share it.
 	keeper issuecap.Keeper[Fix]
+	// output counts what the run writes, for MaxOutputBytes. It is here for the
+	// reason keeper is.
+	output outputBudget
 }
 
 // HasFixes returns true if any fixes were applied
@@ -209,6 +212,23 @@ type Fixer struct {
 	// in full, so that can be larger than this limit. MaxFixes still limits how
 	// many there are.
 	MaxFixBytes int
+	// MaxOutputBytes is about how large a fixed document may be. Three fixes
+	// write something for each use of what the document writes once, so its
+	// author chooses how much they add: a parameter for each name of a path
+	// template in each operation of the path item, a new operationId for each
+	// operation that shares one, and a value for each part of a CSV enum
+	// wherever the enum is used. A run counts the size of the source, when the
+	// parse result gives it, and what each of those adds: its text, and the
+	// memory its objects and lists take, which is over 800 bytes for an added
+	// parameter's schema. One that comes to more is refused with an
+	// [oaserrors.ResourceLimitError], and so is a source over the limit that
+	// needs no fix. A dry run counts as the real run does. Zero is the default,
+	// the larger of 64 MiB and 32 times the size of the source. A negative
+	// number is no limit.
+	//
+	// A refused run returns no result. With MutableInput it has changed the
+	// document up to where it stopped.
+	MaxOutputBytes int
 }
 
 // DefaultEnabledFixes returns the fix types enabled when a caller names none.
@@ -255,6 +275,7 @@ type fixConfig struct {
 	mutableInput            bool
 	maxFixes                int
 	maxFixBytes             int
+	maxOutputBytes          int
 
 	// Source map for line/column tracking
 	sourceMap *parser.SourceMap
@@ -288,6 +309,7 @@ func FixWithOptions(opts ...Option) (*FixResult, error) {
 		MutableInput:            cfg.mutableInput,
 		MaxFixes:                cfg.maxFixes,
 		MaxFixBytes:             cfg.maxFixBytes,
+		MaxOutputBytes:          cfg.maxOutputBytes,
 	}
 
 	// Route to appropriate fix method based on input source
@@ -488,6 +510,17 @@ func WithMaxFixBytes(n int) Option {
 	}
 }
 
+// WithMaxOutputBytes sets about how large the fixed document may be (see
+// [Fixer.MaxOutputBytes]). A run that comes to more is refused with an error
+// that matches [oaserrors.ErrResourceLimit]. Zero is the default, the larger of
+// 64 MiB and 32 times the size of the source, and a negative number is no limit.
+func WithMaxOutputBytes(n int) Option {
+	return func(cfg *fixConfig) error {
+		cfg.maxOutputBytes = n
+		return nil
+	}
+}
+
 // Fix fixes an OpenAPI specification file and returns the result
 func (f *Fixer) Fix(specPath string) (*FixResult, error) {
 	// Parse the specification
@@ -534,6 +567,7 @@ func (f *Fixer) FixParsed(parseResult parser.ParseResult) (*FixResult, error) {
 			MaxBytes: issuecap.Limit(f.MaxFixBytes, issuecap.DefaultMaxBytes),
 			Size:     fixSize,
 		},
+		output: newOutputBudget(f.MaxOutputBytes, parseResult.SourceSize),
 	}
 
 	// Only fail if the document couldn't be parsed at all
@@ -542,6 +576,11 @@ func (f *Fixer) FixParsed(parseResult parser.ParseResult) (*FixResult, error) {
 	}
 	if err := parseResult.InvalidTypeError(); err != nil {
 		return nil, fmt.Errorf("fixer: cannot fix: the output would leave out a value of the wrong type: %w", err)
+	}
+
+	// Before the document is copied, which a source over the limit is not.
+	if err := result.output.refusal(); err != nil {
+		return nil, err
 	}
 
 	// Route based on OAS version

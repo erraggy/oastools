@@ -36,7 +36,9 @@ func (f *Fixer) fixOAS3(parseResult parser.ParseResult, result *FixResult) (*Fix
 	}
 
 	// Apply fixes using shared pipeline
-	f.applyFixPipeline(doc, result, oas3Pipeline)
+	if err := f.applyFixPipeline(doc, result, oas3Pipeline); err != nil {
+		return nil, err
+	}
 
 	return result, nil
 }
