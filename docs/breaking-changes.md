@@ -132,8 +132,8 @@ Whether a schema change breaks a client depends on which way the values travel. 
 | Optional property removed beside `additionalProperties: true` | Warning | Error |
 | Field added to `required` | Error | Info |
 | Field removed from `required` | Info | Error |
-| Maximum raised, minimum lowered | Warning | Error |
-| Maximum lowered, minimum raised, bound added | Error | Warning |
+| Maximum raised, minimum lowered, bound or `multipleOf` removed | Warning | Error |
+| Maximum lowered, minimum raised, bound or `multipleOf` added | Error | Warning |
 | `nullable` added, `integer` → `number` | Warning | Error |
 | `nullable` removed, `number` → `integer` | Error | Warning |
 | `oneOf` alternative added that no value of another matches | Warning | Error |
@@ -219,9 +219,7 @@ These changes produce no output today:
 - A media type's `encoding` and `itemSchema` ([#581](https://github.com/erraggy/oastools/issues/581))
 - OAS 2.0 parameter constraints, and `style` or `explode` ([#582](https://github.com/erraggy/oastools/issues/582))
 - Deprecating a response header, and OAS 3.x response examples
-- Removing a `minimum`, `maximum`, length or count bound, in a response too, where it lets more values through
 - Any change to `exclusiveMaximum` or `exclusiveMinimum`
-- Adding or removing `multipleOf`
 
 A reusable definition is compared where it is declared, whether or not an operation uses it.
 

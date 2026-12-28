@@ -2193,3 +2193,50 @@ func TestDiffFirstPositionsInsideAnEntry(t *testing.T) {
 		sentDoc("A: {}", `{type: array, items: [], prefixItems: [{type: string}]}`)))
 	assert.Equal(t, []string{"error added " + path + ".prefixItems"}, empty)
 }
+
+// A parameter of a path item counts as sent though every operation replaces it: a reference
+// into the path item can still lead to it.
+func TestDiffPathParameterThatAReferenceLeadsTo(t *testing.T) {
+	doc := func(enum string) string {
+		return `openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    parameters: [{name: q, in: query, schema: {$ref: "#/components/schemas/B"}}]
+    get:
+      parameters: [{name: q, in: query, schema: {type: integer}}]
+      responses: {"204": {description: ok}}
+  /b:
+    get:
+      parameters: [{$ref: "#/paths/~1a/parameters/0"}]
+      responses: {"204": {description: ok}}
+  /recv:
+    get:
+      responses: {"200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/B"}}}}}
+components:
+  schemas:
+    B: {type: string, enum: ` + enum + `}
+`
+	}
+	assert.Equal(t, []string{"error removed document.components.schemas.B.enum"}, gradedSummaries(diffCaseSpecs(t, doc("[a, b]"), doc("[a]"))))
+}
+
+// A reference that is not followed may lead to any component, also where no operation refers
+// to a component of the document.
+func TestDiffUnfollowedReferenceWhereNoComponentIsUsed(t *testing.T) {
+	doc := func(note string) string {
+		return `openapi: 3.1.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {allOf: [{$ref: "other.yaml#/Base"}], required: [note]}}}}
+      responses: {"204": {description: ok}}
+components:
+  schemas:
+    C: {type: object, properties: {id: {type: string}` + note + `}}
+`
+	}
+	assert.Equal(t, []string{"error added document.components.schemas.C.properties.note"},
+		gradedSummaries(diffCaseSpecs(t, doc(""), doc(", note: {type: string}"))))
+}

@@ -40,11 +40,30 @@ DRAFTS = {
 }
 
 
+def place_refs(value, prefix):
+    """Return value with each $ref that begins REF/ pointing below prefix.
+
+    Only a reference is rewritten: an enum member, a const or a property name
+    that happens to begin REF/ is data and stays as written.
+    """
+    if isinstance(value, list):
+        return [place_refs(item, prefix) for item in value]
+    if not isinstance(value, dict):
+        return value
+    placed = {}
+    for key, item in value.items():
+        if key == "$ref" and isinstance(item, str) and item.startswith("REF/"):
+            placed[key] = prefix + item[len("REF/"):]
+        else:
+            placed[key] = place_refs(item, prefix)
+    return placed
+
+
 def validator_of(schemas, draft):
     """Return a validator of the schema S among schemas."""
     validator, keyword = DRAFTS[draft]
     prefix = f"#/{keyword}"
-    placed = json.loads(json.dumps(schemas).replace("REF/", prefix + "/"))
+    placed = place_refs(schemas, prefix + "/")
     for schema in placed.values():
         validator.check_schema(schema)
     return validator({"$ref": prefix + "/S", keyword: placed})

@@ -637,11 +637,10 @@ func (w *useWalk) holds(name string, key componentKey) {
 
 // add takes over what another walk of the same document found.
 func (b *besideUses) add(other besideUses) {
-	if b.places == nil {
-		b.places, b.heldBy, b.loose = other.places, other.heldBy, other.loose
-		return
-	}
 	for key, places := range other.places {
+		if b.places == nil {
+			b.places = make(map[componentKey]map[place]bool)
+		}
 		if b.places[key] == nil {
 			b.places[key] = places
 			continue
@@ -918,6 +917,8 @@ func (w *useWalk) pathItem(item *parser.PathItem, in direction) {
 	w.seen[item] |= in
 
 	reachRef(w, w.doc.pathItems, item.Ref, pathutil.RefPrefixPathItems, pathItemComponent, in)
+	// A parameter that every operation replaces is read too: a reference into the path item
+	// may still lead to it, and such a reference records no use of its own.
 	for _, param := range item.Parameters {
 		w.parameter(param, in)
 	}
