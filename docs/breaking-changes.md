@@ -77,7 +77,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 - Changed an OAS 2.0 parameter from `integer` to `number`
 - Relaxed or removed constraints or added `nullable` in a request (a maximum raised, a minimum lowered, a `maxLength` removed)
 - Tightened or added constraints or removed `nullable` in a response
-- Removed an optional property from a schema that writes no `additionalProperties`, or from a request whose schema still accepts it
+- Removed an optional property from a schema that writes no `additionalProperties` and says nothing else of the property, or from a request whose schema still accepts it
 - Added a `format` in a response, or removed one in a request
 - Removed a `$defs` entry
 - Added or removed `readOnly` in a response or `writeOnly` in a request, or removed `readOnly` in a request from an OAS 3.1 or later document
@@ -98,7 +98,7 @@ Changes classified as **Info** are backward compatible and generally improve the
 **Examples:**
 
 - Added new optional parameters or request bodies
-- Added a property to a schema that writes no `additionalProperties`, in a request or a response
+- Added a property to a schema that writes no `additionalProperties` and says nothing else of the property, in a request or a response
 - Added a property to a response whose schema says `additionalProperties: true`, or to a request whose schema refused it before
 - Made a required parameter or request body optional
 - Removed a field from a schema's `required` list in a request, or added one in a response
@@ -132,8 +132,6 @@ Whether a schema change breaks a client depends on which way the values travel. 
 | Optional property removed beside `additionalProperties: true` | Warning | Error |
 | Field added to `required` | Error | Info |
 | Field removed from `required` | Info | Error |
-
-The rows for a schema with no `additionalProperties` written hold where no other keyword says anything of the property either. An `unevaluatedProperties` around the schema, a `patternProperties` entry that matches the name or a `required` entry for it can each make the same edit an Error. The differ's deep dive has [the rule for each](packages/differ.md#properties-and-elements-defined-on-one-side-only).
 | Maximum raised, minimum lowered, bound or `multipleOf` removed | Warning | Error |
 | Maximum lowered, minimum raised, bound or `multipleOf` added | Error | Warning |
 | `nullable` added, `integer` → `number` | Warning | Error |
@@ -141,6 +139,8 @@ The rows for a schema with no `additionalProperties` written hold where no other
 | `oneOf` alternative added that no value of another matches | Warning | Error |
 | `oneOf` alternative removed that no value of another matches | Error | Warning |
 | `pattern` changed, or another change that is not worked out | Error | Error |
+
+The rows for a schema with no `additionalProperties` written hold where no other keyword says anything of the property either. An `unevaluatedProperties` around the schema, a `patternProperties` entry that matches the name or a `required` entry for it can each make the same edit an Error. The differ's deep dive has [the rule for each](packages/differ.md#properties-and-elements-defined-on-one-side-only).
 
 Parameters and request bodies are requests, and response bodies and headers are responses. In a webhook or a callback the API makes the request, so there the two are swapped, for required parameters and bodies as well. For a callback this shows only in a shared schema it uses, since an operation's `callbacks` are [not compared yet](#not-reported).
 

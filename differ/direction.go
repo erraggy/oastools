@@ -1589,10 +1589,18 @@ func (r *refDoc) requiredUnused(property *parser.Schema) direction {
 	if property == nil || property.Ref == "" && len(property.AllOf) == 0 {
 		return r.unusedWays(property)
 	}
+	says := r.saidForEvery(property)
+	return r.unusedWays(&parser.Schema{ReadOnly: says&isReadOnly != 0, WriteOnly: says&isWriteOnly != 0})
+}
+
+// saidForEvery returns which of readOnly and writeOnly a schema says of every value: itself,
+// by an entry of its allOf, or by what a $ref names, beside which OAS 2.0 and 3.0 ignore
+// every keyword.
+func (r *refDoc) saidForEvery(property *parser.Schema) bothWays {
 	if r.requiredBy == nil {
 		r.requiredBy = make(map[*parser.Schema]bothWays)
 	}
-	says := gather(r.requiredBy, property, func(schema *parser.Schema, lead func(*parser.Schema)) (says bothWays) {
+	return gather(r.requiredBy, property, func(schema *parser.Schema, lead func(*parser.Schema)) (says bothWays) {
 		if schema.Ref != "" {
 			target, _ := r.schemaAt(schema.Ref)
 			lead(target)
@@ -1611,7 +1619,6 @@ func (r *refDoc) requiredUnused(property *parser.Schema) direction {
 		}
 		return says
 	})
-	return r.unusedWays(&parser.Schema{ReadOnly: says&isReadOnly != 0, WriteOnly: says&isWriteOnly != 0})
 }
 
 // entryUnused is [refDoc.requiredUnused] for a required entry of a schema, where another

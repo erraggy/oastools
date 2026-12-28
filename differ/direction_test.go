@@ -2480,6 +2480,9 @@ S:
 		{"writeOnly in a then", "3.1.0", `{if: {type: string}, then: {writeOnly: true}}`, "error"},
 		{"readOnly in an allOf, an annotation alone", "3.1.0", `{allOf: [{readOnly: true}]}`, "info"},
 		{"both on the property, which is asked for either way", "3.1.0", `{readOnly: true, writeOnly: true}`, "info"},
+		{"a property written with no value", "3.1.0", ``, "info"},
+		{"both, one of them in an allOf", "3.1.0", `{readOnly: true, allOf: [{writeOnly: true}]}`, "info"},
+		{"either one in an anyOf", "3.1.0", `{anyOf: [{readOnly: true}, {writeOnly: true}]}`, "error"},
 		{"both on the component the property names", "3.1.0", `{$ref: "REF/Both"}`, "info"},
 		{"both on the component, and writeOnly in an anyOf", "3.1.0", `{$ref: "REF/Both", anyOf: [{writeOnly: true}, {type: string}]}`, "info"},
 	} {

@@ -169,7 +169,7 @@ func (r *refDoc) alwaysRequired(schema *parser.Schema, names []string) []string 
 			// The annotation can stand on a schema applied to the property, and a
 			// reference that is not followed may lead to either one.
 			// A property that is both is asked for either way.
-			if readOnly, writeOnly := r.readOrWriteOnly(property); readOnly && writeOnly {
+			if property != nil && r.saidForEvery(property) == isReadOnly|isWriteOnly {
 				continue
 			}
 			left[name] = left[name] || r.anyInPlace(property, func(applied *parser.Schema) bool {
