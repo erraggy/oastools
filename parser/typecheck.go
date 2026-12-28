@@ -347,6 +347,30 @@ func (p *InvalidTypePositions) explain(err error) bool {
 	return p.Has(structure.Path) || p.Has(structure.Path, "$ref")
 }
 
+// explainsAt is explain for a structure error that is not written yet. It reads
+// the paths it asks about a step at a time and builds none.
+func (p *InvalidTypePositions) explainsAt(at structureFault) bool {
+	if at.isField {
+		field := hashRoute(at.path, at.field)
+		if _, ok := p.at[field]; ok {
+			return true
+		}
+		if at.emptyIn && (p.entries[field] > 0 || p.hasRoute(at.in, "$ref")) {
+			return true
+		}
+	}
+	switch at.kind {
+	case StructureEmptyResponses, StructureParameterName, StructureParameterIn, StructureParameterRequired:
+		// These are about a whole object, which is what path names.
+	default:
+		return false
+	}
+	if at.kind == StructureEmptyResponses && p.entries[hashRoute(at.path, "")] > 0 {
+		return true
+	}
+	return p.hasRoute(at.path, "") || p.hasRoute(at.path, "$ref")
+}
+
 // typeCheck is what checkDocumentTypes found in a document.
 type typeCheck struct {
 	// data is the document to read from here on: the one given, or when YAML

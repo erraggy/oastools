@@ -4,6 +4,8 @@ import (
 	"errors"
 	"hash/maphash"
 	"strconv"
+
+	"github.com/erraggy/oastools/internal/docpath"
 )
 
 // InvalidTypePositions says which values of a document had the wrong type for
@@ -49,6 +51,27 @@ func hashPosition(path string, fields []string) positionHash {
 		_, _ = h.WriteString(field)
 	}
 	return positionHash(h.Sum64())
+}
+
+// hashRoute is hashPosition for a path held as its steps, and for the field
+// under it when one is named.
+func hashRoute(path docpath.Route, field string) positionHash {
+	var h maphash.Hash
+	h.SetSeed(positionSeed)
+	path.WriteHash(&h)
+	if field != "" {
+		if !path.IsZero() {
+			_ = h.WriteByte('.')
+		}
+		_, _ = h.WriteString(field)
+	}
+	return positionHash(h.Sum64())
+}
+
+// hasRoute is Has for a path held as its steps.
+func (p *InvalidTypePositions) hasRoute(path docpath.Route, field string) bool {
+	_, ok := p.at[hashRoute(path, field)]
+	return ok
 }
 
 // Has reports whether the value at path had the wrong type, or the one that fields
