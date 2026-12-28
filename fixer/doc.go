@@ -199,7 +199,9 @@
 // does not need it afterward, use [WithMutableInput](true) to skip the defensive
 // copy and fix in place. This is especially useful when chaining multiple fixer
 // passes, since each intermediate [FixResult.ToParseResult] produces a fresh
-// document the caller already owns.
+// document the caller already owns. A dry run ([WithDryRun]) never changes the
+// input, with or without this option, and its result holds the input itself,
+// not a fresh document.
 //
 //	result, err := fixer.FixWithOptions(
 //	    fixer.WithParsed(*parseResult),

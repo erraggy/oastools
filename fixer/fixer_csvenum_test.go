@@ -1180,8 +1180,8 @@ func TestFix_CSVEnumExpansion_OAS31TypeArrayOfStrings(t *testing.T) {
 	assert.Equal(t, "components.schemas.Status", result.Fixes[0].Path)
 }
 
-// TestFix_CSVEnumExpansion_DryRunDoesNotMutate tests that DryRun suppresses the
-// write while still reporting the fix. Skipping the pass would make the preview
+// TestFix_CSVEnumExpansion_DryRunDoesNotMutate tests that DryRun keeps the
+// write from the document while still reporting the fix. Skipping the pass would make the preview
 // under-report, which is worse than mutating, because nothing signals it.
 func TestFix_CSVEnumExpansion_DryRunDoesNotMutate(t *testing.T) {
 	doc := &parser.OAS2Document{

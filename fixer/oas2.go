@@ -18,18 +18,22 @@ func (f *Fixer) fixOAS2(parseResult parser.ParseResult, result *FixResult) (*Fix
 		return nil, fmt.Errorf("fixer: expected *parser.OAS2Document, got %T", parseResult.Document)
 	}
 
-	var doc *parser.OAS2Document
-	if f.MutableInput {
-		// Caller owns the document, mutate directly
-		doc = srcDoc
-	} else {
-		// Deep copy the document to avoid mutating the original
+	// The passes write to doc. The caller's document is theirs unless they
+	// handed it over, and a dry run changes no document at all, so both get a
+	// copy to write to.
+	doc := srcDoc
+	if f.DryRun || !f.MutableInput {
 		doc = srcDoc.DeepCopy()
 	}
 
 	// Apply fixes using shared pipeline
 	if err := f.applyFixPipeline(doc, result, oas2Pipeline); err != nil {
 		return nil, err
+	}
+	if f.DryRun {
+		// What the passes wrote is what a real run would hold. The preview is
+		// the list of fixes, beside the document they were not applied to.
+		result.Document = srcDoc
 	}
 
 	return result, nil

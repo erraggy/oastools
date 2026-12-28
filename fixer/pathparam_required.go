@@ -101,9 +101,7 @@ func (f *Fixer) setPathParamsRequired(params []*parser.Parameter, prefix docpath
 // fix. The spec permits no other value, so there is nothing to infer, nothing to
 // configure, and no information to lose.
 func (f *Fixer) setPathParamRequired(param *parser.Parameter, path docpath.Route, result *FixResult) {
-	if !f.DryRun {
-		param.Required = true
-	}
+	param.Required = true
 
 	f.addFix(result, func() Fix {
 		return Fix{

@@ -73,7 +73,9 @@ func (f Fix) Location() string {
 
 // FixResult contains the results of a fix operation
 type FixResult struct {
-	// Document contains the fixed document (*parser.OAS2Document or *parser.OAS3Document)
+	// Document contains the fixed document (*parser.OAS2Document or
+	// *parser.OAS3Document). After a dry run it is the document the run was
+	// given, unchanged, and not a copy of it.
 	Document any
 	// SourceVersion is the detected source OAS version string
 	SourceVersion string
@@ -129,7 +131,9 @@ func (r *FixResult) HasParseErrors() bool {
 // ToParseResult converts the FixResult to a ParseResult for use with
 // other packages like validator, converter, joiner, and differ.
 // The returned ParseResult has Document populated but Data is nil
-// (consumers use Document, not Data).
+// (consumers use Document, not Data). After a dry run that Document is the one
+// the run was given, so handing it on with [WithMutableInput] changes the
+// caller's own document.
 //
 // Errors carries ParseErrors through, so a document with problems no fix
 // covers reaches those packages as the document it is. Without that, passing a
@@ -185,13 +189,23 @@ type Fixer struct {
 	// Uses template-based naming with placeholders like {operationId}, {method}, {path}, {n}.
 	OperationIdNamingConfig OperationIdNamingConfig
 	// DryRun when true, collects fixes without modifying the document.
-	// Useful for previewing what would be changed.
+	// Useful for previewing what would be changed. The fixes are those a real
+	// run makes, since the passes run in full on a copy the fixer keeps to
+	// itself, whatever MutableInput says: a later pass reads what an earlier
+	// one wrote. FixResult.Document is then the document as given.
+	//
+	// The copy is a tree, as it is without MutableInput. So for a document
+	// built in Go that holds one object at several places, a dry run lists a
+	// fix at each, where a real run with MutableInput fixes the object once.
+	// And a document built in Go that holds itself cannot be copied: a dry run
+	// of one ends the process, as a run without MutableInput does.
 	DryRun bool
 	// StubConfig configures how missing reference stubs are created.
 	StubConfig StubConfig
 	// MutableInput when true, indicates the caller is transferring ownership
 	// of the input document and the fixer may mutate it directly instead of
-	// copying. Default is false (defensive copy for safety).
+	// copying. Default is false (defensive copy for safety). A dry run copies
+	// the document all the same, and changes nothing the caller holds.
 	MutableInput bool
 	// MaxFixes is the most fixes a result lists. The author of a document
 	// chooses how many fixes it needs, so a list of every one is as large as the
@@ -233,7 +247,7 @@ type Fixer struct {
 	// number is no limit.
 	//
 	// A refused run returns no result. With MutableInput it has changed the
-	// document up to where it stopped.
+	// document up to where it stopped, unless it was a dry run.
 	MaxOutputBytes int
 }
 
@@ -452,8 +466,9 @@ func WithOperationIdNamingConfig(config OperationIdNamingConfig) Option {
 	}
 }
 
-// WithDryRun enables dry-run mode, which collects fixes without
-// actually modifying the document. Useful for previewing changes.
+// WithDryRun enables dry-run mode, which collects the fixes a real run makes
+// without modifying the document, with [WithMutableInput] too. Useful for
+// previewing changes. The result's Document is the document as given.
 func WithDryRun(dryRun bool) Option {
 	return func(cfg *fixConfig) error {
 		cfg.dryRun = dryRun
@@ -487,7 +502,8 @@ func WithStubResponseDescription(desc string) Option {
 //   - Memory efficiency is critical
 //
 // WARNING: When true, the input document will be mutated. Do not use the
-// original document after calling FixWithOptions.
+// original document after calling FixWithOptions. A dry run ([WithDryRun]) is
+// the exception: it works on a copy of its own and leaves the input alone.
 func WithMutableInput(mutable bool) Option {
 	return func(cfg *fixConfig) error {
 		cfg.mutableInput = mutable
@@ -638,8 +654,7 @@ const (
 // its path, its description, and the strings, lists and objects of Before and
 // After. Many fixes can share one of those, an aliased enum for one, which JSON
 // writes again for each fix. An expanded enum is made for the fix. It goes into
-// the document as well, except in a dry run, but it counts in both, so that a dry
-// run lists the fixes the real run does.
+// the document as well, which in a dry run is the copy the run works on.
 //
 // A value of one of the parser's types, such as a removed path item or an added
 // parameter, is not counted: it is the document's own, and how much it writes is

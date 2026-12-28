@@ -222,9 +222,7 @@ func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, a
 		return false
 	}
 
-	if !f.DryRun {
-		op.OperationID = newName
-	}
+	op.OperationID = newName
 
 	f.addFix(result, func() Fix {
 		return Fix{

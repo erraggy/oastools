@@ -625,7 +625,8 @@ paths:
 	}
 }
 
-// TestStubMissing_DryRun tests that dry run does not create stubs
+// TestStubMissing_DryRun tests that a dry run reports the stubs a real run
+// creates and creates none.
 func TestStubMissing_DryRun(t *testing.T) {
 	spec := `
 openapi: "3.0.3"
@@ -643,26 +644,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MissingSchema"
+        "404":
+          $ref: "#/components/responses/MissingResponse"
 `
-	parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
-	require.NoError(t, err)
+	for _, mutable := range []bool{false, true} {
+		parseResult, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+		require.NoError(t, err)
+		opts := []Option{WithParsed(*parseResult), WithEnabledFixes(FixTypeStubMissingRef), WithMutableInput(mutable)}
 
-	result, err := FixWithOptions(
-		WithParsed(*parseResult),
-		WithEnabledFixes(FixTypeStubMissingRef),
-		WithDryRun(true),
-	)
-	require.NoError(t, err)
+		dry, err := FixWithOptions(append(opts, WithDryRun(true))...)
+		require.NoError(t, err)
+		for _, doc := range []any{dry.Document, parseResult.Document} {
+			assert.Nil(t, doc.(*parser.OAS3Document).Components, "a dry run creates no stub")
+		}
 
-	// In dry run mode, stub-missing-refs is skipped entirely (per pipeline.go)
-	// So no fixes should be reported and no stubs created
-	assert.Equal(t, 0, result.FixCount, "dry run should not report stub fixes")
-
-	// Verify schema was NOT stubbed
-	doc := result.Document.(*parser.OAS3Document)
-	if doc.Components != nil && doc.Components.Schemas != nil {
-		assert.NotContains(t, doc.Components.Schemas, "MissingSchema",
-			"dry run should not create stubs")
+		wet, err := FixWithOptions(opts...)
+		require.NoError(t, err)
+		require.Equal(t, 2, wet.FixCount)
+		assert.Equal(t, wet.Fixes, dry.Fixes, "a dry run reports the stubs")
+		assert.Equal(t, wet.FixCount, dry.FixCount)
 	}
 }
 

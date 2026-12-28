@@ -22,35 +22,37 @@ type fixPipeline struct {
 // refusal of a run that reached MaxOutputBytes, after the pass that reached it:
 // no later pass runs, and the result is not finished.
 func (f *Fixer) applyFixPipeline(doc any, result *FixResult, pipeline fixPipeline) error {
-	// Apply enabled fixes in order:
+	// Apply enabled fixes in order. A dry run makes every pass as well, on a
+	// copy of its own (see fixOAS2 and fixOAS3): a later pass reads what an
+	// earlier one wrote, a stub or a schema's new name, so the list of a dry run
+	// is the real run's only if the passes before it did their work.
 	passes := []struct {
-		fix     FixType
-		enabled bool
-		run     func(*Fixer, any, *FixResult)
+		fix FixType
+		run func(*Fixer, any, *FixResult)
 	}{
 		// 0. Stub missing refs (must happen FIRST, before other fixes traverse refs)
-		{FixTypeStubMissingRef, !f.DryRun, pipeline.stubMissingRefs},
+		{FixTypeStubMissingRef, pipeline.stubMissingRefs},
 		// 1. Missing path parameters
-		{FixTypeMissingPathParameter, true, pipeline.fixMissingPathParams},
+		{FixTypeMissingPathParameter, pipeline.fixMissingPathParams},
 		// 2. Path parameters missing required: true. Runs after the pass above,
 		// whose added parameters already carry required: true, so this pass sees
 		// only parameters the document itself declared.
-		{FixTypePathParameterNotRequired, true, pipeline.fixPathParamsRequired},
+		{FixTypePathParameterNotRequired, pipeline.fixPathParamsRequired},
 		// 3. Duplicate operationIds
-		{FixTypeDuplicateOperationId, true, pipeline.fixDuplicateOperationIds},
+		{FixTypeDuplicateOperationId, pipeline.fixDuplicateOperationIds},
 		// 4. Rename invalid schema names (must happen BEFORE pruning)
-		{FixTypeRenamedGenericSchema, true, pipeline.fixInvalidSchemas},
+		{FixTypeRenamedGenericSchema, pipeline.fixInvalidSchemas},
 		// 5. Expand CSV enums
-		{FixTypeEnumCSVExpanded, true, pipeline.fixCSVEnums},
+		{FixTypeEnumCSVExpanded, pipeline.fixCSVEnums},
 		// 6. Prune unused schemas
-		{FixTypePrunedUnusedSchema, true, pipeline.pruneUnusedSchemas},
+		{FixTypePrunedUnusedSchema, pipeline.pruneUnusedSchemas},
 		// 7. Prune empty paths
-		{FixTypePrunedEmptyPath, true, func(f *Fixer, doc any, result *FixResult) {
+		{FixTypePrunedEmptyPath, func(f *Fixer, doc any, result *FixResult) {
 			f.pruneEmptyPaths(pipeline.getPaths(doc), result, pipeline.getVersion(doc))
 		}},
 	}
 	for _, pass := range passes {
-		if !pass.enabled || !f.isFixEnabled(pass.fix) {
+		if !f.isFixEnabled(pass.fix) {
 			continue
 		}
 		pass.run(f, doc, result)
