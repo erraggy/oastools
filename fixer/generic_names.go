@@ -211,7 +211,7 @@ const unnamedSchema = "UnnamedSchema"
 // transformSchemaName applies the naming strategy to generate a valid schema name
 // from an invalid generic-style name.
 //
-// Examples with GenericNamingOf:
+// Examples with GenericNamingOf and an empty ParamSeparator:
 //
 //	"Response[User]" -> "ResponseOfUser"
 //	"Map[string,int]" -> "MapOfStringOfInt"
@@ -224,7 +224,10 @@ const unnamedSchema = "UnnamedSchema"
 // closing bracket is left out. Each parameter is read as a name in turn, after
 // the leading "*" of a Go pointer comes off it, and is put into PascalCase
 // unless the configuration preserves its casing. A parameter that is
-// package-qualified (it holds a dot and no bracket) keeps its dots instead.
+// package-qualified (it holds a dot and no bracket) is not cased itself, so
+// it keeps its dots where it is a parameter of the name as a whole. Inside a
+// parameter that is cased, it is cased with that parameter and loses them:
+// "A[common.Pet]" keeps "common.Pet" and "A[B[common.Pet]]" has "BCommonPet".
 //
 // The author of a document chooses how long a name is and how deeply it nests,
 // and a level of nesting takes two bytes. So the name is read in one pass over
@@ -499,7 +502,7 @@ func (w *nameWriter) nextParam(step nameStep) {
 }
 
 // typeParam writes the type parameter name[lo:hi] while preserving package
-// qualification.
+// qualification, which the casing of a parameter around it still removes.
 // Examples:
 //
 //	"*common.Pet" → "common.Pet" (pointer stripped, package preserved)

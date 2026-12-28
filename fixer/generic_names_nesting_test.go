@@ -279,7 +279,8 @@ func TestANestedNameCostsItsLength(t *testing.T) {
 
 	const depth = 6000
 	// What a rename may allocate for each byte of the name: the positions kept
-	// for the name's brackets and commas, the fragments and the new name.
+	// for the name's brackets and commas, the steps put off at each level, the
+	// fragments, their casing and the new name.
 	const perByte = 400
 	for shape, name := range nestedNames(depth) {
 		for _, config := range []GenericNamingConfig{
