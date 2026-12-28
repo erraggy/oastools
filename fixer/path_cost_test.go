@@ -1,6 +1,7 @@
 package fixer
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -602,4 +603,33 @@ webhooks:
 			})
 		})
 	}
+}
+
+// Every parameter an operation is missing is added to one list, so the fixes for
+// all of them share the text of its path.
+func TestTheFixesOfOneParameterListShareItsPath(t *testing.T) {
+	const count = 200
+	parse := func(name string) parser.ParseResult {
+		var path strings.Builder
+		path.WriteString("/" + name)
+		for i := range count {
+			path.WriteString("/{p" + strconv.Itoa(i) + "}")
+		}
+		return parseText(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  `+path.String()+`:
+    get: {responses: {"200": {description: ok}}}
+`)
+	}
+	cost := func(parsed parser.ParseResult) uint64 {
+		return pathcosttest.Allocated(func() {
+			result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(FixTypeMissingPathParameter))
+			require.NoError(t, err)
+			require.Len(t, result.Fixes, count)
+		})
+	}
+	short, long := parse("s"), parse(pathcosttest.LongName())
+	cost(short) // what a first run alone pays for
+	assert.Less(t, cost(long), cost(short)+pathcosttest.Copies*pathcosttest.NameLen)
 }

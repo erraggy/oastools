@@ -164,6 +164,7 @@ parameters:
   P: {name: b, in: body, schema: S(parameters.P.schema)}
 responses:
   R: {description: d, schema: S(responses.R.schema)}
+securityDefinitions: {Ref: R(securityDefinitions.Ref)}
 `
 
 func TestARefAndAFixAreReportedAtTheirPlace(t *testing.T) {
@@ -270,4 +271,73 @@ components:
 		"#/m": {"components.schemas.S.discriminator.mapping.m"},
 		"#/d": {"components.schemas.S.discriminator.defaultMapping"},
 	}, c.Refs)
+}
+
+func TestADuplicateOperationIDIsReportedAtItsPlace(t *testing.T) {
+	for name, tt := range map[string]struct {
+		doc  string
+		want []string
+	}{
+		"2.0": {`swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get: {operationId: same, responses: {"200": {description: d}}}
+    put: {operationId: same, responses: {"200": {description: d}}}
+`, []string{"paths./a.put.operationId"}},
+		"3.2": {`openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get: {operationId: same, responses: {"200": {description: d}}}
+    additionalOperations:
+      PURGE: {operationId: same, responses: {"200": {description: d}}}
+webhooks:
+  hook:
+    post: {operationId: same, responses: {"200": {description: d}}}
+`, []string{"paths./a.additionalOperations.PURGE.operationId", "webhooks.hook.post.operationId"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var paths []string
+			for _, fix := range fixWith(t, tt.doc, WithEnabledFixes(FixTypeDuplicateOperationId)).Fixes {
+				paths = append(paths, fix.Path)
+			}
+			assert.Equal(t, tt.want, paths)
+		})
+	}
+}
+
+// A collector of a pass knows the reusable schemas from where its own version
+// keeps them, so a schema held anywhere else counts as outside them.
+func TestAPassCollectorKnowsTheReusableSchemasOfItsVersion(t *testing.T) {
+	const ref = "#/components/schemas/A"
+	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": {Ref: ref}}}}
+	for version, outside := range map[parser.OASVersion]bool{parser.OASVersion300: false, parser.OASVersion20: true} {
+		c := newPassCollector(version)
+		c.CollectOAS3(doc)
+		assert.True(t, c.RefsByType[RefTypeSchema][ref])
+		assert.Equal(t, outside, c.outsidePool[ref], "%s", version)
+	}
+}
+
+func TestARenamedSchemaIsReportedAtItsOldPlace(t *testing.T) {
+	for want, doc := range map[string]string{
+		"definitions.R[a]": `swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  'R[a]': {type: string}
+`,
+		"components.schemas.R[a]": `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    'R[a]': {type: string}
+`,
+	} {
+		result := fixWith(t, doc, WithEnabledFixes(FixTypeRenamedGenericSchema))
+		require.Len(t, result.Fixes, 1)
+		assert.Equal(t, want, result.Fixes[0].Path)
+	}
 }
