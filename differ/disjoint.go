@@ -168,8 +168,12 @@ func (r *refDoc) alwaysRequired(schema *parser.Schema, names []string) []string 
 		for name, property := range part.Properties {
 			// The annotation can stand on a schema applied to the property, and a
 			// reference that is not followed may lead to either one.
-			left[name] = left[name] || r.unusedWays(property) != 0 || r.anyInPlace(property, func(applied *parser.Schema) bool {
-				return applied != property && (applied.WriteOnly || applied.ReadOnly && r.readOnlyUnsent)
+			// A property that is both is asked for either way.
+			if readOnly, writeOnly := r.readOrWriteOnly(property); readOnly && writeOnly {
+				continue
+			}
+			left[name] = left[name] || r.anyInPlace(property, func(applied *parser.Schema) bool {
+				return applied.WriteOnly || applied.ReadOnly && r.readOnlyUnsent
 			})
 		}
 		return false

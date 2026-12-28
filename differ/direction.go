@@ -1099,9 +1099,6 @@ func (w *useWalk) applied(schema *parser.Schema, in direction, instance bool) {
 		case inAllOf:
 			w.applied(child, inPlace, instance)
 		case inAlternative:
-			if schema.If == nil && (child == schema.Then || child == schema.Else) && !slices.Contains(schema.AnyOf, child) {
-				return // a then or an else with no if applies to nothing
-			}
 			w.applied(child, inPlace, true)
 		case inOneOf:
 			// Where two entries match, accepting more refuses more.
@@ -1115,14 +1112,9 @@ func (w *useWalk) applied(schema *parser.Schema, in direction, instance bool) {
 		case inIf:
 			w.applied(child, inPlace|inPlace.negated(), true)
 		case inContains:
-			switch {
-			case schema.MaxContains != nil:
+			if schema.MaxContains != nil {
 				w.schema(child, in.values()|in.values().negated(), true)
-			case schema.MinContains != nil && *schema.MinContains == 0:
-				// It asks for no element, and only names those an unevaluatedItems
-				// around it is not asked about.
-				w.schema(child, inPlace.closed(items), true)
-			default:
+			} else {
 				w.schema(child, in.values(), true)
 			}
 		default:

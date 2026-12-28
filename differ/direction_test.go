@@ -2455,6 +2455,7 @@ func TestDiffAnnotationSaidByOneEntryFewer(t *testing.T) {
 func TestDiffOneOfEntryRequiringAPropertyAnnotatedByAnAppliedSchema(t *testing.T) {
 	components := func(property, values string) string {
 		return `
+Both: {readOnly: true, writeOnly: true}
 Z: {enum: [` + values + `]}
 S:
   oneOf:
@@ -2473,11 +2474,14 @@ S:
 		name, version, property, want string
 	}{
 		{"no annotation", "3.1.0", `{allOf: [{type: string}]}`, "info"},
+		{"writeOnly on the property", "3.1.0", `{writeOnly: true}`, "error"},
 		{"writeOnly in an allOf", "3.1.0", `{allOf: [{writeOnly: true}]}`, "error"},
 		{"writeOnly in an anyOf", "3.1.0", `{anyOf: [{writeOnly: true}, {type: string}]}`, "error"},
 		{"writeOnly in a then", "3.1.0", `{if: {type: string}, then: {writeOnly: true}}`, "error"},
 		{"readOnly in an allOf, an annotation alone", "3.1.0", `{allOf: [{readOnly: true}]}`, "info"},
 		{"both on the property, which is asked for either way", "3.1.0", `{readOnly: true, writeOnly: true}`, "info"},
+		{"both on the component the property names", "3.1.0", `{$ref: "REF/Both"}`, "info"},
+		{"both on the component, and writeOnly in an anyOf", "3.1.0", `{$ref: "REF/Both", anyOf: [{writeOnly: true}, {type: string}]}`, "info"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			before := usedDoc(tt.version, "", used, components(tt.property, "a, b"))
@@ -2487,44 +2491,10 @@ S:
 	}
 	// Before OAS 3.1 a readOnly property is left out of a request, where the entry that
 	// requires it then takes what the other one does once the enum has the value.
-	for property, want := range map[string]string{`{allOf: [{type: string}]}`: "info", `{allOf: [{readOnly: true}]}`: "error"} {
+	for property, want := range map[string]string{`{allOf: [{type: string}]}`: "info", `{allOf: [{readOnly: true}]}`: "error", `{readOnly: true}`: "error"} {
 		before := usedDoc("3.0.3", used, "", components(property, "b"))
 		after := usedDoc("3.0.3", used, "", components(property, "a, b"))
 		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, before, after)), want+" added document.components.schemas.Z.enum", property)
-	}
-}
-
-// A contains that asks for no element refuses nothing, so a request that holds one does not
-// send the component it names, unless an unevaluatedItems asks which elements it matched.
-func TestDiffComponentNamedByAContainsThatAsksForNoElement(t *testing.T) {
-	const used, at = `{$ref: "REF/S"}`, " removed document.components.schemas.S.enum"
-	for sent, want := range map[string]string{
-		`{type: array, contains: {$ref: "REF/S"}}`:                                          "error",
-		`{type: array, contains: {$ref: "REF/S"}, minContains: 0}`:                          "info",
-		`{type: array, contains: {$ref: "REF/S"}, minContains: 1}`:                          "error",
-		`{type: array, contains: {$ref: "REF/S"}, minContains: 0, maxContains: 2}`:          "error",
-		`{type: array, contains: {$ref: "REF/S"}, minContains: 0, unevaluatedItems: false}`: "error",
-		`{unevaluatedItems: false, allOf: [{contains: {$ref: "REF/S"}, minContains: 0}]}`:   "error",
-		`{items: {type: string}, allOf: [{contains: {$ref: "REF/S"}, minContains: 0}]}`:     "info",
-	} {
-		before, after := usedDoc("3.1.0", sent, used, `S: {enum: [a, b]}`), usedDoc("3.1.0", sent, used, `S: {enum: [b]}`)
-		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, before, after)), want+at, sent)
-	}
-}
-
-// A then or an else with no if applies to nothing, so a request that holds one does not send
-// the component it names.
-func TestDiffComponentNamedByABranchWithNoCondition(t *testing.T) {
-	const used, at = `{$ref: "REF/S"}`, " removed document.components.schemas.S.enum"
-	for sent, want := range map[string]string{
-		`{then: {$ref: "REF/S"}}`:                     "info",
-		`{else: {$ref: "REF/S"}}`:                     "info",
-		`{if: {type: string}, then: {$ref: "REF/S"}}`: "error",
-		`{if: {type: string}, else: {$ref: "REF/S"}}`: "error",
-		`{anyOf: [{$ref: "REF/S"}, {type: integer}]}`: "error",
-	} {
-		before, after := usedDoc("3.1.0", sent, used, `S: {enum: [a, b]}`), usedDoc("3.1.0", sent, used, `S: {enum: [b]}`)
-		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, before, after)), want+at, sent)
 	}
 }
 
@@ -2551,24 +2521,4 @@ S:
 		after := usedDoc(tt.version, used, "", components(", b: {type: string}", tt.beside))
 		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, before, after)), tt.want+at, tt.version+tt.beside)
 	}
-}
-
-// A document built in Go can hold one schema as an anyOf entry and as a then with no if, and
-// the entry still applies.
-func TestDiffComponentNamedByAnEntrySharedWithABranchWithNoCondition(t *testing.T) {
-	const sent, used = `{anyOf: [{$ref: "REF/S"}, {type: integer}]}`, `{$ref: "REF/S"}`
-	parsed := func(values string) parser.ParseResult {
-		result, err := parser.New().ParseBytes([]byte(usedDoc("3.1.0", sent, used, `S: {enum: [`+values+`]}`)))
-		require.NoError(t, err)
-		doc, ok := result.OAS3Document()
-		require.True(t, ok)
-		schema := doc.Paths["/a"].Post.RequestBody.Content["application/json"].Schema
-		schema.Then = schema.AnyOf[0]
-		return *result
-	}
-	d := New()
-	d.Mode = ModeBreaking
-	result, err := d.DiffParsed(parsed("a, b"), parsed("b"))
-	require.NoError(t, err)
-	assert.Contains(t, gradedSummaries(result), "error removed document.components.schemas.S.enum")
 }
