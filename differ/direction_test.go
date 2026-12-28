@@ -2284,6 +2284,54 @@ S:
 		"info added document.components.schemas.S.allOf[1]",
 		"error modified document.components.schemas.S.required[b]",
 	}, got)
+	added := diffCaseSpecs(t, usedDoc("3.1.0", "", used, components("")), usedDoc("3.1.0", "", used, components(`, {properties: {b: {writeOnly: true}}}`)))
+	assert.Equal(t, `required field "b" no longer holds for a response: the property is writeOnly for every value now`, added.Changes[1].Message)
+
+	// Before OAS 3.1 the same holds of readOnly in a request, where taking the schema away
+	// again is what refuses a request that left the property out.
+	readOnly := func(more string) string { return strings.ReplaceAll(components(more), "writeOnly", "readOnly") }
+	removed := diffCaseSpecs(t, usedDoc("3.0.3", used, "", readOnly(`, {properties: {b: {readOnly: true}}}`)), usedDoc("3.0.3", used, "", readOnly("")))
+	require.Equal(t, []string{
+		"info removed document.components.schemas.S.allOf[1]",
+		"error modified document.components.schemas.S.required[b]",
+	}, gradedSummaries(removed))
+	assert.Equal(t, `required field "b" may hold for a request now: the property is no longer readOnly for every value`, removed.Changes[1].Message)
+}
+
+// The entry of an anyOf that says a property is writeOnly, and requires it, can give way to
+// another entry that says so for other values.
+func TestDiffAnnotationMovedToAnotherEntry(t *testing.T) {
+	components := func(entries string) string {
+		return `
+S:
+  required: [b]
+  properties: {b: {type: string}}
+  anyOf: [` + entries + `]
+`
+	}
+	const used = `{$ref: "REF/S"}`
+	const y, w = `{required: [kind], properties: {kind: {enum: [y]}}}`, `{required: [kind], properties: {kind: {enum: [w]}}}`
+	const x = `{required: [kind], properties: {kind: {enum: [x]}, b: {type: string, writeOnly: true}}}`
+	const annotated = `{required: [kind, b], properties: {kind: {enum: [y]}, b: {type: string, writeOnly: true}}}`
+	got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.1.0", "", used, components(y+", "+w+", "+x)), usedDoc("3.1.0", "", used, components(annotated+", "+w))))
+	assert.Contains(t, got, "error modified document.components.schemas.S.required[b]")
+}
+
+// An annotation that one entry writes twice is written once.
+func TestDiffAnnotationWrittenTwiceInOneEntry(t *testing.T) {
+	components := func(again string) string {
+		return `
+S:
+  required: [b]
+  properties: {b: {type: string}}
+  anyOf:
+    - allOf: [{required: [kind], properties: {kind: {enum: [x]}, b: {readOnly: true}}}` + again + `]
+    - {required: [kind], properties: {kind: {enum: [w]}}}
+`
+	}
+	const used = `{$ref: "REF/S"}`
+	got := gradedSummaries(diffCaseSpecs(t, usedDoc("3.0.3", used, "", components(`, {properties: {b: {readOnly: true}}}`)), usedDoc("3.0.3", used, "", components(""))))
+	assert.Equal(t, []string{"info removed document.components.schemas.S.anyOf[0].allOf[1]"}, got)
 }
 
 // Before OAS 3.1 what stands beside a $ref is ignored, so a schema written there uses no
@@ -2441,8 +2489,8 @@ S:
 }
 
 // Two schemas may each leave a property writeOnly for some values, and not for the same ones. An
-// entry that says so for more values than before is a change, though all that is known of either
-// document is that it may be so.
+// entry that requires the property and says so is one more for which the required entry of
+// the schema around it does not hold.
 func TestDiffAnnotationSaidByOneMoreEntry(t *testing.T) {
 	const first = `{type: object, required: [a], properties: {k: {enum: [x, y]}, a: {type: string}}, anyOf: [{properties: {k: {const: x}, a: {writeOnly: true}}}, {properties: {k: {const: y}}}]`
 	const second = `, oneOf: [{required: [a], properties: {k: {const: y}, a: {writeOnly: true}}}, {properties: {k: {const: x}}}]`
@@ -2451,7 +2499,7 @@ func TestDiffAnnotationSaidByOneMoreEntry(t *testing.T) {
 	require.Contains(t, gradedSummaries(added), "error modified "+entry)
 	for _, change := range added.Changes {
 		if change.Path == entry {
-			assert.Equal(t, `required field "a" may no longer hold for a response: whether the property is writeOnly now is not worked out`, change.Message)
+			assert.Equal(t, `required field "a" may no longer hold for a response: the property is writeOnly now, and whether it was before is not worked out`, change.Message)
 		}
 	}
 
@@ -2474,7 +2522,7 @@ func TestDiffAnnotationSaidByOneEntryFewer(t *testing.T) {
 	require.Contains(t, gradedSummaries(removed), "error modified "+entry)
 	for _, change := range removed.Changes {
 		if change.Path == entry {
-			assert.Equal(t, `required field "a" may hold for a request only now: whether the property was readOnly is not worked out`, change.Message)
+			assert.Equal(t, `required field "a" may hold for a request now: the property is no longer known to be readOnly`, change.Message)
 		}
 	}
 	added := diffCaseSpecs(t, usedDoc("3.0.3", first+"}", "", "X: {}"), usedDoc("3.0.3", first+second+"}", "", "X: {}"))

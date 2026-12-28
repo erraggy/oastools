@@ -717,7 +717,7 @@ properties:
       - writeOnly: true
 ```
 
-An annotation is read from the `properties` of each schema applied to the object. One that reaches the property only through a `patternProperties` entry is not read for this, so a `required` entry that such an entry takes out of effect is not reported. An entry of an `anyOf` or a `oneOf` speaks for the values it accepts, so what it says of a property may hold or not, and a `then` or an `else` with no `if` beside it says nothing. Where both documents leave it at that, one more entry that says so, or one fewer, is graded as a change that is not worked out.
+An annotation is read from the `properties` of each schema applied to the object. One that reaches the property only through a `patternProperties` entry is not read for this, so a `required` entry that such an entry takes out of effect is not reported. An entry of an `anyOf` or a `oneOf` speaks for the values it accepts, so what it says of a property may hold or not, and a `then` or an `else` with no `if` beside it says nothing. An entry that also requires the property is read as taking the required entry out of effect, and a schema applied to every value that says the same takes it from the values the entry refused, so adding one there is an ERROR in a response.
 
 A parse puts each schema at one place. A document built in Go can put one `*parser.Schema` inside two others, and a reference inside it is then read with what stands beside the first of them.
 
