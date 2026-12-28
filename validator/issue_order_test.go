@@ -3,6 +3,7 @@ package validator
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -54,8 +55,8 @@ paths:
       parameters:
 `)
 	for i := range 12 {
-		// An unknown location is an error the parser's structure check reports.
-		fmt.Fprintf(&spec, "        - {name: p%d, in: bogus}\n", i)
+		// An unknown location is an error at parameters[i].
+		fmt.Fprintf(&spec, "        - {name: p%d, in: bogus, schema: {type: string}}\n", i)
 	}
 	spec.WriteString(`
       responses:
@@ -110,7 +111,7 @@ func TestSortIssuesReadsAnIndexAsANumber(t *testing.T) {
 		for _, i := range order {
 			got = append(got, want[i])
 		}
-		sortIssues(got)
+		slices.SortStableFunc(got, compareIssues)
 		assert.Equal(t, want, got, "input order %v", order)
 	}
 }

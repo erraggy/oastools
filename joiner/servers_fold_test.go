@@ -552,10 +552,10 @@ func TestWithServersFoldedLeavesAnItemWithoutServersAlone(t *testing.T) {
 		Get:   &parser.Operation{Extra: map[string]any{"x-other": 1}},
 		Put:   &parser.Operation{},
 	}
-	placed, unfollowed := withServersFolded(item, "/p", "/v1", nil)
+	placed, unfollowed := withServersFolded(item, "/p", "/v1", nil, nil)
 	assert.Same(t, item, placed)
 	assert.Empty(t, unfollowed)
-	assert.Zero(t, testing.AllocsPerRun(10, func() { withServersFolded(item, "/p", "/v1", nil) }))
+	assert.Zero(t, testing.AllocsPerRun(10, func() { withServersFolded(item, "/p", "/v1", nil, nil) }))
 }
 
 // A path written with no value holds no path item, and a fold moves its key all

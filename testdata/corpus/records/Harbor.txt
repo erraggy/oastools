@@ -32,7 +32,7 @@ issues: critical 0  warning 1  info 55
   55 x info components: '_' replaced by '_' (context: OAS 3.0.3 has no '_')
   1 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
   sha256 of all 56 lines 0a5bd3b79ede7c8f68c76dd0fe88438a8e64ff07bb29e2ffa8c03948d5977567
-output sha256 9c2621409d838cfc45c5f69f62ad28e8b6eefcd683e93d32bea84a8e3f159650
+output sha256 a4ad4732bfa8ab920d6c814e1ec52746ebd0343bb84c55655305c14dde4d7227
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.0.3.html#response-object]
@@ -52,7 +52,7 @@ issues: critical 0  warning 6  info 55
   2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
   sha256 of all 61 lines 3e15a118c0c801af8ef215cbe99c03e53664b2d4b61b82002a779c439484198f
-output sha256 020c9ac58e48a6ce75dd008df3381110ce577caba240a4e1bc77a416776ce09e
+output sha256 a99b816c3e5a9d4086b638d18112139ddbd294380fa259072af0b7f2da7286c1
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.1.0.html#response-object]
@@ -72,7 +72,7 @@ issues: critical 0  warning 6  info 55
   2 x warning components: '_' beside a $ref dropped: OAS 2.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x warning components: '_' beside a $ref left as written: OAS 2.0 ignores every keyword beside a $ref (context: Convert with ApplyExtensionsBesideRef (CLI: --apply-extensions-beside-ref) to read it as applying, as go-swagger does, or move the $ref into an '_' in the source)
   sha256 of all 61 lines 25bfe9f2201a8c1a3d7a7426c2148902a19a1f7e97227a2c83cc1d81722f60cc
-output sha256 8f784a89575b460003ca95ca6f987e05f9cdb16c89c646d61ef4c48604d989d8
+output sha256 58ea2c4a01afe6c573008e27fd1eddc235603734a237d30b8b55a2b409a00ac4
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 7
   warning paths./jobservice/jobs/{job_id}/log.get.responses.200.headers.Content-Type: Header "Content-Type" SHALL be ignored: the specification ignores a Content-Type header here (compared ignoring case) [field headers] [value "Content-Type"] [op operationId: actionGetJobLog] [spec https://spec.openapis.org/oas/v3.2.0.html#response-object]

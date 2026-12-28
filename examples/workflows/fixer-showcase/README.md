@@ -52,11 +52,13 @@ This spec intentionally contains common issues:
 
 [0/9] Initial Validation
 ------------------------
-  [X] Found 8 validation errors:
-    - oas 3.0.3: duplicate operationId 'getPets' at 'paths./pet...
-    - oas 3.0.3: invalid parameter 'paths./orders/{orderId}.get...
+  [X] Found 7 validation errors:
     - Component name "Response[Pet]" must match ^[a-zA-Z0-9._-]+$
-    ... and 5 more
+    - oas 3.0.3: duplicate operationId 'getPets' at 'paths./pet...
+    - Path parameters must have required: true
+    - $ref '#/components/schemas/Order' does not resolve to a l...
+    - Duplicate operationId 'getPets' (first seen at paths./pet...
+    ... and 2 more
 
 [1/9] Fix: CSV Enums
 ------------------------
@@ -68,7 +70,7 @@ This spec intentionally contains common issues:
 ------------------------
   -> Duplicate IDs -> unique suffixed IDs
   [OK] Applied 1 fix(es):
-    - renamed duplicate operationId "getPets" to "getPets2"...
+    - renamed duplicate operationId "getPets" to "getPets2" (first occurr...
 
 ...
 
@@ -104,7 +106,7 @@ This spec intentionally contains common issues:
   [OK] Applied 10 total fixes
 
   Validation after fixes:
-  [OK] Spec is now VALID!
+  [X] Still have 1 errors (may need manual fixes)
   -> Final schema count: 3
   -> Schemas: Order, Pet, Response_Pet_
 
@@ -120,8 +122,9 @@ Available Fix Types:
   fixer.FixTypeStubMissingRef             - Stub out unresolved $refs
 ```
 
-> The `[0/9]` error list is elided above because the validator does not fix the
-> order of its findings; the `[9/9]` fix-type summary is sorted and stable.
+> The error left at the end is the duplicate `operationId` the parser found in the
+> original document, which the fix result still carries. The fixed document has no
+> duplicate.
 
 ## Files
 
@@ -150,7 +153,7 @@ fixer.FixTypeStubMissingRef             // "stub-missing-ref"
 ### Enabling Specific Fixes
 
 By default, only the two path parameter fixes are enabled (`DefaultEnabledFixes()`:
-`FixTypeMissingPathParameter` and `FixTypePathParameterNotRequired`) — both are
+`FixTypeMissingPathParameter` and `FixTypePathParameterNotRequired`); both are
 mechanical repairs the spec leaves no room to interpret. Every other fix type
 renames or removes content, so it stays opt-in:
 
@@ -215,7 +218,7 @@ validation, _ := v.ValidateParsed(*fixResult.ToParseResult())
 Automatically fix specs before committing:
 
 ```bash
-oastools fix --all spec.yaml -o spec.yaml
+oastools fix --fix-schema-names --fix-duplicate-operationids --stub-missing-refs --prune-all -o spec.yaml spec.yaml
 ```
 
 ### Spec Cleanup

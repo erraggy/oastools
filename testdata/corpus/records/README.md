@@ -70,7 +70,7 @@ summary, so a 41st message replaces 40 lines with it:
   line changes the record.
 
 `unstable` marks a value that differs between two runs of the same code (see
-`unstableSteps` in the test).
+`unstableSteps` in the test). No record holds one.
 
 ## Every line and every output
 

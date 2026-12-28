@@ -25,9 +25,10 @@ paths:
   /a: {get: {}, get: {}}
 `, []DuplicateKey{{"get", 3, 3}}},
 		{"in a mapping inside a list", `
-- {k: 1}
-- {k: 1, k: 2}
-`, []DuplicateKey{{"k", 3, 3}}},
+a:
+  - {k: 1}
+  - {k: 1, k: 2}
+`, []DuplicateKey{{"k", 4, 4}}},
 		{"written three times", `
 k: 1
 k: 2
@@ -57,7 +58,7 @@ m:
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var out any
+			var out map[string]any
 			err := Unmarshal([]byte(tt.doc), &out)
 			var dup *DuplicateKeyError
 			require.ErrorAs(t, err, &dup)
@@ -71,7 +72,6 @@ m:
 func TestUnmarshalReadsWhatTheLibraryReads(t *testing.T) {
 	for name, doc := range map[string]string{
 		"an empty document": ``,
-		"a scalar":          `text`,
 		"the same key in two mappings": `
 a: {k: 1}
 b: {k: 2}
@@ -89,12 +89,17 @@ get: 2
 		"a mapping larger than the small form": manyKeys(3*smallMapping, -1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			var got, want any
+			var got, want map[string]any
 			require.NoError(t, yaml.Unmarshal([]byte(doc), &want))
 			require.NoError(t, Unmarshal([]byte(doc), &got))
 			assert.Equal(t, want, got)
 		})
 	}
+}
+
+func TestUnmarshalRefusesADocumentThatIsNoObject(t *testing.T) {
+	var out map[string]any
+	assert.EqualError(t, Unmarshal([]byte(`text`), &out), "yaml: construct errors:\n  line 1: cannot construct !!str `text` into map[string]interface {}")
 }
 
 // Keys of different kinds are different keys even when neither has text, as an
@@ -120,7 +125,7 @@ func TestUniqueKeysTellsKindsApart(t *testing.T) {
 func TestUniqueKeysFindsARepeatAtEverySize(t *testing.T) {
 	for size := 2; size <= 2*smallMapping+2; size++ {
 		for _, at := range []int{1, size / 2, size - 1} {
-			var out any
+			var out map[string]any
 			err := Unmarshal([]byte(manyKeys(size, at)), &out)
 			var dup *DuplicateKeyError
 			require.ErrorAs(t, err, &dup, "size %d, repeat at %d", size, at)
@@ -131,7 +136,7 @@ func TestUniqueKeysFindsARepeatAtEverySize(t *testing.T) {
 
 func TestErrorNamesTheFirstRepeatsAndStops(t *testing.T) {
 	doc := "a:\n" + strings.Repeat("  k: 1\n", repeats)
-	var out any
+	var out map[string]any
 	err := Unmarshal([]byte(doc), &out)
 	var dup *DuplicateKeyError
 	require.ErrorAs(t, err, &dup)
@@ -155,7 +160,7 @@ k: 2
 func TestRepeatedKeysAreRefusedCheaply(t *testing.T) {
 	doc := []byte("a:\n" + strings.Repeat("  k: 1\n", repeats))
 	allocated := testing.AllocsPerRun(3, func() {
-		var out any
+		var out map[string]any
 		_ = Unmarshal(doc, &out)
 	})
 	assert.Less(t, allocated, float64(20*repeats), "allocations for %d repeats of one key", repeats)
@@ -181,33 +186,20 @@ x: [&a p]
 m: {*a : v, k: &a q, *a : w}
 `
 
-func TestDecodeTextKeysLeavesOutTheLibrarysCheck(t *testing.T) {
+func TestDecodeMapLeavesOutTheLibrarysCheck(t *testing.T) {
 	var root yaml.Node
 	require.NoError(t, yaml.Unmarshal([]byte(aliasKeysOfARenamedAnchor), &root))
 	require.NoError(t, UniqueKeys(&root))
 
 	var out map[string]any
-	require.NoError(t, DecodeTextKeys(&root, &out))
+	require.NoError(t, DecodeMap(&root, &out))
 	assert.Equal(t, map[string]any{"p": "v", "k": "q", "q": "w"}, out["m"])
-}
-
-// Unmarshal keeps the library's check, which is what refuses two keys that set
-// one field of a struct.
-func TestUnmarshalRefusesTwoKeysForOneField(t *testing.T) {
-	var out struct {
-		Overlay string `yaml:"overlay"`
-	}
-	err := Unmarshal([]byte(`overlay: 1.0.0
-!!binary b3ZlcmxheQ==: 9.9.9
-`), &out)
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "already set")
 }
 
 // An error holds the start of a long key, not all of it.
 func TestErrorShortensALongKey(t *testing.T) {
 	long := strings.Repeat("k", 5000)
-	var out any
+	var out map[string]any
 	err := Unmarshal([]byte(long+": 1\n"+long+": 2\n"), &out)
 	var dup *DuplicateKeyError
 	require.ErrorAs(t, err, &dup)
@@ -261,6 +253,10 @@ true: f
 2001-01-01: g
 !!binary aGk=: h
 !!int "7": i
+null: j
+Null: k
+NULL: l
+~: m
 `), &root))
 	mapping := root.Content[0]
 	var texts []string
@@ -274,7 +270,7 @@ true: f
 		require.IsType(t, "", decoded, key.Value)
 		texts = append(texts, decoded.(string))
 	}
-	assert.Equal(t, []string{"plain", "quoted", "404", "0x1F", "1.10", "true", "2001-01-01", "aGk=", "7"}, texts)
+	assert.Equal(t, []string{"plain", "quoted", "404", "0x1F", "1.10", "true", "2001-01-01", "aGk=", "7", "null", "Null", "NULL", "~"}, texts)
 }
 
 // A scalar an alias may name as a value keeps its own type: the key is a copy.
@@ -305,15 +301,14 @@ code: &code 404
 	assert.Equal(t, 404, decoded)
 }
 
-// A null key has no text, and a key that already decodes as text, a merge key
-// and a key that is no scalar are left as they are.
+// A null key with no spelling, a string key, a merge key and a non-scalar key
+// are left as written.
 func TestTextKeyLeavesOtherKeysAsTheyAre(t *testing.T) {
 	var root yaml.Node
 	require.NoError(t, yaml.Unmarshal([]byte(`
 text: &text name
-nothing: &nothing ~
-~: null key
-null: null key
+nothing: &nothing !!null ""
+!!null "": null key
 *nothing : alias of null
 *text : alias of text
 <<: {merged: 1}
@@ -321,7 +316,7 @@ null: null key
 {a: b}: object key
 `), &root))
 	mapping := root.Content[0]
-	wantNull := []bool{false, false, true, true, true, false, false, false, false}
+	wantNull := []bool{false, false, true, true, false, false, false, false}
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		key := mapping.Content[i]
 		before := *key

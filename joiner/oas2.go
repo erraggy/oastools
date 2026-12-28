@@ -10,7 +10,7 @@ import (
 )
 
 // joinOAS2Documents joins multiple OAS 2.0 (Swagger) documents
-func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, error) {
+func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult, opening JoinWarnings) (*JoinResult, error) {
 	// Start with a copy of the first document
 	baseDoc, ok := docs[0].OAS2Document()
 	if !ok || baseDoc == nil {
@@ -33,20 +33,7 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		sources[i] = oas2Doc
 	}
 
-	declared, version := declaredVersion(docs[0])
-	result := &JoinResult{
-		Version:       declared,
-		OASVersion:    version,
-		SourceFormat:  docs[0].SourceFormat,
-		Warnings:      make([]string, 0),
-		firstFilePath: docs[0].SourcePath,
-		scope:         newRenameScope(len(docs), version),
-	}
-
-	// Initialize collision report if enabled
-	if j.config.CollisionReport {
-		result.CollisionDetails = NewCollisionReport()
-	}
+	result := j.newResult(docs, opening)
 
 	// Before anything reads a source, since this replaces the ones whose paths
 	// the joined document's host, basePath and schemes would misstate.
@@ -68,7 +55,7 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 
 	// Create the joined document starting with the base
 	joined := &parser.OAS2Document{
-		Swagger:             declared,
+		Swagger:             result.Version,
 		Info:                copyInfo(baseDoc.Info),
 		Host:                baseDoc.Host,
 		BasePath:            baseDoc.BasePath,
@@ -83,7 +70,7 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult) (*JoinResult, erro
 		Security:            copySecurityRequirements(baseDoc.Security),
 		Tags:                copyTags(baseDoc.Tags),
 		ExternalDocs:        copyExternalDocs(baseDoc.ExternalDocs),
-		OASVersion:          version,
+		OASVersion:          result.OASVersion,
 	}
 
 	// Before any merging, so a rename is checked against the names every

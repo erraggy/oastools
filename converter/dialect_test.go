@@ -1496,8 +1496,13 @@ components:
 	} {
 		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(tt.spec)))
 		require.NoError(t, err)
-		_, err = c.ConvertParsed(*parsed, "2.0")
-		require.NoError(t, err)
+		doc, ok := parsed.OAS3Document()
+		require.True(t, ok)
+		// As convertParsed begins a conversion, which it leaves nothing of.
+		c.conversion = conversion{issues: c.newKeeper(), source: doc, documentDialect: doc.JSONSchemaDialect}
+		require.NoError(t, c.convertOAS3ToOAS2(parsed, &ConversionResult{
+			SourceVersion: parsed.Version, SourceOASVersion: parsed.OASVersion, TargetVersion: "2.0", TargetOASVersion: parser.OASVersion20,
+		}))
 		assert.Equal(t, tt.want, c.refNaming, tt.name)
 	}
 }

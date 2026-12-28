@@ -18,7 +18,7 @@ Thank you for your interest in contributing to oastools! This document provides 
 ### Prerequisites
 
 - **Go 1.26+** - Required for development
-- **golangci-lint** - For linting (optional but recommended)
+- **golangci-lint** - For linting. `make check` needs the version pinned in the Makefile (`GOLANGCI_VERSION`, currently v2.16.0); `make lint-install` installs it
 - **gotestsum** - For better test output formatting (optional)
 
 ### Clone and Build
@@ -56,8 +56,12 @@ This command runs:
 1. `go mod tidy` - Clean up dependencies
 2. `go fmt` - Format code
 3. `golangci-lint run` - Lint code
-4. `go test` with race detection - Run tests
-5. `git status` - Show what changed
+4. `make lint-md` - Lint Markdown
+5. `make vuln` - Check dependencies for known vulnerabilities
+6. `make build-examples` - Build every example module
+7. `go test` with coverage - Run tests (the race detector runs separately, with `make test-race`)
+8. `make integration-test-scenarios` and `make corpus-check-vendored` - Run the integration scenarios and compare the committed corpus records
+9. `git status` - Show what changed
 
 ### Common Development Commands
 
@@ -103,6 +107,12 @@ oastools is a Go-based CLI tool and library for working with OpenAPI Specificati
 - **Joining** - Combine multiple OAS files
 - **Converting** - Transform between OAS versions (2.0 ↔ 3.x)
 - **Diffing** - Compare specs and detect breaking changes
+- **Fixing** - Repair common errors automatically
+- **Overlays** - Apply OpenAPI Overlay documents
+- **Generating** - Generate Go client and server code
+- **Building** - Construct OAS documents from Go code
+- **Walking** - Traverse documents with typed handlers
+- **HTTP validation** - Validate requests and responses at runtime
 
 ### Directory Structure
 
@@ -115,6 +125,13 @@ oastools/
 ├── joiner/             # Join multiple OAS files (public API)
 ├── converter/          # Convert between OAS versions (public API)
 ├── differ/             # Compare OAS files (public API)
+├── fixer/              # Fix common errors (public API)
+├── overlay/            # Apply Overlay documents (public API)
+├── generator/          # Generate Go client/server code (public API)
+├── builder/            # Build OAS documents from Go code (public API)
+├── walker/             # Traverse documents with typed handlers (public API)
+├── httpvalidator/      # Validate HTTP requests/responses (public API)
+├── oaserrors/          # Structured error types (public API)
 ├── internal/           # Internal utilities (not public API)
 │   ├── httputil/       # HTTP constants and validation
 │   ├── severity/       # Issue severity levels
@@ -133,6 +150,13 @@ oastools/
 - `joiner` - Join multiple specifications
 - `converter` - Convert between versions
 - `differ` - Compare specifications
+- `fixer` - Fix common errors
+- `overlay` - Apply Overlay documents
+- `generator` - Generate Go client and server code
+- `builder` - Build specifications from Go code
+- `walker` - Traverse documents with typed handlers
+- `httpvalidator` - Validate HTTP requests and responses at runtime
+- `oaserrors` - Structured error types
 
 **Internal packages** (project-only):
 
@@ -167,10 +191,10 @@ All exported functionality **must** have:
 Example:
 
 ```go
-// Parse parses an OpenAPI specification file from the given path.
+// Parse parses an OpenAPI specification file or URL.
 // It automatically detects the file format (JSON or YAML) and validates
-// the document structure if validateStructure is true.
-func Parse(specPath string, resolveRefs bool, validateStructure bool) (*ParseResult, error) {
+// the document structure if p.ValidateStructure is true.
+func (p *Parser) Parse(specPath string) (*ParseResult, error) {
     // Implementation
 }
 ```
@@ -260,10 +284,12 @@ func TestJSONFormatPreservation(t *testing.T) { ... }
 func BenchmarkParse(b *testing.B) {
     // Setup
     specPath := "testdata/petstore.yaml"
+    p := New()
 
     // Benchmark loop
+    b.ReportAllocs()
     for b.Loop() {
-        _, err := Parse(specPath, false, true)
+        _, err := p.Parse(specPath)
         if err != nil {
             b.Fatal(err)
         }
@@ -271,10 +297,11 @@ func BenchmarkParse(b *testing.B) {
 }
 ```
 
+Call `b.ReportAllocs()`: `b.Loop()` does not report allocations by itself. See `benchmarks.md`.
+
 **Don't use:**
 
 - ❌ `for i := 0; i < b.N; i++` (old pattern)
-- ❌ `b.ReportAllocs()` (handled automatically by `b.Loop()`)
 
 ### Running Tests
 
@@ -311,7 +338,7 @@ CI automatically verifies that documentation stays in sync with code through aut
 
 - **CLI flag tables** (`TestCLIFlagsDocumented`) - CLI flags must match `docs/cli-reference.md`
 - **Option tables** (`TestDeepDiveOptionTables`) - `With*` functions must appear in respective `deep_dive.md`
-- **Link checking** (lychee) - Broken links caught in CI and via `make docs-check`
+- **Link checking** (lychee) - Broken links are caught by the Docs workflow after a merge to `main`, and locally by `make docs-check`
 
 If you add a CLI flag or `With*` option, the tests will tell you which doc to update.
 
@@ -362,42 +389,7 @@ Fixes #123
 
 ```
 chore: run go mod tidy
-
-[skip-review] - automated dependency cleanup
 ```
-
-### Skipping Automated Code Review
-
-You can skip the Claude Code Review workflow for trivial commits by adding `[skip-review]` to your commit message:
-
-```bash
-# Example: Skip review for automated formatting
-git commit -m "chore: run go fmt
-
-[skip-review] - automated code formatting, no logic changes"
-
-# Example: Skip review for dependency updates
-git commit -m "chore: update dependencies
-
-[skip-review] - go mod tidy only"
-```
-
-**When to use `[skip-review]`:**
-
-- Automated formatting (`go fmt`, `gofmt`)
-- Dependency updates (`go mod tidy`)
-- Minor documentation typos
-- Whitespace or comment-only changes
-
-**When NOT to use `[skip-review]`:**
-
-- Any logic changes
-- New features
-- Bug fixes
-- Refactoring
-- Test additions/changes
-
-The review will be skipped if **any** commit in your PR contains `[skip-review]`.
 
 ### Pull Request Process
 
@@ -453,11 +445,11 @@ Before requesting review, ensure:
 
 When you create a PR, several automated workflows run:
 
-1. **Go Tests** - Runs test suite across multiple Go versions
-2. **golangci-lint** - Lints code for issues
-3. **Claude Code Review** (optional) - AI-powered code review
-   - Skipped if `[skip-review]` in any commit message
-   - Provides feedback on code quality, bugs, performance, security
+1. **Go** - Runs `make check-ci` (tidy, format, lint, Markdown lint, vulnerability check, example builds, tests) and, in a second job, the integration scenarios and the corpus record check, with the Go version from `go.mod`
+2. **golangci-lint** - Lints code with the version pinned in the Makefile
+3. **Claude** (on request) - Runs when a comment, review or issue mentions `@claude`, or when started by hand
+
+Two more run after a merge to `main` instead: **Race Detection** (the tests with the race detector, when Go files change, and nightly) and **Docs** (builds the documentation site and checks links).
 
 ### Workflow Status
 
@@ -470,7 +462,7 @@ Check workflow status:
 
 **Tests fail on CI but pass locally:**
 
-- Ensure you're testing with race detection: `go test -race`
+- Run the race detector locally: `make test-race`
 - Check for timing-dependent tests
 - Verify all test files are committed
 
@@ -480,10 +472,10 @@ Check workflow status:
 - Common with `go test -race` on GitHub Actions
 - Usually indicates tests hung or timed out
 - Current mitigations in place:
-  - Test timeout: 10 minutes per package
-  - Job timeout: 15 minutes total
-  - Limited parallelism: `-parallel=4`
-  - `GOMAXPROCS=2` to prevent resource exhaustion
+  - Test timeout: 10 minutes per `go test` run
+  - Job timeout: 30 minutes total
+  - Limited parallelism: `-p=1 -parallel=1`
+  - `GOMAXPROCS=1` to prevent resource exhaustion
 - If you see this error intermittently, it's likely a runner resource issue, not your code
 - Related: [actions/runner-images#6680](https://github.com/actions/runner-images/issues/6680), [actions/runner-images#7146](https://github.com/actions/runner-images/issues/7146)
 
@@ -493,7 +485,7 @@ Check workflow status:
 - Fix reported issues
 - Push fixes
 
-**Claude Code Review comments:**
+**Review comments:**
 
 - Review the feedback (visible in PR comments)
 - Address legitimate concerns
@@ -511,7 +503,7 @@ oastools supports all major OpenAPI Specification versions:
 - **OAS 3.1.x** (3.1.0 - 3.1.2) - [Specification](https://spec.openapis.org/oas/v3.1.0.html)
 - **OAS 3.2.x** (3.2.0 - 3.2.1) - [Specification](https://spec.openapis.org/oas/v3.2.1.html)
 
-All versions use **JSON Schema Draft 2020-12** for schema definitions.
+OAS 3.1 and 3.2 use **JSON Schema Draft 2020-12** for schema definitions. OAS 2.0 and 3.0 use their own subsets of earlier drafts (draft 4 and Wright draft 00).
 
 ### Version Evolution
 

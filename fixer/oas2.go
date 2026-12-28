@@ -4,7 +4,6 @@ package fixer
 
 import (
 	"fmt"
-	"log/slog"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
@@ -71,6 +70,12 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 
 			// Find missing parameters
 			missingParams := findMissingPathParams(pathPattern, pathItem, op, resolver)
+			if len(missingParams) == 0 {
+				continue
+			}
+			// One text for every parameter the operation is missing, since they
+			// are all added to the same list.
+			fixPath := fmt.Sprintf("paths.%s.%s.parameters", pathPattern, parser.OperationPathSegment(pathItem, method, op))
 			for _, paramName := range missingParams {
 				// Determine type
 				paramType := "string"
@@ -86,13 +91,12 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 				// Record the fix
 				fix := Fix{
 					Type:        FixTypeMissingPathParameter,
-					Path:        fmt.Sprintf("paths.%s.%s.parameters", pathPattern, parser.OperationPathSegment(pathItem, method, op)),
+					Path:        fixPath,
 					Description: buildMissingParamDescription(paramName, paramType, paramFormat),
 					Before:      nil,
 					After:       newParam,
 				}
-				f.populateFixLocation(&fix)
-				result.Fixes = append(result.Fixes, fix)
+				f.addFix(result, fix)
 			}
 		}
 	}
@@ -181,11 +185,9 @@ func (f *Fixer) pruneUnusedSchemasOAS2(doc *parser.OAS2Document, result *FixResu
 	}
 
 	// Collect all refs in the document
-	collector := NewRefCollector()
+	collector := newPassCollector(parser.OASVersion20)
 	collector.CollectOAS2(doc)
-	for _, w := range collector.Warnings {
-		slog.Warn("ref collection warning", "detail", w)
-	}
+	collector.logWarnings()
 
 	// Prune unreferenced schemas
 	f.pruneSchemas(doc.Definitions, collector, doc, result)

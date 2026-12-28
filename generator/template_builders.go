@@ -150,7 +150,7 @@ func (cg *oas3CodeGenerator) buildStructTypeDefinition(typeName, originalName st
 
 			// Check for self-reference (recursive type) - needs pointer indirection
 			// e.g., type UserGroup struct { Children UserGroup } is invalid, needs *UserGroup
-			if isSelfReference(propSchema, typeName) &&
+			if (field.Type == typeName || isSelfReference(propSchema, typeName)) &&
 				!strings.HasPrefix(field.Type, "*") &&
 				!strings.HasPrefix(field.Type, "[]") {
 				field.Type = "*" + field.Type
@@ -189,6 +189,7 @@ func (cg *oas3CodeGenerator) buildStructTypeDefinition(typeName, originalName st
 		if addPropsType != "" {
 			structData.HasAdditionalProps = true
 			structData.AdditionalPropsType = addPropsType
+			cg.result.limit.build(len(addPropsType))
 		}
 	}
 
@@ -225,6 +226,7 @@ func (cg *oas3CodeGenerator) buildFieldData(propName string, propSchema *parser.
 	if propSchema.Description != "" {
 		field.Comment = cleanDescription(propSchema.Description)
 	}
+	cg.result.limit.build(len(field.Name) + len(field.Type) + len(field.Tags) + len(field.Comment))
 
 	return field
 }
@@ -241,8 +243,9 @@ func (cg *oas3CodeGenerator) buildEnumTypeDefinition(typeName string, schema *pa
 	}
 
 	// Build enum values
-	for _, enumVal := range enumTexts(schema.Enum) {
+	for _, enumVal := range enumTexts(schema.Enum, cg.result.limit) {
 		enumName := typeName + toFieldName(enumVal)
+		cg.result.limit.build(len(enumName) + len(enumVal))
 		enumData.Values = append(enumData.Values, EnumValueData{
 			ConstName: enumName,
 			Type:      typeName,
@@ -266,6 +269,7 @@ func (cg *oas3CodeGenerator) buildAliasTypeDefinition(typeName string, schema *p
 		Comment:    fmt.Sprintf("is an alias for %s.", refType),
 		IsDefined:  false,
 	}
+	cg.result.limit.build(2 * len(refType))
 
 	return TypeDefinition{
 		Kind:  kindAlias,
@@ -282,6 +286,7 @@ func (cg *oas3CodeGenerator) buildArrayAliasTypeDefinition(typeName string, sche
 		TargetType: "[]" + itemType,
 		IsDefined:  true, // Arrays use defined types, not type aliases
 	}
+	cg.result.limit.build(len(itemType))
 
 	if schema.Description != "" {
 		aliasData.Comment = cleanDescription(schema.Description)
@@ -399,6 +404,7 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName string, schema *p
 		if subSchema.Ref != "" {
 			// Embedded type
 			refType := cg.resolveRef(subSchema.Ref)
+			cg.result.limit.build(len(refType))
 			allOfData.EmbeddedTypes = append(allOfData.EmbeddedTypes, refType)
 		} else if subSchema.Properties != nil {
 			// Inline properties
@@ -410,6 +416,10 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName string, schema *p
 					continue
 				}
 				field := cg.buildFieldData(propName, propSchema, isRequired(subSchema.Required, propName))
+				// Go refuses a struct with a field of its own type
+				if field.Type == typeName {
+					field.Type = "*" + field.Type
+				}
 				allOfData.Fields = append(allOfData.Fields, field)
 			}
 		}
@@ -435,6 +445,8 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 
 	// Handle discriminator
 	if schema.Discriminator != nil && schema.Discriminator.PropertyName != "" {
+		// Counted before the field name is made from it, once for each union.
+		cg.result.limit.build(len(schema.Discriminator.PropertyName))
 		oneOfData.Discriminator = schema.Discriminator.PropertyName
 		oneOfData.DiscriminatorField = toFieldName(schema.Discriminator.PropertyName)
 		oneOfData.DiscriminatorJSONName = schema.Discriminator.PropertyName
@@ -444,6 +456,7 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		if schema.Discriminator.Mapping != nil {
 			for value, ref := range schema.Discriminator.Mapping {
 				typeName := cg.resolveRef(ref)
+				cg.result.limit.build(len(value) + len(typeName))
 				oneOfData.UnmarshalCases = append(oneOfData.UnmarshalCases, UnmarshalCase{
 					Value:    value,
 					TypeName: typeName,
@@ -463,6 +476,7 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		}
 		if subSchema.Ref != "" {
 			refType := cg.resolveRef(subSchema.Ref)
+			cg.result.limit.build(2 * len(refType))
 			oneOfData.Variants = append(oneOfData.Variants, OneOfVariant{
 				Name: refType,
 				Type: "*" + refType,
@@ -485,15 +499,23 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 
 // enumTexts returns the text of each member of an enum, once each and in the
 // order written. The number 1000000 and the string "1000000" have one text, and
-// a constant can be declared once.
-func enumTexts(enum []any) []string {
+// a constant can be declared once. The texts are held to limit together.
+func enumTexts(enum []any, limit *outputLimit) []string {
 	texts := make([]string, 0, len(enum))
 	seen := make(map[string]struct{}, len(enum))
+	size := 0
 	for _, member := range enum {
-		text := equalutil.Text(member)
+		text, isText := member.(string)
+		if !isText {
+			// By itself first, as it may be one the enum repeats.
+			limit.holdValue(0, member)
+			text = equalutil.Text(member)
+		}
 		if _, repeated := seen[text]; repeated {
 			continue
 		}
+		size += len(text)
+		limit.hold(size)
 		seen[text] = struct{}{}
 		texts = append(texts, text)
 	}

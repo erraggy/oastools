@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/converter"
-	"go.yaml.in/yaml/v4"
 )
 
 func main() {
@@ -87,7 +86,7 @@ func main() {
 	fmt.Println()
 	fmt.Println("--- Converted Specification (excerpt) ---")
 
-	output, err := yaml.Marshal(result.Document)
+	output, err := result.ToParseResult().MarshalOrderedYAML()
 	if err != nil {
 		log.Fatalf("Marshal error: %v", err)
 	}

@@ -319,9 +319,20 @@ x-unread:
 	}
 }
 
-// A null key has no text, so an update holding one is refused: no object could
-// hold the member it names.
-func TestParseOverlayRefusesANullKeyInAnUpdate(t *testing.T) {
+func TestParseOverlayPreservesNullKeySpellings(t *testing.T) {
+	o, err := ParseOverlay([]byte(`
+overlay: 1.0.0
+info: {title: t, version: "1"}
+actions:
+  - target: $
+    update: {null: a, Null: b, NULL: c, ~: d}
+`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"null": "a", "Null": "b", "NULL": "c", "~": "d"}, o.Actions[0].Update)
+}
+
+// An update key with no text is refused.
+func TestParseOverlayRefusesAnEmptyKeyInAnUpdate(t *testing.T) {
 	tests := []struct {
 		name    string
 		overlay string
@@ -335,7 +346,7 @@ actions:
   - target: $.info
     remove: false
   - target: $.paths['/a'].get.responses
-    update: {~: {description: nf}}
+    update: {!!null "": {description: nf}}
 `,
 		},
 		{
@@ -349,7 +360,7 @@ actions:
   - target: $.paths['/a'].get
     update:
       tags:
-        - {null: x}
+        - {!!null "": x}
 `,
 		},
 	}
@@ -363,12 +374,12 @@ actions:
 	}
 }
 
-// A null key outside every update is not read, so it refuses nothing.
-func TestParseOverlayIgnoresANullKeyOutsideAnUpdate(t *testing.T) {
+// A key with no text outside every update is ignored.
+func TestParseOverlayIgnoresAnEmptyKeyOutsideAnUpdate(t *testing.T) {
 	o, err := ParseOverlay([]byte(`
 overlay: 1.0.0
 info: {title: t, version: "1"}
-x-notes: {~: unused}
+x-notes: {!!null "": unused}
 actions:
   - target: $.info
     update: {title: new}
@@ -782,8 +793,7 @@ func TestParseOverlayReadsManyAliasKeysOfARenamedAnchorCheaply(t *testing.T) {
 	}
 }
 
-// A key that is a list or an object is refused as the YAML library refuses it,
-// whatever its tag.
+// A key that is a list or an object is refused, whatever its tag.
 func TestParseOverlayRefusesAKeyThatIsNoScalar(t *testing.T) {
 	for _, key := range []string{"[a, b]", "!!binary [a, b]", "{a: b}"} {
 		_, err := ParseOverlay([]byte(`
@@ -797,7 +807,7 @@ actions:
 `))
 		var parseErr *ParseError
 		require.ErrorAs(t, err, &parseErr, key)
-		assert.ErrorContains(t, err, "as a map key", key)
+		assert.ErrorContains(t, err, "line 7, column 9: a list or an object is used as a key", key)
 	}
 }
 

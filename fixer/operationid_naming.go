@@ -5,6 +5,7 @@
 package fixer
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"strings"
@@ -141,65 +142,50 @@ func applyModifier(value, modifier string) string {
 	}
 }
 
-// expandOperationIdTemplate expands the template with context values.
-// The n parameter is the numeric suffix (2, 3, 4, ...) for collision resolution.
-// When n is 0 or 1, {n} expands to empty string (first occurrence keeps original name).
-// Supports modifiers like {placeholder:modifier} for case transformations.
-func expandOperationIdTemplate(template string, ctx OperationContext, n int, config OperationIdNamingConfig) string {
-	// Precompute values for placeholders
-	sanitizedPath := sanitizePath(ctx.Path, config.PathSeparator)
-	firstTag := ""
-	if len(ctx.Tags) > 0 {
-		firstTag = ctx.Tags[0]
-	}
-	tagSep := config.TagSeparator
-	if tagSep == "" {
-		tagSep = "_"
-	}
-	joinedTags := strings.Join(ctx.Tags, tagSep)
-	nStr := ""
-	if n > 1 {
-		nStr = fmt.Sprintf("%d", n)
-	}
-
-	// Use regex replacement to handle modifiers
-	result := placeholderRegex.ReplaceAllStringFunc(template, func(match string) string {
-		// Parse the placeholder and optional modifier
-		parts := placeholderRegex.FindStringSubmatch(match)
-		if len(parts) < 2 {
-			return match // Should not happen with valid regex
-		}
-
-		placeholder := parts[1]
+// operationIdTemplateParts expands the template with an operation's values and
+// returns the text around each {n} in it: the name with number n is the parts
+// joined by n, so a template without {n} gives one part. Supports modifiers like
+// {placeholder:modifier} for case transformations. One on {n} is ignored, since
+// none of them changes a number.
+func operationIdTemplateParts(ctx OperationContext, config OperationIdNamingConfig) []string {
+	template := config.Template
+	var parts []string
+	var part strings.Builder
+	end := 0
+	for _, at := range placeholderRegex.FindAllStringSubmatchIndex(template, -1) {
+		part.WriteString(template[end:at[0]])
+		end = at[1]
 		modifier := ""
-		if len(parts) >= 3 {
-			modifier = parts[2]
+		if at[4] >= 0 {
+			modifier = template[at[4]:at[5]]
 		}
 
-		// Get the raw value for the placeholder
 		var value string
-		switch placeholder {
+		switch template[at[2]:at[3]] {
 		case "operationId":
 			value = ctx.OperationId
 		case "method":
 			value = ctx.Method
 		case "path":
-			value = sanitizedPath
+			value = sanitizePath(ctx.Path, config.PathSeparator)
 		case "tag":
-			value = firstTag
+			if len(ctx.Tags) > 0 {
+				value = ctx.Tags[0]
+			}
 		case "tags":
-			value = joinedTags
+			value = strings.Join(ctx.Tags, cmp.Or(config.TagSeparator, "_"))
 		case "n":
-			value = nStr
+			parts = append(parts, part.String())
+			part.Reset()
+			continue
 		default:
-			return match // Unknown placeholder, leave as-is
+			// Unknown placeholder, leave as is
+			value, modifier = template[at[0]:at[1]], ""
 		}
-
-		// Apply modifier if present
-		return applyModifier(value, modifier)
-	})
-
-	return result
+		part.WriteString(applyModifier(value, modifier))
+	}
+	part.WriteString(template[end:])
+	return append(parts, part.String())
 }
 
 // sanitizePath converts a path template to a safe identifier component.

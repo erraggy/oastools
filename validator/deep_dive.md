@@ -521,7 +521,7 @@ earlier document using it is rejected by the parameter-location check rather
 than by this gate:
 
 ```text
-"querystring" is not a valid parameter location (must be query, header, path, or cookie)
+"querystring" is not a location of a parameter in this version; 'in' must be one of: query, header, path, cookie
 ```
 
 An error rather than a warning is deliberate. The document declares a version
@@ -566,6 +566,10 @@ produces always passes these checks.
 - `summary`, `license.identifier` (an error before 3.1, which introduced them)
 - `license.identifier` (from 3.1: an SPDX license expression, and mutually exclusive with `license.url`)
 
+### Tag Object Validation
+
+- `name` is required in every version. A tag without one, or with an empty one, is an error at `tags[i]`.
+
 ### Path Validation
 
 Paths receive thorough structural and semantic validation.
@@ -586,7 +590,7 @@ Paths receive thorough structural and semantic validation.
 
 Parameters may be declared on the operation or on the path item (where they
 apply to every operation the item contains), and either may be a `$ref` into the
-document's reusable parameter definitions — OAS 2.0's root-level `parameters` or
+document's reusable parameter definitions: OAS 2.0's root-level `parameters` or
 OAS 3.x's `components.parameters`. References are resolved, including chains of
 them, before the template is checked.
 
@@ -598,10 +602,11 @@ by some other check:
 | Reference | Reported as |
 |-----------|-------------|
 | Local, target missing | `$ref '...' does not resolve to a location in the document` |
+| Local, names no component, document not written out | `$ref '...' cannot be confirmed: it names no component, and the document could not be written out and searched for it: it is too large or too deeply nested (the limit is 64 MiB written), or it holds a value that has no written form` |
 | Local, target exists but is not a parameter | `$ref '...' resolves to a component that is not a parameter definition` |
 | Chain that revisits a reference | `$ref '...' leads to a reference cycle between parameter definitions` |
 | Chain longer than 10 hops without repeating | `$ref '...' leads to a parameter reference chain too long to follow` |
-| External file or URL | Not reported — genuinely unknowable without resolving the reference |
+| External file or URL | Not reported: genuinely unknowable without resolving the reference |
 
 A local reference is read as the JSON Pointer its fragment denotes (RFC 6901
 section 6), so it may land anywhere in the document: a component, a `$defs`
@@ -611,6 +616,36 @@ separators (`#%2Fcomponents%2Fschemas%2FPet`), and a pointer that leads nowhere
 is an error in every spelling. A fragment that is not a pointer (`#anchor`) is
 left alone. The parser reads the same references through the same function, so
 the two cannot disagree about a document.
+
+A reference that names a component, spelled as the document spells it, is
+answered from the set of components. Any other is looked for in the document as
+it is written, and the text of a document does not bound what writing it costs:
+a YAML alias is written out at each use, and a value under many nested schemas
+is copied once for each of them. So the validator counts the cost first, without
+writing anything, and does not write a document that
+
+- comes to more than 64 MiB as JSON,
+- copies its own JSON more than 32 times over in being written (any document
+  may copy 32 MiB, and none more than 256 MiB), or
+- holds a value JSON cannot carry, such as a NaN, and costs more than 256 KiB
+  to write as YAML instead, counting the indentation of each line and the
+  copying, since writing and reading back YAML takes several times what JSON
+  does.
+
+Each reference it would have looked for there is reported as one that cannot be
+confirmed, which is an error like a dangling one but does not say the target is
+missing. References to components are checked as before. The documents of the
+corpus stay inside these limits as they are written: the largest comes to
+37 MiB and copies itself 3 times over. With every reference resolved before
+validation (`parser.WithResolveRefs`) six of them pass a limit, two by their
+size and four by what they copy, so a pointer left in such a document that names
+no component is reported this way.
+
+A document built in Go that holds itself, or holds a value no encoder can
+write or whose own `MarshalJSON` panics, has no written form, and a reference
+into it that names no component is reported the same way: why a document was
+not written is one answer, since a count that stops at its limit has not seen
+what lies past it.
 
 External references are the only case that stays silent, and only because
 nothing in the document can settle them.
@@ -624,7 +659,7 @@ one of them would otherwise make a broken document validate clean.
 Reusable parameter definitions are checked the same way, so an alias that points
 at a non-parameter is reported against the definition rather than against each
 operation that references it. A reference reaching a definition is only checked
-as far as that definition — whatever is wrong beyond it belongs to the
+as far as that definition: whatever is wrong beyond it belongs to the
 definition, and is reported there.
 
 The ten-hop limit is the validator's, not the specification's. A longer chain is
@@ -658,7 +693,21 @@ Each operation (GET, POST, PUT, etc.) is validated for completeness and correctn
   and is not reported. See [Version-Specific Field Gating](#version-specific-field-gating)
 - A `responses` object that is present must hold at least one response: a status code, a range such as `2XX`, or `default`. Specification extensions (`x-`) do not count. This holds in every version and for every operation wherever it appears (paths, webhooks, callbacks, `components.pathItems`, `additionalOperations`), and is reported at the Responses Object, for example `paths./a.get.responses`. The parser's structure check reports the same fault for the operations under `paths` and `webhooks`, so `fix` lists it as a problem no fix covers and `convert` refuses the document. `validate` reports it once, at the Responses Object: the parser's copy is a `*parser.StructureError` of kind `StructureEmptyResponses`, which the validator recognizes and leaves out
 - A runtime expression that a value claims to be must follow the specification's grammar: a Link Object's `parameters` values and `requestBody`, and the keys of a Callback Object, in every position they appear (operations, callbacks, webhooks, `components.links`, `components.callbacks`, `components.pathItems`). A string is held to the grammar only when it begins with `$request.` or `$response.` or embeds `{$...}`; anything else is a constant and passes. An embedded expression must close its brace, a `header.` source needs a token, and a `body#` pointer must be a JSON Pointer. A `$request.header.`, `$request.query.` or `$request.path.` expression must also name a parameter that the enclosing operation or its path item declares (the specification says request parameters MUST be declared in the parameters of the parent operation); a header token is compared case-insensitively, a query or path name exactly, `Accept`, `Content-Type` and `Authorization` are never reported because a parameter of those names is ignored, an OAS 3.2 `in: querystring` parameter supplies any query name, and a parameter whose `$ref` cannot be followed leaves the answer unknown so nothing is reported. A Link, Callback or Response under `components` has no parent operation where it is declared, so there it is checked for grammar only; each operation that reaches it by `$ref` checks the names against its own parameters, and the error is reported at that `$ref` (for example `paths./a.get.responses.200.links.L.$ref`). A Link holding `$ref` is read no further, since its siblings are ignored
-- Each response under `components.responses` (or root `responses` at OAS 2.0) must have a `description`; a `$ref` alias is accepted
+- Every Response Object must have a `description` at OAS 2.0, 3.0 and 3.1, wherever it appears: under an operation, in a callback or webhook, and under `components.responses` (root `responses` at OAS 2.0). `description: ""` is one. OAS 3.2 made the field optional. A `$ref` stands for the whole object, except in the root `responses` of OAS 2.0, which hold Response Objects alone: `Alias: {$ref: '#/responses/R'}` there is an error, and the headers written beside the `$ref` are held to the rules. A `schema` written beside it is not read
+- A response written with no value is read as an empty Response Object under an operation, and holds no Response Object to check under `components.responses` (root `responses` at OAS 2.0):
+
+```yaml
+openapi: 3.1.0
+paths:
+  /pets:
+    get:
+      responses:
+        "200":      # Response must have a description
+components:
+  responses:
+    Blank:          # no error
+```
+
 - An operation under `additionalOperations` (OAS 3.2) is reported at `paths./p.additionalOperations.PURGE`, where the document spells it. A key that names a method the Path Item defines with a fixed field (`get`, `GET`, `Query`), compared ignoring case, is an error at that key, on paths, webhooks, `components.pathItems` and callbacks
 
 **Errors:**
@@ -675,10 +724,117 @@ Parameters are checked for correct structure and usage.
 
 **Structural Checks:**
 
+These rules hold for a Parameter Object wherever it appears: on an operation or a
+path item, under `paths`, `webhooks`, a callback or `components.pathItems`, and
+under `components.parameters` (root `parameters` at OAS 2.0). A component is
+checked once, where it is declared, and not at each `$ref` to it. In a document
+parsed with `parser.WithResolveRefs(true)` each `$ref` is a copy of what it names,
+so a fault in a component is also reported at each copy, and a value of the wrong
+type, reported where it was written, can be called missing at a copy.
+
+What the specification says SHALL be ignored is not held to them:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    get:
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+          content: {}                          # beside a $ref
+        - {name: Accept, in: header}           # also Content-Type and Authorization, in any case
+      responses:
+        "200":
+          description: ok
+          headers: {Content-Type: {description: d}}   # here and in an encoding
+```
+
+OAS 2.0 does not say so of the headers, so there they are held to the rules.
+
+Nor is a `requestBody` at OAS 3.0 under a method whose request body HTTP gives no meaning, which is every one but POST, PUT and PATCH. OAS 3.1 permits it, so there it is held to the rules:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    get:
+      requestBody: {content: {application/json: {schema: {type: strang}}}}   # ignored: no error for the type
+      responses: {"200": {description: ok}}
+```
+
+A field the declared version does not have gets an error saying so, and what stands under it is left alone as well: `webhooks` at 3.0, and `itemSchema`, `components.mediaTypes`, `query` and `additionalOperations` before 3.2. The error for `webhooks` is the parser's, so a document built in Go does not get it.
+
+`components.pathItems` at 3.0 gets no error of its own. What stands under it is left alone, except that a path parameter of a path item must still have `required: true`:
+
+```yaml
+openapi: 3.0.3
+components:
+  pathItems:
+    Pet:
+      parameters:
+        - {name: id, in: path, schema: {type: strang}}   # Path parameters must have required: true; no error for the type
+```
+
+Nor are the headers of an encoding that does not apply:
+
+```yaml
+openapi: 3.0.3
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:                            # held to the rules
+            encoding: {photo: {headers: {X-Id: {schema: {type: string}}}}}
+          application/json:                               # ignored: not a multipart
+            encoding: {photo: {headers: {X-Id: {}}}}
+      responses:
+        "200":
+          description: ok
+          content:
+            multipart/mixed:                              # ignored before 3.2: not a request body
+              encoding: {photo: {headers: {X-Id: {}}}}
+```
+
+An encoding nested in another (OAS 3.2) goes by the `contentType` of the one around it. In `multipart/form-data` and `application/x-www-form-urlencoded`, an encoding that writes `style`, `explode` or `allowReserved` has its `contentType` ignored, so the headers of those nested in it are ignored as well. `explode: false` and `allowReserved: false` count as written; `style: ""` is read as if it were not. Under `components.mediaTypes` the media type is not known, so the headers there are held to the rules.
+
+An encoding whose key names no property SHALL be ignored from OAS 3.2 (before that the key MUST name one). The keys are not compared with the schema's properties, so its headers are held to the rules:
+
+```yaml
+openapi: 3.2.0
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {type: object, properties: {photo: {type: string}}}
+            encoding: {other: {headers: {X-Id: {}}}}      # Header must have either a schema or content
+```
+
 - `name` is required
-- `in` is required and must be one of: path, query, header, cookie
+- `in` is required, and must be one of the locations the version has:
+
+| Version | Values of `in` |
+|---------|----------------|
+| 2.0 | `query`, `header`, `path`, `formData`, `body` |
+| 3.0, 3.1 | `query`, `header`, `path`, `cookie` |
+| 3.2 | `query`, `querystring`, `header`, `path`, `cookie` |
+
 - Path parameters must have `required: true`
-- Schema or content must be defined (OAS 3.x)
+- OAS 2.0: an `in: body` parameter must have a `schema`, and any other a `type`
+- OAS 3.x: a parameter must have a `schema` or `content`, and not both. A `content` map must have exactly one entry, and one of the wrong type counts
+- The `style` of a parameter with a `schema` is one its location takes. Any other is an error from OAS 3.2, the first version to say that such a combination is "not permitted", and a warning at 3.0 and 3.1, also when the version does not define the style at all (`cookie`, `comma`). Whether it suits the schema's type is not checked:
+
+| Location | Values of `style` |
+|----------|-------------------|
+| `path` | `matrix`, `label`, `simple` |
+| `query` | `form`, `spaceDelimited`, `pipeDelimited`, `deepObject` |
+| `header`, and a Header Object | `simple` |
+| `cookie` | `form`, and from 3.2 `cookie` |
+
+- A Header Object, in a response, an encoding or `components.headers`, is held to the same rules for `schema` and `content`, and a `style` other than `simple` is an error at every 3.x version. An OAS 2.0 response header must have a `type`
+- OAS 2.0: an Items Object, in a parameter, a header or another `items`, must have a `type`
 - A cookie parameter with `explode: false` (style `form` or `cookie`, or unset) is an error in a document declaring 3.2.1 or later; 3.2.0 and earlier allow it
 - No two parameters in one list share a `name` and `in`: `Duplicate parameter 'q' in 'query' (first at parameters[0])`. A `$ref` is followed to the parameter it names, and a path item parameter overridden by an operation one is allowed, since each list is checked alone. A header parameter's name is compared ignoring case, in every version, so `X-Id` and `x-id` are duplicates
 - Templated paths that differ only in the names of their variables (`/pets/{id}` and `/pets/{name}`) are an error, reported against each later path in sorted order
@@ -702,14 +858,62 @@ appears, so the same checks apply in each place.
 
 **Checked Items:**
 
-- Valid `type` values when present
+- In OAS 3.0, `type` is one name: a list (`type: [string, "null"]`) is an error at the schema's `type`, and `type: "null"` an error at the schema, but neither where the specification says content SHALL be ignored (beside a `$ref` and below what stands there, and the other places listed above). OAS 2.0, whose `type` follows JSON Schema draft 4, and OAS 3.1 and later accept both
 - Correct `format` for the specified `type`
 - `$ref` targets must resolve to existing schemas
-- Nested schema structures (allOf, oneOf, anyOf, properties, items, additionalProperties)
+- Nested schema structures (`allOf`, `oneOf`, `anyOf`, `not`, `properties`, `items`, `additionalProperties`), and from OAS 3.1 those under `prefixItems`, `contains`, `patternProperties`, `propertyNames`, `dependentSchemas`, `if`, `then`, `else`, `contentSchema`, `$defs`, `unevaluatedItems` and `unevaluatedProperties`
 - `enum` members must match `type`; a mismatch is a warning. `null` is accepted with `nullable: true` at 3.0 and `x-nullable: true` at 2.0, integers beyond int64 are accepted, and NaN and infinity are not
 - `minimum` above `maximum`, or `minLength` above `maxLength`, is a warning
+- `type` names a type: see [Type Names](#type-names)
 - `required` names need not appear in `properties`, since composition and `additionalProperties` can supply them
 - `discriminator` uses the form its version requires: a bare string in OAS 2.0, an object with `propertyName` in OAS 3.0+. Skipped when `ParseResult.OASVersion` is unset or invalid, since an unrecognized version says nothing about which form is correct
+
+#### Type Names
+
+A `type` that names no type is an error at the `type` itself (`components.schemas.Pet.type`), or at the entry of a list (`components.schemas.Pet.type[1]`):
+
+```yaml
+openapi: 3.1.0
+components:
+  schemas:
+    A: {type: String}           # "String" is not a type here; it must be one of: array, boolean, ...
+    B: {type: [string, null]}   # "type" lists null; ... To admit null, write it in quotes: "null"
+    C: {type: [string, string]} # "type" lists "string" more than once; remove the repeat
+    D: {type: 5}                # "type" is 5; it must be the name of a type
+    E: {type: []}               # "type" is an empty list; it must name at least one type
+```
+
+| Object | Names | List |
+|--------|-------|------|
+| Schema Object, OAS 3.1 and later | `array`, `boolean`, `integer`, `null`, `number`, `object`, `string` | One or more names, each at most once |
+| Schema Object, OAS 3.0 | The same without `null` | Error, at the `type` |
+| Schema Object, OAS 2.0 | The same as 3.1, and `file` for the root of a response's `schema`, outside a list | One or more names, each at most once |
+| OAS 2.0 Parameter (not `in: body`), Header and Items Object | `array`, `boolean`, `integer`, `number`, `string`, and `file` for a parameter with `in: formData` | Error |
+
+- OAS 2.0 takes `type` from JSON Schema draft 4, which has `"null"` and lists. OAS 3.0 is the first version to refuse them
+- Before OAS 3.1 a `type` beside a `$ref`, or anywhere below what stands beside one, is ignored
+- A schema in an ignored place stays unchecked when another `$ref` points into that place, unless the document was parsed with `parser.WithResolveRefs(true)`, which puts a copy at each `$ref`:
+
+```yaml
+openapi: 3.0.3
+components:
+  schemas:
+    A: {$ref: '#/components/schemas/B', properties: {p: {type: "null"}}}   # ignored: no error
+    B: {$ref: '#/components/schemas/A/properties/p'}                       # resolves, and p is still not checked
+```
+
+- At OAS 2.0 a `type` under `not`, `oneOf`, `anyOf` or `additionalItems` is not looked at, since a 2.0 Schema Object does not have those keywords. In the schema of a response or a body parameter no other schema rule looks there either, except the check that a `$ref` resolves
+- The names are the same whatever dialect a schema declares, as the other schema rules read no `$schema` either. A dialect with type names of its own gets an error:
+
+```yaml
+openapi: 3.1.0
+components:
+  schemas:
+    Price: {$schema: 'https://example.com/dialect', type: money}   # "money" is not a type here
+```
+
+- A long list has its first eight entries checked. A valid one has no more than seven, so a longer one always gets an error
+- A response reaches a definition through a `$ref`, so `file` is accepted at the root of any OAS 2.0 definition, one that only a body parameter uses included
 
 **Reference Validation:**
 
@@ -763,15 +967,21 @@ type ValidationResult struct {
     // SourcePath is the original source path from the parsed document
     SourcePath string
 
-    // Errors contains all validation errors, sorted by path then message
+    // Errors contains the validation errors, sorted by path then message, up to
+    // the limits (see Limits on what a result keeps)
     Errors []ValidationError
 
-    // Warnings contains all validation warnings (if IncludeWarnings is true), sorted by path then message
+    // Warnings contains the validation warnings (if IncludeWarnings is true), in
+    // the same order and within the same limits
     Warnings []ValidationError
 
-    // Counts
+    // Counts of every issue found, listed or not
     ErrorCount   int
     WarningCount int
+
+    // Issues found and not kept in Errors and Warnings
+    OmittedErrors   int
+    OmittedWarnings int
 
     // Performance metrics
     LoadTime   time.Duration
@@ -876,6 +1086,12 @@ type Validator struct {
     // SourceMap provides source location lookup for validation errors.
     // When set, validation errors will include Line, Column, and File fields.
     SourceMap *parser.SourceMap
+
+    // MaxIssues is the most errors, and the most warnings, a result keeps
+    MaxIssues int  // Default: 0 (100,000), negative = no limit
+
+    // MaxIssueBytes is about how much text the kept errors, and the kept warnings, may hold
+    MaxIssueBytes int  // Default: 0 (64 MiB), negative = no limit
 }
 ```
 
@@ -890,6 +1106,41 @@ type Validator struct {
 | `WithValidateStructure(bool)` | Enable/disable parser structure validation (default: true) |
 | `WithUserAgent(string)` | Custom User-Agent for HTTP requests |
 | `WithSourceMap(sm *parser.SourceMap)` | Source map for line/column info in errors |
+| `WithMaxIssues(int)` | The most errors, and the most warnings, the result keeps (default: 100,000; negative for no limit; the parser's own limit stays) |
+| `WithMaxIssueBytes(int)` | About how much text the kept errors, and the kept warnings, may hold (default: 64 MiB; negative for no limit; the parser's own limit stays) |
+
+### Limits on what a result keeps
+
+The author of a document chooses how many issues it has and how long each is to
+write: every issue under a path holds that path, so a path of 200 KB with a
+thousand faults below it is 200 MB of issues from a document a quarter of a
+megabyte long. A result therefore keeps the first 100,000 errors and the first
+100,000 warnings in its order (by path, then message), and at most about 64 MiB
+of text for each, and counts the rest. The text of an issue is its path, its
+message, its value and its operation (method, path and operationId), counted
+for every issue because `String()`, `ToParseResult()` and JSON write them for
+every issue. A value is kept whole:
+
+```go
+result, _ := validator.ValidateWithOptions(validator.WithParsed(*parsed))
+fmt.Println(result.ErrorCount)    // every error found
+fmt.Println(len(result.Errors))   // those kept
+fmt.Println(result.OmittedErrors) // the difference
+```
+
+`Errors` is the list a run with no limit returns, cut short, so the same
+document gives the same list on every run. `ErrorCount`, `WarningCount` and
+`Valid` speak of every issue found. `WithMaxIssues(-1)` and
+`WithMaxIssueBytes(-1)` lift the limits for a document you trust. A message
+quotes a long name or value from the document in part, with `...` where it
+was cut.
+
+**Limitation:** the parser has a limit of its own on the structure errors it
+lists, the first 100,000 and about 64 MiB of them, which is fixed.
+`WithMaxIssues(-1)` does not lift it. The result counts the errors past it that
+the validator does not report itself in `ErrorCount` and `OmittedErrors`, and
+`Errors` does not hold them whatever the validator's limits are. See
+`parser.OmittedStructureErrors`.
 
 [↑ Back to top](#top)
 
@@ -940,7 +1191,7 @@ if valResult.Valid {
 }
 ```
 
-Note: Validation errors and warnings are converted to string warnings in the resulting ParseResult, preserving severity information in the format `[severity] message`.
+Note: Validation errors and warnings are converted to string warnings in the resulting ParseResult, preserving severity information in the format `[severity] message`. Where the result left issues out, one more warning for each severity says how many.
 
 [↑ Back to top](#top)
 

@@ -9,6 +9,7 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -18,6 +19,9 @@ func (v *Validator) validateOAS3(doc *parser.OAS3Document, result *ValidationRes
 
 	// Validate required fields in info object
 	v.validateOAS3Info(doc, result, baseURL)
+
+	// Validate tags
+	v.validateTags(doc.Tags, result)
 
 	// Validate the URI references the OpenAPI Object itself holds
 	v.validateOAS3RootURIs(doc, result, baseURL)
@@ -184,7 +188,7 @@ func (v *Validator) validateOAS3Servers(doc *parser.OAS3Document, result *Valida
 			// If enum is specified, default must be in enum
 			if len(varObj.Enum) > 0 && !slices.Contains(varObj.Enum, varObj.Default) {
 				v.addError(result, varPath,
-					fmt.Sprintf("Server variable default value '%s' must be one of the enum values", varObj.Default),
+					fmt.Sprintf("Server variable default value '%s' must be one of the enum values", stringutil.Quoted(varObj.Default)),
 					withSpecRef(fmt.Sprintf("%s#server-variable-object", baseURL)),
 					withField("default"),
 					withValue(varObj.Default),
@@ -254,7 +258,7 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 			}
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
-			v.validateOAS3Operation(op, pathItem, opPath, result, baseURL)
+			v.validateOAS3Operation(op, pathItem, method, opPath, result, baseURL)
 
 			// Warning: recommend description
 			if v.IncludeWarnings && op.Description == "" && op.Summary == "" {
@@ -267,11 +271,14 @@ func (v *Validator) validateOAS3Paths(doc *parser.OAS3Document, result *Validati
 	}
 }
 
-// validateOAS3Operation validates an operation in OAS 3.x
-func (v *Validator) validateOAS3Operation(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult, baseURL string) {
+// validateOAS3Operation validates an operation in OAS 3.x. method is its key in
+// what [parser.GetOperations] returns.
+func (v *Validator) validateOAS3Operation(op *parser.Operation, item *parser.PathItem, method, path string, result *ValidationResult, baseURL string) {
 	// Validate request body if present
 	if op.RequestBody != nil {
+		outer := v.enterIgnored(v.ignoresRequestBody(method))
 		v.validateOAS3RequestBody(op.RequestBody, path+".requestBody", result, baseURL)
+		v.leaveIgnored(outer)
 	}
 
 	// Validate response status codes
@@ -289,12 +296,15 @@ func (v *Validator) validateOAS3RequestBody(requestBody *parser.RequestBody, pat
 	}
 
 	// Skip validation if this is a $ref
-	if requestBody.Ref != "" {
+	if v.isReference(requestBody.Ref, path) {
 		return
 	}
 
 	// RequestBody must have content
 	if len(requestBody.Content) == 0 {
+		if v.typeFaults.Has(path, "content") || v.contentEntries(requestBody.Content, path) > 0 {
+			return // what is there has the wrong type, which the parser reported
+		}
 		v.addError(result, path, "RequestBody must have a content object with at least one media type",
 			withSpecRef(fmt.Sprintf("%s#request-body-object", baseURL)),
 			withField("content"),
@@ -308,7 +318,7 @@ func (v *Validator) validateOAS3RequestBody(requestBody *parser.RequestBody, pat
 
 		// Validate media type format
 		if !isValidMediaType(mediaType) {
-			v.addError(result, mediaTypePath, fmt.Sprintf("Invalid media type: %s", mediaType),
+			v.addError(result, mediaTypePath, fmt.Sprintf("Invalid media type: %s", stringutil.Quoted(mediaType)),
 				withSpecRef(fmt.Sprintf("%s#request-body-object", baseURL)),
 				withValue(mediaType),
 			)
@@ -317,7 +327,7 @@ func (v *Validator) validateOAS3RequestBody(requestBody *parser.RequestBody, pat
 		// Both the schema and the 3.2 itemSchema beside it, so a request body is
 		// covered the same way every other media type position is. See
 		// schema_traversal.go.
-		v.validateMediaTypeSchemas(mediaTypeObj, mediaTypePath, result)
+		v.validateMediaTypeSchemas(mediaTypeObj, mediaTypePath, v.encodingUseIn(mediaTypeObj, mediaType, true), result)
 	}
 }
 
@@ -344,76 +354,12 @@ func (v *Validator) validateOAS3Components(doc *parser.OAS3Document, result *Val
 		v.validateSchema(schema, "components.schemas."+name, result)
 	}
 
-	// Validate responses
-	for name, response := range doc.Components.Responses {
-		if response == nil {
-			continue
-		}
-		// A pure $ref alias to another response is valid OAS, and arrives from the
-		// parser with every sibling field empty. The target carries the
-		// description, and is validated in its own right. Mirrors the parameter and
-		// request body loops.
-		if response.Ref != "" {
-			continue
-		}
-
-		if response.Description == "" {
-			v.addError(result, "components.responses."+name, "Response must have a description",
-				withSpecRef(fmt.Sprintf("%s#response-object", baseURL)),
-				withField("description"),
-			)
-		}
-	}
-
 	// Validate request bodies
 	for name, requestBody := range doc.Components.RequestBodies {
 		if requestBody == nil {
 			continue
 		}
 		v.validateOAS3RequestBody(requestBody, "components.requestBodies."+name, result, baseURL)
-	}
-
-	// Validate parameters
-	for name, param := range doc.Components.Parameters {
-		if param == nil {
-			continue
-		}
-		// A pure $ref alias to another parameter definition is valid OAS, and
-		// arrives from the parser with every sibling field empty because
-		// references are preserved verbatim for lossless round-trips. Checking
-		// the fields below would read those empties as missing content. The
-		// referenced definition is validated in its own right, so nothing is
-		// lost. Mirrors validateOAS3RequestBody, which returns early for the
-		// same reason.
-		if param.Ref != "" {
-			continue
-		}
-
-		path := "components.parameters." + name
-
-		// Parameters must have either schema or content (but not both)
-		hasSchema := param.Schema != nil
-		hasContent := len(param.Content) > 0
-
-		if !hasSchema && !hasContent {
-			v.addError(result, path, "Parameter must have either a schema or content",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-			)
-		}
-
-		if hasSchema && hasContent {
-			v.addError(result, path, "Parameter must not have both schema and content",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-			)
-		}
-
-		// Path parameters must have required: true
-		if paramutil.NeedsRequiredTrue(param) {
-			v.addError(result, path, "Path parameters must have required: true",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-				withField("required"),
-			)
-		}
 	}
 
 	// Validate security schemes
@@ -431,7 +377,7 @@ func (v *Validator) validateOAS3SecurityScheme(scheme *parser.SecurityScheme, pa
 	// every 3.x version. A $ref carries no sibling fields, so requiring `type`
 	// of one rejects a valid document; the target is checked where it is
 	// defined. Mirrors validateOAS3RequestBody.
-	if scheme.Ref != "" {
+	if v.isReference(scheme.Ref, path) {
 		return
 	}
 
@@ -495,7 +441,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.Implicit.AuthorizationURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for authorizationUrl: %s", flows.Implicit.AuthorizationURL),
+				fmt.Sprintf("Invalid URL format for authorizationUrl: %s", stringutil.QuotedPath(flows.Implicit.AuthorizationURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("authorizationUrl"),
 				withValue(flows.Implicit.AuthorizationURL),
@@ -513,7 +459,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.Password.TokenURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for tokenUrl: %s", flows.Password.TokenURL),
+				fmt.Sprintf("Invalid URL format for tokenUrl: %s", stringutil.QuotedPath(flows.Password.TokenURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("tokenUrl"),
 				withValue(flows.Password.TokenURL),
@@ -531,7 +477,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.ClientCredentials.TokenURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for tokenUrl: %s", flows.ClientCredentials.TokenURL),
+				fmt.Sprintf("Invalid URL format for tokenUrl: %s", stringutil.QuotedPath(flows.ClientCredentials.TokenURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("tokenUrl"),
 				withValue(flows.ClientCredentials.TokenURL),
@@ -549,7 +495,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.AuthorizationCode.AuthorizationURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for authorizationUrl: %s", flows.AuthorizationCode.AuthorizationURL),
+				fmt.Sprintf("Invalid URL format for authorizationUrl: %s", stringutil.QuotedPath(flows.AuthorizationCode.AuthorizationURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("authorizationUrl"),
 				withValue(flows.AuthorizationCode.AuthorizationURL),
@@ -562,7 +508,7 @@ func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, r
 			)
 		} else if !isValidURL(flows.AuthorizationCode.TokenURL) {
 			v.addError(result, flowPath,
-				fmt.Sprintf("Invalid URL format for tokenUrl: %s", flows.AuthorizationCode.TokenURL),
+				fmt.Sprintf("Invalid URL format for tokenUrl: %s", stringutil.QuotedPath(flows.AuthorizationCode.TokenURL)),
 				withSpecRef(fmt.Sprintf("%s#oauth-flows-object", baseURL)),
 				withField("tokenUrl"),
 				withValue(flows.AuthorizationCode.TokenURL),
@@ -576,6 +522,9 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 	if len(doc.Webhooks) == 0 {
 		return
 	}
+
+	// OAS 3.0 does not define the field.
+	defer v.leaveIgnored(v.enterIgnored(isOAS30x(v.oasVersion)))
 
 	for webhookName, pathItem := range doc.Webhooks {
 		if pathItem == nil {
@@ -598,7 +547,7 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 			}
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
-			v.validateOAS3Operation(op, pathItem, opPath, result, baseURL)
+			v.validateOAS3Operation(op, pathItem, method, opPath, result, baseURL)
 		}
 	}
 }
@@ -622,12 +571,17 @@ func (v *Validator) validateOAS3Webhooks(doc *parser.OAS3Document, result *Valid
 // would warn about every well-formed path parameter. Webhooks are excluded for
 // the same reason.
 //
-// [Validator.validatePathParamsRequired] is not a template check and does apply:
-// `required: true` is a property of the parameter alone.
+// `required: true` on a path parameter is not a template check and does apply. It
+// is a property of the parameter alone: see [Validator.validateParameterStructure].
 func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
 	if doc.Components == nil || len(doc.Components.PathItems) == 0 {
 		return
 	}
+
+	// OAS 3.0 does not define the field. No error says so (#566), and one rule
+	// about what is under it applies all the same: see below.
+	beforeOAS31 := isOAS30x(v.oasVersion)
+	defer v.leaveIgnored(v.enterIgnored(beforeOAS31))
 
 	for name, pathItem := range doc.Components.PathItems {
 		if pathItem == nil {
@@ -636,10 +590,15 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 
 		prefix := "components.pathItems." + name
 
-		// Path-item parameters apply to every operation in the item, so they are
-		// checked once here rather than once per operation — the same requirement
-		// validatePathParamsRequired documents for its callers.
-		v.validatePathParamsRequired(pathItem.Parameters, prefix, result, baseURL)
+		if beforeOAS31 {
+			// validateParameterStructure, which asks this from OAS 3.1, is silent here.
+			for i, param := range pathItem.Parameters {
+				path := prefix + ".parameters[" + strconv.Itoa(i) + "]"
+				if param != nil && !v.isReference(param.Ref, path) {
+					v.validatePathParamRequired(param, path, result)
+				}
+			}
+		}
 
 		operations := parser.GetOperations(pathItem, doc.OASVersion)
 
@@ -652,7 +611,7 @@ func (v *Validator) validateOAS3ComponentPathItems(doc *parser.OAS3Document, res
 			if op == nil {
 				continue
 			}
-			v.validateOAS3Operation(op, pathItem, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result, baseURL)
+			v.validateOAS3Operation(op, pathItem, method, prefix+"."+parser.OperationPathSegment(pathItem, method, op), result, baseURL)
 		}
 	}
 }
@@ -694,7 +653,6 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 
 		// Path-level parameters apply to every operation in the item, so they
 		// are checked once here rather than once per operation.
-		v.validatePathParamsRequired(pathItem.Parameters, pathPrefix, result, baseURL)
 		resolver = validRefs.withInlineParameters(resolver, pathItem.Parameters)
 		v.validateParameterRefs(pathItem.Parameters, pathPrefix, resolver, validRefs, result, baseURL)
 
@@ -711,7 +669,6 @@ func (v *Validator) validateOAS3PathParameterConsistency(doc *parser.OAS3Documen
 			}
 
 			opPath := pathPrefix + "." + parser.OperationPathSegment(pathItem, method, op)
-			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
 			resolver = validRefs.withInlineParameters(resolver, op.Parameters)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 
@@ -740,7 +697,7 @@ func (v *Validator) warnUnusedPathParams(
 	for paramName := range declared {
 		if !pathParams[paramName] {
 			v.addWarning(result, prefix,
-				fmt.Sprintf("Parameter '%s' is declared as path parameter but not used in path template", paramName),
+				fmt.Sprintf("Parameter '%s' is declared as path parameter but not used in path template", stringutil.Quoted(paramName)),
 				withSpecRef(fmt.Sprintf("%s#path-item-object", baseURL)),
 				withValue(paramName),
 			)
@@ -788,7 +745,7 @@ func (v *Validator) validateSecurityRequirements(requirements []parser.SecurityR
 		for name := range requirement {
 			if !v.securitySchemeDefined(name) {
 				v.addError(result, prefix+"["+strconv.Itoa(i)+"]."+name,
-					fmt.Sprintf("Security requirement references undefined security scheme: %s", name),
+					fmt.Sprintf("Security requirement references undefined security scheme: %s", stringutil.Quoted(name)),
 					withSpecRef(v.specRef("#security-requirement-object")),
 					withValue(name),
 				)

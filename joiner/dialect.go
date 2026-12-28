@@ -5,6 +5,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/severity"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 )
@@ -145,7 +146,7 @@ func undeclaredSchema(doc *parser.OAS3Document, result *JoinResult) bool {
 	}
 	found := false
 	walked := parser.ParseResult{Document: doc, OASVersion: result.OASVersion, Version: result.Version}
-	_ = walker.Walk(&walked, walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {
+	_ = walker.Walk(&walked, walker.WithLazyPaths(), walker.WithSchemaHandler(func(_ *walker.WalkContext, schema *parser.Schema) walker.Action {
 		if schema.Schema != "" {
 			return walker.SkipChildren
 		}
@@ -161,14 +162,14 @@ func undeclaredSchema(doc *parser.OAS3Document, result *JoinResult) bool {
 func newDialectDroppedWarning(dropped, kept, firstFile, secondFile string, line, col int) *JoinWarning {
 	keptText := "no jsonSchemaDialect"
 	if kept != "" {
-		keptText = "'" + kept + "'"
+		keptText = "'" + stringutil.QuotedPath(kept) + "'"
 	}
 	return &JoinWarning{
 		Category: WarnDialectChanged,
 		Path:     "jsonSchemaDialect",
 		Message: fmt.Sprintf("jsonSchemaDialect '%s' of %s dropped: the joined document keeps %s from %s, "+
 			"and the schemas in %s were written against the one dropped",
-			dropped, secondFile, keptText, firstFile, secondFile),
+			stringutil.QuotedPath(dropped), secondFile, keptText, firstFile, secondFile),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -192,7 +193,7 @@ func newDialectDroppedWarning(dropped, kept, firstFile, secondFile string, line,
 func newDialectAppliedWarning(written, declared, own, firstFile, secondFile string, line, col int) *JoinWarning {
 	readAgainst := fmt.Sprintf("the default dialect of OpenAPI %s, which the joined document declares", declared)
 	if written != "" {
-		readAgainst = fmt.Sprintf("the jsonSchemaDialect '%s' the joined document keeps from %s", written, firstFile)
+		readAgainst = fmt.Sprintf("the jsonSchemaDialect '%s' the joined document keeps from %s", stringutil.QuotedPath(written), firstFile)
 	}
 	writtenAgainst := "the default dialect"
 	if own != "" {

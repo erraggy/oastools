@@ -72,21 +72,24 @@ func (ListPetsResponse) StatusDefault(err Error) ListPetsResponse { ... }
 func (r ListPetsResponse) WriteTo(w http.ResponseWriter) error { ... }
 
 // Common helpers
-func WriteJSON(w http.ResponseWriter, statusCode int, body any) { ... }
-func WriteError(w http.ResponseWriter, statusCode int, message string) { ... }
+func WriteJSON(w http.ResponseWriter, statusCode int, body any) error { ... }
+func WriteError(w http.ResponseWriter, statusCode int, message string) error { ... }
 func WriteNoContent(w http.ResponseWriter) { ... }
 ```
 
 **Usage:**
 
+A `ServerInterface` method returns the body type of its success response (`ListPets` returns `([]Pet, error)`), which the router writes as JSON with status 200. A response type is for a handler that writes the response itself:
+
 ```go
-func (s *MyServer) ListPets(ctx context.Context, req *ListPetsRequest) (ListPetsResponse, error) {
-    pets, err := s.db.GetPets(req.Limit)
+http.HandleFunc("/pets", func(w http.ResponseWriter, r *http.Request) {
+    pets, err := db.GetPets()
     if err != nil {
-        return ListPetsResponse{}.StatusDefault(Error{Message: err.Error()}), nil
+        _ = ListPetsResponse{}.StatusDefault(Error{Message: err.Error()}).WriteTo(w)
+        return
     }
-    return ListPetsResponse{}.Status200(pets), nil
-}
+    _ = ListPetsResponse{}.Status200(pets).WriteTo(w)
+})
 ```
 
 ### Request Binder (`server_binder.go`)
@@ -138,8 +141,8 @@ type ValidationConfig struct {
 }
 
 func DefaultValidationConfig() ValidationConfig { ... }
-func ValidationMiddleware(parsed *parser.ParseResult) func(http.Handler) http.Handler { ... }
-func ValidationMiddlewareWithConfig(parsed *parser.ParseResult, cfg ValidationConfig) func(http.Handler) http.Handler { ... }
+func ValidationMiddleware(parsed *parser.ParseResult) (func(http.Handler) http.Handler, error) { ... }
+func ValidationMiddlewareWithConfig(parsed *parser.ParseResult, cfg ValidationConfig) (func(http.Handler) http.Handler, error) { ... }
 ```
 
 **Usage:**
@@ -148,7 +151,11 @@ func ValidationMiddlewareWithConfig(parsed *parser.ParseResult, cfg ValidationCo
 parsed, _ := parser.ParseWithOptions(parser.WithFilePath("openapi.yaml"))
 
 // Wrap your handler with validation
-handler := ValidationMiddleware(parsed)(myHandler)
+validate, err := ValidationMiddleware(parsed)
+if err != nil {
+    log.Fatal(err)
+}
+handler := validate(myHandler)
 
 // Or with custom configuration
 cfg := DefaultValidationConfig()
@@ -157,7 +164,11 @@ cfg.OnValidationError = func(w http.ResponseWriter, r *http.Request, result *htt
     // result.Errors contains detailed validation errors
     WriteError(w, 422, "validation failed")
 }
-handler = ValidationMiddlewareWithConfig(parsed, cfg)(myHandler)
+validate, err = ValidationMiddlewareWithConfig(parsed, cfg)
+if err != nil {
+    log.Fatal(err)
+}
+handler = validate(myHandler)
 ```
 
 ### Router (`server_router.go`)
@@ -188,9 +199,14 @@ func PathParam(r *http.Request, name string) string { ... }
 server := NewMyPetStoreServer()
 parsed, _ := parser.ParseWithOptions(parser.WithFilePath("openapi.yaml"))
 
+validate, err := ValidationMiddleware(parsed)
+if err != nil {
+    log.Fatal(err)
+}
+
 router, err := NewServerRouter(server, parsed,
     WithMiddleware(loggingMiddleware),
-    WithMiddleware(ValidationMiddleware(parsed)),
+    WithMiddleware(validate),
     WithErrorHandler(func(r *http.Request, err error) {
         // Log errors server-side without exposing to clients
         log.Printf("Handler error: %s %s: %v", r.Method, r.URL.Path, err)
@@ -240,15 +256,17 @@ http.ListenAndServe(":8080", router)
 - Compatible with chi's ecosystem of middleware
 - `NewChiRouter()` returns `chi.Router` directly (no error return)
 
+`--server-all` and `WithServerAll()` select the stdlib router, so name the other extensions one by one (`--server-responses`, `--server-binder`, `--server-middleware`, `--server-stubs`) when generating the chi router.
+
 ### Stub Server (`server_stubs.go`)
 
 The stub server is a configurable mock implementation for testing:
 
 ```go
 type StubServer struct {
-    ListPetsFunc   func(ctx context.Context, req *ListPetsRequest) (ListPetsResponse, error)
-    CreatePetFunc  func(ctx context.Context, req *CreatePetRequest) (CreatePetResponse, error)
-    ShowPetByIdFunc func(ctx context.Context, req *ShowPetByIdRequest) (ShowPetByIdResponse, error)
+    ListPetsFunc    func(ctx context.Context, req *ListPetsRequest) (*ListPetsResponse, error)
+    CreatePetFunc   func(ctx context.Context, req *CreatePetRequest) (*CreatePetResponse, error)
+    ShowPetByIdFunc func(ctx context.Context, req *ShowPetByIdRequest) (*ShowPetByIdResponse, error)
 }
 
 func NewStubServer() *StubServer { ... }
@@ -256,27 +274,26 @@ func NewStubServerWithOptions(opts ...StubServerOption) *StubServer { ... }
 func (s *StubServer) Reset() { ... }
 
 // Per-operation options
-func WithListPets(fn func(ctx context.Context, req *ListPetsRequest) (ListPetsResponse, error)) StubServerOption { ... }
+func WithListPets(fn func(ctx context.Context, req *ListPetsRequest) (*ListPetsResponse, error)) StubServerOption { ... }
 ```
+
+A stub method returns a pointer to the operation's response type when the response helpers are generated too, and `any` otherwise, while a `ServerInterface` method returns the success body type. A `*StubServer` therefore does not satisfy `ServerInterface` and cannot be handed to `NewServerRouter`; call its methods directly.
 
 **Usage in tests:**
 
 ```go
 func TestPetAPI(t *testing.T) {
     stub := NewStubServerWithOptions(
-        WithListPets(func(ctx context.Context, req *ListPetsRequest) (ListPetsResponse, error) {
-            return ListPetsResponse{}.Status200([]Pet{{ID: 1, Name: "Fluffy"}}), nil
+        WithListPets(func(ctx context.Context, req *ListPetsRequest) (*ListPetsResponse, error) {
+            resp := ListPetsResponse{}.Status200([]Pet{{Id: 1, Name: "Fluffy"}})
+            return &resp, nil
         }),
     )
 
-    parsed, _ := parser.ParseWithOptions(parser.WithFilePath("openapi.yaml"))
-    router, _ := NewServerRouter(stub, parsed)
+    resp, err := stub.ListPets(context.Background(), &ListPetsRequest{})
 
-    req := httptest.NewRequest("GET", "/pets", nil)
-    rec := httptest.NewRecorder()
-    router.ServeHTTP(rec, req)
-
-    assert.Equal(t, 200, rec.Code)
+    assert.NoError(t, err)
+    assert.Equal(t, 200, resp.StatusCode())
 }
 ```
 
@@ -393,6 +410,54 @@ When two names would collide in Go, one gets a suffix and the name on the wire d
 
 A path parameter is never a pointer, even when its schema is `nullable`, since a path segment cannot be absent. A client sends a pointer query field as the value it points to, and leaves it out when it is nil.
 
+### Schemas with one Go type name
+
+Two schemas whose names become one Go type name share one type. The first name in sorted order (uppercase letters come before lowercase ones) has it, whatever order the document writes them in, and each other one is skipped with a warning. A `$ref` to a skipped schema is typed as the one that was generated:
+
+```yaml
+components:
+  schemas:
+    pet: {type: object, properties: {id: {type: integer}}}    # skipped: duplicate type name Pet - skipping
+    Pet: {type: object, properties: {name: {type: string}}}   # type Pet, also for a $ref to pet
+```
+
+Rename one of the schemas to have both.
+
+A percent-encoded `$ref` is the exception, for a schema that has its type too: `#/definitions/order%20item` is typed as `Order20item`, which nothing declares, and the package does not build.
+
+When the schema that has the type is an alias of a skipped one, or holds it by value, the type refers to itself and the package does not build, which a second warning says:
+
+```yaml
+components:
+  schemas:
+    pet: {type: object, properties: {id: {type: integer}}}   # skipped
+    Pet: {$ref: '#/components/schemas/pet'}                  # type Pet = Pet
+    # type Pet refers to itself through the skipped schema "pet": the generated package will not build; rename one of the two schemas
+```
+
+A property typed as the struct that holds it does not cause this. It is a pointer, required or not, also in an `allOf` member:
+
+```yaml
+components:
+  schemas:
+    pet: {allOf: [{type: object, required: [parent], properties: {parent: {$ref: '#/components/schemas/pet'}}}]}   # Parent *Pet
+```
+
+Of three or more such schemas that refer to each other in turn, the message names only those that a generated type refers to. Another one can take the place of the schema you rename, so run `generate` again after renaming.
+
+The second warning is left out for a reference that is typed as `Pet` only because it ends in `pet`. The package does not build with any of these either:
+
+```yaml
+components:
+  schemas:
+    pet: {type: object, properties: {pet: {type: object}}}
+    Pet: {$ref: '#/components/schemas/pet/properties/pet'}   # a place inside a schema
+    # Pet: {$ref: '#/compon%65nts/schemas/pet'}              # a percent-encoded pointer
+    # Pet: {$ref: 'other.yaml#/components/schemas/pet'}      # another document
+```
+
+It is also left out when `pet:` is written with no value. That schema gets no type and no warning, and `Pet: {$ref: '#/components/schemas/pet'}` still refers to itself.
+
 ### Names the generator refuses
 
 A property name, a query parameter name (when a client is generated) or a discriminator property name becomes the name in a `json` struct tag. `encoding/json` only honors a tag name made of letters, digits, spaces and ``! # $ % & ( ) * + - . / : ; < = > ? @ [ ] ^ _ { | } ~``; for any other name it sends the field under its Go field name instead. Rather than generate a type that silently uses a different wire name than your spec, the generator refuses the document with an error that names each offender and its path. A backtick is the case that matters most for safety: it cannot appear in a raw string tag at all.
@@ -401,11 +466,132 @@ The generator also refuses a parameter list that repeats a parameter, which the 
 
 Other text from the spec (descriptions, enum values, paths, header names) is escaped wherever it reaches generated source, so it cannot change the meaning of the generated code.
 
+### How much code a document may come to
+
+A text a document writes once can be in the generated code thousands of times: a property name is in the struct tag of every type that has the property, and a summary shared through a YAML alias is above the method of every operation. `gofmt` also pads each field of a struct to the longest name in it. A 310 KB document with one long discriminator name came to 404 MB of `types.go` this way.
+
+The names cannot be shortened without changing the API, so the generator stops at a limit and returns an error that matches `oaserrors.ErrResourceLimit`, with no files. `MaxOutputBytes` (`WithMaxOutputBytes`) is the most bytes the generated files, alignment included, and the text of the issues may come to together. By default it is 64 MiB, or 32 times the size of the source when that is more. A parse result with no `SourceSize`, such as one built in Go, is allowed 512 MiB. A negative number is no limit. With every option on, the code of the public API documents of over 1 MB that oastools is tested with is one to four times their size, so none of them comes near it.
+
+The size of the source is that of the document itself. Files that its `$ref`s name are not counted, so a small document resolved (`parser.WithResolveRefs(true)`) from tens of megabytes of files can be refused at 64 MiB although the same content in one file is not. Set `WithMaxOutputBytes` for such a document.
+
+The limit is on the output and not on memory. Generating takes several times the size of the output while a file is formatted: about 5 times where the size is long names, and 20 times or more for ordinary code, so output just under 64 MiB can take over 1 GB. The `generate` command and the MCP server's `generate` tool use the default and have no setting to lower it. Where memory is scarcer than that, call the package with a lower limit, or run them under a memory limit of the operating system.
+
+A program that generates code from documents it does not trust can set a lower limit:
+
+```go
+result, err := generator.GenerateWithOptions(
+    generator.WithParsed(*parsed),
+    generator.WithClient(true),
+    generator.WithMaxOutputBytes(8<<20),
+)
+if errors.Is(err, oaserrors.ErrResourceLimit) {
+    // The document comes to over 8 MiB of code.
+}
+```
+
+A message of an issue or an error quotes a name of over 128 bytes, or a path, a `$ref` or a URL of over 512 bytes, in part. The `Path` of an issue is always whole.
+
 ### File Splitting for Large APIs
 
 See also: [File splitting example](https://pkg.go.dev/github.com/erraggy/oastools/generator#example-package-WithFileSplitting) on pkg.go.dev
 
 Large API specifications like Microsoft Graph or Stripe can produce thousands of lines of generated code. The generator automatically splits output across multiple files based on configurable thresholds and grouping strategies.
+
+The limits are compared with the whole document: its operations, its schemas, and its lines, estimated at 30 for each operation and 15 for each schema. A document over one of them is split by the first of these that gives more than one group:
+
+1. The first tag of each operation. An operation with no tag is in the group `default`.
+2. The first path segment. A path that starts with a parameter is in the group `default`.
+3. Chunks of at most `MaxOperationsPerFile` operations (100 when it is 0), in the order of their operationIds. A chunk is named after the first letters of its first and last operationId, or after the operationId when it holds one operation.
+
+A group of the first two kinds is one file, even over the limits. The group's name, in lowercase with only letters, digits and underscores, ends the names of its files: `client_{group}.go`, `server_{group}.go`, `types_{group}.go` and `security_enforce_{group}.go`. A name with none of those characters left is `misc`. A name that is already taken gets the first free number from 2. With `WithMaxOperationsPerFile(2)`:
+
+```yaml
+paths:
+  /v1/apples:   {get: {operationId: getApples}}    # client_g.go
+  /v1/bananas:  {get: {operationId: getBananas}}   # client_g.go
+  /v1/cherries: {get: {operationId: getCherries}}  # client_g_2.go
+  /v1/dates:    {get: {operationId: getDates}}     # client_g_2.go
+  /v1/figs:     {get: {operationId: getFigs}}      # client_getfigs.go
+```
+
+Tags are numbered the same way: `Pets` and `pets` give `client_pets.go` and `client_pets_2.go`. So are two kinds of group whose own name would not work:
+
+| Group | Files | Why |
+|-------|-------|-----|
+| `router`, with `WithServerRouter` | `server_router_2.go`, `client_router_2.go`, `types_router_2.go`, `security_enforce_router_2.go` | `server_router.go` is the router, and a group has one name for all its files. The same holds for `middleware`, `binder`, `responses` and `stubs` with their options |
+| `test`, `windows`, `arm64` | `client_test_2.go`, `client_windows_2.go`, `client_arm64_2.go`, and the same for the other kinds of file | `go build` leaves out a file ending in `_test.go`, and one ending in the name of another operating system or architecture |
+
+The `oauth2_{scheme}.go` files are named the same way, from the names of the security schemes: `my-auth`, `my_auth` and `windows` give `oauth2_my_auth.go`, `oauth2_my_auth_2.go` and `oauth2_windows_2.go`. The Go names of the second scheme get a number too: its client is `MyAuth2OAuth2Client`.
+
+The generator writes its files and deletes none. A file that has another name than it had in an earlier run leaves the earlier one behind, and the package may stop building because both declare the same methods. Before regenerating into a directory after an upgrade, or after changing tags, paths, operationIds, security schemes or split settings, delete the old files:
+
+```bash
+# client_linux.go of an earlier version declares what client_linux_2.go does now
+find ./client -maxdepth 1 -type f \( -name 'client_*.go' -o -name 'server_*.go' -o -name 'types_*.go' \
+  -o -name 'oauth2_*.go' -o -name 'security_enforce_*.go' \) -delete
+oastools generate --client --max-ops-per-file 2 -o ./client -p api openapi.yaml
+```
+
+### Which Operations Get Code
+
+A client and a server have a method for every operation under `paths` whose method the document's OAS version defines, however the output is split. The ones that get none are reported as warnings, so `WithStrictMode(true)` and `--strict` fail on them:
+
+| Left out | Reported at |
+|----------|-------------|
+| An entry of `additionalOperations` (OAS 3.2) | `paths./a.additionalOperations.PURGE` |
+| An operation written under a path whose `operationId` comes to the Go method name of an earlier one that is (`get_pet` and `getPet`) | `paths./b.get` |
+| What is behind a path item `$ref` that names another document, no path item under `paths` or `components.pathItems`, or one more than ten path items away | `paths./c` |
+| In a path item a `$ref` names, an operation for a method that is also written beside the `$ref` | `paths./d` |
+
+Generation fails if the client or the split server files hold fewer operations for any other reason. `GeneratedOperations` counts an operation once, also when both a client and a server are generated.
+
+A path item `$ref` to `#/components/pathItems/{name}` or `#/paths/{path}` is followed, through a chain of up to ten, and the operations beside it are kept. The parameters beside it and those of the path item it names are one list, for the operations on both sides. A parameter in both, by `name` and `in`, is taken from beside the `$ref`. In OAS 2.0, a body parameter beside the `$ref` also replaces one of another name behind it, since an operation has one body. A warning says that there are two lists:
+
+```yaml
+paths:
+  /items/{id}:
+    $ref: '#/components/pathItems/Item'
+    parameters:
+      - {name: limit, in: query, schema: {type: integer}}
+components:
+  pathItems:
+    Item:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: limit, in: query, schema: {type: string}}
+      get: {operationId: getItem}   # takes id, and limit as an integer
+```
+
+An operation behind a `$ref` never takes the method name of one written under `paths`. Where another operation has the name its `operationId` comes to, also when that is the same path item reached from an earlier path, it is named after its path, which an info message says:
+
+```yaml
+paths:
+  /a: {$ref: '#/components/pathItems/Item'}    # client.GetItem
+  /b: {$ref: '#/components/pathItems/Item'}    # client.GetB
+  /c: {$ref: '#/components/pathItems/Other'}   # client.GetC
+  /d: {get: {operationId: getOther}}           # client.GetOther
+components:
+  pathItems:
+    Item:
+      get: {operationId: getItem}
+    Other:
+      get: {operationId: get_other}
+```
+
+The generated binder and validation middleware read the document they are given when the server runs, and `httpvalidator` does not follow a path item `$ref`. Parse that document with `parser.WithResolveRefs(true)`. Resolving puts the path item in place of the `$ref` and of what is written beside it, so the binder and the middleware check `limit` above as a string, leave a parameter written only beside the `$ref` unset, and refuse a request for an operation written there. Resolving also writes the path item at every path that names it, so for one named twice, as `Item` is above, `ParseResult.Errors` holds a `duplicate operationId` error. `NewRequestBinder` accepts such a result, but the generator refuses it: give the generator the document parsed without that option.
+
+An operation with no `operationId` is named after its method and path. When another operation has that name, it gets a number, which an info message says:
+
+```yaml
+paths:
+  /a-b: {get: {}}                      # client.GetAB2
+  /a_b: {get: {}}                      # client.GetAB3
+  /z:   {get: {operationId: getAB}}    # client.GetAB
+```
+
+Nothing is generated from the operations under `webhooks` or in an operation's `callbacks`, and no warning says so: they are requests the API sends, not ones it receives.
+
+A document built in Go may leave its `OASVersion` empty. It is then read as the version of the `ParseResult` that holds it, and as 3.0 when that has none either, which decides whether its `QUERY` operations get code.
 
 ### Advanced Security Features
 
@@ -417,9 +603,9 @@ Beyond basic authentication helpers, the generator supports advanced security sc
 
 **Credential Management** generates a `CredentialProvider` interface with built-in implementations for memory storage, environment variables, and credential chains.
 
-**Security Enforcement** generates server-side middleware for validating security requirements on incoming requests.
+**Security Enforcement** generates a `SecurityValidator` that checks that a scheme an operation lists is among those a server configures, with the scopes the operation needs. `OperationSecurity` holds each operation that has a generated method and a security requirement, `QUERY` operations (OAS 3.2) included.
 
-**OpenID Connect Discovery** generates clients for OIDC `.well-known` endpoint discovery and auto-configuration.
+**OpenID Connect Discovery** generates clients for OIDC `.well-known` endpoint discovery and auto-configuration. `DefaultOIDCDiscoveryURL` is the URL of the first `openIdConnect` scheme by name. A warning names each other scheme with another URL, which is passed to `NewOIDCDiscoveryClient` instead.
 
 [↑ Back to top](#top)
 
@@ -600,44 +786,47 @@ import (
     "context"
     "fmt"
     "log"
-    
+
     "myproject/generated/petstore"
 )
 
 func main() {
     // Create client with base URL
-    client := petstore.NewClient("https://api.petstore.example.com/v1")
-    
-    // List pets with optional limit
-    limit := 10
-    pets, err := client.ListPets(context.Background(), &limit)
+    client, err := petstore.NewClient("https://api.petstore.example.com/v1")
     if err != nil {
         log.Fatal(err)
     }
-    
-    for _, pet := range pets {
-        fmt.Printf("Pet: %s (ID: %d)\n", pet.Name, pet.ID)
+
+    // List pets with optional limit
+    limit := int64(10)
+    pets, err := client.ListPets(context.Background(), &petstore.ListPetsParams{Limit: &limit})
+    if err != nil {
+        log.Fatal(err)
     }
-    
+
+    for _, pet := range pets {
+        fmt.Printf("Pet: %s (ID: %d)\n", pet.Name, pet.Id)
+    }
+
     // Create a new pet
-    newPet := &petstore.NewPet{
+    newPet := petstore.NewPet{
         Name: "Fluffy",
         Tag:  stringPtr("cat"),
     }
-    
+
     created, err := client.CreatePet(context.Background(), newPet)
     if err != nil {
         log.Fatal(err)
     }
-    
-    fmt.Printf("Created pet with ID: %d\n", created.ID)
-    
+
+    fmt.Printf("Created pet with ID: %d\n", created.Id)
+
     // Get specific pet
-    pet, err := client.GetPet(context.Background(), created.ID)
+    pet, err := client.GetPet(context.Background(), created.Id)
     if err != nil {
         log.Fatal(err)
     }
-    
+
     fmt.Printf("Retrieved: %s\n", pet.Name)
 }
 
@@ -680,50 +869,38 @@ func main() {
 
 package petstore
 
-import "context"
+import (
+    "context"
+    "net/http"
+)
 
-// PetStoreServer defines the interface for the Pet Store API.
-// Implement this interface to create your server.
-type PetStoreServer interface {
-    // ListPets returns a list of pets.
-    ListPets(ctx context.Context, req *ListPetsRequest) (*ListPetsResponse, error)
-    
-    // CreatePet creates a new pet.
-    CreatePet(ctx context.Context, req *CreatePetRequest) (*CreatePetResponse, error)
-    
-    // GetPet returns a specific pet by ID.
-    GetPet(ctx context.Context, req *GetPetRequest) (*GetPetResponse, error)
+// ServerInterface represents the server API.
+type ServerInterface interface {
+    ListPets(ctx context.Context, req *ListPetsRequest) ([]Pet, error)
+    CreatePet(ctx context.Context, req *CreatePetRequest) (*Pet, error)
+    GetPet(ctx context.Context, req *GetPetRequest) (*Pet, error)
 }
 
-// ListPetsRequest contains the parameters for ListPets.
+// ListPetsRequest contains the request data for ListPets.
 type ListPetsRequest struct {
-    Limit *int `json:"limit,omitempty"`
+    Limit       *int64
+    HTTPRequest *http.Request
 }
 
-// ListPetsResponse contains the response for ListPets.
-type ListPetsResponse struct {
-    Pets []Pet `json:"pets"`
-}
-
-// CreatePetRequest contains the parameters for CreatePet.
+// CreatePetRequest contains the request data for CreatePet.
 type CreatePetRequest struct {
-    Body NewPet `json:"body"`
+    Body        NewPet
+    HTTPRequest *http.Request
 }
 
-// CreatePetResponse contains the response for CreatePet.
-type CreatePetResponse struct {
-    Pet Pet `json:"pet"`
-}
-
-// GetPetRequest contains the parameters for GetPet.
+// GetPetRequest contains the request data for GetPet.
 type GetPetRequest struct {
-    PetID int64 `json:"petId"`
+    PetId       int64
+    HTTPRequest *http.Request
 }
 
-// GetPetResponse contains the response for GetPet.
-type GetPetResponse struct {
-    Pet Pet `json:"pet"`
-}
+// UnimplementedServer provides default implementations that return errors.
+type UnimplementedServer struct{}
 ```
 
 **Implementing the Server:**
@@ -733,13 +910,15 @@ package main
 
 import (
     "context"
+    "errors"
     "sync"
-    "sync/atomic"
-    
+
     "myproject/generated/petstore"
 )
 
-// PetStoreImpl implements the petstore.PetStoreServer interface.
+var ErrNotFound = errors.New("pet not found")
+
+// PetStoreImpl implements the petstore.ServerInterface interface.
 type PetStoreImpl struct {
     mu     sync.RWMutex
     pets   map[int64]*petstore.Pet
@@ -752,46 +931,46 @@ func NewPetStoreImpl() *PetStoreImpl {
     }
 }
 
-func (s *PetStoreImpl) ListPets(ctx context.Context, req *petstore.ListPetsRequest) (*petstore.ListPetsResponse, error) {
+func (s *PetStoreImpl) ListPets(ctx context.Context, req *petstore.ListPetsRequest) ([]petstore.Pet, error) {
     s.mu.RLock()
     defer s.mu.RUnlock()
-    
+
     pets := make([]petstore.Pet, 0, len(s.pets))
     for _, pet := range s.pets {
         pets = append(pets, *pet)
-        if req.Limit != nil && len(pets) >= *req.Limit {
+        if req.Limit != nil && int64(len(pets)) >= *req.Limit {
             break
         }
     }
-    
-    return &petstore.ListPetsResponse{Pets: pets}, nil
+
+    return pets, nil
 }
 
-func (s *PetStoreImpl) CreatePet(ctx context.Context, req *petstore.CreatePetRequest) (*petstore.CreatePetResponse, error) {
+func (s *PetStoreImpl) CreatePet(ctx context.Context, req *petstore.CreatePetRequest) (*petstore.Pet, error) {
     s.mu.Lock()
     defer s.mu.Unlock()
-    
-    id := atomic.AddInt64(&s.nextID, 1)
+
+    s.nextID++
     pet := &petstore.Pet{
-        ID:   id,
+        Id:   s.nextID,
         Name: req.Body.Name,
         Tag:  req.Body.Tag,
     }
-    s.pets[id] = pet
-    
-    return &petstore.CreatePetResponse{Pet: *pet}, nil
+    s.pets[pet.Id] = pet
+
+    return pet, nil
 }
 
-func (s *PetStoreImpl) GetPet(ctx context.Context, req *petstore.GetPetRequest) (*petstore.GetPetResponse, error) {
+func (s *PetStoreImpl) GetPet(ctx context.Context, req *petstore.GetPetRequest) (*petstore.Pet, error) {
     s.mu.RLock()
     defer s.mu.RUnlock()
-    
-    pet, ok := s.pets[req.PetID]
+
+    pet, ok := s.pets[req.PetId]
     if !ok {
         return nil, ErrNotFound
     }
-    
-    return &petstore.GetPetResponse{Pet: *pet}, nil
+
+    return pet, nil
 }
 ```
 
@@ -860,40 +1039,39 @@ package api
 
 import (
     "context"
-    "encoding/base64"
     "net/http"
 )
 
 // WithApiKeyHeaderAPIKey sets the X-API-Key header for API key authentication.
 func WithApiKeyHeaderAPIKey(key string) ClientOption {
-    return func(c *Client) {
-        c.requestMiddleware = append(c.requestMiddleware, 
-            func(ctx context.Context, req *http.Request) error {
-                req.Header.Set("X-API-Key", key)
-                return nil
-            })
+    return func(c *Client) error {
+        c.RequestEditors = append(c.RequestEditors, func(ctx context.Context, req *http.Request) error {
+            req.Header.Set("X-API-Key", key)
+            return nil
+        })
+        return nil
     }
 }
 
-// WithBearerAuthBearerToken sets the Authorization header with a Bearer token.
+// WithBearerAuthBearerToken sets the Bearer token for authentication.
 func WithBearerAuthBearerToken(token string) ClientOption {
-    return func(c *Client) {
-        c.requestMiddleware = append(c.requestMiddleware,
-            func(ctx context.Context, req *http.Request) error {
-                req.Header.Set("Authorization", "Bearer "+token)
-                return nil
-            })
+    return func(c *Client) error {
+        c.RequestEditors = append(c.RequestEditors, func(ctx context.Context, req *http.Request) error {
+            req.Header.Set("Authorization", "Bearer "+token)
+            return nil
+        })
+        return nil
     }
 }
 
-// WithOauth2OAuth2Token sets the Authorization header with an OAuth2 token.
+// WithOauth2OAuth2Token sets the OAuth2 bearer token for authentication.
 func WithOauth2OAuth2Token(token string) ClientOption {
-    return func(c *Client) {
-        c.requestMiddleware = append(c.requestMiddleware,
-            func(ctx context.Context, req *http.Request) error {
-                req.Header.Set("Authorization", "Bearer "+token)
-                return nil
-            })
+    return func(c *Client) error {
+        c.RequestEditors = append(c.RequestEditors, func(ctx context.Context, req *http.Request) error {
+            req.Header.Set("Authorization", "Bearer "+token)
+            return nil
+        })
+        return nil
     }
 }
 ```
@@ -906,35 +1084,44 @@ package main
 import (
     "context"
     "log"
-    
+
     "myproject/generated/api"
 )
 
 func main() {
     // Create client with API key authentication
-    client := api.NewClient(
+    client, err := api.NewClient(
         "https://api.example.com",
         api.WithApiKeyHeaderAPIKey("your-api-key-here"),
     )
-    
+    if err != nil {
+        log.Fatal(err)
+    }
+
     // Or use Bearer token
-    client = api.NewClient(
+    client, err = api.NewClient(
         "https://api.example.com",
         api.WithBearerAuthBearerToken("your-jwt-token"),
     )
-    
+    if err != nil {
+        log.Fatal(err)
+    }
+
     // Or use OAuth2 token
-    client = api.NewClient(
+    client, err = api.NewClient(
         "https://api.example.com",
         api.WithOauth2OAuth2Token("your-oauth-token"),
     )
-    
+    if err != nil {
+        log.Fatal(err)
+    }
+
     // Make authenticated requests
     result, err := client.GetProtectedResource(context.Background())
     if err != nil {
         log.Fatal(err)
     }
-    
+
     log.Printf("Result: %+v", result)
 }
 ```
@@ -972,37 +1159,48 @@ func main() {
 **Generated OAuth2 Flow Helpers:**
 
 ```go
-// OAuth2TokenResponse represents an OAuth2 token response.
-type OAuth2TokenResponse struct {
-    AccessToken  string `json:"access_token"`
-    TokenType    string `json:"token_type"`
-    ExpiresIn    int    `json:"expires_in"`
-    RefreshToken string `json:"refresh_token,omitempty"`
-    Scope        string `json:"scope,omitempty"`
-}
+// One config, client and auto-refresh option are generated per OAuth2 scheme,
+// named after it (here the scheme is "oauth2"), in oauth2_<scheme>.go.
 
-// OAuth2Client handles OAuth2 authentication flows.
-type OAuth2Client struct {
-    TokenURL     string
+// Oauth2OAuth2Config holds OAuth2 configuration.
+type Oauth2OAuth2Config struct {
     ClientID     string
     ClientSecret string
-    HTTPClient   *http.Client
+    RedirectURL  string
+    Scopes       []string
 }
 
-// ClientCredentialsGrant performs the client credentials grant flow.
-func (c *OAuth2Client) ClientCredentialsGrant(ctx context.Context, scopes []string) (*OAuth2TokenResponse, error) {
-    // Implementation handles token request
+// OAuth2Token represents an OAuth2 token response.
+type OAuth2Token struct {
+    AccessToken  string    `json:"access_token"`
+    TokenType    string    `json:"token_type"`
+    ExpiresIn    int       `json:"expires_in"`
+    RefreshToken string    `json:"refresh_token,omitempty"`
+    Scope        string    `json:"scope,omitempty"`
+    ExpiresAt    time.Time `json:"-"`
 }
 
-// RefreshToken refreshes an existing token.
-func (c *OAuth2Client) RefreshToken(ctx context.Context, refreshToken string) (*OAuth2TokenResponse, error) {
-    // Implementation handles token refresh
+// Oauth2OAuth2Client handles OAuth2 token operations.
+// NewOauth2OAuth2Client fills the URLs from the document's flows.
+type Oauth2OAuth2Client struct {
+    Config           Oauth2OAuth2Config
+    AuthorizationURL string
+    TokenURL         string
+    HTTPClient       *http.Client
 }
 
-// WithAutoRefresh returns a ClientOption that automatically refreshes tokens.
-func WithAutoRefresh() ClientOption {
-    // Implementation handles automatic token refresh
-}
+func NewOauth2OAuth2Client(cfg Oauth2OAuth2Config) *Oauth2OAuth2Client
+
+// GetClientCredentialsToken obtains a token using client credentials.
+// Generated for a scheme with a clientCredentials flow.
+func (c *Oauth2OAuth2Client) GetClientCredentialsToken(ctx context.Context) (*OAuth2Token, error)
+
+// RefreshToken refreshes an access token using a refresh token.
+func (c *Oauth2OAuth2Client) RefreshToken(ctx context.Context, refreshToken string) (*OAuth2Token, error)
+
+// WithOauth2OAuth2AutoRefresh sends the token and refreshes it once it is
+// expired or within the grace period, when it carries a refresh token.
+func WithOauth2OAuth2AutoRefresh(oauth2Client *Oauth2OAuth2Client, token *OAuth2Token, gracePeriod time.Duration) ClientOption
 ```
 
 **Using OAuth2 Flows:**
@@ -1014,35 +1212,42 @@ import (
     "context"
     "log"
     "time"
-    
+
     "myproject/generated/api"
 )
 
 func main() {
     // Create OAuth2 client
-    oauth := &api.OAuth2Client{
-        TokenURL:     "https://auth.example.com/oauth/token",
+    oauth := api.NewOauth2OAuth2Client(api.Oauth2OAuth2Config{
         ClientID:     "your-client-id",
         ClientSecret: "your-client-secret",
-    }
-    
+        Scopes:       []string{"read", "write"},
+    })
+
     // Get initial token
-    token, err := oauth.ClientCredentialsGrant(context.Background(), []string{"read", "write"})
+    token, err := oauth.GetClientCredentialsToken(context.Background())
     if err != nil {
         log.Fatal(err)
     }
-    
+
     // Create API client with token
-    client := api.NewClient(
+    client, err := api.NewClient(
         "https://api.example.com",
         api.WithOauth2OAuth2Token(token.AccessToken),
     )
-    
+    if err != nil {
+        log.Fatal(err)
+    }
+
     // Or use auto-refresh for long-running applications
-    client = api.NewClient(
+    client, err = api.NewClient(
         "https://api.example.com",
-        api.WithAutoRefresh(),
+        api.WithOauth2OAuth2AutoRefresh(oauth, token, 30*time.Second),
     )
+    if err != nil {
+        log.Fatal(err)
+    }
+    _ = client
 }
 ```
 
@@ -1079,32 +1284,30 @@ func main() {
 **Generated Credential Management:**
 
 ```go
-// CredentialProvider retrieves credentials for API authentication.
+// CredentialProvider provides credentials for authentication.
 type CredentialProvider interface {
-    GetCredential(ctx context.Context, scheme string) (string, error)
+    GetCredential(ctx context.Context, name string) (string, error)
 }
 
 // MemoryCredentialProvider stores credentials in memory.
 // Useful for testing and simple applications.
-type MemoryCredentialProvider struct {
-    credentials map[string]string
-}
+func NewMemoryCredentialProvider() *MemoryCredentialProvider
+func (p *MemoryCredentialProvider) Set(name, value string)
+func (p *MemoryCredentialProvider) Delete(name string)
 
-// EnvCredentialProvider retrieves credentials from environment variables.
-type EnvCredentialProvider struct {
-    // EnvMapping maps security scheme names to environment variable names.
-    EnvMapping map[string]string
-}
+// EnvCredentialProvider reads credentials from environment variables.
+// With the prefix "MYAPP_", the credential "api_key" is read from MYAPP_API_KEY.
+func NewEnvCredentialProvider(prefix string) *EnvCredentialProvider
 
 // CredentialChain tries multiple providers in order.
-type CredentialChain struct {
-    Providers []CredentialProvider
-}
+func NewCredentialChain(providers ...CredentialProvider) *CredentialChain
 
-// WithCredentialProvider returns a ClientOption that uses the given provider.
-func WithCredentialProvider(provider CredentialProvider) ClientOption {
-    // Implementation
-}
+// WithCredentialProvider fetches the named credential before each request and
+// sends it as a Bearer token.
+func WithCredentialProvider(provider CredentialProvider, credentialName string) ClientOption
+
+// WithCredentialProviderHeader sends it in the named header instead.
+func WithCredentialProviderHeader(provider CredentialProvider, credentialName, headerName string) ClientOption
 ```
 
 **Using Credential Providers:**
@@ -1115,42 +1318,33 @@ package main
 import (
     "context"
     "log"
-    
+
     "myproject/generated/api"
 )
 
 func main() {
-    // Use environment variables for credentials
-    envProvider := &api.EnvCredentialProvider{
-        EnvMapping: map[string]string{
-            "apiKey":     "API_KEY",
-            "bearerAuth": "AUTH_TOKEN",
-        },
-    }
-    
+    // Use environment variables for credentials: "api_key" is read from MYAPP_API_KEY
+    envProvider := api.NewEnvCredentialProvider("MYAPP_")
+
     // Or create a chain for fallback
-    chain := &api.CredentialChain{
-        Providers: []api.CredentialProvider{
-            envProvider,
-            &api.MemoryCredentialProvider{
-                credentials: map[string]string{
-                    "apiKey": "fallback-key",
-                },
-            },
-        },
-    }
-    
-    client := api.NewClient(
+    memProvider := api.NewMemoryCredentialProvider()
+    memProvider.Set("api_key", "fallback-key")
+    chain := api.NewCredentialChain(envProvider, memProvider)
+
+    client, err := api.NewClient(
         "https://api.example.com",
-        api.WithCredentialProvider(chain),
+        api.WithCredentialProviderHeader(chain, "api_key", "X-API-Key"),
     )
-    
-    // Credentials are resolved automatically per request
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    // The credential is fetched before each request
     result, err := client.GetResource(context.Background())
     if err != nil {
         log.Fatal(err)
     }
-    
+
     log.Printf("Result: %+v", result)
 }
 ```
@@ -1176,9 +1370,9 @@ func main() {
         generator.WithClient(true),
         
         // File splitting configuration
-        generator.WithMaxLinesPerFile(2000),      // Split at 2000 lines
-        generator.WithMaxTypesPerFile(200),       // Max 200 types per file
-        generator.WithMaxOperationsPerFile(100),  // Max 100 operations per file
+        generator.WithMaxLinesPerFile(2000),      // Split over 2000 estimated lines
+        generator.WithMaxTypesPerFile(200),       // Split over 200 schemas
+        generator.WithMaxOperationsPerFile(100),  // Split over 100 operations
         generator.WithSplitByTag(true),           // Group by operation tags
         generator.WithSplitByPathPrefix(true),    // Fallback: group by path prefix
     )
@@ -1202,20 +1396,20 @@ func main() {
 ```
 generated/api/
 ├── client.go                 # Core client type and helpers
-├── users_client.go           # Operations tagged "users"
-├── orders_client.go          # Operations tagged "orders"
-├── products_client.go        # Operations tagged "products"
-├── admin_client.go           # Operations tagged "admin"
+├── client_admin.go           # Operations tagged "admin"
+├── client_orders.go          # Operations tagged "orders"
+├── client_products.go        # Operations tagged "products"
+├── client_users.go           # Operations tagged "users"
 ├── types.go                  # Shared types
-├── users_types.go            # Types for users operations
-├── orders_types.go           # Types for orders operations
+├── types_orders.go           # Types for orders operations
+├── types_users.go            # Types for users operations
 ├── security_helpers.go       # Authentication helpers
 └── README.md                 # Usage documentation
 ```
 
 ### Server-Side Security Enforcement
 
-Generate security validation middleware for server implementations:
+Generate the operations' security requirements and a `SecurityValidator`. The file is written only when a client is generated too:
 
 ```go
 package main
@@ -1230,8 +1424,9 @@ func main() {
     result, err := generator.GenerateWithOptions(
         generator.WithFilePath("api.yaml"),
         generator.WithPackageName("api"),
+        generator.WithClient(true),
         generator.WithServer(true),
-        generator.WithSecurityEnforce(true),  // Generate enforcement middleware
+        generator.WithSecurityEnforce(true),  // Generate SecurityValidator
     )
     if err != nil {
         log.Fatal(err)
@@ -1252,25 +1447,29 @@ type SecurityRequirement struct {
     Scopes []string
 }
 
-// OperationSecurityRequirements maps operation IDs to their security requirements.
-var OperationSecurityRequirements = map[string][]SecurityRequirement{
-    "listUsers":   {{Scheme: "bearerAuth", Scopes: []string{"read"}}},
-    "createUser":  {{Scheme: "bearerAuth", Scopes: []string{"write"}}},
-    "adminAction": {{Scheme: "bearerAuth", Scopes: []string{"admin"}}},
+// OperationSecurity maps the name of each operation's Go method to its security
+// requirements.
+var OperationSecurity = map[string][]SecurityRequirement{
+    "AdminAction": {{Scheme: "bearerAuth", Scopes: []string{"admin"}}},
+    "CreateUser":  {{Scheme: "bearerAuth", Scopes: []string{"write"}}},
+    "ListUsers":   {{Scheme: "bearerAuth", Scopes: []string{"read"}}},
 }
 
-// SecurityValidator validates security requirements for requests.
-type SecurityValidator struct {
-    // TokenValidator validates bearer tokens.
-    TokenValidator func(token string, scopes []string) error
-    // APIKeyValidator validates API keys.
-    APIKeyValidator func(key string) error
-}
+// ConfigureScheme says that a scheme is available, with these scopes.
+func (v *SecurityValidator) ConfigureScheme(scheme string, scopes ...string)
 
-// RequireSecurityMiddleware returns HTTP middleware that enforces security.
-func RequireSecurityMiddleware(validator *SecurityValidator) func(http.Handler) http.Handler {
-    // Implementation validates security per-operation
-}
+// ValidateOperation returns an error when none of the schemes listed for an
+// operation is configured with the scopes it needs. It returns nil for a name
+// that is not a key of OperationSecurity.
+func (v *SecurityValidator) ValidateOperation(methodName string) error
+```
+
+One scheme configured with its scopes is enough for `ValidateOperation`, also where the document requires two together:
+
+```yaml
+security:
+  - apiKey: []      # both are required, and ValidateOperation accepts either
+    clientId: []
 ```
 
 ### High-Performance Generation with Pre-Parsed Documents
@@ -1411,6 +1610,9 @@ type Generator struct {
     MaxOperationsPerFile int   // Default: 100
     SplitByTag           bool  // Default: true
     SplitByPathPrefix    bool  // Default: true
+
+    // Refuse a document whose output is over this many bytes
+    MaxOutputBytes int  // Default: 0 (64 MiB, or 32 times the source), negative = no limit
     
     // Security options
     GenerateSecurity        bool  // Default: true when GenerateClient
@@ -1437,7 +1639,8 @@ type Generator struct {
 | `WithCredentialMgmt(bool)` | Enable credential management |
 | `WithSecurityEnforce(bool)` | Enable security enforcement |
 | `WithOIDCDiscovery(bool)` | Enable OIDC discovery client |
-| `WithMaxLinesPerFile(int)` | File splitting threshold |
+| `WithMaxLinesPerFile(int)` | Estimated lines over which the output is split |
+| `WithMaxOutputBytes(int)` | Refuse a document whose output is over this many bytes |
 | `WithSplitByTag(bool)` | Group operations by tag |
 | `WithReadme(bool)` | Generate README.md |
 | `WithServerResponses(bool)` | Generate typed response writers |

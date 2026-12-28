@@ -227,22 +227,20 @@ func limitWarning(result *ParseResult) string {
 // requireMatchesOracle parses the document source names with resolution on and
 // requires the result to be what the oracle gives, and the node and depth
 // limits to be exact: the document resolves at each and comes back as written
-// one below it.
+// one below it. A document that passes the default node limit fails the test, since
+// it comes back as written and there is nothing to compare.
 func requireMatchesOracle(t *testing.T, baseDir string, source Option) {
 	t.Helper()
 	written, err := ParseWithOptions(source)
-	if err != nil || written.Data == nil {
-		t.Skipf("not an OpenAPI document: %v", err)
-	}
+	require.NoError(t, err)
+	require.NotNil(t, written.Data)
 	asWritten, err := json.Marshal(written.Data)
 	require.NoError(t, err)
 
 	o := newRefOracle(written.Data, baseDir)
 	o.capped = true
 	want := o.resolve()
-	if o.over() {
-		t.Skip("the oracle's result passes the default node limit")
-	}
+	require.False(t, o.over(), "the oracle's result passes the default node limit")
 
 	result, err := ParseWithOptions(source, WithResolveRefs(true))
 	require.NoError(t, err)
@@ -286,10 +284,13 @@ func requireMatchesOracle(t *testing.T, baseDir string, source Option) {
 	}
 }
 
-// Every top-level fixture resolves to what the oracle gives, with exact limits,
-// and to a document JSON and YAML can write, which a Go pointer cycle would make
-// them loop on.
+// Every top-level fixture that is a document resolves to what the oracle gives,
+// with exact limits, and to a document JSON and YAML can write, which a Go
+// pointer cycle would make them loop on.
 func TestResolveMatchesOracle_Fixtures(t *testing.T) {
+	// Files that hold only what other fixtures refer to. None is a document, so
+	// each must be refused when parsed alone, for naming no OpenAPI version.
+	fragments := []string{"common-schemas.yaml"}
 	var files []string
 	for _, pattern := range []string{"*.yaml", "*.json"} {
 		matches, err := filepath.Glob(filepath.Join("..", "testdata", pattern))
@@ -297,8 +298,16 @@ func TestResolveMatchesOracle_Fixtures(t *testing.T) {
 		files = append(files, matches...)
 	}
 	require.NotEmpty(t, files)
+	for _, fragment := range fragments {
+		assert.Contains(t, files, filepath.Join("..", "testdata", fragment), "every listed fragment is a fixture")
+	}
 	for _, file := range files {
 		t.Run(filepath.Base(file), func(t *testing.T) {
+			if slices.Contains(fragments, filepath.Base(file)) {
+				_, err := ParseWithOptions(WithFilePath(file))
+				require.ErrorContains(t, err, "unable to detect OpenAPI version", "a listed fragment is readable and is not a document")
+				return
+			}
 			requireMatchesOracle(t, filepath.Dir(file), WithFilePath(file))
 		})
 	}

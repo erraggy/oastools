@@ -1568,7 +1568,7 @@ components:
   responses:
     Bare: {}
 `)
-			assert.True(t, resultHasMessage(inline, missing), "an inline response still needs a description")
+			assert.Equal(t, version != "3.2.0", resultHasMessage(inline, missing), "an inline response needs a description before 3.2")
 		})
 	}
 }

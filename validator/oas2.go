@@ -7,6 +7,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -16,6 +17,9 @@ func (v *Validator) validateOAS2(doc *parser.OAS2Document, result *ValidationRes
 
 	// Validate required fields in info object
 	v.validateOAS2Info(doc, result, baseURL)
+
+	// Validate tags
+	v.validateTags(doc.Tags, result)
 
 	// Validate paths and operations
 	v.validateOAS2Paths(doc, result, baseURL)
@@ -162,13 +166,13 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	v.validateSecurityRequirements(op.Security, path, result)
 	if op.Responses != nil {
 		if op.Responses.Default != nil {
-			v.validateOAS2ResponseHeaders(op.Responses.Default, path+".responses.default", result, baseURL)
+			v.validateOAS2Response(op.Responses.Default, path+".responses.default", result, baseURL)
 		}
 		for code, resp := range op.Responses.Codes {
 			if resp == nil {
 				continue
 			}
-			v.validateOAS2ResponseHeaders(resp, path+".responses."+code, result, baseURL)
+			v.validateOAS2Response(resp, path+".responses."+code, result, baseURL)
 		}
 	}
 
@@ -176,7 +180,7 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	for i, mediaType := range op.Consumes {
 		if !isValidMediaType(mediaType) {
 			v.addError(result, path+".consumes["+strconv.Itoa(i)+"]",
-				fmt.Sprintf("Invalid media type: %s", mediaType),
+				fmt.Sprintf("Invalid media type: %s", stringutil.Quoted(mediaType)),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withValue(mediaType),
 			)
@@ -186,7 +190,7 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	for i, mediaType := range op.Produces {
 		if !isValidMediaType(mediaType) {
 			v.addError(result, path+".produces["+strconv.Itoa(i)+"]",
-				fmt.Sprintf("Invalid media type: %s", mediaType),
+				fmt.Sprintf("Invalid media type: %s", stringutil.Quoted(mediaType)),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withValue(mediaType),
 			)
@@ -208,50 +212,12 @@ func (v *Validator) validateOAS2Definitions(doc *parser.OAS2Document, result *Va
 // validateOAS2Parameters validates parameters definitions in OAS 2.0
 func (v *Validator) validateOAS2Parameters(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
 	for name, param := range doc.Parameters {
-		if param == nil {
-			continue
-		}
-		// A pure $ref alias to another parameter definition is valid OAS, and
-		// arrives from the parser with every sibling field empty because
-		// references are preserved verbatim for lossless round-trips. Checking
-		// the fields below would read those empties as missing content. The
-		// referenced definition is validated in its own right, so nothing is
-		// lost. Mirrors validateOAS3RequestBody, which returns early for the
-		// same reason.
-		if param.Ref != "" {
-			continue
-		}
-
+		// A pure $ref alias to another parameter definition is valid OAS. The
+		// referenced definition is validated in its own right.
 		path := "parameters." + name
-
-		// Path parameters must have required: true. Swagger 2.0 states the
-		// property is required and its value MUST be true for in: path.
-		if paramutil.NeedsRequiredTrue(param) {
-			v.addError(result, path,
-				"Path parameters must have required: true",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-				withField("required"),
-			)
+		if param == nil || v.isReference(param.Ref, path) {
+			continue
 		}
-
-		// Body parameters must have a schema
-		if param.In == "body" && param.Schema == nil {
-			v.addError(result, path,
-				"Body parameter must have a schema",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-				withField("schema"),
-			)
-		}
-
-		// Non-body parameters must have a type
-		if param.In != "body" && param.Type == "" {
-			v.addError(result, path,
-				"Non-body parameter must have a type",
-				withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-				withField("type"),
-			)
-		}
-
 		v.validateOAS2PrimitiveParameter(param, path, result, baseURL)
 	}
 }
@@ -263,34 +229,48 @@ func (v *Validator) validateOAS2Responses(doc *parser.OAS2Document, result *Vali
 			continue
 		}
 
-		if response.Description == "" {
-			v.addError(result, "responses."+name,
-				"Response must have a description",
-				withSpecRef(fmt.Sprintf("%s#response-object", baseURL)),
-				withField("description"),
-			)
+		// A Responses Definitions Object holds Response Objects alone, where an
+		// operation's responses may be Reference Objects, so a $ref does not stand
+		// in for the description or the headers.
+		path := "responses." + name
+		if response.Ref != "" {
+			v.validateResponseStructure(response, path, result)
+			v.validateOAS2ResponseHeaders(response, path, result, baseURL)
+			continue
 		}
-
-		v.validateOAS2ResponseHeaders(response, "responses."+name, result, baseURL)
+		v.validateOAS2Response(response, path, result, baseURL)
 	}
+}
+
+// validateOAS2Response validates the schema and the headers of an OAS 2.0
+// Response Object.
+func (v *Validator) validateOAS2Response(response *parser.Response, path string, result *ValidationResult, baseURL string) {
+	if v.isReference(response.Ref, path) {
+		return // whatever stands beside a $ref is ignored
+	}
+	v.validateResponseStructure(response, path, result)
+	if response.Schema != nil {
+		v.validateOAS2ObjectSchema(response.Schema, path+".schema", result)
+	}
+	v.validateOAS2ResponseHeaders(response, path, result, baseURL)
 }
 
 // validateOAS2ResponseHeaders checks the primitives constraints on every header
 // of an OAS 2.0 Response Object.
 func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path string, result *ValidationResult, baseURL string) {
 	for name, header := range response.Headers {
-		if header == nil || header.Ref != "" {
+		headerPath := path + ".headers." + name
+		if header == nil || v.isReference(header.Ref, headerPath) {
 			continue
 		}
-		headerPath := path + ".headers." + name
+		if header.Type == "" {
+			v.addStructureError(result, headerPath, "Header must have a type", "#header-object", "type", nil)
+		}
 		// Swagger 2.0 Header Object: `items` is "Required if type is 'array'".
 		if header.Type == "array" && header.Items == nil {
-			v.addError(result, headerPath,
-				`Header with type "array" must have 'items' defined`,
-				withSpecRef(fmt.Sprintf("%s#header-object", baseURL)),
-				withField("items"),
-			)
+			v.addStructureError(result, headerPath, `Header with type "array" must have 'items' defined`, "#header-object", "items", nil)
 		}
+		v.validateOAS2ObjectType(header.Type, oas2ItemTypeNames, headerPath, "#header-object", result)
 		v.validateOAS2Items(header.Items, headerPath+".items", result, baseURL)
 	}
 }
@@ -299,30 +279,31 @@ func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path 
 // each entry of an inline parameter list.
 func (v *Validator) validateOAS2PrimitiveParameters(params []*parser.Parameter, path string, result *ValidationResult, baseURL string) {
 	for i, param := range params {
-		if param == nil || param.Ref != "" {
+		paramPath := path + ".parameters[" + strconv.Itoa(i) + "]"
+		if param == nil || v.isReference(param.Ref, paramPath) {
 			continue
 		}
-		v.validateOAS2PrimitiveParameter(param, path+".parameters["+strconv.Itoa(i)+"]", result, baseURL)
+		v.validateOAS2PrimitiveParameter(param, paramPath, result, baseURL)
 	}
 }
 
-// validateOAS2PrimitiveParameter checks the constraints Swagger 2.0 places on a
-// non-body parameter — the "primitives" form, which is an Items Object rather
-// than a Schema Object.
+// validateOAS2PrimitiveParameter checks the fields a Swagger 2.0 parameter must
+// have, the constraints on a non-body parameter (the "primitives" form, which is
+// an Items Object rather than a Schema Object), and the schema of a body
+// parameter.
 //
-// This is deliberately *not* a Schema Object rule. Swagger 2.0 requires `items`
-// when `type` is "array" on the Parameter, Header and Items Objects only; no OAS
+// Requiring `items` is deliberately *not* a Schema Object rule. Swagger 2.0
+// requires it when `type` is "array" on the Parameter, Header and Items Objects only; no OAS
 // version requires it on a Schema Object. See validateSchemaTypeConstraints.
 func (v *Validator) validateOAS2PrimitiveParameter(param *parser.Parameter, path string, result *ValidationResult, baseURL string) {
-	if param.In == "body" {
+	v.validateParameterStructure(param, path, result)
+	if param.In == parser.ParamInBody {
+		v.validateOAS2BodySchema(param.Schema, path+".schema", result)
 		return
 	}
+	v.validateOAS2ParameterType(param, path, result)
 	if param.Type == "array" && param.Items == nil {
-		v.addError(result, path,
-			`Non-body parameter with type "array" must have 'items' defined`,
-			withSpecRef(fmt.Sprintf("%s#parameter-object", baseURL)),
-			withField("items"),
-		)
+		v.addStructureError(result, path, `Non-body parameter with type "array" must have 'items' defined`, "#parameter-object", "items", nil)
 	}
 	v.validateOAS2Items(param.Items, path+".items", result, baseURL)
 }
@@ -342,12 +323,12 @@ func (v *Validator) validateOAS2Items(items *parser.Items, path string, result *
 			return
 		}
 		if items.Type == "array" && items.Items == nil {
-			v.addError(result, path,
-				`Items with type "array" must have 'items' defined`,
-				withSpecRef(fmt.Sprintf("%s#items-object", baseURL)),
-				withField("items"),
-			)
+			v.addStructureError(result, path, `Items with type "array" must have 'items' defined`, "#items-object", "items", nil)
 		}
+		if items.Type == "" {
+			v.addStructureError(result, path, "Items must have a type", "#items-object", "type", nil)
+		}
+		v.validateOAS2ObjectType(items.Type, oas2ItemTypeNames, path, "#items-object", result)
 		items = items.Items
 		path += ".items"
 	}
@@ -405,13 +386,13 @@ func (v *Validator) validateOAS2Security(doc *parser.OAS2Document, result *Valid
 			case "implicit", "accessCode":
 				if secDef.AuthorizationURL == "" {
 					v.addError(result, path,
-						fmt.Sprintf("OAuth2 flow '%s' requires authorizationUrl", secDef.Flow),
+						fmt.Sprintf("OAuth2 flow '%s' requires authorizationUrl", stringutil.Quoted(secDef.Flow)),
 						withSpecRef(fmt.Sprintf("%s#security-scheme-object", baseURL)),
 						withField("authorizationUrl"),
 					)
 				} else if !isValidURL(secDef.AuthorizationURL) {
 					v.addError(result, path,
-						fmt.Sprintf("Invalid URL format for authorizationUrl: %s", secDef.AuthorizationURL),
+						fmt.Sprintf("Invalid URL format for authorizationUrl: %s", stringutil.QuotedPath(secDef.AuthorizationURL)),
 						withSpecRef(fmt.Sprintf("%s#security-scheme-object", baseURL)),
 						withField("authorizationUrl"),
 						withValue(secDef.AuthorizationURL),
@@ -421,13 +402,13 @@ func (v *Validator) validateOAS2Security(doc *parser.OAS2Document, result *Valid
 			if secDef.Flow == "password" || secDef.Flow == "application" || secDef.Flow == "accessCode" {
 				if secDef.TokenURL == "" {
 					v.addError(result, path,
-						fmt.Sprintf("OAuth2 flow '%s' requires tokenUrl", secDef.Flow),
+						fmt.Sprintf("OAuth2 flow '%s' requires tokenUrl", stringutil.Quoted(secDef.Flow)),
 						withSpecRef(fmt.Sprintf("%s#security-scheme-object", baseURL)),
 						withField("tokenUrl"),
 					)
 				} else if !isValidURL(secDef.TokenURL) {
 					v.addError(result, path,
-						fmt.Sprintf("Invalid URL format for tokenUrl: %s", secDef.TokenURL),
+						fmt.Sprintf("Invalid URL format for tokenUrl: %s", stringutil.QuotedPath(secDef.TokenURL)),
 						withSpecRef(fmt.Sprintf("%s#security-scheme-object", baseURL)),
 						withField("tokenUrl"),
 						withValue(secDef.TokenURL),
@@ -468,7 +449,6 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 
 		// Path-level parameters apply to every operation in the item, so they
 		// are checked once here rather than once per operation.
-		v.validatePathParamsRequired(pathItem.Parameters, pathPrefix, result, baseURL)
 		resolver = validRefs.withInlineParameters(resolver, pathItem.Parameters)
 		v.validateParameterRefs(pathItem.Parameters, pathPrefix, resolver, validRefs, result, baseURL)
 
@@ -485,7 +465,6 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 			}
 
 			opPath := pathPrefix + "." + method
-			v.validatePathParamsRequired(op.Parameters, opPath, result, baseURL)
 			resolver = validRefs.withInlineParameters(resolver, op.Parameters)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 

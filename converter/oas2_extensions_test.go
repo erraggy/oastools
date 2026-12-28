@@ -3,6 +3,7 @@ package converter
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -1615,6 +1616,55 @@ components:
 			reports: []string{fromType},
 		},
 		{
+			name: "null in type beside an allOf and a oneOf of a schema and null, which stays",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, type: [string, "null"], allOf: [{minLength: 1}], oneOf: [{type: string}, {type: "null"}]}
+`,
+			want: &parser.Schema{Const: "a", Type: "string", AllOf: []*parser.Schema{{MinLength: new(1)}},
+				OneOf: []*parser.Schema{{Type: "string"}, {Type: "null"}}},
+			reports: []string{fromType},
+		},
+		{
+			name: "null in type beside an allOf and an anyOf of a schema and null, which stays",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, type: [string, "null"], allOf: [{minLength: 1}], anyOf: [{type: string}, {type: "null"}]}
+`,
+			want: &parser.Schema{Const: "a", Type: "string", AllOf: []*parser.Schema{{MinLength: new(1)}},
+				AnyOf: []*parser.Schema{{Type: "string"}, {Type: "null"}}},
+			reports: []string{fromType},
+		},
+		{
+			name: "a oneOf of a schema and null",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, oneOf: [{type: string}, {type: "null"}]}
+`,
+			want:    &parser.Schema{Const: "a", AllOf: []*parser.Schema{{Type: "string"}}},
+			reports: []string{strings.Replace(fromAny, "An 'anyOf'", "A 'oneOf'", 1)},
+		},
+		{
+			name: "a type of null alone, which stays",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    S: {const: a, type: "null"}
+`,
+			want: &parser.Schema{Const: "a", Type: "null"},
+		},
+		{
 			name: "an x-nullable of false, which agrees",
 			spec: `openapi: 3.1.0
 info: {title: t, version: "1"}
@@ -2650,8 +2700,8 @@ func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
 					want, wantResult := build()
 					c.wrapRefsBesideKeywords(want, schemaSurvey{refSibling: true}, wantResult, "S")
 					c.writeAsExtensions(schemasHolding(want, "S", func(*parser.Schema) bool { return true }), schemaSurvey{}, wantResult)
-					sortIssues(gotResult.Issues)
-					sortIssues(wantResult.Issues)
+					slices.SortFunc(gotResult.Issues, compareIssues)
+					slices.SortFunc(wantResult.Issues, compareIssues)
 					name := fmt.Sprintf("OAS %s, %s: %s, %s", source, parentName, firstName, secondName)
 					assert.Equal(t, want, got, name)
 					assert.Equal(t, wantResult.Issues, gotResult.Issues, name)

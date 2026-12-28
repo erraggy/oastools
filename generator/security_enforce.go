@@ -3,7 +3,6 @@ package generator
 import (
 	"bytes"
 	"fmt"
-	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
@@ -13,6 +12,8 @@ import (
 type SecurityEnforceGenerator struct {
 	// PackageName is the Go package name for generated code.
 	PackageName string
+
+	limit *outputLimit
 }
 
 // NewSecurityEnforceGenerator creates a new SecurityEnforceGenerator.
@@ -22,17 +23,27 @@ func NewSecurityEnforceGenerator(packageName string) *SecurityEnforceGenerator {
 	}
 }
 
-// OperationSecurityRequirements maps operation IDs to their security requirements.
+// OperationSecurityRequirements maps the name of each operation's Go method to its
+// security requirements.
 type OperationSecurityRequirements map[string][]parser.SecurityRequirement
 
 // writeSecurityRequirement writes a single security requirement entry to the buffer.
 // The indent parameter controls the leading tabs (e.g., "\t\t" for nested entries).
-func writeSecurityRequirement(buf *bytes.Buffer, schemeName string, scopes []string, indent string) {
+func (g *SecurityEnforceGenerator) writeSecurityRequirement(buf *bytes.Buffer, schemeName string, scopes []string, indent string) {
 	_, _ = fmt.Fprintf(buf, "%s{Scheme: %q", indent, schemeName)
 	if len(scopes) > 0 {
-		_, _ = fmt.Fprintf(buf, ", Scopes: []string{%s}", quotedStrings(scopes))
+		buf.WriteString(", Scopes: []string{")
+		for i, scope := range scopes {
+			if i > 0 {
+				buf.WriteString(", ")
+			}
+			_, _ = fmt.Fprintf(buf, "%q", scope)
+			g.limit.hold(buf.Len())
+		}
+		buf.WriteString("}")
 	}
 	buf.WriteString("},\n")
+	g.limit.hold(buf.Len())
 }
 
 // GenerateSecurityEnforceFile generates the security_enforce.go file.
@@ -83,7 +94,8 @@ import (
 	buf.WriteString(g.generateSecurityRequirementType())
 
 	// Empty operation security map (populated by init() functions in group files)
-	buf.WriteString(`// OperationSecurity maps operation IDs to their security requirements.
+	buf.WriteString(`// OperationSecurity maps the name of each operation's Go method to its security
+// requirements.
 // Each operation may have multiple alternative security requirements (OR relationship).
 // Within each requirement, multiple schemes may be required (AND relationship).
 // NOTE: This map is populated by init() functions in security_enforce_*.go files.
@@ -100,7 +112,7 @@ var GlobalSecurity = []SecurityRequirement{
 		for _, req := range globalSecurity {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t")
 			}
 		}
 		buf.WriteString(`}
@@ -131,20 +143,20 @@ package %s
 	// Generate init() function to populate the map
 	buf.WriteString("func init() {\n")
 
-	// Sort operation IDs for deterministic output
-	opIDs := maputil.SortedKeys(groupOpSecurity)
+	// Sort method names for deterministic output
+	methodNames := maputil.SortedKeys(groupOpSecurity)
 
-	for _, opID := range opIDs {
-		reqs := groupOpSecurity[opID]
+	for _, methodName := range methodNames {
+		reqs := groupOpSecurity[methodName]
 		if len(reqs) == 0 {
 			continue
 		}
 
-		_, _ = fmt.Fprintf(&buf, "\tOperationSecurity[%q] = []SecurityRequirement{\n", opID)
+		_, _ = fmt.Fprintf(&buf, "\tOperationSecurity[%q] = []SecurityRequirement{\n", methodName)
 		for _, req := range reqs {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
 			}
 		}
 		buf.WriteString("\t}\n")
@@ -172,26 +184,27 @@ type SecurityRequirement struct {
 func (g *SecurityEnforceGenerator) generateOperationSecurityMap(opSecurity OperationSecurityRequirements, globalSecurity []parser.SecurityRequirement) string {
 	var buf bytes.Buffer
 
-	buf.WriteString(`// OperationSecurity maps operation IDs to their security requirements.
+	buf.WriteString(`// OperationSecurity maps the name of each operation's Go method to its security
+// requirements.
 // Each operation may have multiple alternative security requirements (OR relationship).
 // Within each requirement, multiple schemes may be required (AND relationship).
 var OperationSecurity = map[string][]SecurityRequirement{
 `)
 
-	// Sort operation IDs for deterministic output
-	opIDs := maputil.SortedKeys(opSecurity)
+	// Sort method names for deterministic output
+	methodNames := maputil.SortedKeys(opSecurity)
 
-	for _, opID := range opIDs {
-		reqs := opSecurity[opID]
+	for _, methodName := range methodNames {
+		reqs := opSecurity[methodName]
 		if len(reqs) == 0 {
 			continue
 		}
 
-		_, _ = fmt.Fprintf(&buf, "\t%q: {\n", opID)
+		_, _ = fmt.Fprintf(&buf, "\t%q: {\n", methodName)
 		for _, req := range reqs {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t\t")
 			}
 		}
 		buf.WriteString("\t},\n")
@@ -210,7 +223,7 @@ var GlobalSecurity = []SecurityRequirement{
 		for _, req := range globalSecurity {
 			for _, schemeName := range maputil.SortedKeys(req) {
 				scopes := req[schemeName]
-				writeSecurityRequirement(&buf, schemeName, scopes, "\t")
+				g.writeSecurityRequirement(&buf, schemeName, scopes, "\t")
 			}
 		}
 		buf.WriteString(`}
@@ -249,9 +262,11 @@ func (v *SecurityValidator) ConfigureScheme(scheme string, scopes ...string) {
 }
 
 // ValidateOperation checks if the required security for an operation is configured.
+// methodName is the name of the operation's Go method, a key of OperationSecurity.
 // Returns nil if security is properly configured, or an error describing what's missing.
-func (v *SecurityValidator) ValidateOperation(operationID string) error {
-	reqs, ok := OperationSecurity[operationID]
+// A name that is not a key of OperationSecurity requires none.
+func (v *SecurityValidator) ValidateOperation(methodName string) error {
+	reqs, ok := OperationSecurity[methodName]
 	if !ok || len(reqs) == 0 {
 		// No security required for this operation
 		return nil
@@ -278,7 +293,7 @@ func (v *SecurityValidator) ValidateOperation(operationID string) error {
 		}
 	}
 
-	return fmt.Errorf("operation %q requires one of: %v", operationID, formatRequirements(reqs))
+	return fmt.Errorf("operation %q requires one of: %v", methodName, formatRequirements(reqs))
 }
 
 // formatRequirements formats security requirements for error messages.
@@ -296,100 +311,26 @@ func formatRequirements(reqs []SecurityRequirement) string {
 `
 }
 
-// quotedStrings returns a comma-separated list of quoted strings.
-func quotedStrings(strs []string) string {
-	quoted := make([]string, len(strs))
-	for i, s := range strs {
-		quoted[i] = fmt.Sprintf("%q", s)
-	}
-	return strings.Join(quoted, ", ")
-}
-
 // ExtractOperationSecurityOAS3 extracts security requirements from an OAS 3.x document.
 func ExtractOperationSecurityOAS3(doc *parser.OAS3Document) OperationSecurityRequirements {
-	result := make(OperationSecurityRequirements)
-
-	if doc.Paths == nil {
-		return result
-	}
-
-	for path, pathItem := range doc.Paths {
-		if pathItem == nil {
-			continue
-		}
-
-		methodOps := map[string]*parser.Operation{
-			"get":          pathItem.Get,
-			"put":          pathItem.Put,
-			httpMethodPost: pathItem.Post,
-			"delete":       pathItem.Delete,
-			"options":      pathItem.Options,
-			"head":         pathItem.Head,
-			"patch":        pathItem.Patch,
-			"trace":        pathItem.Trace,
-		}
-
-		for method, op := range methodOps {
-			if op == nil {
-				continue
-			}
-
-			// Always use operationToMethodName for consistency with code generator.
-			// This ensures the key matches what's stored in group.Operations.
-			opID := operationToMethodName(op, path, method)
-
-			// Use operation-level security if defined, otherwise fall back to global
-			if op.Security != nil {
-				result[opID] = op.Security
-			} else if doc.Security != nil {
-				result[opID] = doc.Security
-			}
-		}
-	}
-
-	return result
+	return operationSecurity(documentOperations(doc.Paths, oas3Version(doc.OASVersion), nil), doc.Security)
 }
 
 // ExtractOperationSecurityOAS2 extracts security requirements from an OAS 2.0 document.
 func ExtractOperationSecurityOAS2(doc *parser.OAS2Document) OperationSecurityRequirements {
+	return operationSecurity(documentOperations(doc.Paths, parser.OASVersion20, nil), doc.Security)
+}
+
+// operationSecurity returns the requirements of each operation code is
+// generated for, by its method name: its own, or else the document's.
+func operationSecurity(operations operationList, global []parser.SecurityRequirement) OperationSecurityRequirements {
 	result := make(OperationSecurityRequirements)
-
-	if doc.Paths == nil {
-		return result
-	}
-
-	for path, pathItem := range doc.Paths {
-		if pathItem == nil {
-			continue
-		}
-
-		methodOps := map[string]*parser.Operation{
-			"get":          pathItem.Get,
-			"put":          pathItem.Put,
-			httpMethodPost: pathItem.Post,
-			"delete":       pathItem.Delete,
-			"options":      pathItem.Options,
-			"head":         pathItem.Head,
-			"patch":        pathItem.Patch,
-		}
-
-		for method, op := range methodOps {
-			if op == nil {
-				continue
-			}
-
-			// Always use operationToMethodName for consistency with code generator.
-			// This ensures the key matches what's stored in group.Operations.
-			opID := operationToMethodName(op, path, method)
-
-			// Use operation-level security if defined, otherwise fall back to global
-			if op.Security != nil {
-				result[opID] = op.Security
-			} else if doc.Security != nil {
-				result[opID] = doc.Security
-			}
+	for o := range operations.named() {
+		if o.op.Security != nil {
+			result[o.methodName] = o.op.Security
+		} else if global != nil {
+			result[o.methodName] = global
 		}
 	}
-
 	return result
 }

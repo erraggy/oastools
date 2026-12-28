@@ -71,6 +71,13 @@
 // info.version is the exception: a number or boolean written there without quotes
 // is read as the text written, with a warning in ParseResult.Warnings.
 //
+// A YAML mapping key is read as the text written: an unquoted 200 is the key
+// "200", and a key written null, Null, NULL or ~ is that word or that tilde. A
+// key with no text at all (!!null "") is an error returned by the parse, which
+// names its line and column. This is what a parse does: yaml.Unmarshal straight
+// into a type of this package leaves the YAML library to read the keys, and the
+// library drops an entry whose key it resolves to null.
+//
 // Only the document being parsed is checked. A value of the wrong type that $ref
 // resolution brings in from another file or URL is left out with no error.
 //
@@ -82,6 +89,18 @@
 // WithValidateStructure(false) turns off; type errors are reported either way. A
 // caller that disables it and wants the structural findings should run the
 // validator package, which reports them independently.
+//
+// The author of a document chooses how many structure errors it has, so the first
+// 100,000 are listed, and at most about 64 MiB of them. When there are more, the
+// last entry is an [OmittedStructureErrors] with the number of the others, in all
+// and of each kind, so len(result.Errors) is then not the number of errors:
+//
+//	var omitted *parser.OmittedStructureErrors
+//	if n := len(result.Errors); n > 0 && errors.As(result.Errors[n-1], &omitted) {
+//		fmt.Printf("%d errors listed, %d more\n", n-1, omitted.Total)
+//	}
+//
+// The limit is fixed.
 //
 // HTTP/HTTPS $ref resolution is available via WithResolveHTTPRefs (opt-in for
 // security). Use WithInsecureSkipVerify for self-signed certificates. HTTP
@@ -301,6 +320,14 @@
 //   - Minimizing diffs when editing and re-serializing specs
 //   - Maintaining human-friendly key ordering
 //   - CI pipelines that compare serialized output
+//
+// With PreserveOrder these methods write ParseResult.Data, not
+// ParseResult.Document, so a field set in Document is not in the output. A
+// change made inside a map or a list that the two share (in an extension,
+// example, default or enum) is. To write a changed document, or one held on its
+// own, as YAML:
+//
+//	yamlBytes, _ := (&parser.ParseResult{Document: doc}).MarshalOrderedYAML()
 //
 // When PreserveOrder is not enabled, the ordered marshal methods fall back
 // to standard marshaling, which sorts map keys alphabetically for determinism.

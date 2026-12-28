@@ -2,10 +2,12 @@ package validator
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/inforules"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -21,6 +23,17 @@ func (v *Validator) validateInfoObject(info *parser.Info, version parser.OASVers
 			opts = append(opts, withValue(p.Value))
 		}
 		v.addError(result, p.Path, p.Message, opts...)
+	}
+}
+
+// validateTags validates the document's Tag Objects. `name` is REQUIRED in the
+// Tag Object of OAS 2.0 and every 3.x version.
+func (v *Validator) validateTags(tags []*parser.Tag, result *ValidationResult) {
+	for i, tag := range tags {
+		if tag == nil || tag.Name != "" {
+			continue // a null entry holds nothing to check
+		}
+		v.addStructureError(result, "tags["+strconv.Itoa(i)+"]", "Tag object must have a name", "#tag-object", "name", nil)
 	}
 }
 
@@ -50,9 +63,9 @@ func statusCodeKeyProblem(code string, allowWildcards bool) string {
 		if allowWildcards {
 			return ""
 		}
-		return fmt.Sprintf("Invalid HTTP status code: %s (wildcard ranges were introduced in OAS 3.0; OAS 2.0 defines one property per HTTP status code)", code)
+		return fmt.Sprintf("Invalid HTTP status code: %s (wildcard ranges were introduced in OAS 3.0; OAS 2.0 defines one property per HTTP status code)", stringutil.Quoted(code))
 	default:
-		return fmt.Sprintf("Invalid HTTP status code: %s", code)
+		return fmt.Sprintf("Invalid HTTP status code: %s", stringutil.Quoted(code))
 	}
 }
 
@@ -65,8 +78,8 @@ func statusCodeKeyProblem(code string, allowWildcards bool) string {
 // operation (paths, webhooks, callbacks, component path items, additional
 // operations) does not decide whether it is checked.
 func (v *Validator) validateResponsesNotEmpty(responses *parser.Responses, path string, result *ValidationResult) {
-	if !responses.IsEmpty() {
-		return
+	if !responses.IsEmpty() || v.typeFaults.Entries(path, "responses") > 0 {
+		return // a response of the wrong type is one, which the parser reported
 	}
 	v.addError(result, path+".responses",
 		"Responses Object must contain at least one response code (a status code, a range such as 2XX, or default)",
@@ -110,7 +123,7 @@ func (v *Validator) validateResponseStatusCodes(responses *parser.Responses, pat
 		// has nothing to say about it and a permitted range is not irregular.
 		if v.StrictMode && httputil.IsNumericStatusCode(code) && !httputil.IsStandardStatusCode(code) {
 			v.addWarning(result, path+".responses."+code,
-				fmt.Sprintf("Non-standard HTTP status code: %s (not defined in HTTP RFCs)", code),
+				fmt.Sprintf("Non-standard HTTP status code: %s (not defined in HTTP RFCs)", stringutil.Quoted(code)),
 				withSpecRef(fmt.Sprintf("%s#responses-object", baseURL)),
 				withValue(code),
 			)
@@ -152,7 +165,7 @@ func (v *Validator) checkDuplicateOperationIds(
 
 		if firstSeenAt, exists := operationIds[op.OperationID]; exists {
 			v.addError(result, opPath,
-				fmt.Sprintf("Duplicate operationId '%s' (first seen at %s)", op.OperationID, firstSeenAt),
+				fmt.Sprintf("Duplicate operationId '%s' (first seen at %s)", stringutil.Quoted(op.OperationID), stringutil.QuotedPath(firstSeenAt)),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withField("operationId"),
 				withValue(op.OperationID),

@@ -12,9 +12,9 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemarefs"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/joiner"
 	"github.com/erraggy/oastools/parser"
-	"go.yaml.in/yaml/v4"
 )
 
 const (
@@ -744,7 +744,7 @@ func (b *Builder) MarshalYAML() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(doc)
+	return yamlutil.Marshal(doc)
 }
 
 // MarshalJSON returns the document as JSON bytes.

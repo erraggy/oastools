@@ -41,7 +41,26 @@
 // encoding headers, a media type's itemSchema, and anything inside a callback.
 // That list is illustrative rather than exhaustive, and deliberately so, since
 // the rule is positional independence: a Schema Object is validated wherever it
-// appears.
+// appears, under every keyword that holds one in the document's version.
+//
+// A type must name a type the version has. At OAS 2.0 and from OAS 3.1 it
+// may be a list of one or more names without repeats. The type an OAS 2.0 Parameter, Header or
+// Items Object carries itself is one name, and is checked against the names that object allows.
+//
+// The rules a Parameter, Header or Response Object satisfies on its own (its
+// required fields, schema or content and not both, one content entry, a style its
+// location takes) also hold wherever the object appears. A component is checked
+// where it is declared and not at each $ref to it, except in a document parsed
+// with parser.WithResolveRefs, which holds a copy at each. Neither these rules nor
+// the one for type apply to what the specification says SHALL be ignored: what
+// stands beside a $ref (a schema's before OAS 3.1), and from OAS 3.0 a header
+// parameter named Accept, Content-Type or Authorization, a Content-Type header of
+// a response or an encoding, the headers of an encoding whose media type is not
+// a multipart or, before OAS 3.2, that is not in a request body, and at OAS 3.0 the
+// requestBody of a method other than POST, PUT and PATCH. Nor do they apply to what
+// stands under a field the version does not have, such as webhooks at OAS 3.0, but for
+// one: a path parameter of a path item under components.pathItems must have
+// required: true at OAS 3.0 too.
 //
 // # Version-Specific Fields
 //
@@ -76,6 +95,13 @@
 //   - Errors and Warnings are each sorted by path, then message, with list
 //     entries in index order (parameters[2] before parameters[10])
 //   - ErrorCount, WarningCount: Issue counts
+//   - OmittedErrors, OmittedWarnings: Issues counted and not kept. A result keeps
+//     the first 100,000 errors and the first 100,000 warnings in its order, and at
+//     most about 64 MiB of text for each, since the author of a document chooses
+//     how many issues it has (see WithMaxIssues and WithMaxIssueBytes). The
+//     parser lists at most its first 100,000 structure errors, and about 64 MiB of
+//     them. That limit is fixed: WithMaxIssues(-1) does not lift it, and the
+//     errors past it are in ErrorCount and OmittedErrors only
 //   - Document: The validated document for chaining with other packages
 //
 // Each ValidationError includes an OperationContext field that identifies the affected

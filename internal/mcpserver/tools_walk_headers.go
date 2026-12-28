@@ -86,6 +86,7 @@ func handleWalkHeaders(_ context.Context, _ *mcp.CallToolRequest, input walkHead
 	// Parent tracking tells an Encoding Object's header, which a media type
 	// holds, from a response header.
 	err = walker.Walk(result,
+		walker.WithLazyPaths(),
 		walker.WithParentTracking(),
 		walker.WithHeaderHandler(func(wc *walker.WalkContext, header *parser.Header) walker.Action {
 			encoding := false
@@ -211,12 +212,13 @@ func filterWalkHeaders(headers []*headerInfo, input walkHeadersInput) ([]*header
 		return nil, nil
 	}
 
+	matchPath := walkPathMatcher(input.Path)
 	matched := make([]*headerInfo, 0, len(headers))
 	for _, info := range headers {
 		if input.Name != "" && !matchGlobName(info.Name, input.Name) {
 			continue
 		}
-		if input.Path != "" && !matchWalkPath(info.Path, input.Path) {
+		if !matchPath(info.Path) {
 			continue
 		}
 		if input.Method != "" && !strings.EqualFold(info.Method, input.Method) {

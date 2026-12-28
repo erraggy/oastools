@@ -28,16 +28,19 @@ type joinWarning struct {
 }
 
 type joinOutput struct {
-	SpecCount      int           `json:"spec_count"`
-	Version        string        `json:"version"`
-	PathCount      int           `json:"path_count"`
-	SchemaCount    int           `json:"schema_count"`
-	CollisionCount int           `json:"collision_count"`
-	WarningCount   int           `json:"warning_count"`
-	Warnings       []joinWarning `json:"warnings,omitempty"`
-	WrittenTo      string        `json:"written_to,omitempty"`
-	Document       string        `json:"document,omitempty"`
-	Summary        string        `json:"summary"`
+	SpecCount      int    `json:"spec_count"`
+	Version        string `json:"version"`
+	PathCount      int    `json:"path_count"`
+	SchemaCount    int    `json:"schema_count"`
+	CollisionCount int    `json:"collision_count"`
+	// WarningCount counts every warning, those OmittedWarnings says no entry of
+	// Warnings holds included.
+	WarningCount    int           `json:"warning_count"`
+	OmittedWarnings int           `json:"omitted_warnings,omitempty"`
+	Warnings        []joinWarning `json:"warnings,omitempty"`
+	WrittenTo       string        `json:"written_to,omitempty"`
+	Document        string        `json:"document,omitempty"`
+	Summary         string        `json:"summary"`
 }
 
 func handleJoin(_ context.Context, _ *mcp.CallToolRequest, input joinInput) (*mcp.CallToolResult, joinOutput, error) {
@@ -110,12 +113,13 @@ func handleJoin(_ context.Context, _ *mcp.CallToolRequest, input joinInput) (*mc
 	}
 
 	output := joinOutput{
-		SpecCount:      len(input.Specs),
-		Version:        result.Version,
-		PathCount:      result.Stats.PathCount,
-		SchemaCount:    result.Stats.SchemaCount,
-		CollisionCount: result.CollisionCount,
-		WarningCount:   len(result.Warnings),
+		SpecCount:       len(input.Specs),
+		Version:         result.Version,
+		PathCount:       result.Stats.PathCount,
+		SchemaCount:     result.Stats.SchemaCount,
+		CollisionCount:  result.CollisionCount,
+		WarningCount:    len(result.Warnings) + result.OmittedWarnings,
+		OmittedWarnings: result.OmittedWarnings,
 	}
 
 	output.Warnings = makeSlice[joinWarning](len(result.Warnings))

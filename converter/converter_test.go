@@ -1592,10 +1592,10 @@ func TestWithInheritedBodyParamsLeavesOneBodyParameter(t *testing.T) {
 		{Name: "other", In: "body"},
 		{Name: "id", In: "query"},
 	}}
-	merged := withInheritedBodyParams(op, []*parser.Parameter{
-		{Name: "payload", In: "body"},
-		{Name: "f", In: "formData"},
-		{Name: "f", In: "formData"},
+	merged := New().withInheritedBodyParams(op, []inheritedParam{
+		{param: &parser.Parameter{Name: "payload", In: "body"}},
+		{param: &parser.Parameter{Name: "f", In: "formData"}},
+		{param: &parser.Parameter{Name: "f", In: "formData"}},
 	})
 
 	var bodies, forms int
@@ -1610,7 +1610,7 @@ func TestWithInheritedBodyParamsLeavesOneBodyParameter(t *testing.T) {
 	assert.Equal(t, 1, bodies, "parameters: %+v", merged.Parameters)
 	assert.Equal(t, 2, forms)
 	assert.Len(t, op.Parameters, 2, "the operation it was given is not changed")
-	assert.Same(t, op, withInheritedBodyParams(op, nil))
+	assert.Same(t, op, New().withInheritedBodyParams(op, nil))
 }
 
 // A conversion report names the parameter by its place in the source document,

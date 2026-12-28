@@ -2,12 +2,14 @@ package generator
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -17,8 +19,9 @@ import (
 // duplicated parameters"). A parameter is unique by name and location, with a
 // header's name compared as HTTP compares it ([paramutil.Identity]). Each list
 // stands alone: a path item parameter and an operation one of the same identity
-// are an override.
-func rejectDuplicateParameters(pr *parser.ParseResult) error {
+// are an override, and so are one beside a path item $ref and one in behind, the
+// lists of the path items it leads to.
+func rejectDuplicateParameters(pr *parser.ParseResult, behind map[string][]pathItemParameters) error {
 	var (
 		paths    map[string]*parser.PathItem
 		resolver paramutil.Resolver
@@ -43,7 +46,7 @@ func rejectDuplicateParameters(pr *parser.ParseResult) error {
 			id := paramutil.Identity(resolved.Name, resolved.In)
 			if first, dup := seen[id]; dup {
 				found = append(found, fmt.Sprintf("duplicate parameter %q in %s at %s.parameters[%d] (first at parameters[%d])",
-					resolved.Name, resolved.In, path, i, first))
+					stringutil.Quoted(resolved.Name), resolved.In, stringutil.QuotedPath(path), i, first))
 				continue
 			}
 			if seen == nil {
@@ -60,6 +63,9 @@ func rejectDuplicateParameters(pr *parser.ParseResult) error {
 		}
 		prefix := "paths." + pattern
 		check(item.Parameters, prefix)
+		for _, target := range behind[pattern] {
+			check(target.list, target.location)
+		}
 		for method, op := range parser.GetOperations(item, version) {
 			if op != nil {
 				check(op.Parameters, prefix+"."+parser.OperationPathSegment(item, method, op))
@@ -71,6 +77,8 @@ func rejectDuplicateParameters(pr *parser.ParseResult) error {
 	}
 
 	sort.Strings(found)
+	// Several paths may lead to one path item.
+	found = slices.Compact(found)
 	const shown = 5
 	more := ""
 	if len(found) > shown {

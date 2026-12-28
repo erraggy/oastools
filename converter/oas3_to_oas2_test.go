@@ -471,7 +471,7 @@ func TestConvertOAS3PathItemToOAS2_Trace(t *testing.T) {
 	doc := &parser.OAS2Document{}
 	result := &ConversionResult{}
 
-	converted := c.convertOAS3PathItemToOAS2(pathItem, doc, result, "paths./test")
+	converted := c.convertOAS3PathItemToOAS2(pathItem, copiedFields{}, doc, result, "paths./test")
 
 	assert.NotNil(t, converted)
 	assert.Nil(t, converted.Trace, "TRACE should not be in OAS 2.0")
@@ -499,7 +499,7 @@ func TestConvertOAS3PathItemToOAS2_Query(t *testing.T) {
 	doc := &parser.OAS2Document{}
 	result := &ConversionResult{}
 
-	converted := c.convertOAS3PathItemToOAS2(pathItem, doc, result, "paths./search")
+	converted := c.convertOAS3PathItemToOAS2(pathItem, copiedFields{}, doc, result, "paths./search")
 
 	assert.NotNil(t, converted)
 	assert.Nil(t, converted.Query, "QUERY should not be in OAS 2.0")
@@ -715,7 +715,7 @@ func TestConvertOAS3ToOAS2_InlineHeaderRefs(t *testing.T) {
 		},
 	}
 
-	err := c.convertOAS3ToOAS2(src, result)
+	err := c.convertOAS3ToOAS2(&src, result)
 	require.NoError(t, err)
 
 	doc, ok := result.Document.(*parser.OAS2Document)
@@ -1159,13 +1159,13 @@ func TestConvertFromOAS3_RefusesNonOAS3Source(t *testing.T) {
 		{
 			name: "to OAS 2.0",
 			convert: func(c *Converter, result *ConversionResult) error {
-				return c.convertOAS3ToOAS2(src, result)
+				return c.convertOAS3ToOAS2(&src, result)
 			},
 		},
 		{
 			name: "to OAS 3.x",
 			convert: func(c *Converter, result *ConversionResult) error {
-				return c.convertOAS3ToOAS3(src, parser.OASVersion310, result)
+				return c.convertOAS3ToOAS3(&src, parser.OASVersion310, result)
 			},
 		},
 	}

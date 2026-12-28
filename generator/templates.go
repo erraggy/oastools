@@ -89,7 +89,8 @@ func methodToChiFunc(method string) string {
 // If goimports-style formatting fails, unformatted but valid Go code is returned.
 // This is a graceful degradation - the code will compile but may need manual formatting.
 // In practice, formatting rarely fails because templates produce valid Go code.
-func executeTemplate(name string, data any) ([]byte, error) {
+// The output is counted against limit.
+func executeTemplate(name string, data any, limit *outputLimit) ([]byte, error) {
 	tmpl, err := getTemplates()
 	if err != nil {
 		return nil, err
@@ -102,7 +103,7 @@ func executeTemplate(name string, data any) ([]byte, error) {
 	buf := getTemplateBuffer(defaultOpCount)
 	defer putTemplateBuffer(buf, defaultOpCount)
 
-	if err := tmpl.ExecuteTemplate(buf, name, data); err != nil {
+	if err := tmpl.ExecuteTemplate(limitedBuffer{buf, limit}, name, data); err != nil {
 		return nil, fmt.Errorf("generator: failed to execute template %s: %w", name, err)
 	}
 
@@ -112,7 +113,7 @@ func executeTemplate(name string, data any) ([]byte, error) {
 
 	// Format the output and fix imports using goimports-equivalent processing.
 	// If formatting fails (rare with valid templates), return unformatted code.
-	formatted, err := formatAndFixImports("generated.go", result)
+	formatted, err := limit.format(result)
 	if err != nil {
 		// Graceful degradation: return unformatted but compilable code.
 		// This path is rarely exercised since templates produce valid Go.

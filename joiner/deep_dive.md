@@ -28,7 +28,7 @@ The [`joiner`](https://pkg.go.dev/github.com/erraggy/oastools/joiner) package me
 
 ## Overview
 
-When organizations maintain multiple API specifications—whether from different teams, microservices, or API modules—the joiner enables consolidation into a single document. This is particularly valuable for generating unified documentation, client SDKs, or gateway configurations from distributed API definitions.
+When organizations maintain multiple API specifications (whether from different teams, microservices, or API modules), the joiner enables consolidation into a single document. This is particularly valuable for generating unified documentation, client SDKs, or gateway configurations from distributed API definitions.
 
 The joiner supports OAS 2.0 documents merging with other 2.0 documents, and all OAS 3.x versions together (3.0.x, 3.1.x, 3.2.x). It uses the version and format (JSON or YAML) from the first document as the result format, ensuring consistency in the output.
 
@@ -106,7 +106,7 @@ components:                                  components:
 
 ### Collision Handling
 
-When merging multiple documents, name collisions are inevitable—two documents might define different schemas with the same name, or contain overlapping paths. The joiner provides eight collision strategies to handle these situations:
+When merging multiple documents, name collisions are inevitable: two documents might define different schemas with the same name, or contain overlapping paths. The joiner provides eight collision strategies to handle these situations:
 
 | Strategy | Behavior |
 |----------|----------|
@@ -219,6 +219,8 @@ paths:
 ```
 
 Each change is reported as a warning (`WarnPathPrefixFolded`, `WarnServersPerPath`, `WarnSchemesPerOperation`, and `WarnPathServersDropped` for an `x-servers` list left out).
+
+A document states these once and the joined document states them on every path, so a server path of 400 KB over 4,000 paths would come to 1.5 GB. A join is refused, with an error that matches `oaserrors.ErrResourceLimit`, when they would add more than 64 MiB for all of its documents together, or 32 times the size of their sources (`ParseResult.SourceSize`, added up) when that is more. A document built in Go or taken from an overlay's result has no `SourceSize`; a join with one or more such documents is allowed 512 MiB for all of its documents together, or 32 times the sizes that are known when that is more. The limit has no option. The error names the document at which the limit was reached. An `x-servers` list that follows a folded key is counted too, on every path item and operation that states it, and so is the copy of each operation that is given its document's schemes, with the path item's `x-servers` list where the operation is given that too. A server path of 100 bytes comes to that at over 600,000 paths. Documents that state the same servers are not changed, so the limit does not concern them.
 
 ### Collision Handlers
 
@@ -786,7 +788,7 @@ components:
           type: integer
 ```
 
-Both services define a `Response` schema with different structures. A basic rename template like `{{.Name}}_{{.Source}}` would produce `Response_orders_service`—functional but not descriptive. For programmatically generated specs or code generation, you want names like `ListUsersResponse` and `ListOrdersResponse`.
+Both services define a `Response` schema with different structures. A basic rename template like `{{.Name}}_{{.Source}}` would produce `Response_orders_service`, functional but not descriptive. For programmatically generated specs or code generation, you want names like `ListUsersResponse` and `ListOrdersResponse`.
 
 ### The Solution
 
@@ -1475,7 +1477,6 @@ import (
     "strings"
 
     "github.com/erraggy/oastools/joiner"
-    "github.com/erraggy/oastools/parser"
 )
 
 // governanceHandler implements organization schema policies
@@ -1799,16 +1800,16 @@ example: "2020-01-01"   # equal to "2020-01-01" from JSON
 ### Preserving Documentation During Deduplication
 
 Since v1.53.2, semantic equivalence is **strict by default**: two schemas that
-differ only in documentation or advisory fields — `title`, `description`,
+differ only in documentation or advisory fields (`title`, `description`,
 `example`, `examples`, and, since v1.59.0, `$comment`, `externalDocs` and
-`deprecated` — are treated as **not equivalent** and are preserved as separate schemas. This prevents a
+`deprecated`) are treated as **not equivalent** and are preserved as separate schemas. This prevents a
 subtle documentation-clobbering bug where every `$ref` site to a
 consolidated schema ended up pointing at a canonical schema whose prose
 applied to a different context (for example, a 403 response landing on a
 schema whose description said "The request is invalid").
 
-Callers that explicitly want the legacy loose behavior — where schemas with
-identical structure are merged regardless of docs — can opt in with
+Callers that explicitly want the legacy loose behavior (where schemas with
+identical structure are merged regardless of docs) can opt in with
 `WithEquivalenceDocs`:
 
 ```go
@@ -1931,14 +1932,15 @@ func main() {
     
     if result.CollisionDetails != nil {
         fmt.Printf("Collision Report:\n")
-        fmt.Printf("  Total collisions: %d\n", result.CollisionDetails.TotalCount)
-        fmt.Printf("  Schema collisions: %d\n", result.CollisionDetails.SchemaCount)
-        fmt.Printf("  Path collisions: %d\n", result.CollisionDetails.PathCount)
+        fmt.Printf("  Total collisions: %d\n", result.CollisionDetails.TotalCollisions)
+        fmt.Printf("  Resolved by rename: %d\n", result.CollisionDetails.ResolvedByRename)
+        fmt.Printf("  Resolved by dedup: %d\n", result.CollisionDetails.ResolvedByDedup)
+        fmt.Printf("  Resolved by accept: %d\n", result.CollisionDetails.ResolvedByAccept)
         
-        for _, collision := range result.CollisionDetails.Collisions {
-            fmt.Printf("\n  %s collision: %s\n", collision.Type, collision.Name)
-            fmt.Printf("    Sources: %v\n", collision.Sources)
-            fmt.Printf("    Resolution: %s\n", collision.Resolution)
+        for _, event := range result.CollisionDetails.Events {
+            fmt.Printf("\n  Schema collision: %s\n", event.SchemaName)
+            fmt.Printf("    Sources: %s, %s\n", event.LeftSource, event.RightSource)
+            fmt.Printf("    Resolution: %s\n", event.Resolution)
         }
     }
 }
@@ -1975,7 +1977,7 @@ func main() {
 }
 ```
 
-An action that is skipped, because its target matched no node or it failed, is reported in `result.StructuredWarnings` under `WarnOverlayAction`, naming the overlay, the document and the action. A pre-join overlay is named by its position in the order they are applied (`pre-join overlay[0]`): the ones given as values first, then the ones given as files. A post-join overlay sees the joined document as it is written, so this action matches nothing when no source wrote `components`:
+An action that is skipped, because its target matched no node or it failed, is reported in `result.StructuredWarnings` under `WarnOverlayAction`, naming the overlay, the document and the action. So is a null in an update (a key written with no value) that left an object or a list as it was. A pre-join overlay is named by its position in the order they are applied (`pre-join overlay[0]`): the ones given as values first, then the ones given as files. A post-join overlay sees the joined document as it is written, so this action matches nothing when no source wrote `components`:
 
 ```yaml
 actions:
@@ -2040,7 +2042,7 @@ func main() {
     }
     
     fmt.Printf("Merged with custom strategies\n")
-    fmt.Printf("Warnings: %d\n", len(result.Warnings))
+    fmt.Printf("Warnings: %d\n", len(result.Warnings)+result.OmittedWarnings)
 }
 ```
 
@@ -2085,6 +2087,10 @@ type JoinerConfig struct {
     DeduplicationScope  DeduplicationScope  // DeduplicationScopeAll (default) or ...GeneratedOnly
     DeduplicationMode   DeduplicationMode    // DeduplicationModeRemove (default) or ...Pointer
     DeduplicationReport bool    // Record each consolidation and its provenance
+
+    // Limits on the warnings a result keeps; 0 is the default, negative none
+    MaxWarnings     int  // Default 100,000 warnings
+    MaxWarningBytes int  // Default 64 MiB of paths and messages
 }
 ```
 
@@ -2103,6 +2109,8 @@ type JoinerConfig struct {
 | `WithDeduplicationScope(DeduplicationScope)` | Which names deduplication may fold: `all`, `generated-only` |
 | `WithDeduplicationMode(DeduplicationMode)` | What becomes of the names folded into the survivor: `remove`, `pointer` |
 | `WithDeduplicationReport(bool)` | Record each consolidation and the provenance of every folded name |
+| `WithMaxWarnings(int)` | The most warnings the result keeps (default 100,000, negative for no limit) |
+| `WithMaxWarningBytes(int)` | About how much text those warnings may hold (default 64 MiB, negative for no limit) |
 | `WithCollisionHandler(handler)` | Register collision handler callback |
 | `WithCollisionHandlerFor(handler, types...)` | Register handler for specific collision types |
 | `WithPreJoinOverlayFile(string)` | Overlay applied to each input |
@@ -2128,8 +2136,12 @@ type JoinResult struct {
     // SourceFormat is the format of the first source file
     SourceFormat parser.SourceFormat
     
-    // Warnings contains non-fatal issues encountered
+    // Warnings contains non-fatal issues encountered, the first ones when there
+    // are more than MaxWarnings or MaxWarningBytes allow
     Warnings []string
+    
+    // OmittedWarnings is how many more there were
+    OmittedWarnings int
     
     // CollisionCount tracks resolved collisions
     CollisionCount int

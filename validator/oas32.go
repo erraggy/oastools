@@ -17,6 +17,7 @@ import (
 	"slices"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -104,7 +105,7 @@ func (v *Validator) reportFixedFieldAdditionalOperations(item *parser.PathItem, 
 			continue
 		}
 		v.addError(result, prefix+".additionalOperations."+key,
-			fmt.Sprintf("additionalOperations key %q names the method of the fixed field %q (compared ignoring case): the map must not contain an entry for a method a Path Item defines with a fixed field", key, method),
+			fmt.Sprintf("additionalOperations key %q names the method of the fixed field %q (compared ignoring case): the map must not contain an entry for a method a Path Item defines with a fixed field", stringutil.Quoted(key), method),
 			withSpecRef(refPathItem), withValue(key))
 	}
 }
@@ -119,7 +120,7 @@ func (v *Validator) reportAdditionalOperationsKeyTokens(item *parser.PathItem, p
 			continue
 		}
 		v.addError(result, prefix+".additionalOperations."+key,
-			fmt.Sprintf("additionalOperations key %q is not a valid HTTP method name; RFC 9110 allows only token characters (alphanumerics and !#$%%&'*+.^_`|~-)", key),
+			fmt.Sprintf("additionalOperations key %q is not a valid HTTP method name; RFC 9110 allows only token characters (alphanumerics and !#$%%&'*+.^_`|~-)", stringutil.Quoted(key)),
 			withSpecRef(v.oas32Ref("#path-item-object")), withField("additionalOperations"), withValue(key))
 	}
 }
@@ -140,14 +141,14 @@ func queryStringRulesApply(version parser.OASVersion) bool {
 // present.
 // https://spec.openapis.org/oas/v3.2.0.html#fixed-fields-for-use-with-schema
 func (v *Validator) validateQueryStringParam(param *parser.Parameter, path string, result *ValidationResult) {
-	if param == nil || param.Ref != "" || param.In != parser.ParamInQueryString {
+	if param == nil || v.isReference(param.Ref, path) || param.In != parser.ParamInQueryString {
 		return
 	}
 	if !queryStringRulesApply(v.oasVersion) {
 		return
 	}
 
-	if len(param.Content) == 0 {
+	if v.contentEntries(param.Content, path) == 0 && !v.typeFaults.Has(path, "content") {
 		v.addError(result, path,
 			"A querystring parameter must be specified using the content field",
 			withSpecRef(v.oas32Ref("#fixed-fields-for-use-with-schema")),
@@ -217,7 +218,7 @@ func (v *Validator) validateXMLNodeType(schema *parser.Schema, path string, resu
 
 	if !slices.Contains(xmlNodeTypes, schema.XML.NodeType) {
 		v.addError(result, xmlPath,
-			fmt.Sprintf("Invalid XML nodeType %q; must be one of element, attribute, text, cdata, none", schema.XML.NodeType),
+			fmt.Sprintf("Invalid XML nodeType %q; must be one of element, attribute, text, cdata, none", stringutil.Quoted(schema.XML.NodeType)),
 			withSpecRef(v.oas32Ref("#xml-node-type")),
 			withField("nodeType"),
 			withValue(schema.XML.NodeType),
@@ -284,7 +285,7 @@ func (v *Validator) validateDiscriminatorDefaultMapping(schema *parser.Schema, p
 	}
 
 	v.addError(result, path+".discriminator",
-		fmt.Sprintf("Discriminator must include defaultMapping because the discriminating property '%s' is optional", d.PropertyName),
+		fmt.Sprintf("Discriminator must include defaultMapping because the discriminating property '%s' is optional", stringutil.Quoted(d.PropertyName)),
 		withSpecRef(v.oas32Ref("#discriminator-default-mapping")),
 		withField("defaultMapping"),
 		withValue(d.PropertyName),

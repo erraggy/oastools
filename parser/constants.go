@@ -57,3 +57,9 @@ const (
 
 // yamlTagStr is the YAML tag of a string scalar.
 const yamlTagStr = "!!str"
+
+// yamlTagNull is the short form of the tag of a YAML null.
+const yamlTagNull = "!!null"
+
+// yamlTagMerge is the short tag of a merge key.
+const yamlTagMerge = "!!merge"

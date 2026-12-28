@@ -6,6 +6,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/options"
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 )
@@ -67,8 +68,12 @@ type GenerateResult struct {
 	Stats parser.DocumentStats
 	// GeneratedTypes is the count of types generated
 	GeneratedTypes int
-	// GeneratedOperations is the count of operations generated
+	// GeneratedOperations is the count of operations generated. An operation
+	// generated for both the client and the server counts once.
 	GeneratedOperations int
+
+	// limit counts the output while it is generated.
+	limit *outputLimit
 }
 
 // HasCriticalIssues returns true if there are any critical issues
@@ -126,16 +131,20 @@ type Generator struct {
 
 	// File splitting options for large APIs
 
-	// MaxLinesPerFile is the maximum lines per generated file before splitting.
-	// When exceeded, files are split by tag or path prefix.
+	// MaxLinesPerFile is the number of lines a document's code may be estimated
+	// at, 30 for each operation and 15 for each schema, before it is split into
+	// several files. A file can still be longer.
 	// Default: 2000, 0 = no limit
 	MaxLinesPerFile int
 
-	// MaxTypesPerFile is the maximum types per generated file before splitting.
+	// MaxTypesPerFile is the number of schemas a document may have before its
+	// code is split into several files.
 	// Default: 200, 0 = no limit
 	MaxTypesPerFile int
 
-	// MaxOperationsPerFile is the maximum operations per generated file before splitting.
+	// MaxOperationsPerFile is the number of operations a document may have before
+	// its code is split into several files, and the most in a file when they are
+	// split by operationId.
 	// Default: 100, 0 = no limit
 	MaxOperationsPerFile int
 
@@ -147,6 +156,18 @@ type Generator struct {
 	// when tags are not available.
 	// Default: true
 	SplitByPathPrefix bool
+
+	// MaxOutputBytes is the most output a document may come to, in bytes: the
+	// generated files, with the spaces that align them, and the text of the
+	// issues. A document over it is refused with an error that matches
+	// oaserrors.ErrResourceLimit, since code with something left out would not
+	// be the document's.
+	// Default: 0, which allows 64 MiB, or 32 times the size of the source when
+	// that is more; 512 MiB when the parse result has no SourceSize. A negative
+	// number is no limit. SourceSize is the size of the document itself, without
+	// the files its $refs name, so one resolved from large files may need a limit
+	// of its own.
+	MaxOutputBytes int
 
 	// Security generation options
 
@@ -166,7 +187,8 @@ type Generator struct {
 	GenerateCredentialMgmt bool
 
 	// GenerateSecurityEnforce enables security enforcement code generation.
-	// Generates per-operation security requirements and validation middleware.
+	// Generates the operations' security requirements and a SecurityValidator, when a
+	// client is generated too.
 	// Default: false
 	GenerateSecurityEnforce bool
 
@@ -277,6 +299,7 @@ type generateConfig struct {
 	maxOperationsPerFile int
 	splitByTag           bool
 	splitByPathPrefix    bool
+	maxOutputBytes       int
 
 	// Security generation options
 	generateSecurity        bool
@@ -331,6 +354,7 @@ func GenerateWithOptions(opts ...Option) (*GenerateResult, error) {
 		MaxOperationsPerFile: cfg.maxOperationsPerFile,
 		SplitByTag:           cfg.splitByTag,
 		SplitByPathPrefix:    cfg.splitByPathPrefix,
+		MaxOutputBytes:       cfg.maxOutputBytes,
 		// Security
 		GenerateSecurity:        cfg.generateSecurity,
 		GenerateOAuth2Flows:     cfg.generateOAuth2Flows,
@@ -534,8 +558,9 @@ func WithUserAgent(ua string) Option {
 
 // File splitting options
 
-// WithMaxLinesPerFile sets the maximum lines per generated file before splitting.
-// When exceeded, files are split by tag or path prefix.
+// WithMaxLinesPerFile sets the number of lines a document's code may be estimated
+// at, 30 for each operation and 15 for each schema, before it is split into
+// several files. A file can still be longer.
 // Default: 2000, 0 = no limit
 func WithMaxLinesPerFile(n int) Option {
 	return func(cfg *generateConfig) error {
@@ -547,7 +572,8 @@ func WithMaxLinesPerFile(n int) Option {
 	}
 }
 
-// WithMaxTypesPerFile sets the maximum types per generated file before splitting.
+// WithMaxTypesPerFile sets the number of schemas a document may have before its
+// code is split into several files.
 // Default: 200, 0 = no limit
 func WithMaxTypesPerFile(n int) Option {
 	return func(cfg *generateConfig) error {
@@ -559,7 +585,9 @@ func WithMaxTypesPerFile(n int) Option {
 	}
 }
 
-// WithMaxOperationsPerFile sets the maximum operations per generated file before splitting.
+// WithMaxOperationsPerFile sets the number of operations a document may have
+// before its code is split into several files, and the most in a file when they are
+// split by operationId.
 // Default: 100, 0 = no limit
 func WithMaxOperationsPerFile(n int) Option {
 	return func(cfg *generateConfig) error {
@@ -586,6 +614,20 @@ func WithSplitByTag(enabled bool) Option {
 func WithSplitByPathPrefix(enabled bool) Option {
 	return func(cfg *generateConfig) error {
 		cfg.splitByPathPrefix = enabled
+		return nil
+	}
+}
+
+// WithMaxOutputBytes sets the most output a document may come to, in bytes: the
+// generated files, with the spaces that align them, and the text of the issues. A
+// document over it is refused with an error that matches
+// oaserrors.ErrResourceLimit. A negative number is no limit.
+// Default: 0, which allows 64 MiB, or 32 times the size of the source when that is
+// more; 512 MiB when the parse result has no SourceSize. The files a $ref names are
+// not part of the source's size (see Generator.MaxOutputBytes).
+func WithMaxOutputBytes(n int) Option {
+	return func(cfg *generateConfig) error {
+		cfg.maxOutputBytes = n
 		return nil
 	}
 }
@@ -623,7 +665,8 @@ func WithGenerateCredentialMgmt(enabled bool) Option {
 }
 
 // WithGenerateSecurityEnforce enables or disables security enforcement code generation.
-// Generates per-operation security requirements and validation middleware.
+// Generates the operations' security requirements and a SecurityValidator, when a
+// client is generated too.
 // Default: false
 func WithGenerateSecurityEnforce(enabled bool) Option {
 	return func(cfg *generateConfig) error {
@@ -779,13 +822,25 @@ func (g *Generator) Generate(specPath string) (*GenerateResult, error) {
 // document with structure faults parses it with
 // parser.WithValidateStructure(false).
 func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateResult, error) {
+	return g.generateParsed(&parseResult)
+}
+
+// generateParsed is GenerateParsed for a parse result it may change.
+//
+// It recovers the panic of the output limit, and must take the parse result by
+// pointer for that. A struct passed by value lies at the start of the caller's
+// arguments, which is the address a panic in flight keeps for the function that
+// deferred the recover, so the garbage collector then reads the whole struct.
+// Its fields were not kept alive once the last use of them was past, and the
+// process ends with "found pointer to free object" (Go 1.26 and 1.27).
+func (g *Generator) generateParsed(parseResult *parser.ParseResult) (generated *GenerateResult, err error) {
 	startTime := time.Now()
 
 	// The code would not hold what a value missing from the document said.
 	if err := parseResult.InvalidTypeError(); err != nil {
 		return nil, fmt.Errorf("generator: source document has a value of the wrong type: %w", err)
 	}
-	if n := len(parseResult.Errors); n > 0 {
+	if n := parseerrors.Count(parseResult.Errors); n > 0 {
 		return nil, fmt.Errorf("generator: source document has %d parse error(s), cannot generate", n)
 	}
 
@@ -800,91 +855,52 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 		LoadTime:         parseResult.LoadTime,
 		SourceSize:       parseResult.SourceSize,
 		Stats:            parseResult.Stats,
+		limit:            &outputLimit{max: maxOutput(g.MaxOutputBytes, parseResult.SourceSize)},
 	}
+	defer func() {
+		result.limit = nil
+		if reached := recover(); reached != nil {
+			generated, err = nil, recovered(reached)
+		}
+	}()
 
 	// Ensure package name
 	if result.PackageName == "" {
 		result.PackageName = "api"
 	}
 
-	if err := rejectUnrepresentableNames(&parseResult, g.GenerateClient); err != nil {
+	if err := rejectUnrepresentableNames(parseResult, g.GenerateClient); err != nil {
 		return nil, err
 	}
-	if err := rejectDuplicateParameters(&parseResult); err != nil {
+	// Types alone use no operation.
+	methods := g.GenerateClient || g.GenerateServer
+	reporter := baseCodeGenerator{g: g, result: result}
+	var behind behindPathItemRefs
+	if methods {
+		*parseResult, behind = withPathItemRefs(*parseResult, reporter.addIssue)
+	}
+	if err := rejectDuplicateParameters(parseResult, behind.parameters); err != nil {
 		return nil, err
 	}
-	// The checks above read each list as written; the generators read what each
-	// operation takes. Types alone use no parameters.
-	if g.GenerateClient || g.GenerateServer {
-		reporter := baseCodeGenerator{g: g, result: result}
-		parseResult = withEffectiveParameters(parseResult, reporter.addIssue)
+	// The check above reads each list as written; the generators read what each
+	// operation takes.
+	if methods {
+		*parseResult = withEffectiveParameters(*parseResult, behind.parameters, reporter.addIssue)
 	}
 
 	// Create code generator based on OAS version
 	var cg codeGenerator
 	if doc, ok := parseResult.OAS2Document(); ok {
-		cg = newOAS2CodeGenerator(g, doc, result)
+		cg = newOAS2CodeGenerator(g, doc, behind.operations, result)
 	} else if doc, ok := parseResult.OAS3Document(); ok {
-		cg = newOAS3CodeGenerator(g, doc, result)
+		cg = newOAS3CodeGenerator(g, doc, behind.operations, result)
 	} else {
 		return nil, fmt.Errorf("generator: unsupported OAS version: %s", parseResult.Version)
 	}
 
-	// Generate types if enabled
-	if g.GenerateTypes || g.GenerateClient || g.GenerateServer {
-		if err := cg.generateTypes(); err != nil {
-			return nil, fmt.Errorf("generator: failed to generate types: %w", err)
-		}
+	if err := g.generateFiles(cg, result); err != nil {
+		return nil, err
 	}
-
-	// Generate client if enabled
-	if g.GenerateClient {
-		if err := cg.generateClient(); err != nil {
-			return nil, fmt.Errorf("generator: failed to generate client: %w", err)
-		}
-	}
-
-	// Generate server if enabled
-	if g.GenerateServer {
-		if err := cg.generateServer(); err != nil {
-			return nil, fmt.Errorf("generator: failed to generate server: %w", err)
-		}
-
-		// Generate additional server files based on options
-		if g.ServerResponses {
-			if err := cg.generateServerResponses(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server responses: %w", err)
-			}
-		}
-		if g.ServerBinder || g.ServerRouter != "" {
-			if err := cg.generateServerParamValues(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server parameter values: %w", err)
-			}
-		}
-		if g.ServerBinder {
-			if err := cg.generateServerBinder(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server binder: %w", err)
-			}
-		}
-		if g.ServerMiddleware {
-			if err := cg.generateServerMiddleware(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server middleware: %w", err)
-			}
-		}
-		if g.ServerRouter != "" {
-			if err := cg.generateServerRouter(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server router: %w", err)
-			}
-		}
-		if g.ServerStubs {
-			if err := cg.generateServerStubs(); err != nil {
-				return nil, fmt.Errorf("generator: failed to generate server stubs: %w", err)
-			}
-		}
-	}
-
-	// Generate security helpers and related files
-	cg.generateSecurityHelpers()
 
 	// Update counts and timing
 	result.GenerateTime = time.Since(startTime)
@@ -912,6 +928,76 @@ func (g *Generator) GenerateParsed(parseResult parser.ParseResult) (*GenerateRes
 	return result, nil
 }
 
+// generateFiles runs cg for each kind of file that is enabled, and adds the files
+// to result.
+func (g *Generator) generateFiles(cg codeGenerator, result *GenerateResult) error {
+	if g.GenerateClient || g.GenerateServer {
+		cg.reportOperations()
+	}
+
+	// Generate types if enabled
+	if g.GenerateTypes || g.GenerateClient || g.GenerateServer {
+		if err := cg.generateTypes(); err != nil {
+			return fmt.Errorf("generator: failed to generate types: %w", err)
+		}
+	}
+
+	// Generate client if enabled
+	if g.GenerateClient {
+		if err := cg.generateClient(); err != nil {
+			return fmt.Errorf("generator: failed to generate client: %w", err)
+		}
+	}
+
+	// Generate server if enabled
+	if g.GenerateServer {
+		if err := cg.generateServer(); err != nil {
+			return fmt.Errorf("generator: failed to generate server: %w", err)
+		}
+
+		// Generate additional server files based on options
+		if g.ServerResponses {
+			if err := cg.generateServerResponses(); err != nil {
+				return fmt.Errorf("generator: failed to generate server responses: %w", err)
+			}
+		}
+		if g.ServerBinder || g.ServerRouter != "" {
+			if err := cg.generateServerParamValues(); err != nil {
+				return fmt.Errorf("generator: failed to generate server parameter values: %w", err)
+			}
+		}
+		if g.ServerBinder {
+			if err := cg.generateServerBinder(); err != nil {
+				return fmt.Errorf("generator: failed to generate server binder: %w", err)
+			}
+		}
+		if g.ServerMiddleware {
+			if err := cg.generateServerMiddleware(); err != nil {
+				return fmt.Errorf("generator: failed to generate server middleware: %w", err)
+			}
+		}
+		if g.ServerRouter != "" {
+			if err := cg.generateServerRouter(); err != nil {
+				return fmt.Errorf("generator: failed to generate server router: %w", err)
+			}
+		}
+		if g.ServerStubs {
+			if err := cg.generateServerStubs(); err != nil {
+				return fmt.Errorf("generator: failed to generate server stubs: %w", err)
+			}
+		}
+	}
+
+	// Generate security helpers and related files
+	cg.generateSecurityHelpers()
+
+	// Every file has been added by now.
+	if err := checkFileNames(result.Files); err != nil {
+		return fmt.Errorf("generator: %w", err)
+	}
+	return nil
+}
+
 // updateCounts updates the issue counts in the result
 func (g *Generator) updateCounts(result *GenerateResult) {
 	result.InfoCount = 0
@@ -933,6 +1019,7 @@ func (g *Generator) updateCounts(result *GenerateResult) {
 // codeGenerator is the internal interface for version-specific code generation
 type codeGenerator interface {
 	generateTypes() error
+	reportOperations()
 	generateClient() error
 	generateServer() error
 	generateSecurityHelpers()

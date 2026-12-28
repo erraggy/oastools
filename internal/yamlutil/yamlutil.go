@@ -1,10 +1,20 @@
-// Package yamlutil reads YAML that comes from outside the process.
+// Package yamlutil reads YAML that comes from outside the process, and writes
+// YAML that is read back as it was.
+//
+// Marshal and EncodeNode correct the block scalars the YAML library writes with
+// an indentation that a reader mistakes.
+//
+// ReadNode reads text into a node tree, and refuses the documents that cost the
+// library memory or time by the product of two of their parts: a list used as a
+// key, a long tag prefix, a long tag and a long number an alias can name.
+// ShareBinary does the same for a `!!binary` value many aliases name, which is
+// read and not refused.
 //
 // The YAML library compares every pair of keys in a mapping and builds an error
 // for each pair that matches, so the cost of a mapping grows with the square of
 // its keys, in time when they differ and in memory too when they repeat.
 // UniqueKeys refuses a repeat first, at a cost that grows with the document, and
-// DecodeTextKeys builds a generic map with the library's own check switched off,
+// DecodeMap builds a generic map with the library's own check switched off,
 // for a tree in which UniqueKeys is the whole of that check.
 package yamlutil
 
@@ -56,20 +66,15 @@ func (e *DuplicateKeyError) Error() string {
 	return b.String()
 }
 
-// Unmarshal decodes data into out as yaml.Unmarshal does, after refusing a
-// document in which a mapping holds a key more than once. It refuses a repeat
-// anywhere in the document, including under a key that out has no field for,
-// which the library never looks at, and a key written as an alias of a scalar
-// another key spells, which the library reads as a second value for that key.
-// A yaml.Unmarshaler receives the document's content node where yaml.Unmarshal
-// hands it the document node.
-//
-// The library's own check still runs, since it is also what refuses two keys
-// that name one struct field or decode to one value, so the time for a mapping
-// whose keys all differ still grows with the square of their number.
-func Unmarshal(data []byte, out any) error {
+// Unmarshal decodes data into out as yaml.Unmarshal does, after refusing what
+// ReadNode refuses and a document in which a mapping holds a key more than once.
+// It refuses a key written as an alias of a scalar another key spells, which the
+// library reads as a second value for that key, and takes two keys written as
+// aliases of one name that was given to another scalar between them, which the
+// library calls one key.
+func Unmarshal(data []byte, out *map[string]any) error {
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	if err := ReadNode(data, &root); err != nil {
 		return err
 	}
 	if root.Kind == 0 {
@@ -78,22 +83,23 @@ func Unmarshal(data []byte, out any) error {
 	if err := UniqueKeys(&root); err != nil {
 		return err
 	}
-	return root.Decode(out)
+	return DecodeMap(&root, out)
 }
 
-// DecodeTextKeys builds out from root as root.Decode does, without the
-// library's comparison of every pair of keys. It is for a tree that UniqueKeys
-// has passed and in which every scalar key is tagged as a string, so that two
-// keys become one map key only when their text is the same, which is what
-// UniqueKeys compares. A tree with keys of other tags, or a struct to decode
-// into, needs the library's check as well.
-func DecodeTextKeys(root *yaml.Node, out *map[string]any) error {
+// DecodeMap builds out from root as root.Decode does, without the library's
+// comparison of every pair of keys, and with each `!!binary` value decoded once
+// (it calls ShareBinary, so root is changed). It is for a tree that UniqueKeys
+// has passed, whose comparison is the library's own. To decode into a struct
+// needs the library's check as well, which refuses two keys of different text
+// that name one field.
+func DecodeMap(root *yaml.Node, out *map[string]any) error {
+	ShareBinary(root, true)
 	return root.Load(out, yaml.WithUniqueKeys(false))
 }
 
 // TextKey returns the key to decode in place of key so that it is read as the
-// text the document wrote, and whether key is null, which has no text and is
-// returned as it is. Decoding a mapping as written turns the key `0x1F` into 31
+// text the document wrote. A null key with no spelling is returned unchanged
+// and reported as such. Decoding a mapping as written turns the key `0x1F` into 31
 // and `1.10` into 1.1, and gives a mapping with an unquoted `200:` key the type
 // map[any]any.
 //
@@ -122,7 +128,9 @@ func textKey(key *yaml.Node) (text *yaml.Node, null bool) {
 	}
 	switch scalar.ShortTag() {
 	case "!!null":
-		return key, true
+		if scalar.Value == "" {
+			return key, true
+		}
 	case strTag, "!!merge":
 		return key, false
 	}

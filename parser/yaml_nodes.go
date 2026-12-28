@@ -1,13 +1,13 @@
 // yaml_nodes.go holds helpers for reading a decoded YAML tree directly, used by
 // the types whose shape the struct tags cannot express on their own:
 //
-//   - a schema-or-bool field, which has to be promoted after decoding
 //   - a `callbacks` entry, which has to be classified before decoding
 //   - a list or map written empty on purpose, which `omitempty` would drop
 //
-// The first two need the node the decoder saw rather than the value it produced,
-// which is what childValueNode and unwrapYAMLNode return. The third builds on the
-// node an encoder produced, through yamlFieldOrder and insertYAMLKey.
+// The first looks at the node the decoder saw rather than the value it produced
+// (yaml_shape.go says how a method gets that node, and why it never decodes it),
+// with childValueNode. The second builds on the node an encoder produced, through
+// yamlFieldOrder and insertYAMLKey.
 
 package parser
 
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -28,28 +29,6 @@ func childValueNode(node *yaml.Node, key string) *yaml.Node {
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		if node.Content[i].Value == key {
 			return node.Content[i+1]
-		}
-	}
-	return nil
-}
-
-// unwrapYAMLNode strips the wrappers that stand between a node and the mapping
-// or scalar it represents: a DocumentNode when the value is the root of the
-// decoded document (yaml.Unmarshal hands an Unmarshaler the document node rather
-// than its content), and an AliasNode when the value was written as `*anchor`.
-// Returns nil when no node is left to unwrap.
-func unwrapYAMLNode(node *yaml.Node) *yaml.Node {
-	for node != nil {
-		switch node.Kind {
-		case yaml.DocumentNode:
-			if len(node.Content) != 1 {
-				return node
-			}
-			node = node.Content[0]
-		case yaml.AliasNode:
-			node = node.Alias
-		default:
-			return node
 		}
 	}
 	return nil
@@ -100,8 +79,8 @@ func yamlEncodedMapping(out any) (*yaml.Node, error) {
 	if node, ok := out.(*yaml.Node); ok {
 		return node, nil
 	}
-	node := new(yaml.Node)
-	if err := node.Encode(out); err != nil {
+	node, err := yamlutil.EncodeNode(out)
+	if err != nil {
 		return nil, err
 	}
 	// A value with nothing to write encodes as a flow mapping, `{}`. It is

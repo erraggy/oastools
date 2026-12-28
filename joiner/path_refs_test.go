@@ -141,7 +141,7 @@ func TestWalkRefsVisitsASharedObjectOnce(t *testing.T) {
 
 	assert.Len(t, walkedRefs(doc), 2)
 
-	followFoldedPaths(doc, parser.Paths{"/a": nil}, map[string]string{"/a": "/a/a"})
+	followFoldedPaths(doc, parser.Paths{"/a": nil}, map[string]string{"/a": "/a/a"}, nil)
 	assert.Equal(t, "#/paths/~1a~1a/get/responses/200/schema", shared.Ref)
 	assert.Equal(t, "#/paths/~1a~1a", loop.Ref)
 }
@@ -252,7 +252,7 @@ func TestExactWalksIgnoreTheDetectBudget(t *testing.T) {
 		doc = &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"A": folded, "B": folded}}}
 		// /a folds to /a/a, which is also a key the document wrote: folding twice
 		// would land on /a/a/a.
-		followFoldedPaths(doc, parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"})
+		followFoldedPaths(doc, parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"}, nil)
 		assert.Equal(t, "#/paths/~1a~1a", folded.Ref)
 	})
 
@@ -276,7 +276,7 @@ func TestExactWalksIgnoreTheDetectBudget(t *testing.T) {
 		assert.Equal(t, 1, count)
 
 		folded := &parser.Schema{Ref: "#/paths/~1a"}
-		followFoldedPaths(twice(folded), parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"})
+		followFoldedPaths(twice(folded), parser.Paths{"/a": nil, "/a/a": nil}, map[string]string{"/a": "/a/a", "/a/a": "/a/a/a"}, nil)
 		assert.Equal(t, "#/paths/~1a~1a", folded.Ref)
 	})
 }

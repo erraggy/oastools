@@ -2095,7 +2095,7 @@ func TestPlacingUnderServersAllocatesPerDocument(t *testing.T) {
 
 	allocs := testing.AllocsPerRun(10, func() {
 		kept = kept[:0]
-		place := placeUnderServers(doc, "/v1", bases)
+		place := placeUnderServers(doc, "/v1", bases, nil)
 		for key, item := range doc.Paths {
 			if placed, folded := place(key, item); folded {
 				kept = append(kept, placed)
@@ -2209,7 +2209,7 @@ func TestPlacingUnderServersReservesOnlyWhatIsCopied(t *testing.T) {
 		for range 3 {
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
-			place := placeUnderServers(doc, "/v1", bases)
+			place := placeUnderServers(doc, "/v1", bases, nil)
 			for key, item := range doc.Paths {
 				place(key, item)
 			}

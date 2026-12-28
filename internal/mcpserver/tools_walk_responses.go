@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -62,13 +63,13 @@ func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkRe
 		return errResult(err), nil, nil
 	}
 
-	collector, err := walker.CollectResponses(result)
+	all, err := walkcollect.Responses(result)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
 
 	// Filter responses.
-	matched, err := filterWalkResponses(collector.All, input)
+	matched, err := filterWalkResponses(all, input)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
@@ -94,7 +95,7 @@ func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkRe
 		paged := paginate(groups, input.Offset, input.Limit)
 		output := walkResponsesOutput{
 			TypeErrors: typeErrors(result),
-			Total:      len(collector.All),
+			Total:      len(all),
 			Matched:    len(matched),
 			Returned:   len(paged),
 			Groups:     paged,
@@ -111,7 +112,7 @@ func handleWalkResponses(_ context.Context, _ *mcp.CallToolRequest, input walkRe
 
 	output := walkResponsesOutput{
 		TypeErrors: typeErrors(result),
-		Total:      len(collector.All),
+		Total:      len(all),
 		Matched:    len(matched),
 		Returned:   len(returned),
 	}
@@ -163,12 +164,13 @@ func filterWalkResponses(responses []*walker.ResponseInfo, input walkResponsesIn
 		return nil, nil
 	}
 
+	matchPath := walkPathMatcher(input.Path)
 	matched := make([]*walker.ResponseInfo, 0, len(responses))
 	for _, info := range responses {
 		if input.Status != "" && !statusCodeMatches(info.StatusCode, input.Status) {
 			continue
 		}
-		if input.Path != "" && !matchWalkPath(info.PathTemplate, input.Path) {
+		if !matchPath(info.PathTemplate) {
 			continue
 		}
 		if input.Method != "" && !strings.EqualFold(info.Method, input.Method) {

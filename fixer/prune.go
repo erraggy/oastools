@@ -5,12 +5,16 @@
 package fixer
 
 import (
+	"container/heap"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -28,33 +32,18 @@ func collectPolymorphicSchemaRefs(refs *[]string, field any, prefix string, visi
 	}
 }
 
-// refHasEntryPointOrigin returns true when any of the following are true:
-//   - ref is not in poolRefs or its origins are empty
-//   - at least one origin is outside the schema pool
-func refHasEntryPointOrigin(poolPrefix string, poolRefs map[string][]string, ref string) bool {
-	origins, ok := poolRefs[ref]
-	if !ok || len(origins) == 0 {
-		return true
-	}
-	for _, origin := range origins {
-		if !strings.HasPrefix(origin, poolPrefix) {
-			return true
-		}
-	}
-	return false
-}
-
 // buildReferencedSchemaSet builds the transitive closure of referenced schemas.
 // Starting from refs collected by RefCollector, it follows schema-to-schema references
 // to ensure schemas that are indirectly referenced are not pruned.
 //
 // Example: If operation refs A, and A refs B, and B refs C, all three are "referenced".
+//
+// collector comes from [newPassCollector].
 func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parser.Schema, accessor parser.DocumentAccessor) map[string]bool {
 	referenced := make(map[string]bool)
 	queue := make([]string, 0)
 
 	prefix := accessor.SchemaRefPrefix()
-	poolPrefix := schemaPathPrefix(accessor.GetVersion()) + "."
 
 	// 1. Get directly referenced schemas from collector. names is reused across
 	// refs so the candidate spellings cost no allocation after the first ref.
@@ -62,7 +51,7 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 	for ref := range collector.RefsByType[RefTypeSchema] {
 		// exclude refs whose origins are all local to this schema pool
 		// see: Issue #474
-		if !refHasEntryPointOrigin(poolPrefix, collector.Refs, ref) {
+		if !collector.outsidePool[ref] {
 			continue
 		}
 		names = appendSchemaNames(names[:0], ref, prefix)
@@ -323,47 +312,144 @@ func (f *Fixer) pruneEmptyPaths(paths parser.Paths, result *FixResult, version p
 		return
 	}
 
-	for pathKey, pathItem := range paths {
+	// Sorted so that the fixes are recorded in one order.
+	for _, pathKey := range maputil.SortedKeys(paths) {
+		pathItem := paths[pathKey]
 		if isPathItemEmpty(pathItem, version) {
 			delete(paths, pathKey)
 			fix := Fix{
 				Type:        FixTypePrunedEmptyPath,
 				Path:        fmt.Sprintf("paths.%s", pathKey),
-				Description: fmt.Sprintf("removed empty path item '%s' with no operations", pathKey),
+				Description: fmt.Sprintf("removed empty path item '%s' with no operations", stringutil.QuotedPath(pathKey)),
 				Before:      pathItem,
 				After:       nil,
 			}
-			f.populateFixLocation(&fix)
-			result.Fixes = append(result.Fixes, fix)
+			f.addFix(result, fix)
 		}
 	}
 }
 
-// resolveNameCollision ensures a new name doesn't conflict with existing schemas.
-// If newName exists in schemas (and is not being renamed away), appends a numeric suffix.
-// Returns the resolved unique name.
-//
-// claimed carries the names earlier renames already took; the caller adds each
-// resolved name to it. See [isNameAvailable] for why that set is separate from
-// pendingRenames.
-func resolveNameCollision(
-	newName string,
-	schemas map[string]*parser.Schema,
-	pendingRenames map[string]string,
-	claimed map[string]bool,
-) string {
-	// Check if the name is available
-	if isNameAvailable(newName, schemas, pendingRenames, claimed) {
-		return newName
-	}
+// schemaNamer gives schemas their new names, one after another.
+type schemaNamer struct {
+	schemas map[string]*parser.Schema
+	// renames holds the new name of every schema renamed so far.
+	renames map[string]string
+	// claimed holds the new names given so far. See [isNameAvailable] for why
+	// that set is separate from renames.
+	claimed map[string]bool
+	// nextSuffix holds, for a wanted name that was taken, the first number not
+	// tried after it yet.
+	nextSuffix map[string]int
+	// freed holds, for a wanted name, the numbers below nextSuffix whose name
+	// became available after the search had passed it.
+	freed map[string]*intHeap
+}
 
-	// Find a unique name by appending a numeric suffix
-	for i := 2; ; i++ {
-		candidate := fmt.Sprintf("%s%d", newName, i)
-		if isNameAvailable(candidate, schemas, pendingRenames, claimed) {
+func newSchemaNamer(schemas map[string]*parser.Schema, count int) *schemaNamer {
+	return &schemaNamer{
+		schemas:    schemas,
+		renames:    make(map[string]string, count),
+		claimed:    make(map[string]bool, count),
+		nextSuffix: make(map[string]int),
+		freed:      make(map[string]*intHeap),
+	}
+}
+
+// rename gives the schema oldName the name wanted, or when that is taken the
+// name with the lowest number from 2 on that is not.
+func (n *schemaNamer) rename(oldName, wanted string) string {
+	newName := n.firstAvailable(wanted)
+	n.renames[oldName] = newName
+	n.claimed[newName] = true
+	n.free(oldName)
+	return newName
+}
+
+// firstAvailable returns the first name that is available of wanted, wanted2,
+// wanted3 and so on.
+//
+// Starting over at 2 for each of n schemas that all reduce to one name would
+// cost n*n/2 attempts, so a search goes on from where the last one for the same
+// name ended. A name it passed can be available again only because its schema
+// has been renamed since, and [schemaNamer.free] noted those. Each noted number
+// is tried once: it is then given, or was claimed and stays so.
+func (n *schemaNamer) firstAvailable(wanted string) string {
+	if isNameAvailable(wanted, n.schemas, n.renames, n.claimed) {
+		return wanted
+	}
+	if freed := n.freed[wanted]; freed != nil {
+		for freed.Len() > 0 {
+			candidate := wanted + strconv.Itoa(heap.Pop(freed).(int))
+			if !n.claimed[candidate] {
+				return candidate
+			}
+		}
+	}
+	for i := max(2, n.nextSuffix[wanted]); ; i++ {
+		candidate := wanted + strconv.Itoa(i)
+		if isNameAvailable(candidate, n.schemas, n.renames, n.claimed) {
+			n.nextSuffix[wanted] = i + 1
 			return candidate
 		}
 	}
+}
+
+// free notes that the name of a schema just renamed is available again, for
+// every wanted name whose search has passed it. A name ending in several digits
+// can be more than one name with a number: "R12" is "R1" with 2 and "R" with 12.
+func (n *schemaNamer) free(name string) {
+	digits := lastDigits(name)
+	for i := len(digits) - 1; i >= 0; i-- {
+		if digits[i] == '0' {
+			continue // no search writes a number with a zero in front
+		}
+		number, err := strconv.Atoi(digits[i:])
+		if err != nil {
+			return // more than an int holds
+		}
+		wanted := name[:len(name)-len(digits)+i]
+		if number < 2 || number >= n.nextSuffix[wanted] {
+			continue
+		}
+		freed := n.freed[wanted]
+		if freed == nil {
+			freed = new(intHeap)
+			n.freed[wanted] = freed
+		}
+		heap.Push(freed, number)
+	}
+}
+
+// maxNumberDigits is more digits than any number a search gets to has.
+const maxNumberDigits = 18
+
+// lastDigits returns the digits name ends in, or the last maxNumberDigits of
+// them: the author of a document chooses how many there are, and
+// [schemaNamer.free] reads them again for each one.
+func lastDigits(name string) string {
+	start := len(name)
+	for start > 0 && len(name)-start < maxNumberDigits && '0' <= name[start-1] && name[start-1] <= '9' {
+		start--
+	}
+	return name[start:]
+}
+
+// intHeap is a [heap.Interface] with the lowest number first.
+type intHeap []int
+
+func (h intHeap) Len() int           { return len(h) }
+func (h intHeap) Less(i, j int) bool { return h[i] < h[j] }
+func (h intHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+
+// Push is for [heap.Push] alone.
+func (h *intHeap) Push(number any) { *h = append(*h, number.(int)) }
+
+// Pop is for [heap.Pop] alone.
+func (h *intHeap) Pop() any {
+	last := len(*h) - 1
+	number := (*h)[last]
+	*h = (*h)[:last]
+	return number
 }
 
 // isNameAvailable checks if a name is available for use.

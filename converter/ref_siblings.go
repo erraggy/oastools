@@ -182,15 +182,21 @@ func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, held schemaSur
 	walkSchemasHolding(schema, path, read, func(s *parser.Schema, at string) {
 		if c.refSiblingsIn(result.SourceOASVersion, s, held) == refSiblingsUnknown {
 			c.addIssueWithContext(result, at,
-				fmt.Sprintf("Keywords kept beside a $ref, not moved with it into an 'allOf': the converter does not know the dialect '%s', so it cannot tell whether they apply", c.dialectOf(s, held)),
+				keptBesideRef(c.dialectOf(s, held)),
 				fmt.Sprintf("OAS %s ignores a keyword beside a $ref. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not", result.TargetVersion))
 			return
 		}
 		ref := moveRefIntoAllOf(s)
 		c.addInfoWithContext(result, at,
-			fmt.Sprintf("$ref %s moved into 'allOf' with the keywords beside it, which OAS %s applies and OAS %s ignores beside a $ref", ref, result.SourceVersion, result.TargetVersion),
+			fmt.Sprintf("$ref %s moved into 'allOf' with the keywords beside it, which OAS %s applies and OAS %s ignores beside a $ref", quotedRef(ref), quoted(result.SourceVersion), result.TargetVersion),
 			"An 'allOf' is read in every version, so the keywords keep applying")
 	})
+}
+
+// keptBesideRef is the message of a $ref that wrapRefsBesideKeywords leaves where
+// it is, since dialect is not known.
+func keptBesideRef(dialect string) string {
+	return fmt.Sprintf("Keywords kept beside a $ref, not moved with it into an 'allOf': the converter does not know the dialect '%s', so it cannot tell whether they apply", quotedRef(dialect))
 }
 
 // holdsRefWithSibling reports whether s has a $ref with a keyword beside it that
@@ -253,7 +259,7 @@ func (c *Converter) refSiblingsApplyAtTarget(held schemaSurvey, result *Conversi
 		case refSiblingsApply:
 			return siblingApplier{name: "OAS " + result.TargetVersion}
 		case refSiblingsUnknown:
-			return siblingApplier{name: fmt.Sprintf("the dialect '%s', which the converter does not know,", c.dialectOf(s, held)), unsure: true}
+			return siblingApplier{name: fmt.Sprintf("the dialect '%s', which the converter does not know,", quotedRef(c.dialectOf(s, held))), unsure: true}
 		}
 		return siblingApplier{}
 	}

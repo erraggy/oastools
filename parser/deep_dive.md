@@ -71,6 +71,13 @@ validator reads some undefined keys from `Extra` to report them, such as
 A key is matched exactly as written. `MaxLength` is not `maxLength`: it sets no
 field and is kept in `Extra`.
 
+A YAML key is read as the text written, whatever YAML would resolve it to: an
+unquoted `200:` is the key `"200"`, `1.10:` is `"1.10"`, and a key written
+`null`, `Null`, `NULL` or `~` is that word or that tilde. A key with no text at
+all (`? ` with nothing after it, or `!!null ""`) names nothing, so the document
+is refused with an error that gives the key's line and column. Quote the key
+(`"":`) if an empty name is what is meant.
+
 Before moving an `Extra` map onto another parser type, drop each key that type
 has a field for. `parser.Declares[parser.Schema](key)` answers for `OAS2Document`,
 `OAS3Document`, `Parameter` and `Schema`, matching the field's name in any letter
@@ -89,6 +96,20 @@ the values:
   `ParseResult.Errors` and reads the second as 3.
 - The YAML library reads `title: 5` as the text `"5"`, where a parse reports
   it.
+- The YAML library takes a mapping key that it resolves to null (`null`, `Null`,
+  `NULL`, `~`, or a key with no text) as no key at all, so `yaml.Unmarshal`
+  into a parser type leaves that entry out and returns no error, where a parse
+  keeps the key under the text written and refuses a key with no text (#922).
+  Parse the document (`parser.ParseWithOptions`) when such a key may be
+  present, or quote it.
+- An anchor that holds itself is refused, as is a schema, an operation or an
+  encoding nested deeper than 10,000 levels once its aliases are followed.
+
+Every `UnmarshalYAML` of an exported type in the package has the signature
+`UnmarshalYAML(unmarshal func(any) error) error`. Before v1.77.0 those of
+`Schema`, `Operation`, `Components`, `Response`, `Server`, `ServerVariable` and
+`Discriminator` took a `*yaml.Node`. Code that called one of them with a node
+calls `node.Decode(&schema)` instead.
 
 ### Discriminator Dialects
 
@@ -112,6 +133,14 @@ The parser accepts either dialect regardless of version, because a Schema Object
 is decoded before the document version is known to it. Rejecting the form that is
 wrong for the version is the validator's job, and re-spelling it for a target
 version is the converter's.
+
+### Response Descriptions
+
+A Response's `description` is REQUIRED before OAS 3.2, and `""` is a valid one. Every decoder sets `Response.EmptyDescription` when the document writes `""`, and the marshalers write it back; call `HasDescription()` and not `Description != ""`. A `Response` built in Go with neither field set has no description.
+
+### Encoding allowReserved
+
+From OAS 3.2 an Encoding Object that writes `allowReserved`, `false` included, has its `contentType` ignored under `multipart/form-data` and `application/x-www-form-urlencoded`. Every decoder sets `Encoding.AllowReservedFalse` when the document writes `false`, and the marshalers write it back; call `HasAllowReserved()` to ask whether the field has a value. A null is no value, and an `Encoding` built in Go with neither field set has none. `Parameter.AllowReserved` has no such flag: there `false` reads as absent and is not written back.
 
 ### Server Variable Defaults
 
@@ -527,16 +556,37 @@ operations under `paths` and `webhooks`; the `validator` package also covers
 callbacks and component path items). Treating a
 nil `err` as "this document is valid" misses every structural fault.
 
-A structure error that names the object it concerns is a `*parser.StructureError`,
-which carries a `Kind`, the dot-joined `Path` and the `Message` (use
-`errors.As`). Today only the empty Responses Object has one; the rest are plain
-errors.
+A structure error about something under `paths` or `webhooks` is a
+`*parser.StructureError`, which carries a `Kind`, the dot-joined `Path` and the
+`Message` (use `errors.As`). `Path` is whole, while a message quotes a long path
+or value in part, so two errors can have one message and still differ in `Path`.
+The rest, about the document as a whole, are plain errors.
+
+The first 100,000 structure errors are listed, and at most about 64 MiB of them,
+since the author of a document chooses how many it has. When there are more, the
+last entry is a `*parser.OmittedStructureErrors`, which holds how many are not
+listed (`Total`) and how many of those are of each kind (`Kinds`):
+
+```go
+var omitted *parser.OmittedStructureErrors
+if n := len(result.Errors); n > 0 && errors.As(result.Errors[n-1], &omitted) {
+    fmt.Printf("%d errors listed, %d more\n", n-1, omitted.Total)
+}
+```
+
+The limit is fixed: no option changes it. An error that a value of the wrong type
+explains is neither listed nor counted.
 
 A value of the wrong type for its field is also reported in `result.Errors`, and
 the document is returned **without** the value. Check
 `result.InvalidTypeError()` before writing the document out or enforcing what it
 says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
-last entry counts the rest.
+last entry counts the rest. To tell a field that was written with the wrong type
+from a missing one, ask `result.InvalidTypePositions().Has(path)`, which knows of
+every such value, listed or not. Under a long path, `Has(path, "name")` asks about
+a field without building the field's path. A key may hold a dot, so two positions can have
+one path: a header named `A.content` is at the path of the `content` of a header
+named `A`.
 
 `info.version` is the exception. `version: 1.10` without quotes is read as the
 string `"1.10"`, with a warning in `result.Warnings`, because nothing in a
@@ -829,6 +879,74 @@ When `PreserveOrder` is not enabled (or for programmatically constructed documen
 - **YAML**: Uses `go.yaml.in/yaml/v4` which also sorts keys alphabetically
 
 This ensures deterministic output in all cases, just without preserving the original order.
+
+### Text With an Indented First Line
+
+`MarshalOrderedYAML` writes such a string so that it is read back as it was, with or without `PreserveOrder`. Most strings that hold a line break are written as a block, and one whose text begins with a space or a tab needs its indentation width in the header of the block:
+
+```yaml
+description: |4-
+
+      an indented first line
+    and a second one
+```
+
+A block written by hand needs the width too when its first line with text begins with a tab. Each value here is the same string, a tab and `text`:
+
+```yaml
+info:
+  x-refused: |-
+    	text
+  x-stated: |2-
+    	text
+  x-quoted: "\ttext"
+```
+
+The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools writes this string in quotes, since it holds no line break. With a line break at its end, `"\ttext\n"`, it is written as a block that states the width.
+
+`yaml.Marshal` writes such a string in quotes when it holds no line break, as `"\ttext"`, which is read back. On a document, or on any object of one, it can write a string that holds a line break without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
+
+```go
+op := &parser.Operation{
+    Description: "\t\nb",
+    Security:    []parser.SecurityRequirement{},
+}
+data, err := yaml.Marshal(op) // err is nil, and data cannot be read back
+```
+
+In earlier versions `yaml.Marshal` returned an error for this operation, because its `Security` is empty and not nil. It returns none now, for this operation or for the other objects it used to refuse with such a string in them:
+
+- a `Responses`
+- an `Operation` whose `Security`, `Consumes` or `Produces` is empty and not nil
+- an `OAS3Document` whose `Webhooks`, or a `SecurityScheme` whose `Scopes`, is empty and not nil
+- an `Operation` or a `Components` with an entry in `CallbackRefs`
+- any object that holds one of these with such a string in it, up to the whole document
+
+Which call to use instead depends on what is to be written:
+
+| To write | Call |
+|---|---|
+| A document that was not changed, in the key order of its source | `result.MarshalOrderedYAML()` with `PreserveOrder`, which writes `result.Data` |
+| A document that was changed, parsed without `PreserveOrder` | `result.MarshalOrderedYAML()`, which writes `result.Document` |
+| A document that was changed, parsed with `PreserveOrder`, or one held on its own | `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` |
+
+With `PreserveOrder`, a field set in `result.Document` is **not** in the output of `result.MarshalOrderedYAML()`. A change made inside a map or a list that `Document` and `Data` share (in an extension, `example`, `default` or `enum`) is:
+
+```go
+doc.Info.Title = "New"                              // not in the output
+doc.Info.Extra["x-a"] = "new"                       // not in the output
+doc.Info.Extra["x-b"].(map[string]any)["k"] = "new" // in the output
+```
+
+One string is not kept by the calls in the table either: that of a `*yaml.Node` with `yaml.FoldedStyle` which you put into an `Extra` map yourself. It is written as the YAML library writes it, with no width added, and the reader refuses this one:
+
+```yaml
+x-note: >-
+    	text
+    more
+```
+
+A document that was parsed holds no such node, whatever style its source was written in.
 
 ### Memory Overhead
 

@@ -8,119 +8,158 @@ import (
 
 // UnmarshalYAML implements custom YAML unmarshaling for Schema.
 //
-// The alias type sheds this method so default struct decoding (including the
-// inline Extra map) applies, then the any-typed schema-or-bool fields are
-// promoted to *Schema. Without the promotion the decoder leaves a nested
-// mapping as map[string]any, and every consumer that type-asserts to *Schema
-// silently skips the subtree: validation, $ref rewriting, and fixes inside
+// The fields are decoded as declared, including the inline Extra map, except the
+// any-typed schema-or-bool fields, which are read as a *Schema, a []*Schema or a
+// bool (see yamlSchemaOrBool). Left to the decoder, a nested mapping there would
+// be a map[string]any, and every consumer that type-asserts to *Schema would
+// silently skip the subtree: validation, $ref rewriting, and fixes inside
 // `items:` would all no-op.
 //
 // Schema.UnmarshalJSON does the same job for JSON, and decodeFromMap for a
 // parse. All three must agree on the decoded types.
-func (s *Schema) UnmarshalYAML(node *yaml.Node) error {
+//
+// It takes the unmarshal function and not the node, as every UnmarshalYAML in
+// this package does: yaml_shape.go says what decoding the node loses, and why a
+// schema looks over what is below it before it is decoded.
+func (s *Schema) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlCheckedNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	return s.unmarshalYAMLNode(node, unmarshal)
+}
+
+// unmarshalYAMLNode decodes node, which is what unmarshal decodes, into s. The
+// caller has seen that no anchor below it holds itself.
+func (s *Schema) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) error) error {
+	type Alias Schema
+	if node == nil {
+		// Another YAML library: the fields as declared.
+		return unmarshal((*Alias)(s))
+	}
+	if node.Kind == yaml.MappingNode {
+		return s.unmarshalYAMLMapping(unmarshal)
+	}
 	// A schema may be a bare boolean in JSON Schema 2020-12, which OAS 3.1+
-	// adopts — `true` accepts anything, `false` accepts nothing. Decoding a
-	// scalar into the struct alias below fails, so catch it first and record
-	// the spelling. See Schema.BoolForm.
-	if b, ok := boolSchemaNode(node); ok {
+	// adopts: `true` accepts anything, `false` accepts nothing. Record the
+	// spelling. See Schema.BoolForm.
+	//
+	// Only a genuine `!!bool` counts. A quoted "true" is a string scalar and is
+	// not a boolean schema, so the tag is checked rather than the raw value.
+	if b, ok := yamlBoolNode(node, unmarshal); ok {
 		*s = Schema{BoolForm: &b}
 		return nil
 	}
+	// Not a schema. The alias type sheds this method, and the library's refusal
+	// names it and the kind that was written.
+	return unmarshal(new(Alias))
+}
 
-	type Alias Schema
-	var alias Alias
-	if err := node.Decode(&alias); err != nil {
-		return err
-	}
-	*s = Schema(alias)
+// yamlCheckedSchema is a Schema held by a schema: a keyword's schema, or an
+// entry of a keyword's list or map. The schema at the top has looked over
+// everything below itself, so this one is decoded without looking again, which
+// would visit a document of nested schemas once for every level of it.
+//
+// It is a struct of one field so that it is laid out as a Schema is (see
+// readHeldAs) without being one of the package's document types, which the
+// generators find by their fields.
+type yamlCheckedSchema struct {
+	schema Schema
+}
 
-	// Promotion reads the mapping's keys, so the wrappers have to come off
-	// first. A nil result only means there is nothing to look inside.
-	node = unwrapYAMLNode(node)
+// UnmarshalYAML decodes as Schema.UnmarshalYAML does, without the look.
+func (s *yamlCheckedSchema) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	return s.schema.unmarshalYAMLNode(node, unmarshal)
+}
 
-	var err error
-	if s.Items, err = promoteYAMLSchemaOrBool(s.Items, node, "items"); err != nil {
+// unmarshalYAMLMapping decodes the mapping unmarshal decodes into s. The caller
+// has seen that it is a mapping, and that no anchor below it holds itself.
+func (s *Schema) unmarshalYAMLMapping(unmarshal func(any) error) error {
+	shape, err := schemaYAMLShape().decode(unmarshal, s)
+	if err != nil {
 		return err
 	}
-	if s.AdditionalProperties, err = promoteYAMLSchemaOrBool(s.AdditionalProperties, node, "additionalProperties"); err != nil {
-		return err
-	}
-	if s.AdditionalItems, err = promoteYAMLSchemaOrBool(s.AdditionalItems, node, "additionalItems"); err != nil {
-		return err
-	}
-	if s.UnevaluatedItems, err = promoteYAMLSchemaOrBool(s.UnevaluatedItems, node, "unevaluatedItems"); err != nil {
-		return err
-	}
-	if s.UnevaluatedProperties, err = promoteYAMLSchemaOrBool(s.UnevaluatedProperties, node, "unevaluatedProperties"); err != nil {
-		return err
-	}
+	s.Items = yamlShapeValue[yamlSchemaOrBool](shape, "Items").value
+	s.AdditionalProperties = yamlShapeValue[yamlSchemaOrBool](shape, "AdditionalProperties").value
+	s.AdditionalItems = yamlShapeValue[yamlSchemaOrBool](shape, "AdditionalItems").value
+	s.UnevaluatedItems = yamlShapeValue[yamlSchemaOrBool](shape, "UnevaluatedItems").value
+	s.UnevaluatedProperties = yamlShapeValue[yamlSchemaOrBool](shape, "UnevaluatedProperties").value
 	return nil
 }
 
-// promoteYAMLSchemaOrBool converts the generic value the YAML decoder leaves in
-// an any-typed schema-or-bool field into a *Schema, or a []*Schema for the OAS
-// 2.0 tuple form. Bools and absent values pass through untouched.
-//
-// parent is the mapping the field was decoded from and key its spec name, so the
-// field's own node can be decoded rather than the generic map. That routes the
-// nested schema back through this method, giving it the same decoding, and the
-// same errors, as a top-level one.
-func promoteYAMLSchemaOrBool(v any, parent *yaml.Node, key string) (any, error) {
-	switch v.(type) {
-	case map[string]any, []any:
-		// Generic representation left behind by the decoder — needs promoting.
-	default:
-		// bool, nil, or already a *Schema: nothing to do. Checked before
-		// scanning parent so the common absent-field case stays free.
-		return v, nil
+// yamlBoolNode reports whether node, which unmarshal decodes, is a boolean, and
+// its value.
+func yamlBoolNode(node *yaml.Node, unmarshal func(any) error) (value, ok bool) {
+	if node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {
+		return false, false
 	}
-
-	node := unwrapYAMLNode(childValueNode(parent, key))
-
-	switch {
-	case node == nil:
-		// The value arrived through a merge key (`<<`): the decoder resolved the
-		// merge, but the merged pairs live in the anchored node, so there is
-		// nothing under parent to decode, and the map the decoder produced is
-		// promoted instead.
-		return decodeSchemaOrBool(v), nil
-
-	case node.Kind == yaml.MappingNode:
-		schema := new(Schema)
-		if err := node.Decode(schema); err != nil {
-			return nil, err
-		}
-		return schema, nil
-
-	case node.Kind == yaml.SequenceNode:
-		// OAS 2.0 tuple validation: items may be a sequence of schemas.
-		var schemas []*Schema
-		if err := node.Decode(&schemas); err != nil {
-			return nil, err
-		}
-		return schemas, nil
-
-	default:
-		return v, nil
+	if err := unmarshal(&value); err != nil {
+		return false, false
 	}
+	return value, true
 }
 
-// boolSchemaNode reports whether a node is the bare-boolean schema form, and
-// its value. Anchors are followed first so `schema: *alwaysValid` is classified
-// by what it points at rather than by the alias node.
+var schemaYAMLShape = newYAMLShape[Schema](
+	readHeldAs[Schema, yamlCheckedSchema](),
+	readAs[yamlSchemaOrBool]("Items"),
+	readAs[yamlSchemaOrBool]("AdditionalProperties"),
+	readAs[yamlSchemaOrBool]("AdditionalItems"),
+	readAs[yamlSchemaOrBool]("UnevaluatedItems"),
+	readAs[yamlSchemaOrBool]("UnevaluatedProperties"),
+)
+
+// yamlSchemaOrBool reads an any-typed schema-or-bool field: a mapping as a
+// *Schema and a sequence, the OAS 2.0 tuple form, as a []*Schema, so that a
+// nested schema gets the same decoding, and the same errors, as a top-level
+// one. A bool, or any other scalar, is kept as the decoder reads it, and a null
+// or a missing key leaves the value nil.
 //
-// Only a genuine `!!bool` counts. A quoted "true" is a string scalar and is not
-// a boolean schema, so tag is checked rather than the raw value.
-func boolSchemaNode(node *yaml.Node) (bool, bool) {
-	node = unwrapYAMLNode(node)
-	if node == nil || node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {
-		return false, false
+// It is only ever a field of a schema, which has looked over everything below
+// itself, so a mapping here is decoded without looking again.
+type yamlSchemaOrBool struct {
+	value any
+}
+
+// UnmarshalYAML implements the reading yamlSchemaOrBool describes.
+func (v *yamlSchemaOrBool) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
 	}
-	var b bool
-	if err := node.Decode(&b); err != nil {
-		return false, false
+	switch {
+	case node != nil && node.Kind == yaml.MappingNode:
+		schema := new(Schema)
+		if err := schema.unmarshalYAMLMapping(unmarshal); err != nil {
+			return err
+		}
+		v.value = schema
+
+	case node != nil && node.Kind == yaml.SequenceNode:
+		var schemas []*yamlCheckedSchema
+		if err := unmarshal(&schemas); err != nil {
+			return err
+		}
+		// The tuple form is rare enough to take a slice of its own.
+		tuple := make([]*Schema, len(schemas))
+		for i, schema := range schemas {
+			if schema != nil {
+				tuple[i] = &schema.schema
+			}
+		}
+		v.value = tuple
+
+	default:
+		var scalar any
+		if err := unmarshal(&scalar); err != nil {
+			return err
+		}
+		v.value = scalar
 	}
-	return b, true
+	return nil
 }
 
 // UnmarshalYAML implements custom YAML unmarshaling for Discriminator.
@@ -130,22 +169,31 @@ func boolSchemaNode(node *yaml.Node) (bool, bool) {
 // OAS 3.0+ mapping form decodes normally. Rejecting the form that is wrong
 // for the document's version is the validator's job, since the parser cannot
 // see the version from here.
-func (d *Discriminator) UnmarshalYAML(node *yaml.Node) error {
-	// Follow anchors so `discriminator: *petTypeAnchor` is classified by the
-	// kind of the node it points at rather than always failing the scalar test.
-	for node.Kind == yaml.AliasNode && node.Alias != nil {
-		node = node.Alias
+//
+// The node is only looked at, to tell the two forms apart. The library has
+// followed any alias by then, so `discriminator: *petTypeAnchor` is classified
+// by the kind of the node it points at.
+func (d *Discriminator) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	if node == nil {
+		// Another YAML library: the fields as declared.
+		type Alias Discriminator
+		return unmarshal((*Alias)(d))
 	}
 
 	switch node.Kind {
 	case yaml.ScalarNode:
 		// OAS 2.0: a scalar naming the property.
 		var name string
-		if err := node.Decode(&name); err != nil {
+		if err := unmarshal(&name); err != nil {
 			return err
 		}
-		d.PropertyName = name
-		d.StringForm = true
+		// The whole value, since a key a caller lets be written twice comes
+		// here with what the first reading left.
+		*d = Discriminator{PropertyName: name, StringForm: true}
 		return nil
 
 	case yaml.MappingNode:
@@ -153,7 +201,7 @@ func (d *Discriminator) UnmarshalYAML(node *yaml.Node) error {
 		// decoding (including the inline Extra map) applies.
 		type Alias Discriminator
 		var alias Alias
-		if err := node.Decode(&alias); err != nil {
+		if err := unmarshal(&alias); err != nil {
 			return err
 		}
 		*d = Discriminator(alias)

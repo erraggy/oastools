@@ -3,6 +3,7 @@ package validator
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -340,22 +341,13 @@ func TestEmptyNilDocuments(t *testing.T) {
 			testFile := filepath.Join("..", "testdata", tc.file)
 
 			result, err := v.Validate(testFile)
-			// File might not exist - that's okay for this test
-			if err != nil {
-				// If file doesn't exist, skip
-				t.Skipf("Test file %s not found, skipping", tc.file)
+			require.NoError(t, err)
+
+			if tc.hasError {
+				assert.False(t, result.Valid, "expected validation errors")
 				return
 			}
-
-			if tc.hasError && result.Valid {
-				t.Errorf("Expected validation errors for %s, but got valid document", tc.name)
-			}
-			if !tc.hasError && !result.Valid {
-				t.Errorf("Expected valid document for %s, but got %d errors", tc.name, result.ErrorCount)
-				for _, e := range result.Errors {
-					t.Logf("  Error: %s", e.String())
-				}
-			}
+			assert.True(t, result.Valid, "expected a valid document, got: %v", result.Errors)
 		})
 	}
 }
@@ -1583,7 +1575,7 @@ func TestSortIssuesBreaksTiesOnTheRemainingFields(t *testing.T) {
 		for _, i := range order {
 			got = append(got, want[i])
 		}
-		sortIssues(got)
+		slices.SortStableFunc(got, compareIssues)
 		assert.Equal(t, want, got, "input order %v", order)
 	}
 }

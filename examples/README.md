@@ -147,9 +147,9 @@ All workflow examples demonstrate the parse-once pattern:
 ```go
 parsed, _ := parser.ParseWithOptions(parser.WithFilePath("spec.yaml"))
 
-// Reuse for multiple operations (9-154x faster)
-fixer.FixWithOptions(fixer.WithParsed(parsed))
-validator.ValidateWithOptions(validator.WithParsed(parsed))
+// Reuse for multiple operations (8x to 54x faster per operation)
+fixer.FixWithOptions(fixer.WithParsed(*parsed))
+validator.ValidateWithOptions(validator.WithParsed(*parsed))
 ```
 
 ### Functional Options

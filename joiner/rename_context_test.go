@@ -592,7 +592,7 @@ func TestRefGraph_ResolveLineage(t *testing.T) {
 		g := &RefGraph{
 			schemaRefs: map[string][]SchemaRef{
 				"Address": {
-					{FromSchema: "User", RefLocation: "properties.address"},
+					{FromSchema: "User"},
 				},
 			},
 			operationRefs: map[string][]OperationRef{
@@ -626,8 +626,8 @@ func TestRefGraph_ResolveLineage(t *testing.T) {
 		// Create a cycle: A -> B -> A
 		g := &RefGraph{
 			schemaRefs: map[string][]SchemaRef{
-				"A": {{FromSchema: "B", RefLocation: "properties.b"}},
-				"B": {{FromSchema: "A", RefLocation: "properties.a"}},
+				"A": {{FromSchema: "B"}},
+				"B": {{FromSchema: "A"}},
 			},
 			operationRefs: map[string][]OperationRef{
 				"A": {{Path: "/a", Method: "get"}},

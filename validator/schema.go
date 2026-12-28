@@ -2,11 +2,15 @@ package validator
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -21,7 +25,7 @@ func (v *Validator) validateSchemaName(name, pathPrefix string, result *Validati
 	}
 	if strings.TrimSpace(name) == "" {
 		v.addError(result, pathPrefix+"."+name,
-			fmt.Sprintf("schema name cannot be whitespace-only: %q", name),
+			fmt.Sprintf("schema name cannot be whitespace-only: %q", stringutil.Quoted(name)),
 			withField("name"),
 			withValue(name),
 		)
@@ -33,22 +37,34 @@ func (v *Validator) validateSchema(schema *parser.Schema, path string, result *V
 	v.validateSchemaWithVisited(schema, path, result, make(map[*parser.Schema]bool), 0)
 }
 
-// validateSchemaWithVisited performs basic schema validation with cycle detection
+// validateSchemaWithVisited performs basic schema validation with cycle
+// detection. visited holds the schemas the walk has been to, with true for one
+// visited where it counts and false for one visited only where it is ignored.
 func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	if schema == nil {
 		return
 	}
 
-	// Check for circular references
-	if visited[schema] {
+	// Before OAS 3.1 whatever stands beside a $ref is ignored.
+	defer v.leaveIgnored(v.enterIgnored(!schemaDialect2020Applies(v.oasVersion) && v.isReference(schema.Ref, path)))
+	if v.skipsIgnored() {
 		return
 	}
-	visited[schema] = true
+
+	// Each schema is visited once, which is what ends a cycle, and once more
+	// if the first visit was in an ignored place and this one is not.
+	counted, seen := visited[schema]
+	if counted || (seen && v.ignored) {
+		return
+	}
+	visited[schema] = !v.ignored
 
 	// A bare-boolean schema has no keywords, so it is the whole check when
-	// present — nothing below applies to it.
+	// present: nothing below applies to it.
 	if _, isBool := schema.IsBool(); isBool {
-		v.validateBoolSchemaVersion(schema, path, result)
+		if !seen {
+			v.validateBoolSchemaVersion(schema, path, result)
+		}
 		return
 	}
 
@@ -61,19 +77,26 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path string
 		return
 	}
 
-	// Validate enum values match the schema type
-	if len(schema.Enum) > 0 && schema.Type != "" {
-		v.validateEnumValues(schema, path, result)
+	// These speak in an ignored place too, so the first visit was enough.
+	if !seen {
+		// Validate enum values match the schema type
+		if len(schema.Enum) > 0 && schema.Type != "" {
+			v.validateEnumValues(schema, path, result)
+		}
+
+		// Validate type-specific constraints
+		v.validateSchemaTypeConstraints(schema, path, result)
+
+		// Validate the discriminator meets the varying requirements of each OAS version
+		v.validateDiscriminatorForm(schema, path, result)
+
+		// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
+		v.validateOAS32SchemaFields(schema, path, result)
 	}
 
-	// Validate type-specific constraints
-	v.validateSchemaTypeConstraints(schema, path, result)
-
-	// Validate the discriminator meets the varying requirements of each OAS version
-	v.validateDiscriminatorForm(schema, path, result)
-
-	// Validate the OAS 3.2 schema-level fields (xml.nodeType, discriminator.defaultMapping)
-	v.validateOAS32SchemaFields(schema, path, result)
+	// Validate that type names types this version has
+	v.validateSchemaType(schema, path, depth, result)
+	v.validateOAS30Type(schema, path, result)
 
 	// `required` is deliberately not checked against `properties`: it constrains
 	// the instance, and allOf siblings, additionalProperties, patternProperties
@@ -108,25 +131,25 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 		switch schema.Type {
 		case "string":
 			if _, ok := enumVal.(string); !ok {
-				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a string (found %T)", enumVal), enumVal)
+				v.addEnumTypeMismatch(result, enumPath, "Enum value must be a string (found "+enumMemberKind(enumVal)+")", enumVal)
 			}
 		case "integer":
 			isNumber, isInteger := enumNumberKind(enumVal)
 			if isInteger {
 				continue
 			}
-			message := fmt.Sprintf("Enum value must be an integer (found %T)", enumVal)
-			if isNumber {
+			message := "Enum value must be an integer (found " + enumMemberKind(enumVal) + ")"
+			if isNumber && !isNonFiniteFloat(enumVal) {
 				message = fmt.Sprintf("Enum value must be an integer (found %v)", enumVal)
 			}
 			v.addEnumTypeMismatch(result, enumPath, message, enumVal)
 		case "number":
 			if isNumber, _ := enumNumberKind(enumVal); !isNumber || isNonFiniteFloat(enumVal) {
-				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a number (found %T)", enumVal), enumVal)
+				v.addEnumTypeMismatch(result, enumPath, "Enum value must be a number (found "+enumMemberKind(enumVal)+")", enumVal)
 			}
 		case "boolean":
 			if _, ok := enumVal.(bool); !ok {
-				v.addEnumTypeMismatch(result, enumPath, fmt.Sprintf("Enum value must be a boolean (found %T)", enumVal), enumVal)
+				v.addEnumTypeMismatch(result, enumPath, "Enum value must be a boolean (found "+enumMemberKind(enumVal)+")", enumVal)
 			}
 		case "null":
 			if enumVal != nil {
@@ -134,6 +157,58 @@ func (v *Validator) validateEnumValues(schema *parser.Schema, path string, resul
 			}
 		}
 	}
+}
+
+// enumMemberKind names what an enum member is, in the document's terms, for the
+// warning about a member of the wrong type. A parse holds the number 1 as an int
+// when it read YAML and as a float64 when it read JSON, so naming the Go type
+// gave one document two messages.
+//
+// A NaN or an infinity, which only YAML can write, is named as YAML writes it,
+// since it is the one number a number enum warns about.
+//
+// A value of a type no parse yields, which only a document built in Go can
+// hold, is named by its Go type.
+func enumMemberKind(val any) string {
+	switch val.(type) {
+	case nil:
+		return "null"
+	case string:
+		return "string"
+	case bool:
+		return "boolean"
+	case []any:
+		return "array"
+	case map[string]any, map[any]any:
+		return "object"
+	case time.Time:
+		return "date"
+	}
+	if isNonFiniteFloat(val) {
+		return nonFiniteText(val)
+	}
+	if isNumber, _ := enumNumberKind(val); isNumber {
+		return "number"
+	}
+	return fmt.Sprintf("%T", val)
+}
+
+// nonFiniteText writes a NaN or an infinity as YAML does.
+func nonFiniteText(val any) string {
+	var f float64
+	switch n := val.(type) {
+	case float32:
+		f = float64(n)
+	case float64:
+		f = n
+	}
+	switch {
+	case math.IsInf(f, 1):
+		return ".inf"
+	case math.IsInf(f, -1):
+		return "-.inf"
+	}
+	return ".nan"
 }
 
 // addEnumTypeMismatch records an enum member that does not match the schema's
@@ -229,21 +304,6 @@ func (v *Validator) validateSchemaTypeConstraints(schema *parser.Schema, path st
 				fmt.Sprintf("minimum (%v) cannot be greater than maximum (%v), so no number can satisfy this schema", *schema.Minimum, *schema.Maximum),
 			)
 		}
-	case "null":
-		// "null" is only a valid JSON Schema type in OAS 3.1+ (JSON Schema 2020-12).
-		// In OAS 3.0.x, the only valid types are: array, boolean, integer, number,
-		// object, string. Nullability is expressed via "nullable: true".
-		// Note: this only catches the scalar form (schema.Type == "null"). OAS 3.1+
-		// type arrays (e.g. ["string", "null"]) are represented as []any and bypass
-		// this switch entirely, which is the correct behavior.
-		if isOAS30x(v.oasVersion) {
-			v.addError(result, path,
-				`"null" is not a valid type for OpenAPI 3.0; valid types are: array, boolean, integer, number, object, string. Use "nullable: true" instead.`,
-				withSpecRef("https://spec.openapis.org/oas/v3.0.0.html#data-types"),
-				withField("type"),
-				withValue("null"),
-			)
-		}
 	}
 }
 
@@ -325,17 +385,25 @@ func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string
 	}
 }
 
-// validateNestedSchemas validates all nested schemas (properties, items, allOf, oneOf, anyOf, not)
+// validateNestedSchemas validates every schema that schema holds directly
 func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, result *ValidationResult, visited map[*parser.Schema]bool, depth int) {
 	nextDepth := depth + 1
 
-	// Validate properties
-	for propName, propSchema := range schema.Properties {
-		if propSchema == nil {
-			continue
+	// Validate properties, in order: a schema that two of them share is reported
+	// at the first.
+	//
+	// The names go after those of the schemas around this one, so that the walk
+	// allocates one buffer and not one for each schema.
+	outer := len(v.propNames)
+	v.propNames = slices.AppendSeq(v.propNames, maps.Keys(schema.Properties))
+	names := v.propNames[outer:]
+	slices.Sort(names)
+	for _, propName := range names {
+		if propSchema := schema.Properties[propName]; propSchema != nil {
+			v.validateSchemaWithVisited(propSchema, path+".properties."+propName, result, visited, nextDepth)
 		}
-		v.validateSchemaWithVisited(propSchema, path+".properties."+propName, result, visited, nextDepth)
 	}
+	v.propNames = v.propNames[:outer]
 
 	// Validate additionalProperties
 	for i, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
@@ -354,6 +422,12 @@ func (v *Validator) validateNestedSchemas(schema *parser.Schema, path string, re
 		}
 		v.validateSchemaWithVisited(subSchema, path+".allOf["+strconv.Itoa(i)+"]", result, visited, nextDepth)
 	}
+
+	// Validate the keywords JSON Schema 2020-12 brought
+	v.validateDialectSchemas(schema, path, result, visited, nextDepth)
+
+	// OAS 2.0 takes allOf from JSON Schema and leaves out the three below.
+	defer v.leaveIgnored(v.enterIgnored(v.oasVersion == parser.OASVersion20))
 
 	// Validate oneOf
 	for i, subSchema := range schema.OneOf {

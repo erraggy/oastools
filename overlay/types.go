@@ -55,6 +55,8 @@ type Action struct {
 	// Update specifies content to merge with selected nodes.
 	// For objects, properties are recursively merged.
 	// For arrays, the update value is appended.
+	// A null member (a nil value, or a nil map[string]any or []any) leaves an
+	// object or a list in the target as it is, with a warning.
 	// An object is a map[string]any at every depth, which is what ParseOverlay
 	// builds whatever way the file spells a key.
 	Update any `yaml:"update,omitempty" json:"update,omitempty"`
@@ -66,7 +68,11 @@ type Action struct {
 
 // ApplyResult contains the result of applying an overlay to a document.
 type ApplyResult struct {
-	// Document is the transformed OpenAPI document.
+	// Document is the transformed OpenAPI document. Given a typed parser document
+	// it is a map[string]any, where a number that comes from the document is an
+	// int, an int64, a uint64 or a float64. A value an update placed keeps the
+	// type it has in the overlay, except that a *parser.OAS3Document or a
+	// *parser.OAS2Document in it becomes a map[string]any.
 	Document any
 
 	// SourceFormat is the original document format (YAML or JSON).
@@ -233,6 +239,9 @@ const (
 	WarnNoMatch OverlayWarningCategory = "no_match"
 	// WarnActionError indicates an error executing an action.
 	WarnActionError OverlayWarningCategory = "action_error"
+	// WarnNullKeepsTarget indicates a null in an update met an object or a
+	// list, which was left as it is.
+	WarnNullKeepsTarget OverlayWarningCategory = "null_keeps_target"
 )
 
 // ApplyWarning represents a structured warning from overlay application.

@@ -8,6 +8,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -58,6 +59,23 @@ type Validator struct {
 	// - Rejects requests with unknown headers
 	// - Rejects responses with undocumented status codes
 	StrictMode bool
+
+	// MaxIssues is the most errors, and the most warnings, a result keeps. The
+	// sender of a request chooses how many values in it are wrong, so a list of
+	// every error is as large as the sender likes. A run finds every error and
+	// keeps the first ones in the order of the result, and counts the rest
+	// (OmittedErrors and OmittedWarnings of the result). Zero is the default,
+	// 10,000, and a negative number is no limit. The default is lower than that
+	// of the packages that read a document, since a remote party chooses a
+	// request.
+	MaxIssues int
+
+	// MaxIssueBytes is about how much text the errors, and the warnings, a result
+	// keeps may hold: the path and the message of each, and 64 bytes for the
+	// issue itself. The issue that reaches it is the last one kept, so a result
+	// always keeps one. Zero is the default, 16 MiB, lower for the same reason,
+	// and a negative number is no limit.
+	MaxIssueBytes int
 
 	// maxBodySize is the maximum body size in bytes. 0 means default (10 MiB).
 	maxBodySize int64
@@ -358,7 +376,7 @@ func (v *Validator) findMatchedOperation(req *http.Request, result *ResponseVali
 	if operation == nil {
 		result.addError(
 			operationPath(matchedPath, req.Method),
-			fmt.Sprintf("no operation found for %s %s", req.Method, matchedPath),
+			fmt.Sprintf("no operation found for %s %s", stringutil.Quoted(req.Method), stringutil.QuotedPath(matchedPath)),
 			SeverityError,
 		)
 		return nil
@@ -413,6 +431,12 @@ func (v *Validator) resolveParameters(pathItem *parser.PathItem, operation *pars
 	})
 }
 
+// keptIssues returns what keeps the errors, or the warnings, of one result
+// within the Validator's limits.
+func (v *Validator) keptIssues() keptIssues {
+	return newKeptIssues(v.MaxIssues, v.MaxIssueBytes)
+}
+
 // ValidateRequest validates an HTTP request against the OpenAPI specification.
 // It checks path parameters, query parameters, headers, cookies, and request body.
 //
@@ -429,6 +453,8 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 	}
 
 	result := newRequestResult()
+	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	defer result.finish()
 
 	// 1. Find matching path
 	matchedPath, pathParams, found := v.matchPath(req.URL.Path)
@@ -445,7 +471,7 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 	if operation == nil {
 		result.addError(
 			operationPath(matchedPath, req.Method),
-			fmt.Sprintf("method %s not allowed for path %s", req.Method, matchedPath),
+			fmt.Sprintf("method %s not allowed for path %s", stringutil.Quoted(req.Method), stringutil.QuotedPath(matchedPath)),
 			SeverityError,
 		)
 		return result, nil
@@ -466,7 +492,6 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 	// 7. Validate request body
 	v.validateRequestBody(req, matchedPath, operation, result, flags)
 
-	result.sortIssues()
 	return result, nil
 }
 
@@ -488,6 +513,8 @@ func (v *Validator) ValidateResponse(req *http.Request, resp *http.Response) (*R
 	}
 
 	result := newResponseResult()
+	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	defer result.finish()
 	result.StatusCode = resp.StatusCode
 	result.ContentType = resp.Header.Get("Content-Type")
 
@@ -500,7 +527,6 @@ func (v *Validator) ValidateResponse(req *http.Request, resp *http.Response) (*R
 	// Validate response
 	v.validateResponse(resp, result.MatchedPath, operation, result, flags)
 
-	result.sortIssues()
 	return result, nil
 }
 

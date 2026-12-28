@@ -30,6 +30,7 @@ type convertOutput struct {
 	TargetVersion string         `json:"target_version"`
 	Success       bool           `json:"success"`
 	IssueCount    int            `json:"issue_count"`
+	OmittedIssues int            `json:"omitted_issues,omitempty"`
 	Issues        []convertIssue `json:"issues,omitempty"`
 	WrittenTo     string         `json:"written_to,omitempty"`
 	Document      string         `json:"document,omitempty"`
@@ -54,7 +55,8 @@ func handleConvert(_ context.Context, _ *mcp.CallToolRequest, input convertInput
 		SourceVersion: result.SourceVersion,
 		TargetVersion: result.TargetVersion,
 		Success:       result.Success,
-		IssueCount:    len(result.Issues),
+		IssueCount:    len(result.Issues) + result.OmittedIssues,
+		OmittedIssues: result.OmittedIssues,
 	}
 
 	output.Issues = makeSlice[convertIssue](len(result.Issues))

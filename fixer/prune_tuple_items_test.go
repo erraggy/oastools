@@ -164,7 +164,7 @@ func TestRewriteSchemaRefs_ContentSchema(t *testing.T) {
 // separately.
 func TestCollectSchemaOrBoolRefs_RawMapForm(t *testing.T) {
 	c := NewRefCollector()
-	c.collectSchemaOrBoolRefs(map[string]any{"$ref": "#/components/schemas/FromMap"}, "schema.items")
+	c.collectSchemaOrBoolRefs(map[string]any{"$ref": "#/components/schemas/FromMap"}, "schema", ".items")
 
 	assert.True(t, c.IsSchemaReferenced("FromMap", parser.OASVersion303),
 		"a $ref in the raw map form of a schema-or-bool field was not collected")

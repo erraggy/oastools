@@ -1,12 +1,15 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
 	"go.yaml.in/yaml/v4"
 
 	"github.com/erraggy/oastools/internal/httputil"
+	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
 // Paths holds the relative paths to the individual endpoints
@@ -113,6 +116,241 @@ func (r *Responses) IsEmpty() bool {
 // which decoder read it. It returns an error only when a value cannot be decoded
 // into the type its key calls for.
 func (r *Responses) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	if node == nil {
+		// Another YAML library, which cannot hand over its nodes.
+		return r.unmarshalYAMLFromText(unmarshal)
+	}
+	if node.Kind != yaml.MappingNode {
+		// Left to the library, which refuses it by the type it is read as.
+		var mapping map[string]any
+		return unmarshal(&mapping)
+	}
+
+	// The mapping is read by the caller's decoder each time. The first read
+	// takes each value as the node it is, building nothing, which gives the
+	// keys. The second builds each value that is not an extension's as a
+	// response, and keeps what it was refused for until the keys are gone
+	// through in order. A third, further down, is made only where a key is an
+	// extension, and builds those.
+	var nodes map[string]yaml.Node
+	if err := unmarshal(&nodes); err != nil {
+		return err
+	}
+	// With a merge key in the mapping, both later reads take plain strings
+	// for keys and so build every value: the library knows what is written
+	// beside a merge by its keys as plain values, and a key of another type
+	// lets what is merged in replace it.
+	merged := yamlHasMergeKey(node)
+	var (
+		entries      map[yamlResponseKey]yamlResponseEntry
+		mergeEntries map[string]yamlResponseEntry
+	)
+	if merged {
+		err = unmarshal(&mergeEntries)
+	} else {
+		err = unmarshal(&entries)
+	}
+	if err != nil {
+		// What the library refuses here itself, the first read having passed,
+		// is a list tagged as a null, which it will not put into an entry. The
+		// loop below reads such a value from its node. Anything else ends it.
+		var refused *yaml.LoadErrors
+		if !errors.As(err, &refused) {
+			return err
+		}
+	}
+
+	// Filled apart from r, which is left as it was when the document is
+	// refused. Nothing it held before is kept when it is not: a reused value
+	// reflects this document alone.
+	read := Responses{Codes: make(map[string]*Response)}
+
+	// In key order, so that which of several faulty values is reported is the
+	// same on every run.
+	var extensions []string
+	for _, key := range maputil.SortedKeys(nodes) {
+		if httputil.IsExtensionKey(key) {
+			// A specification extension, which the Responses Object admits.
+			// It is not a status code, so it does not belong in Codes.
+			extensions = append(extensions, key)
+			continue
+		}
+		value := nodes[key]
+		if value.Kind == yaml.AliasNode && value.Alias != nil {
+			value = *value.Alias
+		}
+		entry := entries[yamlResponseKey(key)]
+		if merged {
+			entry = mergeEntries[key]
+		}
+		response, err := entry.decoded(&value)
+		if err != nil {
+			if key == jsonKeyDefault {
+				return fmt.Errorf("failed to unmarshal default response: %w", err)
+			}
+			return fmt.Errorf("failed to unmarshal response for status code %s: %w", key, err)
+		}
+		if key == jsonKeyDefault {
+			read.Default = response
+			continue
+		}
+		// Everything else is a status code, and a key that is not one is kept
+		// rather than rejected here: validateStructure reports it, the way it
+		// does for a document decoded from a map. Rejecting at this depth is
+		// what made the same document pass or fail depending on which decoder
+		// ran (#449).
+		read.Codes[key] = response
+	}
+
+	if len(extensions) > 0 {
+		// An extension is read as the decoder reads a value with no type to go
+		// by, and by the caller's decoder as well: a decoder of its own would
+		// see little but what an alias inside the extension leads to, and
+		// refuse one use of a large anchor as excessive aliasing.
+		var (
+			generic      map[yamlExtensionKey]yamlGeneric
+			mergeGeneric map[string]any
+		)
+		if merged {
+			err = unmarshal(&mergeGeneric)
+		} else {
+			err = unmarshal(&generic)
+		}
+		if err != nil {
+			return err
+		}
+		read.Extra = make(map[string]any, len(extensions))
+		for _, key := range extensions {
+			if merged {
+				read.Extra[key] = mergeGeneric[key]
+				continue
+			}
+			read.Extra[key] = generic[yamlExtensionKey(key)]
+		}
+	}
+	*r = read
+	return nil
+}
+
+// yamlHasMergeKey reports whether a mapping holds a merge key itself.
+func yamlHasMergeKey(mapping *yaml.Node) bool {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
+		if key := mapping.Content[i]; key.Kind == yaml.ScalarNode && key.ShortTag() == yamlTagMerge {
+			return true
+		}
+	}
+	return false
+}
+
+// yamlResponseKey and yamlExtensionKey are the keys of a `responses` mapping
+// in a read that builds only some of its values: the library builds no value
+// for a key it could not read, so each key type refuses the keys of the other
+// kind. A response is then never built as an extension. Nor is an extension
+// built as a response, which would be refused as one with a message for each
+// alias of it that quotes the whole of a long tag. A mapping with a merge key
+// is read with plain strings for keys instead, and pays for both.
+type (
+	yamlResponseKey  string
+	yamlExtensionKey string
+)
+
+// yamlGeneric is a value read with no type to go by. It is a type of its own
+// because the library would take a map of yamlExtensionKey to `any` as the
+// type for every mapping with string keys below it.
+type yamlGeneric any
+
+// errYAMLKeySkipped is what a key type returns for a key of the other kind.
+// The library reads an empty list as a refusal with nothing to report.
+var errYAMLKeySkipped = &yaml.LoadErrors{}
+
+// UnmarshalYAML reads the key unless it is an extension's.
+func (k *yamlResponseKey) UnmarshalYAML(unmarshal func(any) error) error {
+	key, err := yamlResponsesKey(unmarshal, false)
+	*k = yamlResponseKey(key)
+	return err
+}
+
+// UnmarshalYAML reads the key only if it is an extension's.
+func (k *yamlExtensionKey) UnmarshalYAML(unmarshal func(any) error) error {
+	key, err := yamlResponsesKey(unmarshal, true)
+	*k = yamlExtensionKey(key)
+	return err
+}
+
+// yamlResponsesKey reads a key as the text a map of strings is given, and
+// refuses it when it is not of the kind asked for.
+func yamlResponsesKey(unmarshal func(any) error, extension bool) (string, error) {
+	var key string
+	if err := unmarshal(&key); err != nil {
+		return "", err
+	}
+	if httputil.IsExtensionKey(key) != extension {
+		return "", errYAMLKeySkipped
+	}
+	return key, nil
+}
+
+// yamlResponseEntry is one value of a `responses` mapping built as a response,
+// with what it was refused for.
+//
+// Each response used to be written out as text and read back by a decoder of
+// its own. A long text used through an alias was written once for every use of
+// it. Decoding each from its node instead would not do either: a decoder that
+// starts inside a response cannot hold the document to the library's limit on
+// aliases, which is a share of all the values built, and refuses a valid
+// document for one alias of a large schema.
+type yamlResponseEntry struct {
+	response *Response // set by UnmarshalYAML, which the library does not call for a null
+	err      error
+}
+
+// decoded returns the response the entry holds, or what it was refused for.
+// value is the node of the same value, which decoded may change.
+func (e yamlResponseEntry) decoded(value *yaml.Node) (*Response, error) {
+	switch {
+	case value.Kind == yaml.ScalarNode && value.ShortTag() == yamlTagNull:
+		// Written as a null: a response with nothing set. The entry may hold
+		// another value of the key, which a null merged in does not replace.
+		return new(Response), nil
+	case value.Kind != yaml.ScalarNode && value.ShortTag() == yamlTagNull:
+		// A collection tagged as a null. The library calls no method for it
+		// and fills an entry with nothing, so it is read from its node, by a
+		// decoder of its own, as the collection it is.
+		value.Tag = ""
+		response := new(Response)
+		return response, value.Decode(response)
+	case e.response == nil:
+		// The library built no entry for the key.
+		return new(Response), nil
+	case e.err != nil:
+		return nil, e.err
+	}
+	return e.response, nil
+}
+
+// UnmarshalYAML builds the value as a response and keeps the refusal.
+func (e *yamlResponseEntry) UnmarshalYAML(unmarshal func(any) error) error {
+	*e = yamlResponseEntry{response: new(Response)}
+	e.err = unmarshal(e.response)
+	// The library's list shares its storage with the decoder's own, which goes
+	// on to write there, so the refusals are taken out of it. The copy is also
+	// what makes it safe to wrap (see yaml_shape.go).
+	var list *yaml.LoadErrors
+	if errors.As(e.err, &list) {
+		e.err = &yaml.LoadErrors{Errors: slices.Clone(list.Errors)}
+	}
+	return nil
+}
+
+// unmarshalYAMLFromText is UnmarshalYAML as it was before it read nodes, for a
+// caller from another YAML library: every value is read with no type to go by,
+// and a response is then written out as text and read back by this package's
+// library.
+func (r *Responses) unmarshalYAMLFromText(unmarshal func(any) error) error {
 	// First unmarshal into a raw map to inspect all fields
 	var raw map[string]any
 	if err := unmarshal(&raw); err != nil {
@@ -126,7 +364,8 @@ func (r *Responses) UnmarshalYAML(unmarshal func(any) error) error {
 	r.Default = nil
 
 	// Process each field
-	for key, value := range raw {
+	for _, key := range maputil.SortedKeys(raw) {
+		value := raw[key]
 		if key == jsonKeyDefault {
 			// Handle the default response
 			valueBytes, err := yamlMarshalValue(value)
@@ -197,12 +436,17 @@ func (r *Responses) MarshalYAML() (any, error) {
 	out := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 
 	appendPair := func(key string, value any) error {
-		keyNode := &yaml.Node{}
-		if err := keyNode.Encode(key); err != nil {
-			return fmt.Errorf("failed to encode responses key %s: %w", key, err)
+		keyNode := scalarNode(yamlTagStr, key)
+		// A plain node says less than the encoder writes for some other keys: it
+		// is refused for a key that is not UTF-8, and leaves "yes" unquoted.
+		if key != jsonKeyDefault && !httputil.IsStatusCode(key) {
+			var err error
+			if keyNode, err = yamlutil.EncodeNode(key); err != nil {
+				return fmt.Errorf("failed to encode responses key %s: %w", key, err)
+			}
 		}
-		valueNode := &yaml.Node{}
-		if err := valueNode.Encode(value); err != nil {
+		valueNode, err := yamlutil.EncodeNode(value)
+		if err != nil {
 			return fmt.Errorf("failed to encode response for key %s: %w", key, err)
 		}
 		out.Content = append(out.Content, keyNode, valueNode)
@@ -272,6 +516,25 @@ type Response struct {
 	// extensions (keys starting with "x-") and any key the specification does not
 	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
+
+	// EmptyDescription records that the document wrote the description as "". The
+	// field is required before OAS 3.2 and "" is a valid value for it, which
+	// Description alone cannot tell from a missing one. Every decoder sets it, and
+	// it is written back as `description: ""`. It says nothing where Description
+	// holds text. Use [Response.HasDescription] rather than reading this directly.
+	EmptyDescription bool `yaml:"-" json:"-"`
+}
+
+// HasDescription reports whether the response has a description, "" included. A
+// response built in Go with neither field set has none.
+func (r *Response) HasDescription() bool {
+	return r.Description != "" || r.EmptyDescription
+}
+
+// writesEmptyDescription reports whether r is written with `description: ""`,
+// which omitempty would drop.
+func (r *Response) writesEmptyDescription() bool {
+	return r.Description == "" && r.EmptyDescription
 }
 
 // Link represents a possible design-time link for a response (OAS 3.0+)
@@ -366,11 +629,47 @@ type Encoding struct {
 	// extensions (keys starting with "x-") and any key the specification does not
 	// define.
 	Extra map[string]any `yaml:",inline" json:"-"`
+
+	// AllowReservedFalse records that the document wrote `allowReserved: false`.
+	// From OAS 3.2 a value written there, false included, means that ContentType is
+	// ignored in a form, and AllowReserved alone cannot tell false from a missing
+	// field. Every decoder sets it, and it is written back as `allowReserved: false`.
+	// It says nothing where AllowReserved is true. Use [Encoding.HasAllowReserved]
+	// rather than reading this directly.
+	AllowReservedFalse bool `yaml:"-" json:"-"`
+}
+
+// HasAllowReserved reports whether the encoding has a value for allowReserved,
+// false included. An encoding built in Go with neither field set has none.
+func (e *Encoding) HasAllowReserved() bool {
+	return e.AllowReserved || e.AllowReservedFalse
+}
+
+// withAllowReservedWritten returns e as a type that writes allowReserved when it is
+// false too, which omitempty drops. The type is declared here because the decoder
+// generator takes every type of the package with an Extra field for one a document
+// holds. The conversion
+// compiles only while the type has the fields of Encoding in the same order, and
+// TestEncodingWithAllowReservedWrittenHasTheSameTags compares the tags.
+func (e *Encoding) withAllowReservedWritten() any {
+	type written struct {
+		ContentType        string               `yaml:"contentType,omitempty" json:"contentType,omitempty"`
+		Headers            map[string]*Header   `yaml:"headers,omitempty" json:"headers,omitempty"`
+		Style              string               `yaml:"style,omitempty" json:"style,omitempty"`
+		Explode            *bool                `yaml:"explode,omitempty" json:"explode,omitempty"`
+		AllowReserved      bool                 `yaml:"allowReserved" json:"allowReserved"`
+		Encoding           map[string]*Encoding `yaml:"encoding,omitempty" json:"encoding,omitempty"`
+		ItemEncoding       *Encoding            `yaml:"itemEncoding,omitempty" json:"itemEncoding,omitempty"`
+		PrefixEncoding     []*Encoding          `yaml:"prefixEncoding,omitempty" json:"prefixEncoding,omitempty"`
+		Extra              map[string]any       `yaml:",inline" json:"-"`
+		AllowReservedFalse bool                 `yaml:"-" json:"-"`
+	}
+	return (*written)(e)
 }
 
 // yamlMarshalValue marshals a value to YAML bytes for re-parsing
 func yamlMarshalValue(value any) ([]byte, error) {
-	return yaml.Marshal(value)
+	return yamlutil.Marshal(value)
 }
 
 // yamlUnmarshalValue unmarshals YAML bytes into a target

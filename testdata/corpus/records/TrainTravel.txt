@@ -114,7 +114,8 @@ order sha256 aa08ee91a99e3fcce71360e607a5dae06bb9df6feeab6319d220755a14f85674
 
 == generate (client, server, types)
 files 5  types 13  operations 8
-issues: critical 0  warning 0  info 0
+issues: critical 0  warning 1  info 0
+  warning paths./trips/{id}.additionalOperations.SUBSCRIBE: custom method SUBSCRIBE is not supported: no code is generated for the operation
 go files 4  sha256 687b58d2195d9f9031bcf20fe1a8dd791cff8771c9f7af3ec6f786bc6659a4d3
 other files (not hashed): README.md
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,6 +40,9 @@ type fixOutput struct {
 	FixCount int          `json:"fix_count"`
 	Returned int          `json:"returned"`
 	Fixes    []fixApplied `json:"fixes,omitempty"`
+	// OmittedFixes is how many of FixCount were applied and are on no page,
+	// since the fixer lists only the first ones of a document that needs many.
+	OmittedFixes int `json:"omitted_fixes,omitempty"`
 	// ErrorCount is how many errors the source document had that no fix covers.
 	ErrorCount int `json:"error_count"`
 	// Errors holds up to maxReportedFixErrors of those messages.
@@ -60,9 +64,10 @@ func handleFix(_ context.Context, _ *mcp.CallToolRequest, input fixInput) (*mcp.
 	}
 
 	output := fixOutput{
-		FixCount:   result.FixCount,
-		Version:    result.SourceVersion,
-		ErrorCount: len(result.ParseErrors),
+		FixCount:     result.FixCount,
+		OmittedFixes: result.OmittedFixes,
+		Version:      result.SourceVersion,
+		ErrorCount:   parseerrors.Count(result.ParseErrors),
 	}
 
 	for _, parseErr := range result.ParseErrors {

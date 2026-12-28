@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/erraggy/oastools/internal/docpath"
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/severity"
@@ -60,10 +60,19 @@ type ValidationResult struct {
 	Errors []ValidationError
 	// Warnings contains all validation warnings, sorted by path then message
 	Warnings []ValidationError
-	// ErrorCount is the total number of errors
+	// ErrorCount is the total number of errors, those not kept in Errors included
 	ErrorCount int
-	// WarningCount is the total number of warnings
+	// WarningCount is the total number of warnings, those not kept in Warnings
+	// included
 	WarningCount int
+	// OmittedErrors is how many errors were found and not kept in Errors, since
+	// the run's limits were reached (see Validator.MaxIssues) or the parser's
+	// were: a parse lists its first 100,000 structure errors, and MaxIssues does
+	// not lift that (see parser.OmittedStructureErrors). But for those the parser
+	// did not list, Errors is a list of every error cut short.
+	OmittedErrors int `json:",omitempty" yaml:",omitempty"`
+	// OmittedWarnings is the same for Warnings.
+	OmittedWarnings int `json:",omitempty" yaml:",omitempty"`
 	// LoadTime is the time taken to load the source data
 	LoadTime time.Duration
 	// SourceSize is the size of the source data in bytes
@@ -90,17 +99,28 @@ type ValidationResult struct {
 // Validation errors and warnings are converted to string warnings with
 // severity prefixes for programmatic filtering:
 // "[error] path: message", "[warning] path: message", etc.
+// Where the result left issues out, one more warning for each severity says how
+// many ("[error] ✗ document: 5 more errors are not listed").
 //
 // The parse errors for values of the wrong type are kept in Errors (see
 // parser.ErrInvalidType): Document is still the one missing those values.
 func (r *ValidationResult) ToParseResult() *parser.ParseResult {
 	// Convert validation errors/warnings to string warnings with severity prefix
-	warnings := make([]string, 0, len(r.Errors)+len(r.Warnings))
+	warnings := make([]string, 0, len(r.Errors)+len(r.Warnings)+2)
+	add := func(issue ValidationError) {
+		warnings = append(warnings, "["+issue.Severity.String()+"] "+issue.String())
+	}
 	for _, e := range r.Errors {
-		warnings = append(warnings, "["+e.Severity.String()+"] "+e.String())
+		add(e)
+	}
+	if r.OmittedErrors > 0 {
+		add(ValidationError{Path: "document", Severity: SeverityError, Message: fmt.Sprintf("%d more errors are not listed", r.OmittedErrors)})
 	}
 	for _, w := range r.Warnings {
-		warnings = append(warnings, "["+w.Severity.String()+"] "+w.String())
+		add(w)
+	}
+	if r.OmittedWarnings > 0 {
+		add(ValidationError{Path: "document", Severity: SeverityWarning, Message: fmt.Sprintf("%d more warnings are not listed", r.OmittedWarnings)})
 	}
 
 	// Use original source path, falling back to "validator" if not set
@@ -139,6 +159,27 @@ type Validator struct {
 	// SourceMap provides source location lookup for validation errors.
 	// When set, validation errors will include Line, Column, and File fields.
 	SourceMap *parser.SourceMap
+	// MaxIssues is the most errors, and the most warnings, a result keeps. The
+	// author of a document chooses how many issues it has, so a list of every
+	// one is as large as the author likes. A result holds the first ones in its
+	// order and counts the rest (ValidationResult.OmittedErrors and
+	// OmittedWarnings). Zero is the default, issuecap.DefaultMax (100,000), and a
+	// negative number is no limit. The parser has a limit of its own on the
+	// structure errors it lists, 100,000, which no value here lifts: those past it
+	// are counted in OmittedErrors with no limit set too.
+	MaxIssues int
+	// MaxIssueBytes is about how much text the errors, and the warnings, a result
+	// keeps may hold, counted as output writes it: the path, the message, the
+	// value and the operation of each issue, though many issues share the text of
+	// the last two. A value counts for at most 64 MiB.
+	// The issue that reaches the size is kept, and the rest are counted as for
+	// MaxIssues. Zero is the default, issuecap.DefaultMaxBytes (64 MiB), and a
+	// negative number is no limit. The parser's own limit, about 64 MiB of
+	// structure errors, stays as for MaxIssues.
+	MaxIssueBytes int
+	// errs and warns keep result.Errors and result.Warnings within the limits
+	// during a run. Outside one they keep everything.
+	errs, warns issuecap.Keeper[ValidationError]
 	// refTracker tracks which operations reference which components, for
 	// populating OperationContext on issues. Made by ValidateParsed.
 	refTracker *refTracker
@@ -159,6 +200,17 @@ type Validator struct {
 	// components holds the reusable objects a `$ref` can lead to whose runtime
 	// expressions read the request of the operation using them. Nil for OAS 2.0.
 	components *parser.Components
+	// typeFaults holds the position of each value the parser found to have the
+	// wrong type and left out of the document. Nil when there is none.
+	typeFaults *parser.InvalidTypePositions
+	// ignored is set while the walk is inside what the specification says SHALL be
+	// ignored, or in a field the version does not have. See ignored.go.
+	ignored bool
+	// skipIgnored is set while the walk is in a place where no rule for a schema or
+	// a header reads what is ignored. See withIgnoredSkipped.
+	skipIgnored bool
+	// propNames is the buffer validateNestedSchemas sorts property names in.
+	propNames []string
 }
 
 // New creates a new Validator instance with default settings
@@ -192,6 +244,8 @@ func ValidateWithOptions(opts ...Option) (*ValidationResult, error) {
 		ValidateStructure: cfg.validateStructure,
 		UserAgent:         cfg.userAgent,
 		SourceMap:         cfg.sourceMap,
+		MaxIssues:         cfg.maxIssues,
+		MaxIssueBytes:     cfg.maxIssueBytes,
 	}
 
 	// Route to appropriate validation method based on input source
@@ -225,7 +279,33 @@ func (v *Validator) populateOperationContext(issue *ValidationError, doc any) {
 	issue.OperationContext = v.refTracker.getOperationContext(issue.Path, doc)
 }
 
-// addError appends a validation error and populates its source location.
+// reportedByValidator reports whether the validator has a rule of its own for a
+// kind of structure error, one that reaches every position the parser checks.
+func reportedByValidator(kind parser.StructureErrorKind) bool {
+	switch kind {
+	case parser.StructureEmptyResponses, parser.StructureParameterName,
+		parser.StructureParameterIn, parser.StructureParameterRequired:
+		return true
+	}
+	return false
+}
+
+// omittedByParser is how many of the structure errors the parser did not list
+// would have been errors of the result: those the validator does not report
+// itself.
+func omittedByParser(omitted *parser.OmittedStructureErrors) int {
+	count := omitted.Total
+	for kind, n := range omitted.Kinds {
+		if reportedByValidator(kind) {
+			count -= n
+		}
+	}
+	return count
+}
+
+// addError adds a validation error to the result, with its source location and
+// its operation, unless the run's limits already rule it out (see MaxIssues),
+// in which case it is only counted and neither is looked up.
 func (v *Validator) addError(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
 	err := ValidationError{
 		Path:     path,
@@ -235,14 +315,16 @@ func (v *Validator) addError(result *ValidationResult, path, message string, opt
 	for _, opt := range opts {
 		opt(&err)
 	}
+	if !v.errs.Wants(err) {
+		return
+	}
 	v.populateIssueLocation(&err)
 	v.populateOperationContext(&err, result.Document)
-	result.Errors = append(result.Errors, err)
+	v.errs.Add(&result.Errors, err)
 }
 
-// addWarning appends a validation warning and populates its source location.
-// It does nothing when the result will carry no warnings, since the location
-// and the operation context are lookups nothing would read.
+// addWarning adds a validation warning to the run's, as addError does an error.
+// It does nothing when the result will carry no warnings.
 func (v *Validator) addWarning(result *ValidationResult, path, message string, opts ...func(*ValidationError)) {
 	if !v.IncludeWarnings {
 		return
@@ -255,9 +337,12 @@ func (v *Validator) addWarning(result *ValidationResult, path, message string, o
 	for _, opt := range opts {
 		opt(&warn)
 	}
+	if !v.warns.Wants(warn) {
+		return
+	}
 	v.populateIssueLocation(&warn)
 	v.populateOperationContext(&warn, result.Document)
-	result.Warnings = append(result.Warnings, warn)
+	v.warns.Add(&result.Warnings, warn)
 }
 
 // withField sets the Field on a ValidationError.
@@ -289,6 +374,10 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		SourceFormat: parseResult.SourceFormat,
 		SourcePath:   parseResult.SourcePath,
 	}
+	v.errs, v.warns = v.newKeeper(), v.newKeeper()
+	// Nothing of the run outlives it in the Validator.
+	defer func() { v.errs, v.warns = issuecap.Keeper[ValidationError]{}, issuecap.Keeper[ValidationError]{} }()
+	v.typeFaults = parseResult.InvalidTypePositions()
 	for _, parseErr := range parseResult.Errors {
 		if errors.Is(parseErr, parser.ErrInvalidType) {
 			result.typeErrors = append(result.typeErrors, parseErr)
@@ -322,13 +411,19 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	}
 
 	// Add parser errors to validation result
+	notListed := 0
 	for _, parseErr := range parseResult.Errors {
-		// An empty Responses Object is reported by the validator's own rule, at the
-		// object and with its specification link, so the parser's copy is left out.
-		if se, ok := errors.AsType[*parser.StructureError](parseErr); ok && se.Kind == parser.StructureEmptyResponses {
+		if omitted, ok := errors.AsType[*parser.OmittedStructureErrors](parseErr); ok {
+			// Counted among the errors, and not one itself.
+			notListed += omittedByParser(omitted)
 			continue
 		}
-		result.Errors = append(result.Errors, ValidationError{
+		// A fault the validator's own rules report, at the object and with its
+		// specification link, leaves the parser's copy out.
+		if se, ok := errors.AsType[*parser.StructureError](parseErr); ok && reportedByValidator(se.Kind) {
+			continue
+		}
+		v.errs.Offer(&result.Errors, ValidationError{
 			Path:     "document",
 			Message:  parseErr.Error(),
 			Severity: SeverityError,
@@ -337,7 +432,7 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 
 	// Add parser warnings to validation result
 	for _, warning := range parseResult.Warnings {
-		result.Warnings = append(result.Warnings, ValidationError{
+		v.warns.Offer(&result.Warnings, ValidationError{
 			Path:     "document",
 			Message:  warning,
 			Severity: SeverityWarning,
@@ -364,19 +459,18 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	}
 
 	// The rules walk Go maps, so the order the issues were found in changes from
-	// run to run. Ordering them makes the same document give the same result.
-	sortIssues(result.Errors)
-	sortIssues(result.Warnings)
-
-	// Calculate counts
-	result.ErrorCount = len(result.Errors)
-	result.WarningCount = len(result.Warnings)
+	// run to run. Ordering them makes the same document give the same result,
+	// and the issues kept under a limit are the first in that order.
+	result.OmittedErrors = v.errs.Finish(&result.Errors) + notListed
+	result.ErrorCount = len(result.Errors) + result.OmittedErrors
 	result.Valid = result.ErrorCount == 0
 
 	// Filter warnings if not included
-	if !v.IncludeWarnings {
+	if v.IncludeWarnings {
+		result.OmittedWarnings = v.warns.Finish(&result.Warnings)
+		result.WarningCount = len(result.Warnings) + result.OmittedWarnings
+	} else {
 		result.Warnings = nil
-		result.WarningCount = 0
 	}
 
 	return result, nil
@@ -400,19 +494,45 @@ func (v *Validator) Validate(specPath string) (*ValidationResult, error) {
 	return v.ValidateParsed(*parseResult)
 }
 
-// sortIssues orders issues by path, then message, then the fields that remain
-// (field, spec reference, value), so that two issues differing only in those keep
-// the same order whichever order they were found in. Paths and messages compare
-// through docpath.Compare, so list entries come in index order (parameters[2]
-// before parameters[10]), in a message as well, which is where an issue from the
-// parser's structure check names its place (#844). The value is compared last,
-// by its printed form, and only when everything before it matches.
-func sortIssues(issues []ValidationError) {
-	slices.SortStableFunc(issues, func(a, b ValidationError) int {
-		if c := cmp.Or(docpath.Compare(a.Path, b.Path), docpath.Compare(a.Message, b.Message),
-			strings.Compare(a.Field, b.Field), strings.Compare(a.SpecRef, b.SpecRef)); c != 0 {
-			return c
-		}
-		return strings.Compare(fmt.Sprint(a.Value), fmt.Sprint(b.Value))
-	})
+// compareIssues is the order of a result's issues, which its keepers put them in:
+// by path, then message, then the fields that remain (field, spec reference,
+// value), so that two issues differing only in those keep the same order
+// whichever order they were found in. Paths and messages compare through
+// docpath.Compare, so list entries come in index order (parameters[2] before
+// parameters[10]), in a message as well, which is where an issue from the
+// parser's structure check names its place (#844). The value is compared last, by
+// its printed form, and only when everything before it matches.
+func compareIssues(a, b ValidationError) int {
+	if c := cmp.Or(docpath.Compare(a.Path, b.Path), docpath.Compare(a.Message, b.Message),
+		strings.Compare(a.Field, b.Field), strings.Compare(a.SpecRef, b.SpecRef)); c != 0 {
+		return c
+	}
+	return strings.Compare(fmt.Sprint(a.Value), fmt.Sprint(b.Value))
+}
+
+// issueOverhead stands for what an issue holds beside its text, so that issues
+// with next to no text are limited by size as well.
+const issueOverhead = 64
+
+// issueSize is about how much text output writes for an issue. The value and the
+// operation are the document's own strings, which many issues share and which
+// cost nothing to hold, but String, ToParseResult and the JSON of a result write
+// them again for each issue. The other texts are constants.
+func issueSize(issue ValidationError) int {
+	size := len(issue.Path) + len(issue.Message) + issueOverhead + issuecap.ValueSize(issue.Value)
+	if op := issue.OperationContext; op != nil {
+		size += len(op.Method) + len(op.Path) + len(op.OperationID)
+	}
+	return size
+}
+
+// newKeeper returns what keeps the errors, or the warnings, of one run within
+// its limits.
+func (v *Validator) newKeeper() issuecap.Keeper[ValidationError] {
+	return issuecap.Keeper[ValidationError]{
+		Max:      issuecap.Limit(v.MaxIssues, issuecap.DefaultMax),
+		MaxBytes: issuecap.Limit(v.MaxIssueBytes, issuecap.DefaultMaxBytes),
+		Size:     issueSize,
+		Compare:  compareIssues,
+	}
 }

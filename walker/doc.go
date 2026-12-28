@@ -130,7 +130,7 @@
 // Every handler receives a [WalkContext] as its first parameter, providing
 // contextual information about the current node:
 //
-//   - JSONPath: Full JSON path to the node (always populated)
+//   - JSONPath: Full JSON path to the node (always populated, unless the walk uses [WithLazyPaths])
 //   - PathTemplate: URL path template when in $.paths scope
 //   - Method: HTTP method when in operation scope (e.g., "get", "post")
 //   - StatusCode: Status code when in response scope (e.g., "200", "default")
@@ -180,6 +180,10 @@
 // schema-skipped or post-visit handler counts too: a ref handler keeps nearly
 // the whole document in the walk, as a $ref can appear almost anywhere.
 //
+// JSONPath is written out for every node a handler is called for. A walk that
+// reads few paths, or keeps a place for every node, can use [WithLazyPaths] and
+// [WalkContext.Path], which leave the text out until it is asked for.
+//
 // # Built-in Collectors
 //
 // For common collection patterns, the walker provides pre-built helpers that
@@ -194,16 +198,28 @@
 // Example:
 //
 //	schemas, err := walker.CollectSchemas(result)
+//	if err != nil {
+//	    return err
+//	}
 //	for name, info := range schemas.ByName {
 //	    fmt.Printf("Schema %s: %d properties\n", name, len(info.Schema.Properties))
 //	}
 //
 //	ops, err := walker.CollectOperations(result)
+//	if err != nil {
+//	    return err
+//	}
 //	for _, info := range ops.All {
 //	    fmt.Printf("%s %s -> %s\n", info.Method, info.PathTemplate, info.Operation.OperationID)
 //	}
 //
 // Each collector provides an All slice for ordered traversal and various maps for indexed lookup.
+//
+// A collector keeps the text of the path of every item, which for a document
+// with one very long name above many items is the length of the name for each.
+// It returns an error, and no items, once those paths hold more than 64 MiB
+// ([DefaultMaxPathBytes]); [WithMaxPathBytes] sets another limit or none. To
+// collect from such a document, use a handler with [WithLazyPaths].
 //
 // # Schema Cycle Detection
 //

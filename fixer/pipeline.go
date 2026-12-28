@@ -1,6 +1,9 @@
 package fixer
 
-import "github.com/erraggy/oastools/parser"
+import (
+	"github.com/erraggy/oastools/internal/issuecap"
+	"github.com/erraggy/oastools/parser"
+)
 
 // fixPipeline defines version-specific callbacks for the fix pipeline.
 type fixPipeline struct {
@@ -62,7 +65,8 @@ func (f *Fixer) applyFixPipeline(doc any, result *FixResult, pipeline fixPipelin
 
 	// Update result
 	result.Document = doc
-	result.FixCount = len(result.Fixes)
+	result.OmittedFixes = result.keeper.Finish(&result.Fixes)
+	result.keeper = issuecap.Keeper[Fix]{}
 }
 
 // mustOAS2 asserts that doc is an OAS 2.0 document, panicking with a clear message if not.

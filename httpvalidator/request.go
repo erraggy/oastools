@@ -13,6 +13,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -34,7 +35,7 @@ func (v *Validator) validatePathParams(pathParams map[string]string, pathTemplat
 			// This shouldn't happen if spec and path matcher are in sync
 			result.addWarning(
 				"path."+name,
-				fmt.Sprintf("path parameter %q not defined in specification", name),
+				fmt.Sprintf("path parameter %q not defined in specification", stringutil.Quoted(name)),
 			)
 			result.PathParams[name] = rawValue
 			continue
@@ -46,10 +47,7 @@ func (v *Validator) validatePathParams(pathParams map[string]string, pathTemplat
 
 		// Validate against schema
 		if schema := v.paramSchema(param); schema != nil {
-			errors := v.schemaValidator.Validate(value, schema, "path."+name)
-			for _, err := range errors {
-				result.addError(err.Path, err.Message, err.Severity)
-			}
+			result.addSchemaErrors(v.schemaValidator, value, schema, "path."+name)
 		}
 	}
 
@@ -60,7 +58,7 @@ func (v *Validator) validatePathParams(pathParams map[string]string, pathTemplat
 			if param.Required {
 				result.addError(
 					"path."+name,
-					fmt.Sprintf("required path parameter %q is missing", name),
+					fmt.Sprintf("required path parameter %q is missing", stringutil.Quoted(name)),
 					SeverityError,
 				)
 			}
@@ -100,10 +98,7 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 						}
 					}
 					// Validate the deserialized object
-					errors := v.schemaValidator.Validate(deepValues, param.Schema, "query."+name)
-					for _, err := range errors {
-						result.addError(err.Path, err.Message, err.Severity)
-					}
+					result.addSchemaErrors(v.schemaValidator, deepValues, param.Schema, "query."+name)
 					continue
 				}
 			}
@@ -111,7 +106,7 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 			if param.Required {
 				result.addError(
 					"query."+name,
-					fmt.Sprintf("required query parameter %q is missing", name),
+					fmt.Sprintf("required query parameter %q is missing", stringutil.Quoted(name)),
 					SeverityError,
 				)
 			}
@@ -125,7 +120,7 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 			if flags.includeWarnings {
 				result.addWarning(
 					"query."+name,
-					fmt.Sprintf("query parameter %q has empty value", name),
+					fmt.Sprintf("query parameter %q has empty value", stringutil.Quoted(name)),
 				)
 			}
 		}
@@ -142,10 +137,7 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 
 		// Validate against schema
 		if schema := v.paramSchema(param); schema != nil {
-			errors := v.schemaValidator.Validate(value, schema, "query."+name)
-			for _, err := range errors {
-				result.addError(err.Path, err.Message, err.Severity)
-			}
+			result.addSchemaErrors(v.schemaValidator, value, schema, "query."+name)
 		}
 	}
 
@@ -155,7 +147,7 @@ func (v *Validator) validateQueryParams(req *http.Request, pathTemplate string, 
 			if !processed[key] {
 				result.addError(
 					"query."+key,
-					fmt.Sprintf("unknown query parameter %q", key),
+					fmt.Sprintf("unknown query parameter %q", stringutil.Quoted(key)),
 					SeverityError,
 				)
 			}
@@ -191,7 +183,7 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 			if param.Required {
 				result.addError(
 					"header."+param.Name,
-					fmt.Sprintf("required header parameter %q is missing", param.Name),
+					fmt.Sprintf("required header parameter %q is missing", stringutil.Quoted(param.Name)),
 					SeverityError,
 				)
 			}
@@ -207,10 +199,7 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 		// Validate against schema using redacting validator to prevent
 		// credential leakage in error messages (headers may contain Authorization, etc.)
 		if schema := v.paramSchema(param); schema != nil {
-			errors := v.sensitiveSchemaValidator.Validate(deserializedValue, schema, "header."+param.Name)
-			for _, err := range errors {
-				result.addError(err.Path, err.Message, err.Severity)
-			}
+			result.addSchemaErrors(v.sensitiveSchemaValidator, deserializedValue, schema, "header."+param.Name)
 		}
 	}
 
@@ -230,7 +219,7 @@ func (v *Validator) validateHeaderParams(req *http.Request, pathTemplate string,
 			if !processed[httputil.HeaderKey(headerName)] && !standardHeaders[lowerName] && !strings.HasPrefix(lowerName, "sec-") {
 				result.addError(
 					"header."+headerName,
-					fmt.Sprintf("unknown header parameter %q", headerName),
+					fmt.Sprintf("unknown header parameter %q", stringutil.Quoted(headerName)),
 					SeverityError,
 				)
 			}
@@ -260,7 +249,7 @@ func (v *Validator) validateCookieParams(req *http.Request, pathTemplate string,
 			if param.Required {
 				result.addError(
 					"cookie."+name,
-					fmt.Sprintf("required cookie parameter %q is missing", name),
+					fmt.Sprintf("required cookie parameter %q is missing", stringutil.Quoted(name)),
 					SeverityError,
 				)
 			}
@@ -276,10 +265,7 @@ func (v *Validator) validateCookieParams(req *http.Request, pathTemplate string,
 		// Validate against schema using redacting validator to prevent
 		// credential leakage in error messages (cookies may contain session tokens, etc.)
 		if schema := v.paramSchema(param); schema != nil {
-			errs := v.sensitiveSchemaValidator.Validate(value, schema, "cookie."+name)
-			for _, err := range errs {
-				result.addError(err.Path, err.Message, err.Severity)
-			}
+			result.addSchemaErrors(v.sensitiveSchemaValidator, value, schema, "cookie."+name)
 		}
 	}
 
@@ -289,7 +275,7 @@ func (v *Validator) validateCookieParams(req *http.Request, pathTemplate string,
 			if !processed[cookie.Name] {
 				result.addError(
 					"cookie."+cookie.Name,
-					fmt.Sprintf("unknown cookie parameter %q", cookie.Name),
+					fmt.Sprintf("unknown cookie parameter %q", stringutil.Quoted(cookie.Name)),
 					SeverityError,
 				)
 			}
@@ -346,7 +332,7 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 			for _, name := range formParams {
 				result.addError(
 					"requestBody."+name,
-					fmt.Sprintf("required form field %q is missing", name),
+					fmt.Sprintf("required form field %q is missing", stringutil.Quoted(name)),
 					SeverityError,
 				)
 			}
@@ -359,7 +345,7 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 			result.addError(
 				"requestBody."+name,
 				fmt.Sprintf("required form field %q is missing: Content-Type %q carries no form fields",
-					name, truncateForError(req.Header.Get("Content-Type"), maxErrorValueLen)),
+					stringutil.Quoted(name), truncateForError(req.Header.Get("Content-Type"), maxErrorValueLen)),
 				SeverityError,
 			)
 		}
@@ -596,10 +582,7 @@ func (v *Validator) validateJSONBody(body []byte, schema *parser.Schema, result 
 	}
 
 	// Validate against schema
-	errors := v.schemaValidator.Validate(data, schema, path)
-	for _, err := range errors {
-		result.addError(err.Path, err.Message, err.Severity)
-	}
+	result.addSchemaErrors(v.schemaValidator, data, schema, path)
 }
 
 // validateFormBody validates a form-urlencoded request body.
@@ -635,10 +618,7 @@ func (v *Validator) validateFormBody(body []byte, schema *parser.Schema, pathTem
 		}
 	}
 
-	errors := v.schemaValidator.Validate(formData, schema, string(LocationRequestBody))
-	for _, err := range errors {
-		result.addError(err.Path, err.Message, err.Severity)
-	}
+	result.addSchemaErrors(v.schemaValidator, formData, schema, string(LocationRequestBody))
 }
 
 // validateFormDataParams validates OAS 2.0 formData parameters.
@@ -664,7 +644,7 @@ func (v *Validator) validateFormDataParams(body []byte, pathTemplate string, ope
 			if param.Required {
 				result.addError(
 					"requestBody."+name,
-					fmt.Sprintf("required form field %q is missing", name),
+					fmt.Sprintf("required form field %q is missing", stringutil.Quoted(name)),
 					SeverityError,
 				)
 			}
@@ -681,10 +661,7 @@ func (v *Validator) validateFormDataParams(body []byte, pathTemplate string, ope
 			value = NewParamDeserializer().deserializeInline(values, param)
 		}
 		if schema := v.paramSchema(param); schema != nil {
-			errors := v.schemaValidator.Validate(value, schema, "requestBody."+name)
-			for _, err := range errors {
-				result.addError(err.Path, err.Message, err.Severity)
-			}
+			result.addSchemaErrors(v.schemaValidator, value, schema, "requestBody."+name)
 		}
 	}
 }

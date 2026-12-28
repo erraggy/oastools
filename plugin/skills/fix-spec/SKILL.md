@@ -34,7 +34,7 @@ Show the user a clear summary of planned fixes:
 
 ### Paginating large fix lists
 
-Results are paginated (default limit: 100). When `returned < fix_count`, there are more fixes:
+Results are paginated (default limit: 100). There are more fixes to read while the next `offset` is below `fix_count - omitted_fixes` (an absent `omitted_fixes` is zero; those fixes are applied and on no page):
 
 ```json
 {"spec": {"file": "<path>"}, "dry_run": true, "offset": 100, "limit": 100}

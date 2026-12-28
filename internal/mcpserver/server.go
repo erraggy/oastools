@@ -68,7 +68,7 @@ func Run(ctx context.Context) error {
 func registerAllTools(server *mcp.Server) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "validate",
-		Description: "Validate an OpenAPI Specification document against its version schema. Returns errors and warnings with JSON path locations. For large specs, use no_warnings to focus on errors first. Use offset/limit to paginate through results. Strict mode and warning suppression defaults are configurable via OASTOOLS_VALIDATE_STRICT and OASTOOLS_VALIDATE_NO_WARNINGS env vars.",
+		Description: "Validate an OpenAPI Specification document against its version schema. Returns errors and warnings with JSON path locations. For large specs, use no_warnings to focus on errors first. Use offset/limit to paginate through results: the last error is at offset error_count - omitted_errors - 1, since omitted_errors are counted and not kept. Strict mode and warning suppression defaults are configurable via OASTOOLS_VALIDATE_STRICT and OASTOOLS_VALIDATE_NO_WARNINGS env vars.",
 	}, handleValidate)
 
 	mcp.AddTool(server, &mcp.Tool{

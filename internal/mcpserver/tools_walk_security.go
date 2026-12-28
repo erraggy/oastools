@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/walkcollect"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/walker"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -52,13 +53,13 @@ func handleWalkSecurity(_ context.Context, _ *mcp.CallToolRequest, input walkSec
 		return errResult(err), nil, nil
 	}
 
-	collector, err := walker.CollectSecuritySchemes(result)
+	all, err := walkcollect.SecuritySchemes(result)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
 
 	// Filter security schemes.
-	matched, err := filterWalkSecurity(collector.All, input)
+	matched, err := filterWalkSecurity(all, input)
 	if err != nil {
 		return errResult(err), nil, nil
 	}
@@ -68,7 +69,7 @@ func handleWalkSecurity(_ context.Context, _ *mcp.CallToolRequest, input walkSec
 
 	output := walkSecurityOutput{
 		TypeErrors: typeErrors(result),
-		Total:      len(collector.All),
+		Total:      len(all),
 		Matched:    len(matched),
 		Returned:   len(returned),
 	}

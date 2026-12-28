@@ -58,7 +58,7 @@ func takeTargetFields(extra map[string]any, declares func(string) bool) []string
 // written there.
 func (c *Converter) leaveOutBodyParameterFields(param *parser.Parameter, result *ConversionResult, path string) {
 	c.leaveOutTargetFields(param.Extra, parser.Declares[parser.Parameter], result, path,
-		fmt.Sprintf("an OAS %s Request Body Object", result.SourceVersion), "the body parameter")
+		fmt.Sprintf("an OAS %s Request Body Object", quoted(result.SourceVersion)), "the body parameter")
 }
 
 // leaveOutCopiedBodyFields does the same for a body parameter that is a copy of
@@ -67,7 +67,7 @@ func (c *Converter) leaveOutBodyParameterFields(param *parser.Parameter, result 
 func (c *Converter) leaveOutCopiedBodyFields(param *parser.Parameter, result *ConversionResult, path string) {
 	for _, key := range takeTargetFields(param.Extra, parser.Declares[parser.Parameter]) {
 		c.addIssueWithContext(result, path,
-			fmt.Sprintf("Key '%s' of the request body referenced here is left out of the copy written for it: it is no field of an OAS %s Request Body Object, and would be read as a field of the body parameter it becomes", key, result.SourceVersion),
+			fmt.Sprintf("Key '%s' of the request body referenced here is left out of the copy written for it: it is no field of an OAS %s Request Body Object, and would be read as a field of the body parameter it becomes", key, quoted(result.SourceVersion)),
 			leftOutAdvice)
 	}
 }

@@ -75,7 +75,7 @@ func (c *Converter) reportNonCSV(format, subject string, result *ConversionResul
 
 func (c *Converter) reportCollectionFormat(format, subject string, result *ConversionResult, path string) {
 	c.addIssueWithContext(result, path,
-		fmt.Sprintf("%s uses collectionFormat '%s', which OAS 3.x cannot express here", subject, format),
+		fmt.Sprintf("%s uses collectionFormat '%s', which OAS 3.x cannot express here", subject, quoted(format)),
 		"The array is written as comma separated")
 }
 
@@ -88,7 +88,7 @@ func (c *Converter) reportNestedArray(items *parser.Items, subject string, resul
 	c.addIssueWithContext(result, path,
 		fmt.Sprintf("%s is a nested array, whose elements OAS 3.x has no way to join", subject),
 		fmt.Sprintf("OAS 3.x does not define how an array inside a parameter value is serialized; the inner collectionFormat '%s' is dropped",
-			cmp.Or(items.CollectionFormat, collectionCSV)))
+			quoted(cmp.Or(items.CollectionFormat, collectionCSV))))
 }
 
 // takesEncodingStyle reports whether an Encoding Object's style and explode can
@@ -142,17 +142,17 @@ func (c *Converter) writeFormEncoding(params []*parser.Parameter, content map[st
 
 		var effects []string
 		if !ok && len(encoded) > 0 {
-			effects = append(effects, "written as comma separated in "+strings.Join(encoded, ", "))
+			effects = append(effects, "written as comma separated in "+quotedList(encoded, ", "))
 		}
 		if len(split) > 0 {
-			effects = append(effects, "sent as one value per element in "+strings.Join(split, ", "))
+			effects = append(effects, "sent as one value per element in "+quotedList(split, ", "))
 		}
 		if len(effects) == 0 {
 			continue
 		}
 		c.addIssueWithContext(result, path,
 			fmt.Sprintf("%s uses collectionFormat '%s', which OAS %s cannot express for every media type here",
-				subject, cmp.Or(param.CollectionFormat, collectionCSV), result.TargetVersion),
+				subject, quoted(cmp.Or(param.CollectionFormat, collectionCSV)), result.TargetVersion),
 			"The array is "+strings.Join(effects, "; "))
 	}
 }
@@ -191,7 +191,7 @@ func (c *Converter) writeOAS2Serialization(param, converted *parser.Parameter, r
 		if isArray {
 			context = "OAS 2.0 has no equivalent; the array is written as comma separated"
 		}
-		c.addIssueWithContext(result, path, fmt.Sprintf("Parameter uses style '%s'", style), context)
+		c.addIssueWithContext(result, path, fmt.Sprintf("Parameter uses style '%s'", quoted(style)), context)
 	}
 
 	if param.AllowReserved {

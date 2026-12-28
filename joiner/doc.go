@@ -443,10 +443,11 @@
 // Post-join overlays are applied to the final merged result.
 // An action that is skipped, because its target matched no node or it failed,
 // is reported as a WarnOverlayAction warning naming the overlay, the document
-// it was applied to and the action. A pre-join overlay is named by its
+// it was applied to and the action. So is a null in an update that left an
+// object or a list of the document as it was. A pre-join overlay is named by its
 // position in the order they are applied, "pre-join overlay[0]": the ones
-// given as values first, then the ones given as files. An action that matches
-// and leaves the document as it was is not reported. A post-join overlay sees
+// given as values first, then the ones given as files. Any other action that
+// matches and leaves the document as it was is not reported. A post-join overlay sees
 // the joined document as it is written, so $.components matches nothing when
 // no source wrote one; target $ to add it.
 //
@@ -667,6 +668,13 @@
 // Each change is reported: WarnPathPrefixFolded for a document whose keys
 // changed, WarnServersPerPath and WarnSchemesPerOperation once per join.
 //
+// What a document states once is then stated on each of its paths. A join is
+// refused, with an error that matches oaserrors.ErrResourceLimit, when that
+// would add more than 64 MiB for all of its documents together, or 32 times the
+// size of their sources when that is more. When a document has no SourceSize, as
+// one built in Go or an overlay's result has none, the 64 MiB are 512 MiB, still
+// for the whole join.
+//
 // # Path Collisions
 //
 // Two paths under one key after this collide, and the path strategy decides.
@@ -880,10 +888,17 @@
 //   - WarnDialectChanged: A later document's schemas are read against another
 //     jsonSchemaDialect than their own
 //   - WarnOverlayAction: An action of an overlay applied with the join was
-//     skipped, since its target matched no node or it failed
+//     skipped, since its target matched no node or it failed, or a null in
+//     its update left an object or a list as it was
 //   - WarnGenericSourceName: Document has a generic source name (e.g., "ParseBytes.yaml")
 //
 // For backward compatibility, warnings are also available as []string via result.Warnings.
+//
+// A result keeps the first 100,000 warnings, or about 64 MiB of them, and counts
+// the rest in JoinResult.OmittedWarnings, so a count of the warnings is
+// len(result.Warnings) + result.OmittedWarnings. WithMaxWarnings and
+// WithMaxWarningBytes set other limits. A message quotes a name or path of over
+// 512 bytes from a document in part, and JoinWarning.Path holds it whole.
 //
 // # Pre-Parsed Documents and Source Names
 //

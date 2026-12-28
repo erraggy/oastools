@@ -39,6 +39,24 @@
 // issues. A document gives the same issues in the same order on every run,
 // though it holds its components, paths and properties in maps.
 //
+// The author of a document chooses how many issues it has, so a result keeps the
+// first 100,000 in its order, and at most about 64 MiB of text, and counts the
+// rest in OmittedIssues (see WithMaxIssues and WithMaxIssueBytes). InfoCount,
+// WarningCount, CriticalCount and Success speak of every issue found.
+//
+// # A Limit on the Converted Document
+//
+// Where the target version has no way to refer to something, a conversion writes
+// it out at each use: OAS 2.0 has no component headers, and OAS 3.x repeats a
+// schema for each media type of an OAS 2.0 produces list. The author of a
+// document chooses how large that something is and how often it is used, so a
+// conversion that comes to too much is refused before it writes that much. The
+// limit is the largest of 64 MiB, 32 times the size of the source, and 8 times
+// the size of the document as it is held in memory, which resolving $refs makes
+// larger than its source, the last being at most 768 times the source. The error matches [oaserrors.ErrResourceLimit]. WithMaxOutputBytes
+// sets another limit, and a negative number is none. The limit is on the
+// conversion: what a post-conversion overlay adds afterwards is not held to it.
+//
 // # Security Schemes OAS 2.0 Cannot Define
 //
 // Converting to OAS 2.0 drops four kinds of scheme, each reported as critical:
@@ -79,6 +97,48 @@
 // a type with "null" in that type, and drops it where there is no type, since it
 // had no effect there. An enum is left as written. Each rewrite is reported as
 // info.
+//
+// Converting to OAS 3.0, whose type is one name and never "null", writes what
+// admits null, and a list of types, so that the schema accepts the same values,
+// but for arrays an unevaluatedItems refused (#793), each reported as info. That
+// holds for a reader that applies the const the output keeps, which OAS 3.0 does
+// not have:
+//
+//	# OAS 3.1
+//	a: {type: [string, "null"]}
+//	b: {anyOf: [{type: string}, {type: "null"}]}
+//	c: {anyOf: [{type: string}, {type: integer}, {type: "null"}]}
+//	d: {anyOf: [{$ref: '#/components/schemas/Owner'}, {type: "null"}]}
+//	e: {type: [string, integer, "null"], minLength: 2}
+//	f: {type: "null"}
+//	g: {type: [array, "null"]}
+//	# OAS 3.0
+//	a: {type: string, nullable: true}
+//	b: {type: string, nullable: true}
+//	c: {anyOf: [{type: string, nullable: true}, {type: integer}]}
+//	d: {anyOf: [{$ref: '#/components/schemas/Owner'}, {enum: [null]}]}
+//	e: {anyOf: [{type: string, nullable: true}, {type: integer}], minLength: 2}
+//	f: {enum: [null]}
+//	g: {type: array, items: {}, nullable: true}
+//
+// OAS 3.0 applies nullable only beside a type in the same Schema Object, so it
+// goes on a member that has one, and the null member stays, as in d, where none
+// can take it. OAS 3.0 requires items beside a type of array, so an array written
+// this way gets an empty one where it had none, as in g. An unevaluatedItems then
+// has no element left to refuse, which is reported as a warning. Where a const
+// refuses null in the source, a null beside other types or members is removed with
+// no nullable written, since OAS 3.0 has no const to refuse it with. One in a oneOf
+// stays where another member is not known to refuse null, since the two together
+// refuse it. A type of null alone is written as in f all the same, since a schema
+// without it accepts more.
+//
+// A nullable in an OAS 3.1 or later source, where it says nothing, is dropped
+// first, with a warning, since OAS 3.0 has the keyword and whoever wrote it may
+// expect null to be accepted, or with info where the schema's own type, or an
+// anyOf with a null member, admits null without it; going to OAS 2.0, which has no such keyword, it is dropped with info. A type
+// list, a type of null and a nullable in an OAS 2.0 source, which takes type from
+// JSON Schema draft 4 and has no nullable, are treated the same way. A list that
+// is empty or holds anything but strings is left as written, with a warning.
 //
 // # Keywords OAS 2.0 Lacks
 //
@@ -317,7 +377,7 @@
 //		// convResult is nil here, so check before reading it
 //		return err
 //	}
-//	data, _ := yaml.Marshal(convResult.Document)
+//	data, _ := convResult.ToParseResult().MarshalOrderedYAML()
 //	tmpFile := "temp.yaml"
 //	os.WriteFile(tmpFile, data, 0600)
 //	valResult, _ := validator.ValidateWithOptions(

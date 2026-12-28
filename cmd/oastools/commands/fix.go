@@ -11,6 +11,7 @@ import (
 	"github.com/erraggy/oastools"
 	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -321,6 +322,9 @@ func HandleFix(args []string) error {
 					Writef(os.Stderr, "  - [%s] %s: %s\n", fix.Type, fix.Path, fix.Description)
 				}
 			}
+			if result.OmittedFixes > 0 {
+				Writef(os.Stderr, "  ... and %d more fixes, which are not listed\n", result.OmittedFixes)
+			}
 			Writef(os.Stderr, "\n")
 		}
 
@@ -328,7 +332,7 @@ func HandleFix(args []string) error {
 		// them the summary below reads as a clean bill of health for a document
 		// validate rejects and convert refuses.
 		if result.HasParseErrors() {
-			Writef(os.Stderr, "Errors Not Fixed (%d):\n", len(result.ParseErrors))
+			Writef(os.Stderr, "Errors Not Fixed (%d):\n", parseerrors.Count(result.ParseErrors))
 			for _, parseErr := range result.ParseErrors {
 				Writef(os.Stderr, "  ✗ %s\n", parseErr)
 			}
@@ -342,7 +346,7 @@ func HandleFix(args []string) error {
 		case result.HasFixes():
 			Writef(os.Stderr, "✓ Applied %d fix(es)\n", result.FixCount)
 		case result.HasParseErrors():
-			Writef(os.Stderr, "⚠ No fixes available for the %d remaining error(s)\n", len(result.ParseErrors))
+			Writef(os.Stderr, "⚠ No fixes available for the %d remaining error(s)\n", parseerrors.Count(result.ParseErrors))
 		default:
 			Writef(os.Stderr, "✓ No fixes needed - specification is already valid\n")
 		}

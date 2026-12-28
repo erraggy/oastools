@@ -109,9 +109,15 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 	// A schema may be a bare boolean in JSON Schema 2020-12, which OAS 3.1+
 	// adopts. Unmarshaling a scalar into the struct alias below fails, so catch
 	// it first and record the spelling. See Schema.BoolForm.
-	var b bool
+	//
+	// It is read through a pointer, because a null decodes into a plain bool as
+	// false, the schema that accepts nothing. A null changes nothing, as
+	// encoding/json asks of this method.
+	var b *bool
 	if err := json.Unmarshal(data, &b); err == nil {
-		*s = Schema{BoolForm: &b}
+		if b != nil {
+			*s = Schema{BoolForm: b}
+		}
 		return nil
 	}
 
@@ -119,6 +125,10 @@ func (s *Schema) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*Alias)(s)); err != nil {
 		return err
 	}
+	// The other fields are merged into what the schema held, as encoding/json
+	// does for any struct. This one no key names, and left set it would write
+	// the object just read as the boolean it replaced.
+	s.BoolForm = nil
 	s.Extra = jsonhelpers.ExtractUndeclared(data, declaresSchemaJSON)
 	// The Alias trick bypasses custom unmarshalers, causing encoding/json to decode
 	// any-typed fields (Items, AdditionalProperties, etc.) as map[string]any instead
@@ -252,6 +262,7 @@ func (d *Discriminator) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	d.Extra = jsonhelpers.ExtractUndeclared(data, declaresDiscriminatorJSON)
+	d.StringForm = false
 	return nil
 }
 

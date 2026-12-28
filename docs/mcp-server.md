@@ -46,7 +46,7 @@ Alternatively, add it manually to your project's `.mcp.json`:
 
 ### Other MCP Clients
 
-Any MCP-compatible client can launch the server. The transport is stdio — the client spawns `oastools mcp` as a subprocess and communicates via stdin/stdout.
+Any MCP-compatible client can launch the server. The transport is stdio: the client spawns `oastools mcp` as a subprocess and communicates via stdin/stdout.
 
 ---
 
@@ -153,7 +153,7 @@ The server registers 17 tools organized into two categories: 9 core tools and 8 
 
 ## Input Model
 
-Every tool accepts an OpenAPI spec through a `spec` object with three mutually exclusive input modes:
+Every tool except `overlay_validate` accepts an OpenAPI spec through a `spec` object with three mutually exclusive input modes:
 
 | Field | Description |
 |-------|-------------|
@@ -184,6 +184,7 @@ Some tools use different input structures:
 | `diff` | `base` + `revision` (two separate spec objects) |
 | `join` | `specs` array (minimum 2) |
 | `overlay_apply` | `spec` + `overlay` (spec object + overlay object) |
+| `overlay_validate` | `overlay` only (an overlay object with the same `file`/`url`/`content` fields) |
 | All others | Single `spec` object |
 
 ---
@@ -201,6 +202,8 @@ Validate an OpenAPI spec against its declared version schema.
 | `spec` | object | The OAS document (file/url/content) |
 | `strict` | boolean | Enable stricter validation beyond spec requirements |
 | `no_warnings` | boolean | Suppress warning messages |
+| `offset` | number | Skip this many errors/warnings (pagination) |
+| `limit` | number | Maximum errors/warnings to return (default 100), applied to the `errors` and `warnings` arrays independently |
 
 **Output:**
 
@@ -208,10 +211,18 @@ Validate an OpenAPI spec against its declared version schema.
 |-------|------|-------------|
 | `valid` | boolean | Whether the spec is valid |
 | `version` | string | Detected OAS version |
-| `error_count` | number | Number of validation errors |
-| `warning_count` | number | Number of warnings |
+| `error_count` | number | Number of validation errors, those in `omitted_errors` included |
+| `warning_count` | number | Number of warnings, those in `omitted_warnings` included |
+| `omitted_errors` | number | Errors that were counted and not kept, so no page holds them (absent when there are none) |
+| `omitted_warnings` | number | The same for warnings |
+| `returned` | number | Number of errors and warnings in this page |
 | `errors` | array | Error details (path, message, field) |
 | `warnings` | array | Warning details |
+
+A validation keeps its first 100,000 errors and its first 100,000 warnings, and
+about 64 MiB of text for each. To read every error it kept, raise `offset` by
+`limit` while `offset` is below `error_count` minus `omitted_errors`; likewise
+for warnings. An absent `omitted_errors` or `omitted_warnings` counts as zero.
 
 **Example:**
 
@@ -246,8 +257,12 @@ Parse an OAS document and return a structural summary.
 | `path_count` | number | Number of paths |
 | `operation_count` | number | Number of operations |
 | `schema_count` | number | Number of schemas |
-| `servers` | array | Server URLs |
+| `servers` | array | Servers (url, description) |
 | `tags` | array | Tag names |
+| `format` | string | Source format (`json` or `yaml`) |
+| `type_errors` | array | Values of the wrong type found in the document, if any |
+
+With `full` set, the whole document is also returned as a string in `full_document`, in the source format.
 
 ---
 
@@ -267,6 +282,8 @@ Auto-fix common issues in an OAS document.
 | `fix_schema_names` | boolean | Rename generic schema names |
 | `prune` | boolean | Remove empty paths and unused schemas |
 | `stub_missing_refs` | boolean | Create stub schemas for missing `$ref` targets |
+| `offset` | number | Skip this many fixes (pagination) |
+| `limit` | number | Maximum fixes to return (default 100) |
 
 **Output:**
 
@@ -276,6 +293,7 @@ Auto-fix common issues in an OAS document.
 | `fix_count` | number | Number of fixes applied |
 | `fixes` | array | Fix details (type, path, description) |
 | `returned` | number | Number of fixes in `fixes` after pagination |
+| `omitted_fixes` | number | Fixes counted in `fix_count` and applied, but on no page, since only the first 100,000, and at most about 64 MiB of them, are listed (left out when zero) |
 | `error_count` | number | Errors in the document that no fix covers (always exact) |
 | `errors` | array | Up to 20 of those error messages |
 | `written_to` | string | File path where the fixed document was written |
@@ -296,7 +314,7 @@ Convert an OAS document between versions.
 | Field | Type | Description |
 |-------|------|-------------|
 | `spec` | object | The OAS document |
-| `target` | string | Target version (`2.0`, `3.0`, `3.1`, or `3.2`) — **required** |
+| `target` | string | Target version (`2.0`, `3.0`, `3.1`, or `3.2`), **required** |
 | `output` | string | File path to write the converted document |
 | `apply_extensions_beside_ref` | boolean | Read `x-nullable`, `x-write-only` and `x-deprecated` beside a `$ref` in an OAS 2.0 document as applying, as go-swagger does (default: `OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF`, else `false`) |
 
@@ -307,9 +325,13 @@ Convert an OAS document between versions.
 | `source_version` | string | Original OAS version |
 | `target_version` | string | Target OAS version |
 | `success` | boolean | Whether conversion succeeded |
-| `issue_count` | number | Number of conversion issues |
+| `issue_count` | number | Number of conversion issues found |
+| `omitted_issues` | number | How many of them are not in `issues`, which holds the first 100,000 and at most about 64 MiB of text (when there are any) |
 | `issues` | array | Issue details (severity, path, message) |
+| `written_to` | string | File path where the converted document was written (when `output` is set) |
 | `document` | string | Converted document (when no output file specified) |
+
+A document that would come to far more than its source is refused with an error (see [A Limit on the Converted Document](packages/converter.md#a-limit-on-the-converted-document)). The tool has no setting for the limit.
 
 ---
 
@@ -364,6 +386,8 @@ Path collision strategies: `accept-left`, `accept-right`, `fail`, `fail-on-paths
 
 Schema collision strategies: `accept-left`, `accept-right`, `fail`, `rename-left`, `rename-right`, `deduplicate`, `deduplicate-or-rename`
 
+`warning_count` in the output counts every warning. `warnings` lists the first ones, up to 100,000 or about 64 MiB of them, and `omitted_warnings` is how many it leaves out (absent when there are none).
+
 The tool has no option for `x-` extensions on the document root and `components`. When two documents give one key different values, the first value is kept with a warning, as `oastools join --extension-strategy accept-left` does.
 
 ---
@@ -412,17 +436,19 @@ Generate Go code from an OAS document.
 | Field | Type | Description |
 |-------|------|-------------|
 | `spec` | object | The OAS document |
-| `output_dir` | string | Directory for generated files — **required** |
+| `output_dir` | string | Directory for generated files, **required** |
 | `package_name` | string | Go package name (default: `api`) |
 | `client` | boolean | Generate HTTP client |
 | `server` | boolean | Generate server interface |
 | `types` | boolean | Generate type definitions (default: true) |
 
+A document whose output would be over 64 MiB, and over 32 times the document's own size, is refused and nothing is written. The tool has no setting for the limit.
+
 ---
 
 ### Walk Tools
 
-All walk tools share common input fields:
+All walk tools share these input fields, except that `walk_refs` takes no `resolve_refs` or `extension` and `walk_security` takes no `group_by`:
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -443,8 +469,8 @@ All walk tools share common input fields:
 | `walk_parameters` | `name`, `in`, `path`, `method` | `location`, `name` |
 | `walk_responses` | `status`, `path`, `method` | `status_code`, `method` |
 | `walk_headers` | `name`, `path`, `method`, `status`, `component` | `name`, `status_code` |
-| `walk_security` | `name`, `type` | — |
-| `walk_paths` | `path` (supports `*` glob) | `segment` |
+| `walk_security` | `name`, `type` | *(none)* |
+| `walk_paths` | `path` (`*` matches one segment, `**` zero or more) | `segment` |
 | `walk_refs` | `target`, `node_type` | `node_type` |
 
 ---
@@ -465,8 +491,9 @@ The cache holds a maximum of 10 entries (configurable via `OASTOOLS_CACHE_MAX_SI
 
 **Which tools use the cache:**
 
-- Most tools use the cache: `parse`, `validate`, all `walk_*` tools, `generate`, `diff`, `join`, `overlay_apply`
-- `fix` and `convert` bypass the cache and parse independently (they use their own internal parsing pipelines)
+- Every tool that takes a spec reads it through the cache: `parse`, `validate`, `fix`, `convert`, `diff`, `join`, `generate`, `overlay_apply` and all `walk_*` tools
+- A call with `resolve_refs: true` is parsed fresh and not cached
+- An Overlay document (`overlay_apply`, `overlay_validate`) is not cached
 
 ---
 
@@ -502,7 +529,7 @@ Walk tools in `detail=true` mode use a default limit of **25** (vs 100 for summa
 ### Filter Behaviors
 
 - **Parameter auto-resolution:** `walk_parameters` automatically resolves `$ref` parameters when the `in` or `name` filter is specified. Without this, `$ref` parameters have empty `in` and `name` fields, causing filters to silently return 0 results. The `path` and `method` filters don't need this since they operate on location context available even for unresolved refs. **Note:** A spec whose resolution would pass a limit (`MaxResolvedNodes`, `MaxRefDepth`) is returned as written, so parameter auto-resolution does not take effect for it.
-- **OAS 3.1 type filter:** `walk_schemas` `type=string` uses exact match. OAS 3.1 nullable types (`type: [string, null]`) won't match `type=string`. Use `component=true` with `detail=true` to inspect multi-type schemas.
+- **OAS 3.1 type filter:** `walk_schemas` `type=string` compares case-insensitively and, for an OAS 3.1 type list, matches when any member matches, so `type: [string, "null"]` matches both `type=string` and `type=null`.
 - **Schema name filter scope:** `walk_schemas` `name` matches both component schema names and nested property names. Use `component=true` to restrict to component schemas only.
 
 ### Cross-Tool Limitations
@@ -519,7 +546,7 @@ When a tool encounters an error (invalid input, parse failure, etc.), the respon
 - `IsError` is set to `true`
 - The `content` array contains a `TextContent` item with the error message
 
-This is a **tool-level** error — the MCP protocol call itself succeeds. This allows agents to detect the error and retry with corrected input.
+This is a **tool-level** error: the MCP protocol call itself succeeds. This allows agents to detect the error and retry with corrected input.
 
 ---
 

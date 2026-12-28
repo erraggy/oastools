@@ -689,7 +689,7 @@ paths:
 	assert.Equal(t, map[string]bool{want: true}, seen)
 }
 
-// indexedPaths are paths in the order sortIssues puts them in: positions in
+// indexedPaths are paths in the order compareIssues puts them in: positions in
 // a list by number, and a path before the paths below it. A dot is below
 // '0', so a field comes before a position.
 var indexedPaths = []string{
@@ -712,7 +712,7 @@ func TestSortIssuesOrdersIndexesAsNumbers(t *testing.T) {
 		for i, path := range shuffled {
 			issues[i] = ValidationError{Path: path, Message: "m"}
 		}
-		sortIssues(issues)
+		slices.SortStableFunc(issues, compareIssues)
 		seen[strings.Join(paths(issues), " ")] = true
 	}
 	assert.Equal(t, map[string]bool{strings.Join(indexedPaths, " "): true}, seen)
@@ -728,7 +728,7 @@ func TestSortIssuesAllocatesNothing(t *testing.T) {
 		issues := make([]ValidationError, n)
 		allocs := testing.AllocsPerRun(100, func() {
 			copy(issues, src)
-			sortIssues(issues)
+			slices.SortStableFunc(issues, compareIssues)
 		})
 		assert.Zero(t, allocs, "%d issues", n)
 	}

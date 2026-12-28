@@ -550,7 +550,7 @@ paths:
 // Issues at one path with one message are ordered by severity, then context,
 // file, line and column. Each issue differs from the next in one of these, and
 // the fields after it would order the two the other way.
-func TestSortIssuesBreaksTiesOnEveryField(t *testing.T) {
+func TestIssueOrderBreaksTiesOnEveryField(t *testing.T) {
 	want := []ConversionIssue{
 		{Path: "p", Message: "m", Severity: SeverityWarning, Context: "z", File: "z", Line: 9, Column: 9},
 		{Path: "p", Message: "m", Severity: SeverityInfo, Context: "a", File: "z", Line: 9, Column: 9},
@@ -559,7 +559,7 @@ func TestSortIssuesBreaksTiesOnEveryField(t *testing.T) {
 		{Path: "p", Message: "m", Severity: SeverityInfo, Context: "b", File: "b", Line: 2, Column: 1},
 		{Path: "p", Message: "m", Severity: SeverityInfo, Context: "b", File: "b", Line: 2, Column: 2},
 	}
-	// fields writes out the fields sortIssues compares, one issue a line.
+	// fields writes out the fields compareIssues compares, one issue a line.
 	fields := func(list []ConversionIssue) string {
 		var b strings.Builder
 		for _, issue := range list {
@@ -574,7 +574,7 @@ func TestSortIssuesBreaksTiesOnEveryField(t *testing.T) {
 		rand.New(rand.NewPCG(seed, 0)).Shuffle(len(got), func(i, j int) {
 			got[i], got[j] = got[j], got[i]
 		})
-		sortIssues(got)
+		slices.SortFunc(got, compareIssues)
 		seen[fields(got)]++
 	}
 	assert.Equal(t, map[string]int{fields(want): 50}, seen)

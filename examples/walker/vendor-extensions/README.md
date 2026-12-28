@@ -54,7 +54,7 @@ get:
 ```
 Modification Summary
 --------------------
-Schemas processed:     20
+Schemas processed:     21
 Operations enhanced:   3 (with rate limits)
 Operations skipped:    0 (deprecated)
 Paths marked internal: 0

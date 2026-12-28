@@ -1340,7 +1340,7 @@ result, _ := differ.DiffWithOptions(
 
 **Consider deprecation first** before removing features. Deprecating an operation or a schema appears as Warning severity, giving consumers time to adapt. Deprecating a parameter is not reported.
 
-**Pin to specific major versions** based on severity levels—Critical and Error changes warrant major version bumps.
+**Pin to specific major versions** based on severity levels: Critical and Error changes warrant major version bumps.
 
 **Use the parse-once pattern** when comparing multiple documents or integrating with other packages for a 28x performance improvement.
 

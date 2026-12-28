@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser"
 	"go.yaml.in/yaml/v4"
 )
@@ -223,7 +224,7 @@ func decodedValue(v any) any {
 	var root any
 	if data, err := json.Marshal(v); err == nil {
 		_ = json.Unmarshal(data, &root)
-	} else if data, err := yaml.Marshal(v); err == nil {
+	} else if data, err := yamlutil.Marshal(v); err == nil {
 		_ = yaml.Unmarshal(data, &root)
 	}
 	return root

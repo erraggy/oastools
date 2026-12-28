@@ -24,7 +24,18 @@ import (
 // It implements a minimal subset of JSON Schema validation suitable for
 // validating HTTP request and response bodies.
 type SchemaValidator struct {
-	// patternCache caches compiled regex patterns (sync.Map[string, *regexp.Regexp])
+	// MaxIssues is the most errors Validate returns. It finds every error and
+	// returns the first ones in its order: ValidateCounted counts the rest. Zero
+	// is the default, 10,000, and a negative number is no limit.
+	MaxIssues int
+
+	// MaxIssueBytes is about how much text the errors Validate returns may hold:
+	// the path and the message of each, and 64 bytes for the error itself. The
+	// error that reaches it is the last one returned, so there is always one.
+	// Zero is the default, 16 MiB, and a negative number is no limit.
+	MaxIssueBytes int
+
+	// patternCache caches compiled regex patterns (sync.Map[string, *compiledPattern])
 	patternCache sync.Map
 
 	// patternCount tracks the approximate number of cached patterns for size capping
@@ -56,7 +67,8 @@ func NewRedactingSchemaValidator() *SchemaValidator {
 
 // Validate validates data against an OpenAPI schema.
 // Returns a slice of validation errors (empty if valid), ordered by path (an
-// array index by its number), then message.
+// array index by its number), then message. It returns the first of them, within
+// MaxIssues and MaxIssueBytes: ValidateCounted says how many more there are.
 //
 // A json.Number is validated as the number its text spells: a whole number
 // exactly where an int64 or a uint64 holds it, and otherwise the nearest
@@ -65,109 +77,87 @@ func NewRedactingSchemaValidator() *SchemaValidator {
 // number, a number past the range of a float64, and a fraction whose nearest
 // float64 is a whole number (1.00000000000000000001).
 func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string) []ValidationError {
-	if schema == nil {
-		return nil
-	}
-	if n, at, found := equalutil.UnreadNumber(data); found {
-		// A key of the data is a value too, so redaction leaves where out.
-		for _, step := range at {
-			if v.redactValues {
-				break
-			}
-			if index, ok := step.(int); ok {
-				path += "[" + strconv.Itoa(index) + "]"
-			} else {
-				path += "." + step.(string)
-			}
-		}
-		return []ValidationError{{Path: path, Message: v.unreadNumberMessage(n), Severity: SeverityError}}
-	}
-	errors := v.validate(data, schema, path)
-	sortIssues(errors)
-	// A keyword that could not be applied is reported once, however many
-	// schemas reached it at one path. The sort has put the repeats together.
-	return slices.CompactFunc(errors, func(a, b ValidationError) bool {
-		return a.Severity == SeverityCritical && b.Severity == SeverityCritical &&
-			a.Path == b.Path && a.Message == b.Message
-	})
+	errors, _ := v.ValidateCounted(data, schema, path)
+	return errors
 }
 
-// validate is Validate without the ordering, which the outermost call applies
-// once.
-func (v *SchemaValidator) validate(data any, schema *parser.Schema, path string) []ValidationError {
+// ValidateCounted is Validate, and also returns how many errors were found and
+// not returned, since the limits were reached (see SchemaValidator.MaxIssues).
+func (v *SchemaValidator) ValidateCounted(data any, schema *parser.Schema, path string) (errors []ValidationError, omitted int) {
+	kept := newKeptIssues(v.MaxIssues, v.MaxIssueBytes)
+	v.check(data, schema, path, &kept, &errors)
+	omitted = kept.finish(&errors)
+	return errors, omitted
+}
+
+// validate finds what is wrong with data under schema.
+func (v *SchemaValidator) validate(r *schemaRun, data any, schema *parser.Schema, at *valuePath) {
 	if schema == nil {
-		return nil
+		return
 	}
 	// A boolean schema has no keywords: true admits any value and false none.
 	if admits, ok := schema.IsBool(); ok {
-		if admits {
-			return nil
+		if !admits && r.fails(at) {
+			r.add(at, SeverityError, "no value is allowed by the schema false")
 		}
-		return []ValidationError{{Path: path, Message: "no value is allowed by the schema false", Severity: SeverityError}}
+		return
 	}
 
 	data = equalutil.JSONShape(data)
-	var errors []ValidationError
 
 	// An OAS 2.0 schema has only x-nullable to admit null with, so it admits null
 	// whatever else the schema says, short of an enum that leaves null out.
 	if data == nil && v.xNullable && schemautil.HasNullableExtension(schema) {
 		if len(schema.Enum) > 0 {
-			return v.validateEnum(data, schema, path)
+			v.validateEnum(r, data, schema, at)
 		}
-		return nil
+		return
 	}
 
 	// null is a value like any other: type decides whether it is admitted (3.0
 	// widens that with nullable), then enum and composition apply to it.
 	if data != nil || !schema.Nullable {
-		errors = v.validateType(data, schema, path)
 		// If type validation failed, skip constraint validation
-		if len(errors) > 0 {
-			if data == nil {
-				errors[0].Message = "value cannot be null"
-			}
-			return errors
+		if !v.validateType(r, data, schema, at) {
+			return
 		}
 	}
 
 	// Validate constraints based on data type
 	switch d := data.(type) {
 	case string:
-		errors = append(errors, v.validateString(d, schema, path)...)
+		v.validateString(r, d, schema, at)
 	case float32, float64, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
-		errors = append(errors, v.validateNumber(d, schema, path)...)
+		v.validateNumber(r, d, schema, at)
 	case bool:
 		// No additional constraints for boolean
 	case []any:
-		errors = append(errors, v.validateArray(d, schema, path)...)
+		v.validateArray(r, d, schema, at)
 	case map[string]any:
-		errors = append(errors, v.validateObject(d, schema, path)...)
+		v.validateObject(r, d, schema, at)
 	}
 
 	// Validate enum
 	if len(schema.Enum) > 0 {
-		errors = append(errors, v.validateEnum(data, schema, path)...)
+		v.validateEnum(r, data, schema, at)
 	}
 
 	// Validate composition (allOf, anyOf, oneOf)
-	errors = append(errors, v.validateComposition(data, schema, path)...)
-
-	return errors
+	v.validateComposition(r, data, schema, at)
 }
 
 // unreadBound reports an exclusive bound that a schema built in Go holds as a
 // json.Number no number is read from. Such a bound orders against nothing, so
 // passed over it would admit every value. The text is the schema's, not a
 // value's, so it is named whatever the redaction. The error is critical, which
-// is how allOf, anyOf and oneOf tell a keyword that could not be applied from
-// a branch that did not match (see unapplied).
+// is how a caller tells a keyword that could not be applied from a value that
+// did not match (see schemaRun.unapplied).
 func unreadBound(keyword string, bound any) (message string, unread bool) {
 	n, spelled := bound.(json.Number)
 	if !spelled || equalutil.ExactNumber(n) != nil {
 		return "", false
 	}
-	return keyword + " " + strconv.Quote(string(n)) + " cannot be read as a number", true
+	return keyword + " " + strconv.Quote(stringutil.Quoted(string(n))) + " cannot be read as a number", true
 }
 
 // unreadNumberMessage says why a json.Number was not validated, naming it
@@ -175,7 +165,7 @@ func unreadBound(keyword string, bound any) (message string, unread bool) {
 func (v *SchemaValidator) unreadNumberMessage(n json.Number) string {
 	name := ""
 	if !v.redactValues {
-		name = " " + strconv.Quote(string(n))
+		name = " " + strconv.Quote(stringutil.Quoted(string(n)))
 	}
 	if !equalutil.IsJSONNumber(string(n)) {
 		return fmt.Sprintf("json.Number%s is not a JSON number", name)
@@ -183,12 +173,13 @@ func (v *SchemaValidator) unreadNumberMessage(n json.Number) string {
 	return fmt.Sprintf("json.Number%s cannot be validated: it is past the range of a float64, or rounding it to one would make a fraction a whole number", name)
 }
 
-// validateType validates that the data matches the schema type(s).
-func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path string) []ValidationError {
+// validateType validates that the data matches the schema type(s), and reports
+// whether it does.
+func (v *SchemaValidator) validateType(r *schemaRun, data any, schema *parser.Schema, at *valuePath) bool {
 	types := getSchemaTypes(schema)
 	if len(types) == 0 {
 		// No type specified, any type is valid
-		return nil
+		return true
 	}
 
 	dataType := getDataType(data)
@@ -206,29 +197,30 @@ func (v *SchemaValidator) validateType(data any, schema *parser.Schema, path str
 					continue // another type in the list may still admit it
 				}
 			}
-			return nil
+			return true
 		}
 	}
 
-	if fractional {
-		msg := "value must be an integer"
-		if !v.redactValues {
-			msg = fmt.Sprintf("value must be an integer, got %v", data)
-		}
-		return []ValidationError{{Path: path, Message: msg, Severity: SeverityError}}
+	if !r.fails(at) {
+		return false
 	}
-
-	return []ValidationError{{
-		Path:     path,
-		Message:  fmt.Sprintf("expected type %s but got %s", strings.Join(types, " or "), dataType),
-		Severity: SeverityError,
-	}}
+	var msg string
+	switch {
+	case data == nil:
+		msg = "value cannot be null"
+	case !fractional:
+		msg = fmt.Sprintf("expected type %s but got %s", typeNames(types), dataType)
+	case v.redactValues:
+		msg = "value must be an integer"
+	default:
+		msg = fmt.Sprintf("value must be an integer, got %v", data)
+	}
+	r.add(at, SeverityError, msg)
+	return false
 }
 
 // validateString validates string-specific constraints.
-func (v *SchemaValidator) validateString(s string, schema *parser.Schema, path string) []ValidationError {
-	var errors []ValidationError
-
+func (v *SchemaValidator) validateString(r *schemaRun, s string, schema *parser.Schema, at *valuePath) {
 	// JSON Schema counts characters, not bytes.
 	var length int
 	if schema.MinLength != nil || schema.MaxLength != nil {
@@ -236,62 +228,44 @@ func (v *SchemaValidator) validateString(s string, schema *parser.Schema, path s
 	}
 
 	// minLength
-	if schema.MinLength != nil && length < *schema.MinLength {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("string length %d is less than minimum %d", length, *schema.MinLength),
-			Severity: SeverityError,
-		})
+	if schema.MinLength != nil && length < *schema.MinLength && r.fails(at) {
+		r.add(at, SeverityError, fmt.Sprintf("string length %d is less than minimum %d", length, *schema.MinLength))
 	}
 
 	// maxLength
-	if schema.MaxLength != nil && length > *schema.MaxLength {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("string length %d exceeds maximum %d", length, *schema.MaxLength),
-			Severity: SeverityError,
-		})
+	if schema.MaxLength != nil && length > *schema.MaxLength && r.fails(at) {
+		r.add(at, SeverityError, fmt.Sprintf("string length %d exceeds maximum %d", length, *schema.MaxLength))
 	}
 
 	// pattern
 	if schema.Pattern != "" {
 		matched, err := v.matchPattern(schema.Pattern, s)
-		if err != nil {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("invalid pattern %q: %v", schema.Pattern, err),
-				Severity: SeverityError,
-			})
-		} else if !matched {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("string does not match pattern %q", schema.Pattern),
-				Severity: SeverityError,
-			})
+		switch {
+		case matched || !r.fails(at):
+		case err != nil:
+			r.add(at, SeverityError, fmt.Sprintf("invalid pattern %q: %s", stringutil.Quoted(schema.Pattern), stringutil.QuotedPath(err.Error())))
+		default:
+			r.add(at, SeverityError, fmt.Sprintf("string does not match pattern %q", stringutil.Quoted(schema.Pattern)))
 		}
 	}
 
 	// format (basic validation for common formats)
 	if schema.Format != "" {
-		errors = append(errors, v.validateFormat(s, schema.Format, path)...)
+		v.validateFormat(r, s, schema.Format, at)
 	}
-
-	return errors
 }
 
 // validateNumber validates numeric constraints.
-func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path string) []ValidationError {
+func (v *SchemaValidator) validateNumber(r *schemaRun, n any, schema *parser.Schema, at *valuePath) {
 	// A type-only schema costs nothing more, however many numbers it types.
 	if schema.Minimum == nil && schema.Maximum == nil && schema.MultipleOf == nil &&
 		schema.ExclusiveMinimum == nil && schema.ExclusiveMaximum == nil {
-		return nil
+		return
 	}
 
-	var errors []ValidationError
-
-	// shown names the value in messages after "value", and is empty when
+	// spelled names the value in messages after "value", and is empty when
 	// redacting. It is spelled only for a message, since a valid number has none.
-	shown := func() string {
+	spelled := func() string {
 		if v.redactValues {
 			return ""
 		}
@@ -305,18 +279,10 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	if schema.Minimum != nil {
 		excl := isExclusiveMinimum(schema)
 		cmp, ok := compareToBound(n, *schema.Minimum)
-		if ok && excl && cmp <= 0 {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("value%s must be greater than %v", shown(), *schema.Minimum),
-				Severity: SeverityError,
-			})
-		} else if ok && !excl && cmp < 0 {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("value%s is less than minimum %v", shown(), *schema.Minimum),
-				Severity: SeverityError,
-			})
+		if ok && excl && cmp <= 0 && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("value%s must be greater than %v", spelled(), *schema.Minimum))
+		} else if ok && !excl && cmp < 0 && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("value%s is less than minimum %v", spelled(), *schema.Minimum))
 		}
 	}
 
@@ -324,18 +290,10 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	if schema.Maximum != nil {
 		excl := isExclusiveMaximum(schema)
 		cmp, ok := compareToBound(n, *schema.Maximum)
-		if ok && excl && cmp >= 0 {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("value%s must be less than %v", shown(), *schema.Maximum),
-				Severity: SeverityError,
-			})
-		} else if ok && !excl && cmp > 0 {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("value%s exceeds maximum %v", shown(), *schema.Maximum),
-				Severity: SeverityError,
-			})
+		if ok && excl && cmp >= 0 && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("value%s must be less than %v", spelled(), *schema.Maximum))
+		} else if ok && !excl && cmp > 0 && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("value%s exceeds maximum %v", spelled(), *schema.Maximum))
 		}
 	}
 
@@ -344,92 +302,53 @@ func (v *SchemaValidator) validateNumber(n any, schema *parser.Schema, path stri
 	// orders nothing here.
 	if schema.ExclusiveMinimum != nil {
 		if message, unread := unreadBound("exclusiveMinimum", schema.ExclusiveMinimum); unread {
-			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityCritical})
-		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("value%s must be greater than %v", shown(), schema.ExclusiveMinimum),
-				Severity: SeverityError,
-			})
+			r.addUnapplied(at, message)
+		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMinimum); ok && cmp <= 0 && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("value%s must be greater than %v", spelled(), shown(schema.ExclusiveMinimum)))
 		}
 	}
 	if schema.ExclusiveMaximum != nil {
 		if message, unread := unreadBound("exclusiveMaximum", schema.ExclusiveMaximum); unread {
-			errors = append(errors, ValidationError{Path: path, Message: message, Severity: SeverityCritical})
-		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("value%s must be less than %v", shown(), schema.ExclusiveMaximum),
-				Severity: SeverityError,
-			})
+			r.addUnapplied(at, message)
+		} else if cmp, ok := compareNumbers(n, schema.ExclusiveMaximum); ok && cmp >= 0 && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("value%s must be less than %v", spelled(), shown(schema.ExclusiveMaximum)))
 		}
 	}
 
 	// multipleOf
 	if schema.MultipleOf != nil && *schema.MultipleOf != 0 {
-		if !isMultipleOf(n, *schema.MultipleOf) {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("value%s is not a multiple of %v", shown(), *schema.MultipleOf),
-				Severity: SeverityError,
-			})
+		if !isMultipleOf(n, *schema.MultipleOf) && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("value%s is not a multiple of %v", spelled(), *schema.MultipleOf))
 		}
 	}
-
-	return errors
 }
 
 // validateArray validates array-specific constraints.
-func (v *SchemaValidator) validateArray(arr []any, schema *parser.Schema, path string) []ValidationError {
-	var errors []ValidationError
-
+func (v *SchemaValidator) validateArray(r *schemaRun, arr []any, schema *parser.Schema, at *valuePath) {
 	// minItems
-	if schema.MinItems != nil && len(arr) < *schema.MinItems {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("array has %d items, minimum is %d", len(arr), *schema.MinItems),
-			Severity: SeverityError,
-		})
+	if schema.MinItems != nil && len(arr) < *schema.MinItems && r.fails(at) {
+		r.add(at, SeverityError, fmt.Sprintf("array has %d items, minimum is %d", len(arr), *schema.MinItems))
 	}
 
 	// maxItems
-	if schema.MaxItems != nil && len(arr) > *schema.MaxItems {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("array has %d items, maximum is %d", len(arr), *schema.MaxItems),
-			Severity: SeverityError,
-		})
+	if schema.MaxItems != nil && len(arr) > *schema.MaxItems && r.fails(at) {
+		r.add(at, SeverityError, fmt.Sprintf("array has %d items, maximum is %d", len(arr), *schema.MaxItems))
 	}
 
 	// uniqueItems
-	if schema.UniqueItems && hasDuplicates(arr) {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  "array items must be unique",
-			Severity: SeverityError,
-		})
+	if schema.UniqueItems && hasDuplicates(arr) && r.fails(at) {
+		r.add(at, SeverityError, "array items must be unique")
 	}
 
 	// items schema: the single-schema form constrains every element, while the
 	// OAS 2.0 tuple form constrains each position by the schema at its own
 	// index and hands the positions past its end to additionalItems.
-	// Each element's path is path[i], spelled in one buffer that keeps path.
-	var itemPath []byte
+	step := valuePath{parent: at, depth: at.depth + 1, isItem: true}
 	for i, item := range arr {
-		itemSchema := itemSchemaAt(schema, i)
-		if itemSchema == nil {
-			continue
+		if itemSchema := itemSchemaAt(schema, i); itemSchema != nil {
+			r.paths.toItem(&step, i)
+			v.validate(r, item, itemSchema, &step)
 		}
-		if itemPath == nil {
-			// Room for path, the brackets and the digits of the last index.
-			size := len(path) + 3
-			for last := len(arr) - 1; last >= 10; last /= 10 {
-				size++
-			}
-			itemPath = append(make([]byte, 0, size), path...)
-		}
-		itemPath = append(strconv.AppendInt(append(itemPath[:len(path)], '['), int64(i), 10), ']')
-		errors = append(errors, v.validate(item, itemSchema, string(itemPath))...)
 	}
 
 	// additionalItems: false caps the array at the length of the tuple. The
@@ -437,78 +356,63 @@ func (v *SchemaValidator) validateArray(arr []any, schema *parser.Schema, path s
 	// meaningless without a tuple, since the single-schema form already
 	// constrains every element.
 	if tuple, ok := schemautil.SchemaTuple(schema.Items); ok && len(arr) > len(tuple) {
-		if allowed, ok := schema.AdditionalItems.(bool); ok && !allowed {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("array has %d items, additionalItems is false so the maximum is %d", len(arr), len(tuple)),
-				Severity: SeverityError,
-			})
+		if allowed, ok := schema.AdditionalItems.(bool); ok && !allowed && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("array has %d items, additionalItems is false so the maximum is %d", len(arr), len(tuple)))
 		}
 	}
-
-	return errors
 }
 
 // validateObject validates object-specific constraints.
-func (v *SchemaValidator) validateObject(obj map[string]any, schema *parser.Schema, path string) []ValidationError {
-	var errors []ValidationError
+func (v *SchemaValidator) validateObject(r *schemaRun, obj map[string]any, schema *parser.Schema, at *valuePath) {
+	step := valuePath{parent: at, depth: at.depth + 1}
 
 	// required properties
 	for _, req := range schema.Required {
 		if _, exists := obj[req]; !exists {
-			errors = append(errors, ValidationError{
-				Path:     path + "." + req,
-				Message:  fmt.Sprintf("required property %q is missing", req),
-				Severity: SeverityError,
-			})
+			r.paths.toProperty(&step, req)
+			if r.fails(&step) {
+				r.add(&step, SeverityError, fmt.Sprintf("required property %q is missing", stringutil.Quoted(req)))
+			}
 		}
 	}
 
 	// minProperties
-	if schema.MinProperties != nil && len(obj) < *schema.MinProperties {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("object has %d properties, minimum is %d", len(obj), *schema.MinProperties),
-			Severity: SeverityError,
-		})
+	if schema.MinProperties != nil && len(obj) < *schema.MinProperties && r.fails(at) {
+		r.add(at, SeverityError, fmt.Sprintf("object has %d properties, minimum is %d", len(obj), *schema.MinProperties))
 	}
 
 	// maxProperties
-	if schema.MaxProperties != nil && len(obj) > *schema.MaxProperties {
-		errors = append(errors, ValidationError{
-			Path:     path,
-			Message:  fmt.Sprintf("object has %d properties, maximum is %d", len(obj), *schema.MaxProperties),
-			Severity: SeverityError,
-		})
+	if schema.MaxProperties != nil && len(obj) > *schema.MaxProperties && r.fails(at) {
+		r.add(at, SeverityError, fmt.Sprintf("object has %d properties, maximum is %d", len(obj), *schema.MaxProperties))
 	}
 
 	// property schemas
 	for name, value := range obj {
 		if propSchema, ok := schema.Properties[name]; ok {
-			propPath := path + "." + name
-			errors = append(errors, v.validate(value, propSchema, propPath)...)
+			r.paths.toProperty(&step, name)
+			v.validate(r, value, propSchema, &step)
 		}
 	}
 
 	// additionalProperties enforcement
 	if allowed, ok := schema.AdditionalProperties.(bool); ok && !allowed {
 		for name := range obj {
-			if _, defined := schema.Properties[name]; !defined {
-				// The name comes from the value, so redaction covers it too.
-				at, msg := path, "additional property is not allowed"
-				if !v.redactValues {
-					at, msg = path+"."+name, fmt.Sprintf("additional property %q is not allowed", name)
+			if _, defined := schema.Properties[name]; defined {
+				continue
+			}
+			// The name comes from the value, so redaction covers it too.
+			if v.redactValues {
+				if r.fails(at) {
+					r.add(at, SeverityError, "additional property is not allowed")
 				}
-				errors = append(errors, ValidationError{
-					Path:     at,
-					Message:  msg,
-					Severity: SeverityError,
-				})
+				continue
+			}
+			r.paths.toProperty(&step, name)
+			if r.fails(&step) {
+				r.add(&step, SeverityError, fmt.Sprintf("additional property %q is not allowed", stringutil.Quoted(name)))
 			}
 		}
 	}
-
-	return errors
 }
 
 // isMultipleOf reports whether n divides exactly by divisor. A float is read as
@@ -549,178 +453,117 @@ func decimalRat(v any) *big.Rat {
 }
 
 // validateEnum validates that the value is one of the allowed enum values.
-func (v *SchemaValidator) validateEnum(data any, schema *parser.Schema, path string) []ValidationError {
+func (v *SchemaValidator) validateEnum(r *schemaRun, data any, schema *parser.Schema, at *valuePath) {
 	for _, allowed := range schema.Enum {
 		if equalutil.JSONEqual(data, allowed) {
-			return nil
+			return
 		}
 	}
-
+	if !r.fails(at) {
+		return
+	}
 	msg := "value is not one of the allowed values"
 	if !v.redactValues {
-		msg = fmt.Sprintf("value %v is not one of the allowed values", data)
+		msg = fmt.Sprintf("value %v is not one of the allowed values", shown(data))
 	}
-
-	return []ValidationError{{
-		Path:     path,
-		Message:  msg,
-		Severity: SeverityError,
-	}}
+	r.add(at, SeverityError, msg)
 }
 
-// unapplied returns the errors of a branch that name a keyword that could not
-// be applied (see unreadBound), and reports whether the branch matches once
-// those keywords are left out. A composition reaches its verdict from that and
-// passes the errors on, whether or not the branch matches: an error of the
-// branch that is not one of them may itself rest on a keyword left out.
-func unapplied(branch []ValidationError) (critical []ValidationError, matches bool) {
-	for _, e := range branch {
-		if e.Severity == SeverityCritical {
-			critical = append(critical, e)
-		}
-	}
-	return critical, len(critical) == len(branch)
-}
-
-// validateComposition validates allOf, anyOf, oneOf.
-func (v *SchemaValidator) validateComposition(data any, schema *parser.Schema, path string) []ValidationError {
-	var errors []ValidationError
-
-	// allOf - all schemas must match
-	if len(schema.AllOf) > 0 {
-		for i, subSchema := range schema.AllOf {
-			subErrors := v.validate(data, subSchema, path)
-			if _, matches := unapplied(subErrors); !matches {
-				errors = append(errors, ValidationError{
-					Path:     path,
-					Message:  fmt.Sprintf("allOf[%d] validation failed", i),
-					Severity: SeverityError,
-				})
-			}
-			errors = append(errors, subErrors...)
+// validateComposition validates allOf, anyOf, oneOf. A member matches when
+// nothing says the value fails it once the keywords that could not be applied
+// (see unreadBound) are left out. Those are passed on whether or not the member
+// matches: an error of the member that is not one of them may itself rest on a
+// keyword left out.
+func (v *SchemaValidator) validateComposition(r *schemaRun, data any, schema *parser.Schema, at *valuePath) {
+	// allOf - all schemas must match, so every error of a member is one of the
+	// value.
+	for i, subSchema := range schema.AllOf {
+		failed, unapplied := v.branch(r, data, subSchema, at, r.report)
+		r.unapplied = r.unapplied || unapplied
+		if failed && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("allOf[%d] validation failed", i))
 		}
 	}
 
 	// anyOf - at least one schema must match
 	if anyOf := schemautil.Members(schema.AnyOf); len(anyOf) > 0 {
-		// A branch that matches with nothing left out settles it, whatever came
-		// before, so the order of the branches does not decide what is reported.
-		matched := false
-		var leftOut []ValidationError
-		for _, subSchema := range anyOf {
-			subErrors := v.validate(data, subSchema, path)
-			if len(subErrors) == 0 {
-				matched, leftOut = true, nil
-				break
-			}
-			critical, matches := unapplied(subErrors)
-			matched = matched || matches
-			leftOut = append(leftOut, critical...)
-		}
-		errors = append(errors, leftOut...)
-		if !matched {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  "value does not match any of the anyOf schemas",
-				Severity: SeverityError,
-			})
-		}
+		v.validateAnyOf(r, data, anyOf, at)
 	}
 
 	// oneOf - exactly one schema must match
 	if oneOf := schemautil.Members(schema.OneOf); len(oneOf) > 0 {
 		matchCount := 0
 		for _, subSchema := range oneOf {
-			critical, matches := unapplied(v.validate(data, subSchema, path))
-			errors = append(errors, critical...)
-			if matches {
+			failed, unapplied := v.branch(r, data, subSchema, at, min(r.report, reportUnapplied))
+			r.unapplied = r.unapplied || unapplied
+			if !failed {
 				matchCount++
 			}
 		}
-		if matchCount == 0 {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  "value does not match any of the oneOf schemas",
-				Severity: SeverityError,
-			})
-		} else if matchCount > 1 {
-			errors = append(errors, ValidationError{
-				Path:     path,
-				Message:  fmt.Sprintf("value matches %d oneOf schemas, expected exactly 1", matchCount),
-				Severity: SeverityError,
-			})
+		if matchCount == 0 && r.fails(at) {
+			r.add(at, SeverityError, "value does not match any of the oneOf schemas")
+		} else if matchCount > 1 && r.fails(at) {
+			r.add(at, SeverityError, fmt.Sprintf("value matches %d oneOf schemas, expected exactly 1", matchCount))
 		}
 	}
+}
 
-	return errors
+// validateAnyOf validates anyOf. A member that matches with nothing left out
+// settles it, whatever came before, so the order of the members does not decide
+// what is reported.
+func (v *SchemaValidator) validateAnyOf(r *schemaRun, data any, anyOf []*parser.Schema, at *valuePath) {
+	matched, unapplied := false, false
+	for _, subSchema := range anyOf {
+		failed, left := v.branch(r, data, subSchema, at, reportNone)
+		if !failed && !left {
+			return
+		}
+		matched = matched || !failed
+		unapplied = unapplied || left
+	}
+	// Whether a keyword left out is reported is known only now. The members are
+	// read again for that, which only a schema built in Go can ask for, so that
+	// nothing has to be held until then.
+	if unapplied {
+		r.unapplied = true
+		if r.report != reportNone {
+			for _, subSchema := range anyOf {
+				v.branch(r, data, subSchema, at, reportUnapplied)
+			}
+		}
+	}
+	if !matched && r.fails(at) {
+		r.add(at, SeverityError, "value does not match any of the anyOf schemas")
+	}
 }
 
 // validateFormat validates common string formats.
-func (v *SchemaValidator) validateFormat(s, format, path string) []ValidationError {
+func (v *SchemaValidator) validateFormat(r *schemaRun, s, format string, at *valuePath) {
+	var valid bool
+	var kind string
 	switch format {
 	case "email":
-		if !isValidEmail(s) {
-			msg := "value is not a valid email address"
-			if !v.redactValues {
-				msg = fmt.Sprintf("%q is not a valid email address", s)
-			}
-			return []ValidationError{{
-				Path:     path,
-				Message:  msg,
-				Severity: SeverityWarning, // Format validation is typically a warning
-			}}
-		}
+		valid, kind = isValidEmail(s), "email address"
 	case "uri", "uri-reference":
-		if !isValidURI(s) {
-			msg := "value is not a valid URI"
-			if !v.redactValues {
-				msg = fmt.Sprintf("%q is not a valid URI", s)
-			}
-			return []ValidationError{{
-				Path:     path,
-				Message:  msg,
-				Severity: SeverityWarning,
-			}}
-		}
+		valid, kind = isValidURI(s), "URI"
 	case "date":
-		if !isValidDate(s) {
-			msg := "value is not a valid date (expected YYYY-MM-DD)"
-			if !v.redactValues {
-				msg = fmt.Sprintf("%q is not a valid date (expected YYYY-MM-DD)", s)
-			}
-			return []ValidationError{{
-				Path:     path,
-				Message:  msg,
-				Severity: SeverityWarning,
-			}}
-		}
+		valid, kind = isValidDate(s), "date (expected YYYY-MM-DD)"
 	case "date-time":
-		if !isValidDateTime(s) {
-			msg := "value is not a valid date-time (expected RFC 3339)"
-			if !v.redactValues {
-				msg = fmt.Sprintf("%q is not a valid date-time (expected RFC 3339)", s)
-			}
-			return []ValidationError{{
-				Path:     path,
-				Message:  msg,
-				Severity: SeverityWarning,
-			}}
-		}
+		valid, kind = isValidDateTime(s), "date-time (expected RFC 3339)"
 	case "uuid":
-		if !isValidUUID(s) {
-			msg := "value is not a valid UUID"
-			if !v.redactValues {
-				msg = fmt.Sprintf("%q is not a valid UUID", s)
-			}
-			return []ValidationError{{
-				Path:     path,
-				Message:  msg,
-				Severity: SeverityWarning,
-			}}
-		}
+		valid, kind = isValidUUID(s), "UUID"
+	default:
+		// Unknown formats are ignored (as per JSON Schema spec)
+		return
 	}
-	// Unknown formats are ignored (as per JSON Schema spec)
-	return nil
+	if valid || !r.fails(at) {
+		return
+	}
+	msg := "value is not a valid " + kind
+	if !v.redactValues {
+		msg = fmt.Sprintf("%q is not a valid %s", stringutil.Quoted(s), kind)
+	}
+	r.add(at, SeverityWarning, msg) // Format validation is typically a warning
 }
 
 // maxPatternCacheSize is the upper bound on cached compiled regex patterns.
@@ -728,16 +571,22 @@ func (v *SchemaValidator) validateFormat(s, format, path string) []ValidationErr
 // from specs with many unique patterns.
 const maxPatternCacheSize = 1000
 
+// compiledPattern is a regex pattern as Go reads it, or why it does not. ECMA-262
+// has patterns Go refuses, and a value for each item of an array would have one
+// compiled as many times.
+type compiledPattern struct {
+	re  *regexp.Regexp
+	err error
+}
+
 // matchPattern compiles and matches a regex pattern.
 func (v *SchemaValidator) matchPattern(pattern, s string) (bool, error) {
 	if cached, ok := v.patternCache.Load(pattern); ok {
-		return cached.(*regexp.Regexp).MatchString(s), nil
+		return cached.(*compiledPattern).match(s)
 	}
 
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return false, err
-	}
+	compiled := &compiledPattern{}
+	compiled.re, compiled.err = regexp.Compile(pattern)
 
 	// Size cap: if cache exceeds limit, clear and start fresh.
 	// This prevents unbounded growth from specs with many unique patterns.
@@ -751,8 +600,15 @@ func (v *SchemaValidator) matchPattern(pattern, s string) (bool, error) {
 		})
 		v.patternCount.Store(1)
 	}
-	v.patternCache.Store(pattern, re)
-	return re.MatchString(s), nil
+	v.patternCache.Store(pattern, compiled)
+	return compiled.match(s)
+}
+
+func (c *compiledPattern) match(s string) (bool, error) {
+	if c.err != nil {
+		return false, c.err
+	}
+	return c.re.MatchString(s), nil
 }
 
 // Helper functions

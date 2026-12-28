@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -82,10 +83,17 @@ type FixResult struct {
 	SourceFormat parser.SourceFormat
 	// SourcePath is the path to the source file
 	SourcePath string
-	// Fixes contains all fixes applied
+	// Fixes contains the fixes applied, in the order they were made: one type
+	// of fix after another, and each in the order of the document's sorted keys.
+	// Under the run's limits it is that list cut short (see OmittedFixes)
 	Fixes []Fix
-	// FixCount is the total number of fixes applied
+	// FixCount is the total number of fixes applied, those not kept in Fixes
+	// included
 	FixCount int
+	// OmittedFixes is how many fixes were applied and not kept in Fixes, since
+	// the run's limits were reached (see Fixer.MaxFixes). The limits are on the
+	// record alone: a fix that is not listed is applied like any other.
+	OmittedFixes int `json:",omitempty" yaml:",omitempty"`
 	// Success is true if fixing completed without errors
 	Success bool
 	// Stats contains statistical information about the document
@@ -96,6 +104,11 @@ type FixResult struct {
 	// a document that fixing left in good shape from one that still has
 	// problems no fix covers.
 	ParseErrors []error
+
+	// keeper keeps Fixes within the limits during a run. Outside one it keeps
+	// everything. It is here and not in the Fixer so that runs of one Fixer do
+	// not share it.
+	keeper issuecap.Keeper[Fix]
 }
 
 // HasFixes returns true if any fixes were applied
@@ -177,6 +190,25 @@ type Fixer struct {
 	// of the input document and the fixer may mutate it directly instead of
 	// copying. Default is false (defensive copy for safety).
 	MutableInput bool
+	// MaxFixes is the most fixes a result lists. The author of a document
+	// chooses how many fixes it needs, so a list of every one is as large as the
+	// author likes. A result lists the first ones made and counts the rest
+	// (FixResult.OmittedFixes). It does not limit what is fixed: a fix that is
+	// not listed is still applied to the document. Zero is the default,
+	// issuecap.DefaultMax (100,000), and a negative number is no limit.
+	MaxFixes int
+	// MaxFixBytes is about how much the listed fixes may hold: their paths and
+	// descriptions, and the names and enum values in Before and After. The fix
+	// that reaches the size is listed, and the rest are counted as for MaxFixes.
+	// Zero is the default, issuecap.DefaultMaxBytes (64 MiB), and a negative
+	// number is no limit.
+	//
+	// A Before or After of one of the parser's types (a removed path item, an
+	// added parameter, a stub) is not counted. It is part of the document and
+	// costs nothing more to hold, but the serialized form of Fixes holds each one
+	// in full, so that can be larger than this limit. MaxFixes still limits how
+	// many there are.
+	MaxFixBytes int
 }
 
 // DefaultEnabledFixes returns the fix types enabled when a caller names none.
@@ -221,6 +253,8 @@ type fixConfig struct {
 	dryRun                  bool
 	stubConfig              StubConfig
 	mutableInput            bool
+	maxFixes                int
+	maxFixBytes             int
 
 	// Source map for line/column tracking
 	sourceMap *parser.SourceMap
@@ -252,6 +286,8 @@ func FixWithOptions(opts ...Option) (*FixResult, error) {
 		DryRun:                  cfg.dryRun,
 		StubConfig:              cfg.stubConfig,
 		MutableInput:            cfg.mutableInput,
+		MaxFixes:                cfg.maxFixes,
+		MaxFixBytes:             cfg.maxFixBytes,
 	}
 
 	// Route to appropriate fix method based on input source
@@ -431,6 +467,27 @@ func WithMutableInput(mutable bool) Option {
 	}
 }
 
+// WithMaxFixes sets the most fixes the result lists. The rest are still applied
+// to the document, and are counted in FixResult.OmittedFixes. Zero is the
+// default (100,000) and a negative number is no limit. See Fixer.MaxFixes.
+func WithMaxFixes(n int) Option {
+	return func(cfg *fixConfig) error {
+		cfg.maxFixes = n
+		return nil
+	}
+}
+
+// WithMaxFixBytes sets about how much the listed fixes may hold. The rest are
+// still applied to the document, and are counted in FixResult.OmittedFixes. Zero
+// is the default (64 MiB) and a negative number is no limit. See
+// Fixer.MaxFixBytes, also for what the size leaves out.
+func WithMaxFixBytes(n int) Option {
+	return func(cfg *fixConfig) error {
+		cfg.maxFixBytes = n
+		return nil
+	}
+}
+
 // Fix fixes an OpenAPI specification file and returns the result
 func (f *Fixer) Fix(specPath string) (*FixResult, error) {
 	// Parse the specification
@@ -472,6 +529,11 @@ func (f *Fixer) FixParsed(parseResult parser.ParseResult) (*FixResult, error) {
 		Fixes:            make([]Fix, 0),
 		Success:          true,
 		ParseErrors:      parseResult.Errors,
+		keeper: issuecap.Keeper[Fix]{
+			Max:      issuecap.Limit(f.MaxFixes, issuecap.DefaultMax),
+			MaxBytes: issuecap.Limit(f.MaxFixBytes, issuecap.DefaultMaxBytes),
+			Size:     fixSize,
+		},
 	}
 
 	// Only fail if the document couldn't be parsed at all
@@ -498,6 +560,46 @@ func (f *Fixer) isFixEnabled(fixType FixType) bool {
 		return true // if explicitly set to empty/nil, enable all fixes
 	}
 	return slices.Contains(f.EnabledFixes, fixType)
+}
+
+// addFix records a fix that was applied, or that a dry run would apply. Every
+// pass records through it. Past the run's limits (see MaxFixes) the fix is only
+// counted, and its place in the source is not looked up.
+func (f *Fixer) addFix(result *FixResult, fix Fix) {
+	result.FixCount++
+	if !result.keeper.Wants(fix) {
+		return
+	}
+	f.populateFixLocation(&fix)
+	result.keeper.Add(&result.Fixes, fix)
+}
+
+const (
+	// fixOverhead stands for what a fix holds beside its text, so that fixes
+	// with next to no text are limited by size as well.
+	fixOverhead = 64
+	// enumValueSize is about how much memory one value of an expanded enum takes
+	// beyond the overhead [issuecap.ValueSize] counts for it: the place in the
+	// list and the number itself are 24 bytes.
+	enumValueSize = 24 - issuecap.ValueOverhead
+)
+
+// fixSize is about how much a fix holds, and how much text output writes for it:
+// its path, its description, and the strings, lists and objects of Before and
+// After. Many fixes can share one of those, an aliased enum for one, which JSON
+// writes again for each fix. An expanded enum is made for the fix. It goes into
+// the document as well, except in a dry run, but it counts in both, so that a dry
+// run lists the fixes the real run does.
+//
+// A value of one of the parser's types, such as a removed path item or an added
+// parameter, is not counted: it is the document's own, and how much it writes is
+// known only by writing it.
+func fixSize(fix Fix) int {
+	size := len(fix.Path) + len(fix.Description) + fixOverhead + issuecap.ValueSize(fix.Before) + issuecap.ValueSize(fix.After)
+	if expanded, ok := fix.After.([]any); ok {
+		size += len(expanded) * enumValueSize
+	}
+	return size
 }
 
 // populateFixLocation fills in Line/Column/File from the SourceMap if available.

@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.75.0<br>
+**Current as of:** v1.77.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -63,7 +63,7 @@ The [OpenAPI Specification](https://spec.openapis.org/) is the common way to des
 
 - **Parse once.** The [parser](#4-parser-package) returns a `*parser.ParseResult`, and every other package takes one through `WithParsed` or a `*Parsed` method.
 - **One owner per rule.** A rule that more than one package applies lives in one function, usually under `internal/` (see [3.2](#32-shared-rules-in-internal)).
-- **Copy, never share by accident.** Every parser type has a generated `DeepCopy()` method. Packages that build a document from another copy what they take, so a change to the output never changes the input.
+- **Copy, never share by accident.** The parser's document types have generated `DeepCopy()` methods. Packages that build a document from another copy what they take, so a change to the output never changes the input.
 - **Refuse what cannot be written faithfully.** A parse that found a value of the wrong type returns a document without that value. The tools that would write that document back out or enforce it refuse it.
 - **Two API styles.** Every package offers functional options for a single call and a reusable struct for many calls (see [API Design Patterns](#20-api-design-patterns)).
 
@@ -194,7 +194,7 @@ The parser's types (`OAS2Document`, `OAS3Document`, `Schema`, `Operation` and th
 | `internal/serverurl` | Expanding a Server Object's URL with its variable defaults, and splitting it into scheme, host and path. |
 | `internal/uriref` | Reading a URI reference by the RFC 3986 grammar. |
 | `internal/pathutil` | Reading a local `$ref` as a JSON Pointer. |
-| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key before the YAML library's own costly check runs. |
+| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
 
 ### 3.3 Package Chaining
 
@@ -301,7 +301,7 @@ Inlining copies a target at every use, so a few kilobytes of references can expa
 
 Every parse follows the same path:
 
-1. The input is read into one generic `map[string]any`. YAML is read through its node tree, with every key taken as the text written, so `1.10:` stays `"1.10"` and an unquoted `200:` is the key `"200"`. A YAML mapping that repeats a key is refused by `internal/yamlutil` before the YAML library's own pairwise comparison runs.
+1. The input is read into one generic `map[string]any`. YAML is read through its node tree, with every key taken as the text written, so `1.10:` stays `"1.10"`, an unquoted `200:` is the key `"200"` and `null:` or `~:` is that word or that tilde. A key with no text at all (`!!null ""`) is an error that names its line and column. A YAML mapping that repeats a key is refused by `internal/yamlutil` before the YAML library's own pairwise comparison runs.
 2. A generated type check reads that map and reports each value of the wrong type once, at its full path (`title: 5` is an error at `info.title`). The check runs before `$ref` resolution, so a fault in a shared schema is reported once and not at each use.
 3. The generated `decodeFromMap` builds the typed document from the same map. A wrong-typed field is left empty and the rest of the document is returned.
 
@@ -317,8 +317,6 @@ Limits of the decoder:
 
 ```yaml
 maxLength: 3.00000000000000001   # read as 3: the value is a float64 before anything sees it
-items:
-  type: 7                        # no error: the type of a keyword inside `items` is not checked, and `validate` passes
 ```
 
 ```yaml
@@ -347,9 +345,10 @@ for path, item := range doc.Paths {
 ### 4.5 Working with Documents
 
 - **`DocumentAccessor`** (`result.AsAccessor()`) reads the fields OAS 2.0 and 3.x share without a type switch: `GetInfo`, `GetPaths`, `GetTags`, `GetSecurity`, `GetExternalDocs`, `GetSchemas`, `GetSecuritySchemes`, `GetParameters`, `GetResponses`, `GetVersion`, `GetVersionString` and `SchemaRefPrefix` (`#/definitions/` or `#/components/schemas/`). The maps it returns are the document's own.
-- **`DeepCopy()`** is generated for every parser type and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, every `Extra` key, and a map key written with no value. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
+- **`DeepCopy()`** is generated for the parser's document types and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, every `Extra` key, and a map key written with no value. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
 - **`Equals()`** on `OAS2Document`, `OAS3Document`, `Schema` and `ParseResult` compares structure, reading a number alike from YAML and from JSON (up to 2^53: a JSON parse rounds a larger integer in a value such as `default` or an extension, [#612](https://github.com/erraggy/oastools/issues/612)). `ParseResult.Equals` ignores load metadata (path, format, timing, errors); `DocumentEquals` ignores the version too.
-- **Key order.** With `WithPreserveOrder(true)`, `MarshalOrderedJSON()` and `MarshalOrderedYAML()` write keys in the source's order. Without it they fall back to standard marshaling.
+- **Key order.** With `WithPreserveOrder(true)`, `MarshalOrderedJSON()` and `MarshalOrderedYAML()` write keys in the source's order. Without it they fall back to standard marshaling. With it they write `ParseResult.Data`, not `Document`, so a field set in `Document` afterwards is not in the output, while a change made inside a map or a list that the two share (section 4.1) is.
+- **Writing a document as YAML.** `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` writes any document as it stands, changed or not; it is what `MarshalOrderedYAML()` does on a result parsed without `WithPreserveOrder(true)`. Calling `yaml.Marshal(doc)` instead can write a string whose text begins with a space or a tab so that it is refused or read back as another string, with no error when it is written.
 
 The parse options, besides the inputs (`WithFilePath`, `WithBytes`, `WithReader`) and the limits above, are `WithResolveRefs`, `WithResolveHTTPRefs`, `WithBaseDir`, `WithHTTPClient`, `WithInsecureSkipVerify`, `WithUserAgent`, `WithSourceMap`, `WithPreserveOrder`, `WithSourceName`, `WithValidateStructure` and `WithLogger`. Parsing from bytes with a base directory:
 
@@ -375,17 +374,19 @@ See the [parser deep dive](packages/parser.md) for discriminator dialects, callb
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/validator) | [Deep Dive](packages/validator.md)
 
-The validator checks a document against the OAS version it declares and returns every problem with its path, a link to the relevant section of the specification, and the operation it affects. A document is valid when it has no errors; warnings do not make it invalid.
+The validator checks a document against the OAS version it declares and returns each problem it finds, up to a limit on how many are listed, with its path, a link to the relevant section of the specification, and the operation it affects. A document is valid when it has no errors; warnings do not make it invalid.
 
 ### 5.1 Results
 
-`ValidationResult` holds `Valid`, `Errors`, `Warnings`, their counts, the version and the validated `Document`. `ValidationError` is an alias for the shared `issues.Issue` type: `Path`, `Message`, `Severity`, `Field`, `Value`, `SpecRef`, `Line`, `Column`, `File`, `Context` and `OperationContext`. Both types live in `internal/` packages, so a caller reads the fields and methods but cannot import them. The severity type has four levels shared across packages (Info, Warning, Error, Critical); the validator reports errors and warnings.
+`ValidationResult` holds `Valid`, `Errors`, `Warnings`, their counts, the version and the validated `Document`. It lists the first 100,000 errors and the first 100,000 warnings, and at most about 64 MiB of text for each; `OmittedErrors` and `OmittedWarnings` count the rest, and `ErrorCount`, `WarningCount` and `Valid` speak of every one found (`WithMaxIssues`, `WithMaxIssueBytes`). `ValidationError` is an alias for the shared `issues.Issue` type: `Path`, `Message`, `Severity`, `Field`, `Value`, `SpecRef`, `Line`, `Column`, `File`, `Context` and `OperationContext`. Both types live in `internal/` packages, so a caller reads the fields and methods but cannot import them. The severity type has four levels shared across packages (Info, Warning, Error, Critical); the validator reports errors and warnings.
 
 `Errors` and `Warnings` are each sorted by path, then message, with list entries in index order (`parameters[2]` before `parameters[10]`), so two runs over the same document print the same report. `OperationContext` names the method, path and operationId an issue belongs to; for an issue in a reusable component it says how many operations reach it, or that none does. Parser errors appear as validation errors at the path `document`.
 
 ### 5.2 What It Checks
 
-- **Structure.** Required fields, field types, URL, email and media type formats, status code keys, path templates (unclosed braces, reserved characters, consecutive slashes) and parameter consistency. Schemas are checked wherever they appear, not only under `components`.
+- **Structure.** Required fields, field types, URL, email and media type formats, status code keys, path templates (unclosed braces, reserved characters, consecutive slashes) and parameter consistency. Schemas are checked wherever they appear, not only under `components`, and under every keyword that holds one.
+- **Type names.** `type` must name a type the version has, and at 2.0 and from 3.1 may be a list of one or more of them without repeats. OAS 2.0 parameters, headers and `items` take fewer names (no `object`), and `file` only for a `formData` parameter, the root of a response's schema, and the root of a definition, which a response can reach through a `$ref`.
+- **Parameters, headers and responses.** The fields each must have are checked in every position the object has: `name` and an `in` the version defines, `schema` or `content` and not both, one `content` entry, and a response's `description` before 3.2 (`""` is one). A parameter `style` its location does not take is an error from 3.2 and a warning before that, and a header `style` other than `simple` is an error at every 3.x version. A component is checked where it is declared, not at each `$ref` to it (parsing with `WithResolveRefs(true)` puts a copy at each). What the specification says SHALL be ignored, such as the fields beside a `$ref`, a header parameter named `Accept`, or the `requestBody` of a GET at 3.0, is not held to these rules or to the one for type names.
 - **References.** Every local `$ref` is read as a JSON Pointer by `pathutil.ResolvePointer`, as written first and then percent-decoded, so `#/components/schemas/P%65t` resolves and a dangling reference is an error in every spelling.
 - **Version gating.** A field the declared version does not define is an error: an OAS 3.2 field in a 3.0 or 3.1 document, `info.summary` in 3.0, a string `discriminator` in 3.x. Rules the specification dropped are gated the same way: a missing `responses` is an error at 2.0 and 3.0 and allowed from 3.1. An `additionalOperations` key must be an RFC 9110 token and must not name a fixed-field method in any case.
 - **Names.** OAS 3.x component names must match `^[a-zA-Z0-9._-]+$`; OAS 2.0 `definitions` keys have no charset rule.
@@ -472,6 +473,8 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds what the parser reported and `HasParseErrors()` says whether there were any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
 
+**The list of fixes has a limit, the fixing has none.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`).
+
 **Duplicate operationIds** are renamed by a template. The default `{operationId}{n}` gives `getUser`, `getUser2`, `getUser3`. Placeholders are `{operationId}`, `{method}`, `{path}`, `{tag}`, `{tags}` and `{n}`, each with optional modifiers such as `:pascal` or `:upper` (`WithOperationIdNamingConfig`, `--operationid-template`).
 
 **Enums and type inference.** The CSV expansion applies only where the declared type is `integer` or `number` (a comma inside a string enum value is legitimate), and it reaches OAS 2.0 parameters, headers and `items` that declare `enum` on the object itself. `WithInferTypes(true)` gives an added path parameter `integer` for a name ending in `id`, `Id` or `ID`, `string` with format `uuid` for one containing `uuid` or `guid`, and `string` otherwise. Both are covered in the deep dive.
@@ -526,7 +529,7 @@ See the [fixer deep dive](packages/fixer.md) for the naming strategies, stub con
 
 > **Links:** [pkg.go.dev](https://pkg.go.dev/github.com/erraggy/oastools/converter) | [Deep Dive](packages/converter.md)
 
-The converter rewrites a document for another OAS version: OAS 2.0 to any of 3.0.0 through 3.2.1, any OAS 3.x to 2.0, and between OAS 3.x versions in either direction. It returns the converted document with a list of issues sorted by path, then message, each with a path, a message and a severity.
+The converter rewrites a document for another OAS version: OAS 2.0 to any of 3.0.0 through 3.2.1, any OAS 3.x to 2.0, and between OAS 3.x versions in either direction. It returns the converted document with a list of issues sorted by path, then message, each with a path, a message and a severity. The list holds the first 100,000 issues and at most about 64 MiB of text; `OmittedIssues` counts the rest, and the severity counts and `Success` speak of every issue found. Something the target version has to write out at each use can make a small document very large, so a conversion that comes to more than `MaxOutputBytes` is refused with an error that matches `oaserrors.ErrResourceLimit`. The default is the largest of 64 MiB, 32 times the source and 8 times the document as held in memory, the last being at most 768 times the source.
 
 ### 7.1 Reported Losses
 
@@ -576,7 +579,9 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 
 **Component names.** OAS 2.0 sets no charset on `definitions`, `parameters`, `responses` and `securityDefinitions` keys, while OAS 3.x requires `^[a-zA-Z0-9._-]+$`. Converting 2.0 to 3.x renames each name that fails, with a Warning each, and follows every way the name is reached: a `$ref` (keeping any pointer after the name), a security requirement key, and a discriminator value that relied on the schema name, which gains an explicit `mapping` entry.
 
-**`nullable`.** Converting an OAS 3.0 source to 3.1 or later replaces `nullable: true` beside a `type` with `"null"` in that type, and drops it where there is no type, since it had no effect there; each rewrite is Info. `nullable` means something only in OAS 3.0, so one found in a 3.1 source is left alone between OAS 3.x versions, and dropped with Info going to 2.0.
+**`nullable`.** Converting an OAS 3.0 source to 3.1 or later replaces `nullable: true` beside a `type` with `"null"` in that type, and drops it where there is no type, since it had no effect there; each rewrite is Info. `nullable` means something only in OAS 3.0, so one found in a 3.1 source is left alone from 3.1 up, and dropped going to 3.0 or 2.0. Going to 3.0 that is a Warning, since 3.0 has the keyword and whoever wrote it may expect null to be accepted, or Info where the schema's own keywords admit null without it; one in a 2.0 source, which has no such keyword either, is dropped going to 3.0 in the same way. Going to 2.0, which has no such keyword, it is Info.
+
+**Types at OAS 3.0.** OAS 3.0 takes one name in `type` and has no `"null"`. Going there, `type: [T, "null"]` becomes `type: T` with `nullable: true`, a list of several types becomes an `anyOf` of one schema for each, and `type: "null"` becomes `enum: [null]`. The null member of an `anyOf` or `oneOf` becomes `nullable: true` on a member that has a `type`, since 3.0 applies the keyword nowhere else, and stays as `enum: [null]` where no member can take it, as beside a `$ref`. An array written this way gets `items: {}` where it had no `items`, since 3.0 requires one. A null that a `const` refuses is removed from beside other types or members with no `nullable: true` written, since 3.0 has no `const`; alone it becomes `enum: [null]` all the same, and under a `oneOf` with a member not known to refuse null it is written as without the `const`, since the two together refuse null. Each is Info, and the output accepts the values the source did to a reader that applies the `const` it keeps, but for arrays an `unevaluatedItems` refused: beside `items: {}` it refuses nothing, which is a Warning. A list that is empty or holds anything but strings is left as written, with a Warning.
 
 **Keywords OAS 2.0 lacks.** OAS 2.0 documents say `nullable`, `writeOnly`, `deprecated` and a parameter's `example` with `x-nullable`, `x-write-only`, `x-deprecated` and `x-example`. Converting to OAS 3.x turns each into the target's keyword, and converting to OAS 2.0 writes it back, under the names the builder writes at 2.0, so what the builder writes at 2.0 converts to what it writes at 3.x and back. `x-nullable` beside an `allOf` becomes the builder's `anyOf` of the schema and null, through the same function. Beside a bare `$ref`, which OAS 2.0 ignores, the extensions are left as written with a Warning unless `WithApplyExtensionsBesideRef(true)` (`--apply-extensions-beside-ref`) asks for the go-swagger reading, where they apply. Each change is Info; a value that is not a boolean, or an extension that contradicts its keyword, is left as written with a Warning, as is one of these extensions in a 3.x source, where it means nothing but OAS 2.0 would read it as a keyword.
 
@@ -650,7 +655,7 @@ When a strategy refuses paths, every refused path in every document is reported 
 
 ### 8.2 What a Join Preserves
 
-**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
+**Each operation stays at the URL its document serves it at.** A path key is the end of a URL, so the joiner compares whole URLs, not keys. Where the documents differ in where they are served, each document's paths are rewritten before the merge to say where it is served: an OAS 2.0 `basePath` or a shared OAS 3.x server path is folded into its path keys, OAS 3.x servers move onto each path item, and OAS 2.0 schemes move onto each operation. Two OAS 2.0 documents naming different hosts are refused, since OAS 2.0 has one host for every path. A join is refused too when stating where each document is served on every path would add over 64 MiB for all of them together, or over 32 times the size of their sources when that is more (512 MiB in place of 64 when a document has no `SourceSize`, such as one built in Go). An OAS 2.0 `x-servers` list (where `convert` keeps 3.x servers) moves with a folded key or is dropped with a warning.
 
 ```yaml
 # users.yaml: basePath /v1, paths /pets
@@ -756,11 +761,11 @@ Two properties hold for every application:
 
 The source document is not changed: the applier works on a copy, which it holds as a `map[string]any`. `ApplyResult.Document` is that map. `ReparseDocument` turns it back into a typed `parser.ParseResult` for other packages; `ToParseResult()` passes the map along as it is, with an empty version and a warning saying so.
 
-An action whose target matches nothing is skipped with a `WarnNoMatch` warning; an action that fails is skipped with `WarnActionError`. `WithStrictTargets(true)` (`--strict`) makes either an error. A document with a wrong-typed value is refused, since the output would be written without it. So is a YAML document holding `.nan`, `.inf` or `-.inf`: it has no JSON form, and JSON is the form the actions are applied to.
+An action whose target matches nothing is skipped with a `WarnNoMatch` warning; an action that fails is skipped with `WarnActionError`. `WithStrictTargets(true)` (`--strict`) makes either an error. A null in an update (a key written with no value) that meets an object or a list leaves it as it is, with a `WarnNullKeepsTarget` warning that stays a warning under `--strict`. A document with a wrong-typed value is refused, since the output would be written without it. So is a YAML document holding `.nan`, `.inf` or `-.inf`: it has no JSON form, and JSON is the form the actions are applied to.
 
 ### 9.2 Checking an Overlay Before Applying It
 
-`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
+`Validate` reports missing required fields (`overlay`, `info.title`, `info.version`, `actions`), an overlay version other than 1.0.0, a target that is not valid JSONPath, and an action with neither `update` nor `remove`. An overlay file that repeats a key in one mapping is refused when read, naming the first repeats. The keys of an update are read as the text written (`404:` is `"404"`), and an update holding a null key with no spelling is refused when read. `DryRunWithOptions` (`--dry-run`) evaluates every target without changing anything and returns a `ProposedChange` per action: the operation (`update`, `replace`, `append` or `remove`, judged from the first match) and the match count.
 
 ### 9.3 JSONPath Support
 
@@ -906,13 +911,13 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | `oauth2_<scheme>.go` | `-oauth2-flows` | A client per OAuth2 scheme for its flows, plus `GeneratePKCEChallenge() (*PKCEChallenge, error)`, `GetAuthorizationURLWithPKCE(state, pkce)`, `ExchangeCodeWithPKCE(ctx, code, codeVerifier)` and `RefreshToken` |
 | `credentials.go` | `-credential-mgmt` | `CredentialProvider`, `NewMemoryCredentialProvider()` (filled with `Set(name, value)`), `NewEnvCredentialProvider(prefix)`, `NewCredentialChain(...)`, `WithCredentialProvider(provider, credentialName)` |
 | `oidc_discovery.go` | `-oidc-discovery` | `NewOIDCDiscoveryClient(discoveryURL, ...)` and `GetConfiguration(ctx)` |
-| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that the schemes an operation requires are configured |
+| `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that a scheme an operation lists is configured with the scopes it needs |
 | `server.go` | `-server` | `ServerInterface` with one method per operation, a request struct per operation, `UnimplementedServer` |
 | `server_router.go` | `-server-router` | `NewServerRouter` dispatching requests to a `ServerInterface` (`stdlib` or `chi`) |
 | `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |
 | `README.md` | `-client`, unless `-no-readme` | What was generated and how to use it |
 
-`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or by line, type and operation counts (`WithSplitByTag`, `WithMaxLinesPerFile` and related options). The CLI requires `-o` for the output directory.
+`{Name}` is the scheme's name in Go type case: a scheme named `headerKey` gives `WithHeaderKeyAPIKey`. The security, OAuth 2.0, credential and OpenID Connect files are generated only with `-client`. `-server-all` turns on the router (`stdlib`), middleware, binder, responses and stubs. Large APIs can be split across files by tag, by path prefix, or into chunks of operations, when the document's lines, types or operations are over a limit (`WithSplitByTag`, `WithMaxLinesPerFile` and related options); whichever way they are split, every operation of a path under `paths` whose method the document's OAS version defines is generated or named in a warning. The CLI requires `-o` for the output directory.
 
 ### 11.2 Type Mapping
 
@@ -942,7 +947,7 @@ Optional fields are pointers unless `-no-pointers` is given; slices and maps are
 
 ### 11.4 Limits
 
-An OAS 3.2 custom method is not generated:
+Nothing is generated from the operations under `webhooks` or in an operation's `callbacks`, with no warning. An OAS 3.2 custom method is not generated either:
 
 ```yaml
 paths:
@@ -950,11 +955,11 @@ paths:
     query:                     # generated: client.QueryKey
       operationId: queryKey
     additionalOperations:
-      PURGE:                   # skipped
+      PURGE:                   # skipped with a warning
         operationId: purgeKey
 ```
 
-The fixed-field methods, `query` included, get client and server methods; an operation under `additionalOperations` gets neither, and no issue is reported.
+The fixed-field methods, `query` included, get client and server methods; an operation under `additionalOperations` gets neither, and a warning names it (`paths./cache/{key}.additionalOperations.PURGE`).
 
 ### 11.5 Example
 
@@ -1030,7 +1035,7 @@ A Go type means the same at every OAS version, but the keyword for it does not, 
 | `writeOnly`, `deprecated` on a schema | `x-write-only`, `x-deprecated` | keyword | keyword |
 | `deprecated`, `example` on a parameter | `x-deprecated`, `x-example` | keyword | keyword |
 
-A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, and carries `x-nullable` at 2.0. The validator and httpvalidator both read `x-nullable` in a 2.0 document. `validate` accepts the wrong version's spelling almost everywhere, so this is a guarantee of the builder, not something validation would catch.
+A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, and carries `x-nullable` at 2.0. The validator and httpvalidator both read `x-nullable` in a 2.0 document. `validate` refuses `"null"` in `type` at 3.0, but it accepts other spellings from the wrong version, such as `nullable: true` at 2.0 or 3.1 and `x-nullable: true` at 3.0. The right spelling is therefore a guarantee of the builder, not something validation would always catch.
 
 ### 12.3 Guarantees
 
@@ -1095,7 +1100,8 @@ Errors and warnings are sorted by path (an array index by its number), then mess
 - Security requirements are not checked: a request missing the credentials an operation requires passes.
 - A body larger than the limit (10 MiB by default, `WithMaxBodySize`) is an error.
 - Compiled `pattern` regular expressions are cached, up to 1,000; past that the cache is cleared and refilled. Patterns are compiled with Go's `regexp`, which refuses some ECMA-262 patterns OpenAPI allows.
-- Header and cookie values are left out of error messages. The request path, `Content-Type` and read or parse errors are cut to 200 bytes; a query or body value in a schema error is printed as sent.
+- A result keeps the first 10,000 errors and about 16 MiB of them, and as many warnings, and counts the rest in `OmittedErrors` and `OmittedWarnings` (`WithMaxIssues`, `WithMaxIssueBytes`); `Valid` speaks of every error found.
+- Header and cookie values are left out of error messages. The request path, `Content-Type` and read or parse errors are cut to 200 bytes; a query or body value, and any name, is quoted up to 128 bytes.
 - A schema written as a `$ref` is checked only when the document was parsed with `parser.WithResolveRefs(true)`. A recursive reference stays unchecked below the cycle, and a Path Item that is a `$ref` is not followed.
 
 ### 13.4 Strict Mode
@@ -1121,7 +1127,7 @@ for _, e := range result.Errors {
 limit := result.QueryParams["limit"] // deserialized and coerced
 ```
 
-For a single call, `ValidateRequestWithOptions(req, opts...)` and `ValidateResponseWithOptions` take `WithFilePath` or `WithParsed`, `WithStrictMode`, `WithMaxBodySize`, `WithIncludeWarnings` and `WithSkipBodyValidation`, `WithSkipQueryValidation`, `WithSkipHeaderValidation`, `WithSkipCookieValidation`. `ValidateResponseData(req, status, headers, body)` checks a response a middleware has already captured.
+For a single call, `ValidateRequestWithOptions(req, opts...)` and `ValidateResponseWithOptions` take `WithFilePath` or `WithParsed`, `WithStrictMode`, `WithMaxBodySize`, `WithMaxIssues`, `WithMaxIssueBytes`, `WithIncludeWarnings` and `WithSkipBodyValidation`, `WithSkipQueryValidation`, `WithSkipHeaderValidation`, `WithSkipCookieValidation`. `ValidateResponseData(req, status, headers, body)` checks a response a middleware has already captured.
 
 ---
 
@@ -1141,7 +1147,7 @@ There are 20 pre-visit handler options, in groups:
 
 Each returns an `Action`: `Continue` visits the children, `SkipChildren` moves on to the next sibling, and `Stop` ends the walk.
 
-Beside them: 8 post-visit handlers (`WithSchemaPostHandler`, `WithOperationPostHandler` and others) run after a node's children, for bottom-up work (a handler that returns `SkipChildren` skips the node's post-visit handler too); `WithRefHandler` with `WithRefTracking` reports each `$ref`; `WithParentTracking` gives typed access to ancestors (`ParentSchema()`, `ParentOperation()`, `Ancestors()`); and `WithSchemaSkippedHandler` reports a schema left out. `CollectSchemas`, `CollectOperations`, `CollectParameters`, `CollectResponses` and `CollectSecuritySchemes` gather one kind of node without a handler.
+Beside them: 8 post-visit handlers (`WithSchemaPostHandler`, `WithOperationPostHandler` and others) run after a node's children, for bottom-up work (a handler that returns `SkipChildren` skips the node's post-visit handler too); `WithRefHandler` with `WithRefTracking` reports each `$ref`; `WithParentTracking` gives typed access to ancestors (`ParentSchema()`, `ParentOperation()`, `Ancestors()`); and `WithSchemaSkippedHandler` reports a schema left out. `CollectSchemas`, `CollectOperations`, `CollectParameters`, `CollectResponses` and `CollectSecuritySchemes` gather one kind of node without a handler. A collector keeps the text of every item's path, so it returns a `ResourceLimitError` and no items once those hold more than 64 MiB (`WithMaxPathBytes`).
 
 ### 14.2 Behavior
 
@@ -1151,7 +1157,7 @@ Beside them: 8 post-visit handlers (`WithSchemaPostHandler`, `WithOperationPostH
 - **Order.** Map entries are visited in sorted key order, so a walk is deterministic.
 - **Context.** `WithContext` hands a `context.Context` to handlers as `wc.Context()`. The walker does not stop when it is cancelled; a handler that checks it returns `Stop`.
 
-A `WalkContext` comes from a `sync.Pool` and is reused once the handler returns. A handler must not keep it; copy the fields it needs.
+A `WalkContext` comes from a `sync.Pool` and is reused once the handler returns. A handler must not keep it; copy the fields it needs. `WithLazyPaths()` leaves the text of the paths out, and `wc.Path()` then gives a place that may be kept after the walk and writes its text when asked.
 
 ### 14.3 Example
 
@@ -1216,7 +1222,7 @@ A parse ends in one of two ways, and a caller has to check both.
 
 **The parse fails.** `parser.ParseWithOptions` returns an error and no `ParseResult` when nothing usable could be read: the input cannot be opened or is over the size limit, the YAML or JSON is malformed, a YAML mapping repeats a key, or the document declares neither `swagger` nor `openapi`.
 
-**The parse succeeds with faults.** A document that can be read is returned, and what is wrong with it is listed in `ParseResult.Errors`. A value of the wrong type (`title: 5`) is one entry, reported at its full path (the first 1,000 are listed, then one more entry says how many were left out), and the field is left empty while the rest of the document is kept. `ParseResult.InvalidTypeError()` returns the first such entry, or nil. With `ValidateStructure` set, the parser's structure check adds its findings to `Errors` as well. A `$ref` that cannot be resolved is not an error: it is recorded as text in `ParseResult.Warnings`, and the reference is left as written.
+**The parse succeeds with faults.** A document that can be read is returned, and what is wrong with it is listed in `ParseResult.Errors`. A value of the wrong type (`title: 5`) is one entry, reported at its full path (the first 1,000 are listed, then one more entry says how many were left out), and the field is left empty while the rest of the document is kept. `ParseResult.InvalidTypeError()` returns the first such entry, or nil. With `ValidateStructure` set, the parser's structure check adds its findings to `Errors` as well: the first 100,000 and at most about 64 MiB of them, then an `*OmittedStructureErrors` that counts the rest. A `$ref` that cannot be resolved is not an error: it is recorded as text in `ParseResult.Warnings`, and the reference is left as written.
 
 ```go
 result, err := parser.ParseWithOptions(parser.WithFilePath("api.yaml"))
@@ -1538,7 +1544,7 @@ oastools reads documents it cannot trust. The [security policy](https://github.c
 
 ### 21.1 References
 
-**Files.** A file `$ref` resolves only inside a directory the caller named, and reads go through `os.OpenRoot`, so neither `..` nor a symlink leaves it (`parser/resolver.go`, `readConfined`). `Parse` uses the directory of the file it was given. Bytes, a reader and a URL have no location of their own, so `ParseBytes` and `ParseReader` resolve file refs only under `WithBaseDir` (or `Parser.BaseDir`), an empty `BaseDir` refuses every file ref, and a document fetched by URL resolves none (GitHub security advisory GHSA-g5qm-38v2-7wx4). A ref that names a path outside the base with `..` fails with a `ReferenceError` matching `oaserrors.ErrPathTraversal`. A ref that reaches outside through a symlink is refused by `os.OpenRoot` with a plain read error. During a parse either one is a warning naming the ref.
+**Files.** A file `$ref` resolves only inside a directory the caller named, and reads go through `os.OpenRoot`, so neither `..` nor a symlink leaves it (`parser/resolver.go`, `readConfined`). `Parse` uses the directory of the file it was given. Bytes, a reader and a URL have no location of their own, so `ParseBytes` and `ParseReader` resolve file refs only under `WithBaseDir` (or `Parser.BaseDir`), an empty `BaseDir` refuses every file ref, and a document fetched by URL resolves none (GitHub security advisory GHSA-g5qm-38v2-7wx4). A ref that names a path outside the base with `..`, or reaches outside through a symlink, fails with a `ReferenceError` matching `oaserrors.ErrPathTraversal`. A file whose name only begins with two dots (`..common.yaml`) is a file inside the base. During a parse a refused ref is a warning naming the ref.
 
 ```go
 result, err := parser.ParseWithOptions(
@@ -1562,9 +1568,11 @@ result, err := parser.ParseWithOptions(
 
 When resolution would pass `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocuments`, the document is returned as written with a warning; the values are counted before anything is copied. A file or URL that failed to load is remembered for the rest of the pass, so one dead reference used many times costs one attempt.
 
+**Results.** The author of a document also chooses how many issues it has and how long each is. The validator, fixer, converter and joiner each list the first 100,000, and at most about 64 MiB of text, and count the rest in an `Omitted` field; the parser does the same for its structure errors, with a fixed limit. A converted document, generated code, and what a join states on each path are held to a limit of their own, and past it the call returns an error that matches `oaserrors.ErrResourceLimit`.
+
 ### 21.2 YAML
 
-The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse builds its map with the library's own pairwise check switched off. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
+The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse and a `$ref` file build their maps with the library's own pairwise check switched off. The library also prints a list or an object used as a key in full, with every alias written out, and writes the prefix a `%TAG` directive declares into every value tagged with it, so `yamlutil.ReadNode` refuses such a key, a tag or tag prefix of more than 128 bytes, and more than 64 `%TAG` directives. The library works out a number or a date again at each alias that leads to it, so `ReadNode` also refuses one of more than 1,024 bytes that has an anchor or is part of a list or an object that has one. It decodes a `!!binary` value again for each alias of it, so `yamlutil.ShareBinary` decodes each one once and every alias reads the same text. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
 
 ### 21.3 Generated Code
 
@@ -1572,13 +1580,15 @@ Text from a specification reaches generated Go as a string literal through `quot
 
 Generated OAuth 2.0 code includes PKCE helpers ([RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636)), and generated clients default to an `http.Client` with a 30-second timeout.
 
+The amount of code is bounded too. A name or a description written once can be used in thousands of places, and `gofmt` pads each struct field to the longest one, so 310 KB of document came to 404 MB of Go. A document whose output is over `MaxOutputBytes` (64 MiB by default, or 32 times the size of the source when that is more) is refused with an error that matches `oaserrors.ErrResourceLimit`.
+
 ### 21.4 Overlays
 
 A value an overlay places into a document is copied at every placement, since a shared map becomes a cycle once a later action edits it, and a cycle would end the process with a stack overflow. Before modifying anything, JSONPath evaluation collects its matches and handles descendants before ancestors, so an update that adds nodes cannot match its own additions. Recursive descent stops at a depth of 500.
 
 ### 21.5 HTTP Validator
 
-Request and response bodies are read up to 10 MiB by default (`WithMaxBodySize`), and a larger body is reported as an error. Compiled `pattern` expressions are cached up to 1,000 entries, after which the cache is cleared. Patterns are compiled with Go's `regexp`, whose matching time is linear in the input.
+Request and response bodies are read up to 10 MiB by default (`WithMaxBodySize`), and a larger body is reported as an error. Compiled `pattern` expressions are cached up to 1,000 entries, after which the cache is cleared. Patterns are compiled with Go's `regexp`, whose matching time is linear in the input. A result keeps the first 10,000 errors and about 16 MiB of them, and as many warnings, and counts the rest.
 
 ### 21.6 MCP Server
 

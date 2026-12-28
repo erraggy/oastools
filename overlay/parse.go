@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/fileutil"
@@ -20,13 +21,13 @@ import (
 // An object in an update has each key as the text the overlay wrote, as the
 // parser reads an OpenAPI document, so an unquoted `404:` is the key "404" and
 // `0x1F` is "0x1F". A `!!binary` key is the text it encodes. An update holding
-// a null key is refused.
+// a null key with no spelling is refused.
 func ParseOverlay(data []byte) (*Overlay, error) {
 	var o Overlay
 
 	// YAML decoding handles both YAML and JSON
 	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
+	if err := yamlutil.ReadNode(data, &root); err != nil {
 		return nil, &ParseError{Cause: err}
 	}
 	// The keys are compared as the text they are read as, since two `!!binary`
@@ -35,16 +36,32 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 	if err := yamlutil.UniqueKeys(&root); err != nil {
 		return nil, &ParseError{Cause: err}
 	}
+	yamlutil.ShareBinary(&root, false)
 	if err := root.Decode(&o); err != nil {
-		return nil, &ParseError{Cause: err}
+		return nil, &ParseError{Cause: firstTypeErrors(err)}
 	}
 	for i, action := range o.Actions {
 		if !keysAreText(action.Update) {
-			return nil, &ParseError{Cause: fmt.Errorf("actions[%d]: update holds an object with a key that is not text, such as a null key or a `!!binary` key that is not UTF-8", i)}
+			return nil, &ParseError{Cause: fmt.Errorf("actions[%d]: update holds an object with a key that is not text, such as an empty YAML key or a `!!binary` key that is not UTF-8", i)}
 		}
 	}
 
 	return &o, nil
+}
+
+// maxTypeErrors is how many values that fit no field an error names.
+const maxTypeErrors = 10
+
+// firstTypeErrors returns err with the first maxTypeErrors of the values the YAML
+// library could not read into their field, and a count of the rest. It has an
+// error for each alias of such a value, so 1.8 MB of aliases made 190 MB of text.
+func firstTypeErrors(err error) error {
+	var all *yaml.LoadErrors
+	if !errors.As(err, &all) || len(all.Errors) <= maxTypeErrors {
+		return err
+	}
+	first := &yaml.LoadErrors{Errors: slices.Clone(all.Errors[:maxTypeErrors])}
+	return fmt.Errorf("%w\n  and %d more", first, len(all.Errors)-maxTypeErrors)
 }
 
 // updateKeysAsText marks as a string each scalar key of each mapping under n,
@@ -52,8 +69,8 @@ func ParseOverlay(data []byte) (*Overlay, error) {
 // one that an alias inside the update names. A `!!binary` key becomes the text
 // it encodes, which is what the YAML library reads it as, so in one of the
 // overlay's own objects it still names a field, and is a repeat of a plain key
-// of that name. A null key is left as it is, and so is a `!!binary` key that is
-// not base64, which the library refuses when it reads the key.
+// of that name. A null key with no spelling and an invalid `!!binary` key are
+// left as written for the decoder.
 //
 // A key written as an alias of a scalar becomes a scalar of its own first,
 // whatever its tag. The library compares two alias keys by the anchor's name,
@@ -187,7 +204,7 @@ func IsOverlayDocument(data []byte) bool {
 
 // MarshalOverlay serializes an overlay to YAML bytes.
 func MarshalOverlay(o *Overlay) ([]byte, error) {
-	data, err := yaml.Marshal(o)
+	data, err := yamlutil.Marshal(o)
 	if err != nil {
 		return nil, fmt.Errorf("overlay: failed to marshal: %w", err)
 	}

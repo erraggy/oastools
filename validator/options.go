@@ -20,6 +20,8 @@ type validateConfig struct {
 	validateStructure bool
 	userAgent         string
 	sourceMap         *parser.SourceMap
+	maxIssues         int
+	maxIssueBytes     int
 }
 
 // applyOptions applies option functions and validates configuration
@@ -80,6 +82,31 @@ func WithIncludeWarnings(enabled bool) Option {
 func WithStrictMode(enabled bool) Option {
 	return func(cfg *validateConfig) error {
 		cfg.strictMode = enabled
+		return nil
+	}
+}
+
+// WithMaxIssues sets the most errors, and the most warnings, the result keeps
+// (see Validator.MaxIssues). The rest are counted in the result's OmittedErrors
+// and OmittedWarnings.
+// Default: 0, which is 100,000. A negative number is no limit. The parser lists at
+// most its first 100,000 structure errors, and no value here lifts that: the rest
+// are counted in OmittedErrors (see parser.OmittedStructureErrors).
+func WithMaxIssues(count int) Option {
+	return func(cfg *validateConfig) error {
+		cfg.maxIssues = count
+		return nil
+	}
+}
+
+// WithMaxIssueBytes sets about how much text the errors, and the warnings, the
+// result keeps may hold: the path, the message, the value and the operation of
+// each (see Validator.MaxIssueBytes).
+// Default: 0, which is 64 MiB. A negative number is no limit. It does not lift
+// the parser's own limit on the structure errors it lists, about 64 MiB as well.
+func WithMaxIssueBytes(bytes int) Option {
+	return func(cfg *validateConfig) error {
+		cfg.maxIssueBytes = bytes
 		return nil
 	}
 }

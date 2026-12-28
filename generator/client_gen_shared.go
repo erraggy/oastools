@@ -105,15 +105,21 @@ func queryFieldType(param *parser.Parameter, goType string) string {
 
 // writeQueryStringBuilding writes the query string construction code. A pointer
 // is sent as what it points to, and not at all when it is nil.
-func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter, fields map[*parser.Parameter]string, paramToGoType func(*parser.Parameter) string) {
+func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter, fields map[*parser.Parameter]string, paramToGoType func(*parser.Parameter) string, limit *outputLimit) {
 	if len(queryParams) == 0 {
 		return
 	}
 	buf.WriteString("\tquery := make(url.Values)\n")
 	buf.WriteString("\tif params != nil {\n")
+	types := 0
 	for _, param := range queryParams {
 		paramName := fields[param]
-		if strings.HasPrefix(queryFieldType(param, paramToGoType(param)), "*") {
+		goType := queryFieldType(param, paramToGoType(param))
+		// writeParamsStruct, which has no limit of its own, writes each of
+		// these types.
+		types += len(goType)
+		limit.hold(buf.Len() + types)
+		if strings.HasPrefix(goType, "*") {
 			fmt.Fprintf(buf, "\t\tif params.%s != nil {\n", paramName)
 			fmt.Fprintf(buf, "\t\t\tquery.Set(%q, fmt.Sprintf(\"%%v\", *params.%s))\n", param.Name, paramName)
 			buf.WriteString("\t\t}\n")
@@ -230,12 +236,12 @@ func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*pars
 // This is identical between OAS 2.0 and OAS 3.x generators.
 func writeClientMethod(buf *bytes.Buffer, op *parser.Operation, methodName, method, path string,
 	params []string, pathParams []pathParam, queryParams []*parser.Parameter,
-	hasBody bool, contentType, responseType string, paramToGoType func(*parser.Parameter) string) {
+	hasBody bool, contentType, responseType string, paramToGoType func(*parser.Parameter) string, limit *outputLimit) {
 	writeMethodDoc(buf, op, methodName, method, path)
 	writeMethodSignature(buf, methodName, params, responseType)
 	writeURLBuilding(buf, path, pathParams)
 	fields := paramFieldNames(queryParams, map[string]bool{})
-	writeQueryStringBuilding(buf, queryParams, fields, paramToGoType)
+	writeQueryStringBuilding(buf, queryParams, fields, paramToGoType, limit)
 	writeRequestCreation(buf, hasBody, method, responseType)
 	writeRequestHeaders(buf, hasBody, contentType)
 	writeRequestEditors(buf, responseType)
