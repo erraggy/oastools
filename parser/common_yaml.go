@@ -170,12 +170,30 @@ func (e *Encoding) UnmarshalYAML(unmarshal func(any) error) error {
 	if err != nil {
 		return err
 	}
+	return e.unmarshalYAMLNode(node, unmarshal)
+}
+
+// unmarshalYAMLNode decodes node, which is what unmarshal decodes, into e. The
+// caller has seen that no anchor below it holds itself.
+func (e *Encoding) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) error) error {
 	type Alias Encoding
-	var alias Alias
-	if err := unmarshal(&alias); err != nil {
-		return err
+	switch {
+	case node == nil:
+		// Another YAML library: the fields as declared.
+		var alias Alias
+		if err := unmarshal(&alias); err != nil {
+			return err
+		}
+		*e = Encoding(alias)
+	case node.Kind != yaml.MappingNode:
+		// The alias type sheds this method, and the library's refusal names it
+		// and the kind that was written.
+		return unmarshal(new(Alias))
+	default:
+		if _, err := encodingYAMLShape().decode(unmarshal, e); err != nil {
+			return err
+		}
 	}
-	*e = Encoding(alias)
 	if e.AllowReserved {
 		return nil
 	}
@@ -193,6 +211,60 @@ func (e *Encoding) UnmarshalYAML(unmarshal func(any) error) error {
 	}
 	e.AllowReservedFalse = written.AllowReserved != nil
 	return nil
+}
+
+// An encoding leads back to itself by its own fields and through the content of
+// a header, so each type on both ways is read below one as a type that does not
+// look again. yamlCheckedSchema says what such a type is.
+var (
+	encodingYAMLShape = newYAMLShape[Encoding](
+		readHeldAs[Encoding, yamlCheckedEncoding](),
+		readHeldAs[Header, yamlCheckedHeader](),
+	)
+	headerYAMLShape = newYAMLShape[Header](
+		readHeldAs[Schema, yamlCheckedSchema](),
+		readHeldAs[MediaType, yamlCheckedMediaType](),
+	)
+	mediaTypeYAMLShape = newYAMLShape[MediaType](
+		readHeldAs[Schema, yamlCheckedSchema](),
+		readHeldAs[Encoding, yamlCheckedEncoding](),
+	)
+)
+
+// yamlCheckedEncoding is an Encoding below an encoding.
+type yamlCheckedEncoding struct {
+	encoding Encoding
+}
+
+// UnmarshalYAML decodes as Encoding.UnmarshalYAML does, without the look.
+func (e *yamlCheckedEncoding) UnmarshalYAML(unmarshal func(any) error) error {
+	node, err := yamlNodeOf(unmarshal)
+	if err != nil {
+		return err
+	}
+	return e.encoding.unmarshalYAMLNode(node, unmarshal)
+}
+
+// yamlCheckedHeader is a Header below an encoding.
+type yamlCheckedHeader struct {
+	header Header
+}
+
+// UnmarshalYAML decodes the fields as declared, what they hold as checked.
+func (h *yamlCheckedHeader) UnmarshalYAML(unmarshal func(any) error) error {
+	_, err := headerYAMLShape().decode(unmarshal, &h.header)
+	return err
+}
+
+// yamlCheckedMediaType is a MediaType below an encoding.
+type yamlCheckedMediaType struct {
+	mediaType MediaType
+}
+
+// UnmarshalYAML decodes the fields as declared, what they hold as checked.
+func (m *yamlCheckedMediaType) UnmarshalYAML(unmarshal func(any) error) error {
+	_, err := mediaTypeYAMLShape().decode(unmarshal, &m.mediaType)
+	return err
 }
 
 // MarshalYAML writes the encoding as its fields say, with `allowReserved: false`
