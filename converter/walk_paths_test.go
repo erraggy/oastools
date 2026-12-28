@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -863,8 +864,8 @@ components:
 	// Each schema's title is the path that locates it, so a schema handed over
 	// with another position's path shows up as a mismatch.
 	var got []string
-	forEachOAS3Schema(doc, func(schema *parser.Schema, path string) {
-		got = append(got, path+" holds "+schema.Title)
+	forEachOAS3Schema(doc, func(schema *parser.Schema, path docpath.Route) {
+		got = append(got, path.String()+" holds "+schema.Title)
 	})
 	slices.Sort(got)
 	assert.Equal(t, schemaVisits(want...), got)
@@ -1122,7 +1123,7 @@ components:
 			require.True(t, ok)
 			inline := &ConversionResult{SourceOASVersion: parsed.OASVersion}
 			for name, schema := range doc.Components.Schemas {
-				walkSchemaFeatures(New(), schema, inline, "components.schemas."+name, true)
+				walkSchemaFeatures(New(), schema, inline, docpath.RouteOf("components.schemas."+name), true)
 			}
 			got = got[:0]
 			for _, issue := range inline.Issues {

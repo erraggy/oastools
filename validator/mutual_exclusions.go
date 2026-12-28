@@ -16,6 +16,7 @@ package validator
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -128,7 +129,7 @@ var (
 func (v *Validator) reportExclusions(
 	table []mutualExclusion,
 	fields []fieldPresence,
-	path string,
+	path docpath.Route,
 	result *ValidationResult,
 ) {
 	for _, rule := range table {

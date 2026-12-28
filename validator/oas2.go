@@ -2,9 +2,9 @@ package validator
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/stringutil"
@@ -49,7 +49,7 @@ func (v *Validator) validateOAS2(doc *parser.OAS2Document, result *ValidationRes
 // validateOAS2Info validates the info object in OAS 2.0
 func (v *Validator) validateOAS2Info(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
 	if doc.Info == nil {
-		v.addError(result, "info", "Document must have an info object",
+		v.addError(result, docpath.RouteOf("info"), "Document must have an info object",
 			withSpecRef(fmt.Sprintf("%s#info-object", baseURL)),
 			withField("info"),
 		)
@@ -60,7 +60,7 @@ func (v *Validator) validateOAS2Info(doc *parser.OAS2Document, result *Validatio
 
 // validateOAS2OperationIds validates that operationIds are unique across the document
 func (v *Validator) validateOAS2OperationIds(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
-	operationIds := make(map[string]string) // map of operationId -> path where first seen
+	operationIds := make(map[string]operationSite) // map of operationId -> where first seen
 
 	for _, pathPattern := range maputil.SortedKeys(doc.Paths) {
 		pathItem := doc.Paths[pathPattern]
@@ -85,7 +85,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 
 		// Validate path pattern starts with "/"
 		if !strings.HasPrefix(pathPattern, "/") {
-			v.addError(result, "paths."+pathPattern,
+			v.addError(result, docpath.Route{}.Child("paths", pathPattern),
 				"Path must start with '/'",
 				withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
 				withValue(pathPattern),
@@ -94,7 +94,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 
 		// Validate path template is well-formed
 		if err := validatePathTemplate(pathPattern); err != nil {
-			v.addError(result, "paths."+pathPattern,
+			v.addError(result, docpath.Route{}.Child("paths", pathPattern),
 				fmt.Sprintf("Invalid path template: %s", err),
 				withSpecRef(fmt.Sprintf("%s#paths-object", baseURL)),
 				withValue(pathPattern),
@@ -104,7 +104,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 		// Warning: trailing slash in path (REST best practice)
 		checkTrailingSlash(v, pathPattern, result, baseURL)
 
-		pathPrefix := "paths." + pathPattern
+		pathPrefix := docpath.Route{}.Child("paths", pathPattern)
 
 		// Path-item-level parameters are inherited by every operation, so the
 		// primitives constraints apply to them just as they do to an
@@ -114,7 +114,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 
 		// Validate QUERY method is not used in OAS 2.0
 		if pathItem.Query != nil {
-			v.addError(result, pathPrefix+".query",
+			v.addError(result, pathPrefix.Field("query"),
 				"QUERY method is only supported in OAS 3.2+, not in OAS 2.0",
 				withSpecRef(fmt.Sprintf("%s#path-item-object", baseURL)),
 				withField("query"),
@@ -123,7 +123,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 
 		// Validate TRACE method is not used in OAS 2.0
 		if pathItem.Trace != nil {
-			v.addError(result, pathPrefix+".trace",
+			v.addError(result, pathPrefix.Field("trace"),
 				"TRACE method is only supported in OAS 3.0+, not in OAS 2.0",
 				withSpecRef(fmt.Sprintf("%s#path-item-object", baseURL)),
 				withField("trace"),
@@ -138,7 +138,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 				continue
 			}
 
-			opPath := pathPrefix + "." + method
+			opPath := pathPrefix.Key(method)
 			v.validateOAS2Operation(op, opPath, result, baseURL)
 
 			// Warning: recommend description
@@ -154,7 +154,7 @@ func (v *Validator) validateOAS2Paths(doc *parser.OAS2Document, result *Validati
 }
 
 // validateOAS2Operation validates an operation in OAS 2.0
-func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, result *ValidationResult, baseURL string) {
+func (v *Validator) validateOAS2Operation(op *parser.Operation, path docpath.Route, result *ValidationResult, baseURL string) {
 	// Validate response status codes
 	v.validateResponseStatusCodes(op.Responses, path, result, baseURL)
 	v.validateResponsesNotEmpty(op.Responses, path, result)
@@ -166,20 +166,20 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 	v.validateSecurityRequirements(op.Security, path, result)
 	if op.Responses != nil {
 		if op.Responses.Default != nil {
-			v.validateOAS2Response(op.Responses.Default, path+".responses.default", result, baseURL)
+			v.validateOAS2Response(op.Responses.Default, path.Field("responses.default"), result, baseURL)
 		}
 		for code, resp := range op.Responses.Codes {
 			if resp == nil {
 				continue
 			}
-			v.validateOAS2Response(resp, path+".responses."+code, result, baseURL)
+			v.validateOAS2Response(resp, path.Child("responses", code), result, baseURL)
 		}
 	}
 
 	// Validate consumes/produces media types
 	for i, mediaType := range op.Consumes {
 		if !isValidMediaType(mediaType) {
-			v.addError(result, path+".consumes["+strconv.Itoa(i)+"]",
+			v.addError(result, path.At("consumes", i),
 				fmt.Sprintf("Invalid media type: %s", stringutil.Quoted(mediaType)),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withValue(mediaType),
@@ -189,7 +189,7 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 
 	for i, mediaType := range op.Produces {
 		if !isValidMediaType(mediaType) {
-			v.addError(result, path+".produces["+strconv.Itoa(i)+"]",
+			v.addError(result, path.At("produces", i),
 				fmt.Sprintf("Invalid media type: %s", stringutil.Quoted(mediaType)),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withValue(mediaType),
@@ -201,11 +201,11 @@ func (v *Validator) validateOAS2Operation(op *parser.Operation, path string, res
 // validateOAS2Definitions validates schema definitions in OAS 2.0
 func (v *Validator) validateOAS2Definitions(doc *parser.OAS2Document, result *ValidationResult, _ string) {
 	for name, schema := range doc.Definitions {
-		v.validateSchemaName(name, "definitions", result)
+		v.validateSchemaName(name, docpath.RouteOf("definitions"), result)
 		if schema == nil {
 			continue
 		}
-		v.validateSchema(schema, "definitions."+name, result)
+		v.validateSchemaAt(schema, docpath.Route{}.Child("definitions", name), result)
 	}
 }
 
@@ -214,7 +214,7 @@ func (v *Validator) validateOAS2Parameters(doc *parser.OAS2Document, result *Val
 	for name, param := range doc.Parameters {
 		// A pure $ref alias to another parameter definition is valid OAS. The
 		// referenced definition is validated in its own right.
-		path := "parameters." + name
+		path := docpath.Route{}.Child("parameters", name)
 		if param == nil || v.isReference(param.Ref, path) {
 			continue
 		}
@@ -232,7 +232,7 @@ func (v *Validator) validateOAS2Responses(doc *parser.OAS2Document, result *Vali
 		// A Responses Definitions Object holds Response Objects alone, where an
 		// operation's responses may be Reference Objects, so a $ref does not stand
 		// in for the description or the headers.
-		path := "responses." + name
+		path := docpath.Route{}.Child("responses", name)
 		if response.Ref != "" {
 			v.validateResponseStructure(response, path, result)
 			v.validateOAS2ResponseHeaders(response, path, result, baseURL)
@@ -244,22 +244,22 @@ func (v *Validator) validateOAS2Responses(doc *parser.OAS2Document, result *Vali
 
 // validateOAS2Response validates the schema and the headers of an OAS 2.0
 // Response Object.
-func (v *Validator) validateOAS2Response(response *parser.Response, path string, result *ValidationResult, baseURL string) {
+func (v *Validator) validateOAS2Response(response *parser.Response, path docpath.Route, result *ValidationResult, baseURL string) {
 	if v.isReference(response.Ref, path) {
 		return // whatever stands beside a $ref is ignored
 	}
 	v.validateResponseStructure(response, path, result)
 	if response.Schema != nil {
-		v.validateOAS2ObjectSchema(response.Schema, path+".schema", result)
+		v.validateOAS2ObjectSchema(response.Schema, path.Field("schema"), result)
 	}
 	v.validateOAS2ResponseHeaders(response, path, result, baseURL)
 }
 
 // validateOAS2ResponseHeaders checks the primitives constraints on every header
 // of an OAS 2.0 Response Object.
-func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path string, result *ValidationResult, baseURL string) {
+func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path docpath.Route, result *ValidationResult, baseURL string) {
 	for name, header := range response.Headers {
-		headerPath := path + ".headers." + name
+		headerPath := path.Child("headers", name)
 		if header == nil || v.isReference(header.Ref, headerPath) {
 			continue
 		}
@@ -271,15 +271,15 @@ func (v *Validator) validateOAS2ResponseHeaders(response *parser.Response, path 
 			v.addStructureError(result, headerPath, `Header with type "array" must have 'items' defined`, "#header-object", "items", nil)
 		}
 		v.validateOAS2ObjectType(header.Type, oas2ItemTypeNames, headerPath, "#header-object", result)
-		v.validateOAS2Items(header.Items, headerPath+".items", result, baseURL)
+		v.validateOAS2Items(header.Items, headerPath.Field("items"), result, baseURL)
 	}
 }
 
 // validateOAS2PrimitiveParameters applies validateOAS2PrimitiveParameter to
 // each entry of an inline parameter list.
-func (v *Validator) validateOAS2PrimitiveParameters(params []*parser.Parameter, path string, result *ValidationResult, baseURL string) {
+func (v *Validator) validateOAS2PrimitiveParameters(params []*parser.Parameter, path docpath.Route, result *ValidationResult, baseURL string) {
 	for i, param := range params {
-		paramPath := path + ".parameters[" + strconv.Itoa(i) + "]"
+		paramPath := path.At("parameters", i)
 		if param == nil || v.isReference(param.Ref, paramPath) {
 			continue
 		}
@@ -295,54 +295,58 @@ func (v *Validator) validateOAS2PrimitiveParameters(params []*parser.Parameter, 
 // Requiring `items` is deliberately *not* a Schema Object rule. Swagger 2.0
 // requires it when `type` is "array" on the Parameter, Header and Items Objects only; no OAS
 // version requires it on a Schema Object. See validateSchemaTypeConstraints.
-func (v *Validator) validateOAS2PrimitiveParameter(param *parser.Parameter, path string, result *ValidationResult, baseURL string) {
+func (v *Validator) validateOAS2PrimitiveParameter(param *parser.Parameter, path docpath.Route, result *ValidationResult, baseURL string) {
 	v.validateParameterStructure(param, path, result)
 	if param.In == parser.ParamInBody {
-		v.validateOAS2BodySchema(param.Schema, path+".schema", result)
+		v.validateOAS2BodySchema(param.Schema, path.Field("schema"), result)
 		return
 	}
 	v.validateOAS2ParameterType(param, path, result)
 	if param.Type == "array" && param.Items == nil {
 		v.addStructureError(result, path, `Non-body parameter with type "array" must have 'items' defined`, "#parameter-object", "items", nil)
 	}
-	v.validateOAS2Items(param.Items, path+".items", result, baseURL)
+	v.validateOAS2Items(param.Items, path.Field("items"), result, baseURL)
 }
 
 // validateOAS2Items walks a chain of Swagger 2.0 Items Objects, which nest
 // through their own `items` field when describing an array of arrays.
-func (v *Validator) validateOAS2Items(items *parser.Items, path string, result *ValidationResult, baseURL string) {
-	for depth := 0; items != nil; depth++ {
-		// The Items Object nests only through `items`, so the chain is linear
-		// and cannot cycle — but a hand-written document can still make it
-		// arbitrarily deep, so bound it the way schema traversal is bounded.
-		if depth > maxSchemaNestingDepth {
-			v.addError(result, path,
-				fmt.Sprintf("Items nesting depth (%d) exceeds maximum allowed (%d)", depth, maxSchemaNestingDepth),
-				withSpecRef(fmt.Sprintf("%s#items-object", baseURL)),
-			)
-			return
-		}
-		if items.Type == "array" && items.Items == nil {
-			v.addStructureError(result, path, `Items with type "array" must have 'items' defined`, "#items-object", "items", nil)
-		}
-		if items.Type == "" {
-			v.addStructureError(result, path, "Items must have a type", "#items-object", "type", nil)
-		}
-		v.validateOAS2ObjectType(items.Type, oas2ItemTypeNames, path, "#items-object", result)
-		items = items.Items
-		path += ".items"
+func (v *Validator) validateOAS2Items(items *parser.Items, path docpath.Route, result *ValidationResult, baseURL string) {
+	v.validateOAS2ItemsAtDepth(items, path, 0, result, baseURL)
+}
+
+func (v *Validator) validateOAS2ItemsAtDepth(items *parser.Items, path docpath.Route, depth int, result *ValidationResult, baseURL string) {
+	if items == nil {
+		return
 	}
+	// The Items Object nests only through `items`, so the chain is linear and
+	// cannot cycle, but a hand-written document can still make it arbitrarily
+	// deep, so bound it the way schema traversal is bounded.
+	if depth > maxSchemaNestingDepth {
+		v.addError(result, path,
+			fmt.Sprintf("Items nesting depth (%d) exceeds maximum allowed (%d)", depth, maxSchemaNestingDepth),
+			withSpecRef(fmt.Sprintf("%s#items-object", baseURL)),
+		)
+		return
+	}
+	if items.Type == "array" && items.Items == nil {
+		v.addStructureError(result, path, `Items with type "array" must have 'items' defined`, "#items-object", "items", nil)
+	}
+	if items.Type == "" {
+		v.addStructureError(result, path, "Items must have a type", "#items-object", "type", nil)
+	}
+	v.validateOAS2ObjectType(items.Type, oas2ItemTypeNames, path, "#items-object", result)
+	v.validateOAS2ItemsAtDepth(items.Items, path.Field("items"), depth+1, result, baseURL)
 }
 
 // validateOAS2Security validates security definitions and requirements in OAS 2.0
 func (v *Validator) validateOAS2Security(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
 	// The document's own requirements; an operation's are checked with the
 	// operation.
-	v.validateSecurityRequirements(doc.Security, "", result)
+	v.validateSecurityRequirements(doc.Security, docpath.Route{}, result)
 
 	// Validate security definitions
 	for name, secDef := range doc.SecurityDefinitions {
-		path := "securityDefinitions." + name
+		path := docpath.Route{}.Child("securityDefinitions", name)
 
 		if secDef == nil {
 			v.addError(result, path, "Security scheme must be an object")
@@ -433,7 +437,7 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 			resolver = validRefs.addInlineParameter(resolver, param.Ref)
 		}
 	}
-	v.validateParameterDefinitionRefs(doc.Parameters, "parameters", resolver, validRefs, result, baseURL)
+	v.validateParameterDefinitionRefs(doc.Parameters, docpath.RouteOf("parameters"), resolver, validRefs, result, baseURL)
 
 	for pathPattern, pathItem := range doc.Paths {
 		if pathItem == nil {
@@ -445,7 +449,7 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 
 		// Check all operations in this path
 		operations := parser.GetOperations(pathItem, parser.OASVersion20)
-		pathPrefix := "paths." + pathPattern
+		pathPrefix := docpath.Route{}.Child("paths", pathPattern)
 
 		// Path-level parameters apply to every operation in the item, so they
 		// are checked once here rather than once per operation.
@@ -464,7 +468,7 @@ func (v *Validator) validateOAS2PathParameterConsistency(doc *parser.OAS2Documen
 				continue
 			}
 
-			opPath := pathPrefix + "." + method
+			opPath := pathPrefix.Key(method)
 			resolver = validRefs.withInlineParameters(resolver, op.Parameters)
 			v.validateParameterRefs(op.Parameters, opPath, resolver, validRefs, result, baseURL)
 

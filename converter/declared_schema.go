@@ -62,7 +62,7 @@ const (
 // spellDeclaration writes s, a copy of a declaration or of part of one, in the
 // OAS 2.0 spelling. s stands at at, and the declaration at path. It calls before
 // with each pass it is about to make.
-func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult, at, path string, before func(declaredPass)) {
+func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult, at, path docpath.Route, before func(declaredPass)) {
 	rewrite := c.oas3RefRewriter()
 	held := surveySchemas(s, result, func(s *parser.Schema) { rewriteOwnRefs(s, rewrite) })
 	before(wrapPass)
@@ -77,7 +77,7 @@ func (c *Converter) spellDeclaration(s *parser.Schema, result *ConversionResult,
 // rewriteDeclaredSchema returns what a declaration takes from s in the OAS 2.0
 // spelling, and reports what all of s has to report. The schema returned lasts
 // until the next declaration is read.
-func (c *Converter) rewriteDeclaredSchema(s *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+func (c *Converter) rewriteDeclaredSchema(s *parser.Schema, result *ConversionResult, path docpath.Route) *parser.Schema {
 	d := &c.declared
 	d.c, d.result, d.path = c, result, path
 	converted := d.copy(s, "", true, true)
@@ -92,7 +92,7 @@ type declaredCopier struct {
 	result *ConversionResult
 	// path is where the declaration being copied is, and at where under it what is
 	// being copied is.
-	path string
+	path docpath.Route
 	at   docpath.Path
 	// left stands for an element left out, which has to be counted. No pass writes
 	// to it, since it holds nothing.
@@ -222,9 +222,9 @@ type partReading struct {
 }
 
 // declaredReports is what the passes of spellDeclaration report on part of a
-// schema, each at a path under where the pass reports.
+// schema, each with the place it is at under where the pass reports.
 type declaredReports struct {
-	issues [declaredPasses][]ConversionIssue
+	issues [declaredPasses][]placedIssue
 	// naming is the message that names the dialect the part stands in, where that
 	// is not known. It holds another name in its place.
 	naming string
@@ -253,32 +253,31 @@ func (d *declaredCopier) report(part declaredPart, dialect string, tuples bool) 
 		return
 	}
 	for pass, issues := range reports.issues {
-		for _, issue := range issues {
-			d.add(declaredPass(pass), issue, reports.naming, dialect, tuples)
+		for _, placed := range issues {
+			d.add(declaredPass(pass), placed.at, placed.issue, reports.naming, dialect, tuples)
 		}
 	}
 }
 
-// add adds issue, which pass reports at a path under where it reports on the part
-// at d.at in a schema of dialect.
-func (d *declaredCopier) add(pass declaredPass, issue ConversionIssue, naming, dialect string, tuples bool) {
+// add adds issue, which pass reports at the place under where it reports on the
+// part at d.at in a schema of dialect.
+func (d *declaredCopier) add(pass declaredPass, under docpath.Route, issue ConversionIssue, naming, dialect string, tuples bool) {
 	if pass == tuplePass && !tuples {
 		return
 	}
 	at := d.path
 	if pass == wrapPass {
-		at = d.at.Under(at)
+		at = d.at.RouteUnder(at)
 	}
-	issue.Path = at + issue.Path
-	d.addWhole(issue, naming, dialect)
+	d.addWhole(at.Join(under), issue, naming, dialect)
 }
 
-// addWhole is add for an issue with its whole path.
-func (d *declaredCopier) addWhole(issue ConversionIssue, naming, dialect string) {
+// addWhole is add for an issue with its whole place.
+func (d *declaredCopier) addWhole(at docpath.Route, issue ConversionIssue, naming, dialect string) {
 	if issue.Message == naming {
 		issue.Message = keptBesideRef(dialect)
 	}
-	d.c.countIssue(d.result, issue, true)
+	d.c.countIssue(d.result, at, issue, true)
 }
 
 // read adds what the passes of spellDeclaration report on part, as report does,
@@ -303,29 +302,31 @@ func (d *declaredCopier) read(part partReading, dialect string, tuples, keep boo
 	defer func() { d.c.captured = nil }()
 	if !keep {
 		reports.unkept = true
-		d.c.spellDeclaration(copied, d.result, d.at.Under(d.path), d.path, func(pass declaredPass) {
-			d.c.captured = func(issue ConversionIssue) {
+		d.c.spellDeclaration(copied, d.result, d.at.RouteUnder(d.path), d.path, func(pass declaredPass) {
+			d.c.captured = func(at docpath.Route, issue ConversionIssue) {
 				if pass != tuplePass || tuples {
-					d.addWhole(issue, reports.naming, dialect)
+					d.addWhole(at, issue, reports.naming, dialect)
 				}
 			}
 		})
 		return reports
 	}
 	before := d.remembered
-	d.c.spellDeclaration(copied, d.result, "", "", func(pass declaredPass) {
-		d.c.captured = func(issue ConversionIssue) {
-			d.add(pass, issue, reports.naming, dialect, tuples)
+	d.c.spellDeclaration(copied, d.result, docpath.Route{}, docpath.Route{}, func(pass declaredPass) {
+		d.c.captured = func(under docpath.Route, issue ConversionIssue) {
+			d.add(pass, under, issue, reports.naming, dialect, tuples)
 			if reports.unkept {
 				return
 			}
-			d.remembered += issueSize(issue)
+			d.remembered += issueSize(issue) + under.Len()
 			if d.remembered > maxRememberedReports {
 				d.remembered = before
 				*reports = declaredReports{naming: reports.naming, unkept: true}
 				return
 			}
-			reports.issues[pass] = append(reports.issues[pass], issue)
+			// As one step, however many led there.
+			placed := placedIssue{docpath.RouteOf(under.String()), issue}
+			reports.issues[pass] = append(reports.issues[pass], placed)
 		}
 	})
 	return reports

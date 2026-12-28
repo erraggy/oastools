@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -59,7 +60,7 @@ func TestConvertOAS3ParameterToOAS2(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			c := New()
 			result := &ConversionResult{Issues: []ConversionIssue{}}
-			converted := c.convertOAS3ParameterToOAS2(tt.param, result, "test.path")
+			converted := c.convertOAS3ParameterToOAS2(tt.param, result, docpath.RouteOf("test.path"))
 
 			if tt.expectNil {
 				assert.Nil(t, converted, "convertOAS3ParameterToOAS2 should return nil")
@@ -300,7 +301,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			WriteOnly: true,
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.writeOnly")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.writeOnly"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for writeOnly")
 		assertHasIssueContaining(t, result.Issues, "writeOnly")
@@ -314,7 +315,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			Deprecated: true,
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.deprecated")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.deprecated"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for deprecated")
 		assertHasIssueContaining(t, result.Issues, "deprecated")
@@ -330,7 +331,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			Else: &parser.Schema{Properties: map[string]*parser.Schema{"province": {Type: "string"}}},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.conditional")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.conditional"))
 
 		// Should have 3 issues: one each for if, then, else
 		ifCount := countIssuesContaining(result.Issues, "if")
@@ -353,7 +354,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			Items: &parser.Schema{Type: "boolean"},
 		}
 
-		converted := c.convertOAS3SchemaToOAS2(schema, result, "test.prefixItems")
+		converted := c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.prefixItems"))
 
 		// OAS 2.0 takes items from JSON Schema draft 4, whose array form says
 		// what prefixItems says, so this is a conversion and not a loss.
@@ -380,7 +381,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			Contains: &parser.Schema{Type: "string"},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.contains")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.contains"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for contains")
 		assertHasIssueContaining(t, result.Issues, "contains")
@@ -394,7 +395,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			PropertyNames: &parser.Schema{Pattern: "^[a-z]+$"},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.propertyNames")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.propertyNames"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for propertyNames")
 		assertHasIssueContaining(t, result.Issues, "propertyNames")
@@ -411,7 +412,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.plain")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.plain"))
 
 		assert.Empty(t, result.Issues, "Expected no issues for plain OAS 2.0-compatible schema")
 	})
@@ -426,7 +427,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			PropertyNames: &parser.Schema{Pattern: "^[a-z]"},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.multi")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.multi"))
 
 		assert.GreaterOrEqual(t, len(result.Issues), 3,
 			"Expected at least 3 issues for writeOnly + deprecated + propertyNames")
@@ -443,7 +444,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			If:   &parser.Schema{Properties: map[string]*parser.Schema{"x": {Type: "string"}}},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.ifOnly")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.ifOnly"))
 
 		assert.Equal(t, 1, countIssuesContaining(result.Issues, "if"),
 			"Expected exactly 1 issue for 'if' alone")
@@ -461,7 +462,7 @@ func TestConvertOAS3SchemaToOAS2_AdditionalFeatures(t *testing.T) {
 			PrefixItems: []*parser.Schema{},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "test.emptyPrefix")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("test.emptyPrefix"))
 
 		assert.Empty(t, result.Issues, "Expected no issues for empty prefixItems slice")
 	})
@@ -480,7 +481,7 @@ func TestConvertOAS3SchemaToOAS2_NestedFeatures(t *testing.T) {
 			},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "components.schemas.User")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("components.schemas.User"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for writeOnly in nested property")
 		assertHasIssueContaining(t, result.Issues, "writeOnly")
@@ -504,7 +505,7 @@ func TestConvertOAS3SchemaToOAS2_NestedFeatures(t *testing.T) {
 			Items: &parser.Schema{Type: "object", Deprecated: true},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "components.schemas.List")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("components.schemas.List"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for deprecated in items")
 		assertHasIssueContaining(t, result.Issues, "deprecated")
@@ -529,7 +530,7 @@ func TestConvertOAS3SchemaToOAS2_NestedFeatures(t *testing.T) {
 			},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "components.schemas.Combined")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("components.schemas.Combined"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for writeOnly in allOf member")
 		assertHasIssueContaining(t, result.Issues, "writeOnly")
@@ -559,7 +560,7 @@ func TestConvertOAS3SchemaToOAS2_NestedFeatures(t *testing.T) {
 			},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "components.schemas.User")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("components.schemas.User"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for deeply nested writeOnly")
 		assertHasIssueContaining(t, result.Issues, "writeOnly")
@@ -586,7 +587,7 @@ func TestConvertOAS3SchemaToOAS2_NestedFeatures(t *testing.T) {
 			Items: &parser.Schema{Type: "object", Deprecated: true},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "components.schemas.Mixed")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("components.schemas.Mixed"))
 
 		writeOnlyCount := countIssuesContaining(result.Issues, "writeOnly")
 		deprecatedCount := countIssuesContaining(result.Issues, "deprecated")
@@ -613,7 +614,7 @@ func TestConvertOAS3SchemaToOAS2_NestedFeatures(t *testing.T) {
 			},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "components.schemas.Plain")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("components.schemas.Plain"))
 
 		assert.Empty(t, result.Issues, "Expected no issues for plain nested schemas without OAS 3.x features")
 	})
@@ -626,7 +627,7 @@ func TestConvertOAS3SchemaToOAS2_NestedFeatures(t *testing.T) {
 			AdditionalProperties: &parser.Schema{Type: "string", Nullable: true},
 		}
 
-		c.convertOAS3SchemaToOAS2(schema, result, "components.schemas.Map")
+		c.convertOAS3SchemaToOAS2(schema, result, docpath.RouteOf("components.schemas.Map"))
 
 		require.NotEmpty(t, result.Issues, "Expected issue for nullable in additionalProperties")
 		assertHasIssueContaining(t, result.Issues, "nullable")
@@ -668,7 +669,7 @@ func TestConvertOAS2ParameterToOAS3_ArrayItems(t *testing.T) {
 		Items: &parser.Items{Type: strType},
 	}
 
-	converted := c.convertOAS2ParameterToOAS3(param, result, "test")
+	converted := c.convertOAS2ParameterToOAS3(param, result, docpath.RouteOf("test"))
 	require.NotNil(t, converted)
 	require.NotNil(t, converted.Schema)
 	assert.Equal(t, "array", converted.Schema.Type)
@@ -699,7 +700,7 @@ func TestConvertOAS2ParameterToOAS3_ValidationKeywords(t *testing.T) {
 		Enum:      []any{"a", "b"},
 	}
 
-	converted := c.convertOAS2ParameterToOAS3(param, result, "test")
+	converted := c.convertOAS2ParameterToOAS3(param, result, docpath.RouteOf("test"))
 	require.NotNil(t, converted.Schema)
 	assert.Equal(t, &min, converted.Schema.Minimum)
 	assert.Equal(t, &max, converted.Schema.Maximum)
@@ -727,7 +728,7 @@ func TestConvertOAS2ParameterToOAS3_ExclusiveKeywords(t *testing.T) {
 		ExclusiveMaximum: true,
 	}
 
-	converted := c.convertOAS2ParameterToOAS3(param, result, "test")
+	converted := c.convertOAS2ParameterToOAS3(param, result, docpath.RouteOf("test"))
 	require.NotNil(t, converted.Schema)
 	assert.Equal(t, true, converted.Schema.ExclusiveMinimum, "ExclusiveMinimum should be transferred")
 	assert.Equal(t, true, converted.Schema.ExclusiveMaximum, "ExclusiveMaximum should be transferred")
@@ -750,7 +751,7 @@ func TestConvertOAS2ParameterToOAS3_ItemsCollectionFormat(t *testing.T) {
 		},
 	}
 
-	c.convertOAS2ParameterToOAS3(param, result, "test")
+	c.convertOAS2ParameterToOAS3(param, result, docpath.RouteOf("test"))
 	assert.Greater(t, countIssuesContaining(result.Issues, "nested array"), 0,
 		"should warn about a nested array")
 }
@@ -768,7 +769,7 @@ func TestConvertOAS2ParameterToOAS3_ArrayWithoutItems(t *testing.T) {
 		// Items intentionally nil
 	}
 
-	converted := c.convertOAS2ParameterToOAS3(param, result, "test")
+	converted := c.convertOAS2ParameterToOAS3(param, result, docpath.RouteOf("test"))
 	require.NotNil(t, converted)
 	require.NotNil(t, converted.Schema)
 	assert.Equal(t, "array", converted.Schema.Type, "Schema.Type should be array")
@@ -794,7 +795,7 @@ func TestConvertOAS2ParameterToOAS3_ExclusiveKeywordsOAS31(t *testing.T) {
 			ExclusiveMaximum: true,
 		}
 
-		converted := c.convertOAS2ParameterToOAS3(param, result, "test")
+		converted := c.convertOAS2ParameterToOAS3(param, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted.Schema)
 		assert.Equal(t, float64(100), converted.Schema.ExclusiveMaximum, "ExclusiveMaximum should be numeric 100")
 		assert.Nil(t, converted.Schema.Maximum, "Maximum should be nil after conversion")
@@ -818,7 +819,7 @@ func TestConvertOAS2ParameterToOAS3_ExclusiveKeywordsOAS31(t *testing.T) {
 			ExclusiveMaximum: true,
 		}
 
-		converted := c.convertOAS2ParameterToOAS3(param, result, "test")
+		converted := c.convertOAS2ParameterToOAS3(param, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted.Schema)
 		assert.Equal(t, true, converted.Schema.ExclusiveMaximum, "ExclusiveMaximum should be boolean for OAS 3.0")
 		assert.Equal(t, &max, converted.Schema.Maximum, "Maximum should be preserved for OAS 3.0")
@@ -838,7 +839,7 @@ func TestConvertOAS2ParameterToOAS3_ExclusiveKeywordsOAS31(t *testing.T) {
 			// Maximum intentionally nil — malformed OAS 2.0
 		}
 
-		converted := c.convertOAS2ParameterToOAS3(param, result, "test")
+		converted := c.convertOAS2ParameterToOAS3(param, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted.Schema)
 		assert.Nil(t, converted.Schema.ExclusiveMaximum, "ExclusiveMaximum should be nil when no Maximum present")
 		assert.Nil(t, converted.Schema.Maximum, "Maximum should remain nil")
@@ -863,7 +864,7 @@ func TestConvertOAS2ItemsToSchema_ExclusiveOAS31(t *testing.T) {
 			ExclusiveMinimum: true,
 		}
 
-		s := convertOAS2ItemsToSchema(c, items, result, "test.items")
+		s := convertOAS2ItemsToSchema(c, items, result, docpath.RouteOf("test.items"))
 		require.NotNil(t, s)
 		assert.Equal(t, float64(50), s.ExclusiveMaximum, "ExclusiveMaximum should be numeric 50")
 		assert.Nil(t, s.Maximum, "Maximum should be nil after conversion")
@@ -884,7 +885,7 @@ func TestConvertOAS2ItemsToSchema_ExclusiveOAS31(t *testing.T) {
 			ExclusiveMinimum: true,
 		}
 
-		s := convertOAS2ItemsToSchema(c, items, result, "test.items")
+		s := convertOAS2ItemsToSchema(c, items, result, docpath.RouteOf("test.items"))
 		require.NotNil(t, s)
 		assert.Equal(t, true, s.ExclusiveMaximum, "ExclusiveMaximum should be boolean for OAS 3.0")
 		assert.Equal(t, &max, s.Maximum, "Maximum should be preserved for OAS 3.0")
@@ -905,7 +906,7 @@ func TestConvertOAS2ItemsToSchema_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		s := convertOAS2ItemsToSchema(c, items, result, "test.items")
+		s := convertOAS2ItemsToSchema(c, items, result, docpath.RouteOf("test.items"))
 		require.NotNil(t, s)
 		inner, ok := s.Items.(*parser.Schema)
 		require.True(t, ok, "nested Items should be *parser.Schema")
@@ -922,7 +923,7 @@ func TestConvertOAS2ItemsToSchema_ExclusiveOAS31(t *testing.T) {
 			// Maximum intentionally nil
 		}
 
-		s := convertOAS2ItemsToSchema(c, items, result, "test.items")
+		s := convertOAS2ItemsToSchema(c, items, result, docpath.RouteOf("test.items"))
 		require.NotNil(t, s)
 		assert.Nil(t, s.ExclusiveMaximum, "ExclusiveMaximum should remain nil")
 		assert.Greater(t, countIssuesContaining(result.Issues, "exclusiveMaximum: true"), 0,
@@ -946,7 +947,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 			ExclusiveMinimum: true,
 		}
 
-		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, "test")
+		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted)
 		assert.Equal(t, float64(200), converted.ExclusiveMaximum, "ExclusiveMaximum should be numeric 200")
 		assert.Nil(t, converted.Maximum, "Maximum should be nil after conversion")
@@ -967,7 +968,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 			ExclusiveMinimum: true,
 		}
 
-		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion303, result, "test")
+		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion303, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted)
 		assert.Equal(t, true, converted.ExclusiveMaximum, "ExclusiveMaximum should be boolean for OAS 3.0")
 		assert.NotNil(t, converted.Maximum, "Maximum should be preserved for OAS 3.0")
@@ -990,7 +991,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion311, result, "test")
+		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion311, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted)
 		scoreProp, ok := converted.Properties["score"]
 		require.True(t, ok, "score property should exist")
@@ -1007,7 +1008,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 			// Maximum intentionally nil
 		}
 
-		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, "test")
+		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted)
 		assert.Nil(t, converted.ExclusiveMaximum, "ExclusiveMaximum should be nil when no Maximum present")
 		assert.Greater(t, countIssuesContaining(result.Issues, "exclusiveMaximum: true"), 0,
@@ -1016,7 +1017,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 
 	t.Run("nil schema returns nil", func(t *testing.T) {
 		c := newConverter()
-		assert.Nil(t, c.convertOAS2SchemaToOAS3(nil, parser.OASVersion310, &ConversionResult{}, ""))
+		assert.Nil(t, c.convertOAS2SchemaToOAS3(nil, parser.OASVersion310, &ConversionResult{}, docpath.RouteOf("")))
 	})
 
 	t.Run("does not mutate original schema", func(t *testing.T) {
@@ -1029,7 +1030,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 			ExclusiveMaximum: true,
 		}
 
-		_ = c.convertOAS2SchemaToOAS3(original, parser.OASVersion310, result, "test")
+		_ = c.convertOAS2SchemaToOAS3(original, parser.OASVersion310, result, docpath.RouteOf("test"))
 		assert.Equal(t, true, original.ExclusiveMaximum, "original should not be mutated")
 		assert.NotNil(t, original.Maximum, "original Maximum should not be mutated")
 	})
@@ -1044,7 +1045,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 			ExclusiveMaximum: false, // boolean false
 		}
 
-		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, "test")
+		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted)
 		assert.Nil(t, converted.ExclusiveMaximum, "false ExclusiveMaximum should become nil in OAS 3.1")
 		assert.NotNil(t, converted.Maximum, "Maximum should be preserved when ExclusiveMaximum was false")
@@ -1064,7 +1065,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, "test")
+		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted)
 		require.Len(t, converted.AllOf, 1)
 		assert.Equal(t, float64(42), converted.AllOf[0].ExclusiveMaximum, "allOf member ExclusiveMaximum should be numeric")
@@ -1080,7 +1081,7 @@ func TestConvertOAS2SchemaToOAS3_ExclusiveOAS31(t *testing.T) {
 			// Minimum intentionally nil
 		}
 
-		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, "test")
+		converted := c.convertOAS2SchemaToOAS3(schema, parser.OASVersion310, result, docpath.RouteOf("test"))
 		require.NotNil(t, converted)
 		assert.Nil(t, converted.ExclusiveMinimum, "ExclusiveMinimum should be nil when no Minimum present")
 		assert.Equal(t, 1, countIssuesContaining(result.Issues, "exclusiveMinimum: true"),
@@ -1110,7 +1111,7 @@ func TestConvertOAS2FormDataToRequestBody_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, "op")
+		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, docpath.RouteOf("op"))
 		require.NotNil(t, rb)
 		require.NotEmpty(t, rb.Content, "Content should have at least one media type")
 		// Find the schema in the content
@@ -1145,7 +1146,7 @@ func TestConvertOAS2FormDataToRequestBody_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, "op")
+		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, docpath.RouteOf("op"))
 		require.NotNil(t, rb)
 		require.NotEmpty(t, rb.Content, "Content should have at least one media type")
 		for _, mt := range rb.Content {
@@ -1175,7 +1176,7 @@ func TestConvertOAS2FormDataToRequestBody_ExclusiveOAS31(t *testing.T) {
 			},
 		}
 
-		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, "op")
+		rb := c.convertOAS2FormDataToRequestBody(src, &parser.OAS2Document{}, result, docpath.RouteOf("op"))
 		require.NotNil(t, rb)
 		assert.Greater(t, countIssuesContaining(result.Issues, "exclusiveMaximum: true"), 0,
 			"should emit warning about dropped exclusiveMaximum constraint in formData")

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -503,8 +504,7 @@ func (c *Converter) restoreDeepRefs(moved *movedRefs, result *ConversionResult) 
 		if inSource {
 			path = writtenAt.first
 		}
-		issue.Path = strings.Join(path, ".")
-		c.addIssueAt(result, issue, inSource)
+		c.addIssueAt(result, docpath.RouteOfKeys(path), issue, inSource)
 	}
 
 	removeGoneRefs(result.Document, goneRefs(moved, result.Document, report))

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -97,7 +98,7 @@ func planKind[V any](c *Converter, kind componentKind, m map[string]V, result *C
 		taken[newName] = true
 		renames[name] = newName
 
-		c.addIssueWithContext(result, fmt.Sprintf("%s.%s", kind.oas2Field, name),
+		c.addIssueWithContext(result, docpath.Route{}.Child(kind.oas2Field, name),
 			fmt.Sprintf("%s name %q is not a valid OAS 3.x component name; renamed to %q", kind.label, quotedName(name), quotedName(newName)),
 			"OAS 3.x requires component names to match "+naming.ComponentNamePattern)
 	}

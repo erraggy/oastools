@@ -81,7 +81,7 @@ func TestExclusiveBoundsRewrittenUnderEverySchemaKeyword(t *testing.T) {
 	}) {
 		t.Run(tt.field, func(t *testing.T) {
 			result := &ConversionResult{TargetVersion: "3.1.0"}
-			fixSchemaExclusiveMinMaxForOAS31(New(), tt.root, result, "root")
+			fixSchemaExclusiveMinMaxForOAS31(New(), tt.root, result, docpath.RouteOf("root"))
 
 			assert.Nil(t, tt.child.ExclusiveMaximum)
 			assert.Equal(t, []string{tt.want},
@@ -98,7 +98,7 @@ func TestSchemaFeaturesReportedUnderEverySchemaKeyword(t *testing.T) {
 	}) {
 		t.Run(tt.field, func(t *testing.T) {
 			result := &ConversionResult{TargetVersion: "2.0", SourceOASVersion: parser.OASVersion303}
-			walkSchemaFeatures(New(), tt.root, result, "root", true)
+			walkSchemaFeatures(New(), tt.root, result, docpath.RouteOf("root"), true)
 
 			assert.Equal(t, []string{tt.want},
 				issuePathsWith(result.Issues, "Schema uses 'nullable' which is OAS 3.0+"))

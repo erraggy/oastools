@@ -14,7 +14,7 @@ import (
 // unevaluatedHolder is a schema whose unevaluatedItems refuses some array in the
 // source, and where it is.
 type unevaluatedHolder struct {
-	at       docpath.Place
+	at       docpath.Route
 	reported bool
 }
 
@@ -91,7 +91,7 @@ func holdsMoreThan(s *parser.Schema, n int) bool { return s.MaxItems == nil || *
 
 // findUnevaluatedItems returns the holders of schema and everything nested in it.
 // It is called before the passes that move a schema.
-func findUnevaluatedItems(schema *parser.Schema, held schemaSurvey, path string) unevaluatedHolders {
+func findUnevaluatedItems(schema *parser.Schema, held schemaSurvey, path docpath.Route) unevaluatedHolders {
 	if !held.unevaluatedItems {
 		return nil
 	}
@@ -144,7 +144,7 @@ func (c *Converter) reportEveryItem(s *parser.Schema, n int, holders unevaluated
 		return
 	}
 	holder.reported = true
-	c.addIssueWithContext(result, holder.at.String(),
+	c.addIssueWithContext(result, holder.at,
 		"'unevaluatedItems' refuses no element of an array beside the 'items: {}' written for OAS 3.0, so an array it refused may be accepted",
 		"OAS 3.0 requires 'items' for an array and has no 'unevaluatedItems', which constrains only the elements no 'items' describes. Write the constraint as 'items', or keep the document at OAS 3.1 or later")
 }

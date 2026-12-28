@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
@@ -445,7 +446,7 @@ func TestManyLongReportsAreNotRemembered(t *testing.T) {
 	c.leaveOutInfo = true // each is made and none is kept
 	held, _ := heapAfter(func() any {
 		for range 3 {
-			c.rewriteDeclaredSchema(src.Components.Schemas["E"], result, "p")
+			c.rewriteDeclaredSchema(src.Components.Schemas["E"], result, docpath.RouteOf("p"))
 		}
 		return c
 	})
@@ -475,7 +476,7 @@ func TestManyLongReportsAreNotRemembered(t *testing.T) {
 // A media type of a document built in Go may be at any number of places.
 func TestTheReportedPlacesOfAMediaTypeAreFoundByHash(t *testing.T) {
 	var places reportedPlaces
-	assert.False(t, places.holds(""))
+	assert.False(t, places.holds(docpath.RouteOf("")))
 	const count = 5000
 	for i := range count {
 		places.add(reportedMediaAt{fmt.Sprintf("p%d", i), "a.content.b"})
@@ -483,19 +484,19 @@ func TestTheReportedPlacesOfAMediaTypeAreFoundByHash(t *testing.T) {
 	assert.Len(t, places.few, maxScannedPlaces)
 	assert.Len(t, places.many, count-maxScannedPlaces)
 	for i := range count {
-		require.True(t, places.holds(fmt.Sprintf("p%d.content.a.content.b", i)))
+		require.True(t, places.holds(docpath.RouteOf(fmt.Sprintf("p%d.content.a.content.b", i))))
 	}
 	// Written the same, wherever the name begins.
 	places.add(reportedMediaAt{"q.content.a", "b"})
 	places.add(reportedMediaAt{"q", "a.content.b"})
-	assert.True(t, places.holds("q.content.a.content.b"))
+	assert.True(t, places.holds(docpath.RouteOf("q.content.a.content.b")))
 	few := reportedPlaces{few: []reportedMediaAt{{"q", "b"}}}
-	assert.True(t, few.holds("q.content.b"))
+	assert.True(t, few.holds(docpath.RouteOf("q.content.b")))
 	for _, path := range []string{".content.b", "qb", "q.content.", "q.content.bb", "r.content.b"} {
-		assert.False(t, few.holds(path), path)
+		assert.False(t, few.holds(docpath.RouteOf(path)), path)
 	}
 	for _, path := range []string{"p1", "p1.content.a", "p5000.content.a.content.b", "p1.content.a.content.bb"} {
-		assert.False(t, places.holds(path), path)
+		assert.False(t, places.holds(docpath.RouteOf(path)), path)
 	}
 
 	media := &parser.MediaType{ItemSchema: &parser.Schema{Type: "string"}}

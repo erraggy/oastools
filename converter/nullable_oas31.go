@@ -19,14 +19,14 @@ import (
 // Object (3.0.3 states what 3.0.0 to 3.0.2 left open), so without one it is
 // dropped. Nothing else changes: the other keywords may exclude null in 3.0 and
 // go on doing so.
-func (c *Converter) rewriteNullable(schema *parser.Schema, result *ConversionResult, path string) {
+func (c *Converter) rewriteNullable(schema *parser.Schema, result *ConversionResult, path docpath.Route) {
 	var trail docpath.Path
 	walkSchemasTrail(schema, &trail, func(s *parser.Schema) {
 		if !s.Nullable {
 			return
 		}
 		s.Nullable = false
-		at := trail.Under(path)
+		at := trail.RouteUnder(path)
 
 		typ, ok := schemautil.WithNullType(s.Type)
 		if !ok {

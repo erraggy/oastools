@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -77,12 +78,12 @@ var appliedRefSiblings = sync.OnceValue(func() []schemaKeyword {
 //
 // A keyword that was meant to apply belongs in an allOf with the $ref, which
 // every version reads, and is not touched here.
-func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string, whyApplied func(*parser.Schema) siblingApplier) {
+func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route, whyApplied func(*parser.Schema) siblingApplier) {
 	if !held.refSibling || whyApplied == nil {
 		return
 	}
 	applied := func(s *parser.Schema) bool { return holdsRefWithSibling(s) && whyApplied(s).name != "" }
-	walkSchemasHolding(schema, path, applied, func(s *parser.Schema, at string) {
+	walkSchemasHolding(schema, path, applied, func(s *parser.Schema, at docpath.Route) {
 		why := whyApplied(s)
 		would, applies := "would", "applies"
 		if why.unsure {
@@ -116,13 +117,13 @@ func (c *Converter) dropIgnoredRefSiblings(schema *parser.Schema, held schemaSur
 				since = "kept with 'additionalItems', which a $ref points into and which says nothing without it"
 			}
 			if keep {
-				c.addIssueWithContext(result, at+"."+k.keyword,
+				c.addIssueWithContext(result, at.Field(k.keyword),
 					fmt.Sprintf("'%s' beside a $ref %s, so %s %s what OAS %s ignored", k.keyword, since, why.name, applies, source),
 					"Move what the $ref points to out of the schema, and the keyword into an 'allOf' with the $ref if it is meant to apply")
 				continue
 			}
 			field.SetZero()
-			c.addIssueWithContext(result, at+"."+k.keyword,
+			c.addIssueWithContext(result, at.Field(k.keyword),
 				fmt.Sprintf("'%s' beside a $ref dropped: OAS %s ignores it there, and %s %s apply it", k.keyword, source, why.name, would),
 				"Move it into an 'allOf' with the $ref if it is meant to apply")
 		}
@@ -172,14 +173,14 @@ func holdsRefMark(index int, value reflect.Value) bool {
 // appended to any allOf already there, so a $ref into one of its members keeps
 // its position. Any other $ref is left as it is, as is one whose dialect ignores
 // the keywords beside it, and one whose dialect is not known, which is reported.
-func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) {
+func (c *Converter) wrapRefsBesideKeywords(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route) {
 	if !held.refSibling || !c.isOAS31OrLater(result.SourceOASVersion) {
 		return
 	}
 	read := func(s *parser.Schema) bool {
 		return holdsRefWithSibling(s) && c.refSiblingsIn(result.SourceOASVersion, s, held) != refSiblingsIgnored
 	}
-	walkSchemasHolding(schema, path, read, func(s *parser.Schema, at string) {
+	walkSchemasHolding(schema, path, read, func(s *parser.Schema, at docpath.Route) {
 		if c.refSiblingsIn(result.SourceOASVersion, s, held) == refSiblingsUnknown {
 			c.addIssueWithContext(result, at,
 				keptBesideRef(c.dialectOf(s, held)),

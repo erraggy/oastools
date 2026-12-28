@@ -1,6 +1,11 @@
 package validator
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/erraggy/oastools/internal/docpath"
+	"github.com/erraggy/oastools/parser"
+)
 
 // newRefTracker creates a tracker with no document, for tests that record
 // references directly.
@@ -50,4 +55,40 @@ func (rt *refTracker) operationsOf(uses *componentUses) []operationRef {
 	})
 	slices.SortFunc(ops, compareOperations)
 	return ops
+}
+
+// The methods below call one walk each with the place it starts from given as
+// text, which is how a test that runs a single walk names it.
+
+func (v *Validator) validateSchema(schema *parser.Schema, path string, result *ValidationResult) {
+	v.validateSchemaAt(schema, docpath.RouteOf(path), result)
+}
+
+//nolint:unparam // use is named at each call, as the walk names it
+func (v *Validator) validateMediaTypeSchemas(mt *parser.MediaType, path string, use encodingUse, result *ValidationResult) {
+	v.validateMediaTypeSchemasAt(mt, docpath.RouteOf(path), use, result)
+}
+
+func (v *Validator) visitMediaTypeExamples(mt *parser.MediaType, prefix string, result *ValidationResult) {
+	v.visitMediaTypeExamplesAt(mt, docpath.RouteOf(prefix), result)
+}
+
+func (v *Validator) validateOAuth2Flows(flows *parser.OAuthFlows, path string, result *ValidationResult, baseURL string) {
+	v.validateOAuth2FlowsAt(flows, docpath.RouteOf(path), result, baseURL)
+}
+
+func (v *Validator) validateOAS3TraversalPathItem(item *parser.PathItem, prefix string, version parser.OASVersion, ops map[string]*parser.Operation, result *ValidationResult) {
+	v.validateOAS3TraversalPathItemAt(item, docpath.RouteOf(prefix), version, ops, result)
+}
+
+func (v *Validator) validateOAS3OperationSchemas(op *parser.Operation, item *parser.PathItem, path string, result *ValidationResult) {
+	v.validateOAS3OperationSchemasAt(op, item, docpath.RouteOf(path), result)
+}
+
+func (v *Validator) validateDiscriminatorForm(schema *parser.Schema, path string, result *ValidationResult) {
+	v.validateDiscriminatorFormAt(schema, docpath.RouteOf(path), result)
+}
+
+func (v *Validator) validateHeaderAllowReserved(header *parser.Header, path string, result *ValidationResult) {
+	v.validateHeaderAllowReservedAt(header, docpath.RouteOf(path), result)
 }

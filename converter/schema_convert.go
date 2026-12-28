@@ -30,7 +30,7 @@ const (
 // as type: string with format: binary. That is how OAS 3.0 describes a binary file,
 // and it is written at every 3.x target. A format this replaces is reported at path.
 // Any other schema is left alone.
-func (c *Converter) fileToBinaryString(schema *parser.Schema, result *ConversionResult, path string) {
+func (c *Converter) fileToBinaryString(schema *parser.Schema, result *ConversionResult, path docpath.Route) {
 	if schema.Type != typeFile {
 		return
 	}
@@ -48,7 +48,7 @@ func (c *Converter) fileToBinaryString(schema *parser.Schema, result *Conversion
 // and in no other Schema Object. A file is rewritten on a shallow copy, so the
 // source document keeps what it holds, and a type beside a $ref, which OAS 2.0
 // ignores, is left for dropIgnoredRefSiblings.
-func (c *Converter) oas2ResponseSchema(schema *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+func (c *Converter) oas2ResponseSchema(schema *parser.Schema, result *ConversionResult, path docpath.Route) *parser.Schema {
 	if schema.Type != typeFile || schema.Ref != "" {
 		return schema
 	}
@@ -58,7 +58,7 @@ func (c *Converter) oas2ResponseSchema(schema *parser.Schema, result *Conversion
 }
 
 // convertOAS2SchemaToOAS3 converts an OAS 2.0 schema to OAS 3.x format
-func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion parser.OASVersion, result *ConversionResult, path string) *parser.Schema {
+func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion parser.OASVersion, result *ConversionResult, path docpath.Route) *parser.Schema {
 	if schema == nil {
 		return nil
 	}
@@ -110,13 +110,13 @@ func (c *Converter) convertOAS2SchemaToOAS3(schema *parser.Schema, targetVersion
 // the output. The parser
 // still decodes one, because these fields are `any` and it is permissive, which
 // is how such values reach a conversion at all.
-func dropArrayValuedSchemaOrBool(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+func dropArrayValuedSchemaOrBool(c *Converter, schema *parser.Schema, result *ConversionResult, path docpath.Route) {
 	walkSchemas(schema, func(s *parser.Schema) { dropOwnArrayValues(c, s, result, path) })
 }
 
 // dropOwnArrayValues is dropArrayValuedSchemaOrBool for s alone, and nothing
 // nested in it.
-func dropOwnArrayValues(c *Converter, s *parser.Schema, result *ConversionResult, path string) {
+func dropOwnArrayValues(c *Converter, s *parser.Schema, result *ConversionResult, path docpath.Route) {
 	drop := func(field string, value any) (any, bool) {
 		arr, ok := value.([]*parser.Schema)
 		if !ok {
@@ -148,7 +148,7 @@ func dropOwnArrayValues(c *Converter, s *parser.Schema, result *ConversionResult
 //
 // draft 4 gives that trailing role to `additionalItems`, so it moves to `items`.
 // Absent stays absent, which in both dialects means anything may follow.
-func tupleToPrefixItems(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+func tupleToPrefixItems(c *Converter, schema *parser.Schema, result *ConversionResult, path docpath.Route) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		tuple, ok := s.Items.([]*parser.Schema)
 		if !ok {
@@ -218,7 +218,7 @@ var (
 	}
 )
 
-func tupleForOAS30(c *Converter, schema *parser.Schema, holders unevaluatedHolders, result *ConversionResult, path string, src tupleSource) {
+func tupleForOAS30(c *Converter, schema *parser.Schema, holders unevaluatedHolders, result *ConversionResult, path docpath.Route, src tupleSource) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		tuple, ok := s.Items.([]*parser.Schema)
 		if !ok {
@@ -354,7 +354,7 @@ func discriminatorToObjectForm(s *parser.Schema) {
 // schema tree so they serialize as OAS 2.0 bare strings. OAS 2.0 spells the
 // discriminator as a bare string with no object to hang anything off, so both
 // the 3.x mapping and any specification extensions are dropped and reported.
-func discriminatorToStringForm(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+func discriminatorToStringForm(c *Converter, schema *parser.Schema, result *ConversionResult, path docpath.Route) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		d := s.Discriminator
 		if d == nil {
@@ -393,7 +393,7 @@ func discriminatorToStringForm(c *Converter, schema *parser.Schema, result *Conv
 // to OAS 3.1+ numeric semantics (number replaces boolean+maximum pair).
 // Schemas with a $ref are skipped -- they are resolved separately.
 // Warnings are emitted for malformed constraints (true with no bound).
-func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, path string) {
+func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, path docpath.Route) {
 	if schema == nil {
 		return
 	}
@@ -408,7 +408,7 @@ func fixSchemaExclusiveMinMaxForOAS31(c *Converter, schema *parser.Schema, resul
 // and visits a schema reached more than once only the first time. Both callers
 // pass a schema built by DeepCopy, which shares no schema between positions, so
 // the order a map of subschemas is ranged in decides nothing.
-func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, visited map[*parser.Schema]bool) {
+func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *ConversionResult, base docpath.Route, at *docpath.Path, visited map[*parser.Schema]bool) {
 	if schema == nil || visited[schema] || schema.Ref != "" {
 		return
 	}
@@ -419,7 +419,7 @@ func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *Conver
 			schema.ExclusiveMaximum = *schema.Maximum
 			schema.Maximum = nil
 		} else if v {
-			c.addIssueWithContext(result, at.Under(base),
+			c.addIssueWithContext(result, at.RouteUnder(base),
 				"Schema has 'exclusiveMaximum: true' but no 'maximum' value; constraint dropped in OAS 3.1 conversion",
 				"Add a 'maximum' value to preserve this exclusive boundary in OAS 3.1")
 			schema.ExclusiveMaximum = nil
@@ -433,7 +433,7 @@ func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *Conver
 			schema.ExclusiveMinimum = *schema.Minimum
 			schema.Minimum = nil
 		} else if v {
-			c.addIssueWithContext(result, at.Under(base),
+			c.addIssueWithContext(result, at.RouteUnder(base),
 				"Schema has 'exclusiveMinimum: true' but no 'minimum' value; constraint dropped in OAS 3.1 conversion",
 				"Add a 'minimum' value to preserve this exclusive boundary in OAS 3.1")
 			schema.ExclusiveMinimum = nil
@@ -494,7 +494,7 @@ func fixExclusiveBoundsOAS31(c *Converter, schema *parser.Schema, result *Conver
 }
 
 // convertOAS3SchemaToOAS2 converts an OAS 3.x schema to OAS 2.0 format
-func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path docpath.Route) *parser.Schema {
 	if schema == nil {
 		return nil
 	}
@@ -510,7 +510,7 @@ func (c *Converter) convertOAS3SchemaToOAS2(schema *parser.Schema, result *Conve
 // was written with, which are carried to the object declaring it, but its
 // nullable, writeOnly and deprecated become none. It lasts until the next such
 // value is converted, so what is kept of it is copied.
-func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
+func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject string, result *ConversionResult, path docpath.Route) *parser.Schema {
 	declared := c.inlineSchema(source, subject, result, path)
 	if declared == nil {
 		return nil
@@ -519,11 +519,11 @@ func (c *Converter) convertOAS3InlineSchemaToOAS2(source *parser.Schema, subject
 		// Read from a component, in part at least.
 		c.output.add(1, c.declaredSize(declared))
 	}
-	return c.rewriteDeclaredSchema(declared, result, path+".schema")
+	return c.rewriteDeclaredSchema(declared, result, path.Field("schema"))
 }
 
 // rewriteOAS3SchemaToOAS2 returns a copy of schema in the OAS 2.0 spelling.
-func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path string) *parser.Schema {
+func (c *Converter) rewriteOAS3SchemaToOAS2(schema *parser.Schema, result *ConversionResult, path docpath.Route) *parser.Schema {
 	// Deep copy, since the passes below write to it
 	converted := schema.DeepCopy()
 	rewrite := c.oas3RefRewriter()
@@ -578,7 +578,7 @@ var (
 	}
 )
 
-func prefixItemsToTuple(c *Converter, schema *parser.Schema, result *ConversionResult, path string, target tupleTarget) {
+func prefixItemsToTuple(c *Converter, schema *parser.Schema, result *ConversionResult, path docpath.Route, target tupleTarget) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		if len(s.PrefixItems) == 0 {
 			// An array left in items is not touched here. OAS 2.0 spells a tuple
@@ -609,7 +609,7 @@ func prefixItemsToTuple(c *Converter, schema *parser.Schema, result *ConversionR
 			}
 			s.PrefixItems[i] = &parser.Schema{}
 			if !b {
-				c.addIssueWithContext(result, fmt.Sprintf("%s.prefixItems[%d]", path, i),
+				c.addIssueWithContext(result, path.At(fieldPrefixItems, i),
 					fmt.Sprintf("Schema uses the boolean schema 'false' at a tuple position, which %s cannot express; position now accepts any value", target.name),
 					target.noBool+" Constrain the position with an explicit schema, or keep the document at OAS 3.1 or later")
 			}
@@ -648,20 +648,13 @@ func prefixItemsToTuple(c *Converter, schema *parser.Schema, result *ConversionR
 
 // detectOAS3SchemaFeatures checks a single schema for OAS 3.x-only features
 // that are incompatible with OAS 2.0 and records issues in the conversion result.
-// The schema is the one at locates under base, written out at the first issue.
+// The schema is the one at locates under base.
 //
 // nullable, writeOnly and deprecated are reported only for an inline schema:
 // elsewhere extensionsFromOAS3Keywords writes them as the extensions OAS 2.0
 // documents use.
-func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inline bool) {
-	var written bool
-	var path string
-	where := func() string {
-		if !written {
-			path, written = at.Under(base), true
-		}
-		return path
-	}
+func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, base docpath.Route, at *docpath.Path, inline bool) {
+	where := func() docpath.Route { return at.RouteUnder(base) }
 
 	if inline {
 		for _, flag := range inlineFlags(schema, result) {
@@ -708,7 +701,7 @@ func detectOAS3SchemaFeatures(c *Converter, schema *parser.Schema, result *Conve
 // not followed. What stands beside one is checked where it applies, which the
 // schema's dialect says from OAS 3.1, and otherwise from each schema in it that
 // another $ref names, or may name.
-func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path string, inline bool) {
+func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionResult, path docpath.Route, inline bool) {
 	if schema == nil {
 		return
 	}
@@ -719,7 +712,7 @@ func walkSchemaFeatures(c *Converter, schema *parser.Schema, result *ConversionR
 // base, written out only for an issue. dialect is the one the schema holding it
 // is read by, or the document's. searching is set in a keyword the source ignores
 // beside a $ref: nothing is reported until a schema a $ref can name.
-func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base string, at *docpath.Path, inside map[*parser.Schema]bool, dialect string, searching, inline bool) {
+func walkSchemaFeaturesAt(c *Converter, schema *parser.Schema, result *ConversionResult, base docpath.Route, at *docpath.Path, inside map[*parser.Schema]bool, dialect string, searching, inline bool) {
 	if schema == nil || inside[schema] {
 		return
 	}

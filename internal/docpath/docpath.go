@@ -27,8 +27,11 @@ type segment struct {
 // Path is the way to where a walk stands. See the package documentation.
 type Path struct {
 	segs []segment
-	// kept holds, for the segments a Places has kept, from the first, where.
-	kept []int
+	// kept is the step RouteUnder made for one of the segments, the one at
+	// keptLen-1, with those before it above it and base above them all. With
+	// keptLen zero there is none.
+	kept, base *routeStep
+	keptLen    int
 }
 
 // Grow makes room for n more segments, so a walk no deeper than that pushes
@@ -81,8 +84,9 @@ func (p *Path) At(field string, i int) {
 func (p *Path) Pop() {
 	if p != nil && len(p.segs) > 0 {
 		p.segs = p.segs[:len(p.segs)-1]
-		if len(p.kept) > len(p.segs) {
-			p.kept = p.kept[:len(p.segs)]
+		if p.keptLen > len(p.segs) {
+			p.kept = p.kept.up
+			p.keptLen--
 		}
 	}
 }
@@ -120,6 +124,19 @@ func (p *Path) String() string {
 	return b.String()
 }
 
+// Route returns the place the path describes now as a [Route], which stays what
+// it is when the path moves on. It costs a step for each segment and writes no
+// text.
+func (p *Path) Route() Route {
+	var r Route
+	if p != nil {
+		for _, seg := range p.segs {
+			r = Route{last: &routeStep{up: r.last, seg: seg}}
+		}
+	}
+	return r
+}
+
 // size is the length String writes for a path that has a segment: every
 // segment, and a dot between each two.
 func (p *Path) size() int {
@@ -150,6 +167,32 @@ func (p *Path) Under(base string) string {
 		p.segs[i].write(&b)
 	}
 	return b.String()
+}
+
+// RouteUnder returns the Route to where the path stands under base, which stays
+// as it is when the path moves on. Under the zero Route it writes what String
+// does. The steps for the segments pushed since the last call are made in one
+// allocation, and those before them are the ones already made, so thousands of
+// Routes kept under one long key hold that key once.
+func (p *Path) RouteUnder(base Route) Route {
+	if p == nil || len(p.segs) == 0 {
+		return base
+	}
+	if p.base != base.last {
+		p.kept, p.base, p.keptLen = nil, base.last, 0
+	}
+	fresh := p.segs[p.keptLen:]
+	up := p.kept
+	if p.keptLen == 0 {
+		up = base.last
+	}
+	steps := make([]routeStep, len(fresh))
+	for i := range fresh {
+		steps[i] = routeStep{up: up, seg: fresh[i]}
+		up = &steps[i]
+	}
+	p.kept, p.keptLen = up, len(p.segs)
+	return Route{last: up}
 }
 
 // IndexSuffix writes a position as a Path writes it after a field: "[i]",

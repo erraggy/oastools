@@ -3,6 +3,7 @@ package validator
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/runtimeexpr"
@@ -23,9 +24,9 @@ type exprScope struct {
 // validateLinkExpressions checks the runtime expressions of a named Link map: the
 // values of each link's `parameters` and its `requestBody`. A value is held to
 // the grammar only when it claims to be an expression, so a constant passes.
-func (v *Validator) validateLinkExpressions(links map[string]*parser.Link, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) validateLinkExpressions(links map[string]*parser.Link, path docpath.Route, scope exprScope, result *ValidationResult) {
 	for name, link := range links {
-		v.validateLinkObjectExpressions(link, path+".links."+name, scope, result)
+		v.validateLinkObjectExpressions(link, path.Child("links", name), scope, result)
 	}
 }
 
@@ -37,26 +38,26 @@ func (v *Validator) validateLinkExpressions(links map[string]*parser.Link, path 
 // ignored, so what sits beside the reference is not read. The link it names is
 // read where it is declared, and again here for the one thing that depends on
 // who uses it: the request parameters its expressions name.
-func (v *Validator) validateLinkObjectExpressions(link *parser.Link, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) validateLinkObjectExpressions(link *parser.Link, path docpath.Route, scope exprScope, result *ValidationResult) {
 	if link == nil {
 		return
 	}
 	if link.Ref != "" {
 		if target := v.linkTarget(link); target != nil {
-			v.checkLinkDeclarations(target, path+".$ref", scope, result)
+			v.checkLinkDeclarations(target, path.Field("$ref"), scope, result)
 		}
 		return
 	}
 	for param, value := range link.Parameters {
-		v.checkRuntimeExpression(value, path+".parameters."+param, scope, result)
+		v.checkRuntimeExpression(value, path.Child("parameters", param), scope, result)
 	}
-	v.checkRuntimeExpression(link.RequestBody, path+".requestBody", scope, result)
+	v.checkRuntimeExpression(link.RequestBody, path.Field("requestBody"), scope, result)
 }
 
 // checkLinkDeclarations checks only the request parameters a link's expressions
 // name, for a link reached through a reference. Its grammar was checked where it
 // is declared.
-func (v *Validator) checkLinkDeclarations(link *parser.Link, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) checkLinkDeclarations(link *parser.Link, path docpath.Route, scope exprScope, result *ValidationResult) {
 	if scope.op == nil {
 		return
 	}
@@ -68,7 +69,7 @@ func (v *Validator) checkLinkDeclarations(link *parser.Link, path string, scope 
 
 // validateCallbackRefExpressions checks the keys of each callback an operation
 // reaches by `$ref`, for the request parameters they name.
-func (v *Validator) validateCallbackRefExpressions(refs map[string]*parser.Reference, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) validateCallbackRefExpressions(refs map[string]*parser.Reference, path docpath.Route, scope exprScope, result *ValidationResult) {
 	for name, ref := range refs {
 		callback := v.callbackTarget(ref)
 		if callback == nil {
@@ -78,14 +79,14 @@ func (v *Validator) validateCallbackRefExpressions(refs map[string]*parser.Refer
 			if httputil.IsExtensionKey(key) {
 				continue
 			}
-			v.checkDeclarations(key, path+".callbacks."+name+".$ref", scope, result)
+			v.checkDeclarations(key, path.Child("callbacks", name).Field("$ref"), scope, result)
 		}
 	}
 }
 
 // validateResponseRefExpressions checks the links of a response an operation
 // reaches by `$ref`, for the request parameters they name.
-func (v *Validator) validateResponseRefExpressions(resp *parser.Response, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) validateResponseRefExpressions(resp *parser.Response, path docpath.Route, scope exprScope, result *ValidationResult) {
 	if scope.op == nil {
 		return
 	}
@@ -95,7 +96,7 @@ func (v *Validator) validateResponseRefExpressions(resp *parser.Response, path s
 	}
 	for _, link := range target.Links {
 		if linked := v.linkTarget(link); linked != nil {
-			v.checkLinkDeclarations(linked, path+".$ref", scope, result)
+			v.checkLinkDeclarations(linked, path.Field("$ref"), scope, result)
 		}
 	}
 }
@@ -104,7 +105,7 @@ func (v *Validator) validateResponseRefExpressions(resp *parser.Response, path s
 // expression and is malformed, or that names a request parameter its operation
 // does not declare. Only a string can be an expression: any other value is a
 // literal.
-func (v *Validator) checkRuntimeExpression(value any, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) checkRuntimeExpression(value any, path docpath.Route, scope exprScope, result *ValidationResult) {
 	s, ok := value.(string)
 	if !ok {
 		return
@@ -123,7 +124,7 @@ func (v *Validator) checkRuntimeExpression(value any, path string, scope exprSco
 
 // checkDeclarations is checkRuntimeExpression without the grammar: a value that
 // does not parse yields nothing here, because whoever declared it reports that.
-func (v *Validator) checkDeclarations(value any, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) checkDeclarations(value any, path docpath.Route, scope exprScope, result *ValidationResult) {
 	s, ok := value.(string)
 	if !ok {
 		return
@@ -136,7 +137,7 @@ func (v *Validator) checkDeclarations(value any, path string, scope exprScope, r
 // reportUndeclared reports each request expression in found that names a
 // parameter the scope's operation does not declare. A scope with no operation
 // reports nothing.
-func (v *Validator) reportUndeclared(found []runtimeexpr.Expression, value, path string, scope exprScope, result *ValidationResult) {
+func (v *Validator) reportUndeclared(found []runtimeexpr.Expression, value string, path docpath.Route, scope exprScope, result *ValidationResult) {
 	if scope.op == nil {
 		return
 	}

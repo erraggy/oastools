@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -610,8 +611,9 @@ func TestLeaveOutTargetFieldsAllocatesNothingForExtensions(t *testing.T) {
 	c := New()
 	result := &ConversionResult{}
 	extra := map[string]any{"x-a": 1, "x-b": 2, "x-description": 3}
+	path := docpath.RouteOf("path")
 	allocs := testing.AllocsPerRun(100, func() {
-		c.leaveOutTargetFields(extra, parser.Declares[parser.Schema], result, "path", "a source", "the target")
+		c.leaveOutTargetFields(extra, parser.Declares[parser.Schema], result, path, "a source", "the target")
 	})
 	assert.Zero(t, allocs)
 	assert.Empty(t, result.Issues)
