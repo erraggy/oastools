@@ -1,6 +1,8 @@
 package differ
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/internal/severity"
@@ -216,6 +218,52 @@ func BenchmarkChangeString(b *testing.B) {
 	for b.Loop() {
 		for _, change := range changes {
 			_ = change.String()
+		}
+	}
+}
+
+// BenchmarkDiffSchemaGraph compares documents whose operations each reach every
+// schema, with a change in each schema that is graded by how it is used.
+func BenchmarkDiffSchemaGraph(b *testing.B) {
+	source, target := graphPair(b, 200, 200)
+	d := New()
+	d.Mode = ModeBreaking
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := d.DiffParsed(source, target); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkDiffPropertiesBesideManyUses compares a component that gains many
+// properties and is used in many places, each beside a required entry of its own,
+// so that every added property is asked of what stands beside every use.
+func BenchmarkDiffPropertiesBesideManyUses(b *testing.B) {
+	const uses, added = 1000, 500
+	doc := func(properties int) parser.ParseResult {
+		var spec strings.Builder
+		spec.WriteString("openapi: 3.0.3\ninfo: {title: T, version: \"1\"}\npaths:\n")
+		for i := range uses {
+			fmt.Fprintf(&spec, "  /p%d: {post: {requestBody: {content: {application/json: {schema: {allOf: [{$ref: \"#/components/schemas/A\"}, {required: [r%d]}]}}}}, responses: {\"204\": {description: ok}}}}\n", i, i)
+		}
+		spec.WriteString("components:\n  schemas:\n    A:\n      type: object\n      properties:\n        id: {type: string}\n")
+		for i := range properties {
+			fmt.Fprintf(&spec, "        n%d: {type: string}\n", i)
+		}
+		parsed, err := parser.New().ParseBytes([]byte(spec.String()))
+		if err != nil {
+			b.Fatal(err)
+		}
+		return *parsed
+	}
+	source, target := doc(0), doc(added)
+	d := New()
+	d.Mode = ModeBreaking
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := d.DiffParsed(source, target); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

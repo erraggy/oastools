@@ -40,8 +40,8 @@ func (d *Differ) diffOAS2Unified(source, target *parser.OAS2Document, result *Di
 	d.diffSchemasUnified(source.Definitions, target.Definitions, basePath+".definitions", result)
 
 	// Compare the reusable parameters and responses
-	diffDefinitionsUnified(d, source.Parameters, target.Parameters, basePath+".parameters", "parameter", CategoryParameter, d.diffParameterDefinitionUnified, result)
-	diffDefinitionsUnified(d, source.Responses, target.Responses, basePath+".responses", "response", CategoryResponse, d.diffResponseUnified, result)
+	diffDefinitionsUnified(d, source.Parameters, target.Parameters, basePath+".parameters", "parameter", parameterComponent, CategoryParameter, d.diffParameterDefinitionUnified, result)
+	diffDefinitionsUnified(d, source.Responses, target.Responses, basePath+".responses", "response", responseComponent, CategoryResponse, d.diffResponseUnified, result)
 
 	// Compare Security Definitions
 	d.diffSecuritySchemesUnified(source.SecurityDefinitions, target.SecurityDefinitions, basePath+".securityDefinitions", result)

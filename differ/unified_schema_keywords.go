@@ -22,10 +22,10 @@ func (d *Differ) diffBoolSchemaUnified(source, target *parser.Schema, path strin
 		return false
 	case !sourceNothing:
 		d.addChange(result, path, ChangeTypeModified, CategorySchema,
-			SeverityError, source, target, "schema changed to accept nothing")
+			d.grade(narrowed, SeverityError, SeverityInfo), source, target, "schema changed to accept nothing")
 	case !targetNothing:
 		d.addChange(result, path, ChangeTypeModified, CategorySchema,
-			SeverityInfo, source, target, "schema no longer accepts nothing")
+			d.grade(widened, SeverityError, SeverityInfo), source, target, "schema no longer accepts nothing")
 	}
 	return true
 }
@@ -66,14 +66,14 @@ func (d *Differ) diffSchemaValuesUnified(source, target *parser.Schema, path str
 	switch {
 	case !wasLimited:
 		d.addChange(result, path+".const", ChangeTypeAdded, CategorySchema,
-			SeverityError, nil, target.Const, "const constraint added")
+			d.grade(narrowed, SeverityError, SeverityInfo), nil, target.Const, "const constraint added")
 	case !isLimited:
 		d.addChange(result, path+".const", ChangeTypeRemoved, CategorySchema,
-			SeverityInfo, source.Const, nil, "const constraint removed")
+			d.grade(widened, SeverityError, SeverityInfo), source.Const, nil, "const constraint removed")
 	case len(before) == 1 && len(after) == 1:
 		if !equalutil.JSONEqual(before[0], after[0]) {
 			d.addChange(result, path+".const", ChangeTypeModified, CategorySchema,
-				SeverityError, before[0], after[0],
+				d.grade(narrowed|widened, SeverityError, SeverityInfo), before[0], after[0],
 				fmt.Sprintf("const changed from %s to %s", valueText(before[0]), valueText(after[0])))
 		}
 	default:
@@ -81,14 +81,14 @@ func (d *Differ) diffSchemaValuesUnified(source, target *parser.Schema, path str
 		// Values are compared as JSON, which tells "1" from 1.
 		for _, value := range distinctValues(before) {
 			if !containsValue(after, value) {
-				d.addChange(result, path+".enum", ChangeTypeRemoved, CategoryParameter,
-					SeverityError, value, nil, fmt.Sprintf("enum value %s removed", valueText(value)))
+				d.addChange(result, path+".enum", ChangeTypeRemoved, CategorySchema,
+					d.grade(narrowed, SeverityError, SeverityInfo), value, nil, fmt.Sprintf("enum value %s removed", valueText(value)))
 			}
 		}
 		for _, value := range distinctValues(after) {
 			if !containsValue(before, value) {
-				d.addChange(result, path+".enum", ChangeTypeAdded, CategoryParameter,
-					SeverityInfo, nil, value, fmt.Sprintf("enum value %s added", valueText(value)))
+				d.addChange(result, path+".enum", ChangeTypeAdded, CategorySchema,
+					d.grade(widened, SeverityError, SeverityInfo), nil, value, fmt.Sprintf("enum value %s added", valueText(value)))
 			}
 		}
 	}
@@ -219,8 +219,10 @@ func enumText(value any, texts map[string]bool) string {
 }
 
 // diffSchemaMapUnified compares a keyword that maps names to schemas. label names
-// an entry in messages, and removed and added grade one present on a single side.
-func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, path, keyword, label string, removed, added Severity, visited *schemaVisited, result *DiffResult) {
+// an entry in messages, removed and added grade one present on a single side, and
+// compare is given the entries both have.
+func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, path, keyword, label string, removed, added func(name string, entry *parser.Schema) Severity,
+	compare func(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult), visited *schemaVisited, result *DiffResult) {
 	// Most schemas write none of these, so the path is built only when needed.
 	if len(source) == 0 && len(target) == 0 {
 		return
@@ -229,22 +231,28 @@ func (d *Differ) diffSchemaMapUnified(source, target map[string]*parser.Schema, 
 
 	for name, sourceSchema := range source {
 		if targetSchema, ok := target[name]; ok {
-			d.diffSchemaRecursiveUnified(sourceSchema, targetSchema, path+"."+name, visited, result)
+			compare(sourceSchema, targetSchema, path+"."+name, visited, result)
 			continue
 		}
 		d.addChange(result, path+"."+name, ChangeTypeRemoved, CategorySchema,
-			removed, sourceSchema, nil, fmt.Sprintf("%s %q removed", label, name))
+			removed(name, sourceSchema), sourceSchema, nil, fmt.Sprintf("%s %q removed", label, name))
 	}
 	for name, targetSchema := range target {
 		if _, ok := source[name]; !ok {
 			d.addChange(result, path+"."+name, ChangeTypeAdded, CategorySchema,
-				added, nil, targetSchema, fmt.Sprintf("%s %q added", label, name))
+				added(name, targetSchema), nil, targetSchema, fmt.Sprintf("%s %q added", label, name))
 		}
 	}
 }
 
+// always is a grade that does not depend on the entry.
+func always(severity Severity) func(string, *parser.Schema) Severity {
+	return func(string, *parser.Schema) Severity { return severity }
+}
+
 // diffSchemaIdentifiersUnified compares the keywords that name a schema, or
-// refer to one by such a name. What a changed one reaches is not followed.
+// refer to one by such a name. What a changed one reaches is not followed, so
+// what it does is not known, except that nothing referred to a new $anchor.
 func (d *Differ) diffSchemaIdentifiersUnified(source, target *parser.Schema, path string, result *DiffResult) {
 	for _, keyword := range [...]struct{ name, before, after string }{
 		{"$id", source.ID, target.ID},
@@ -253,8 +261,12 @@ func (d *Differ) diffSchemaIdentifiersUnified(source, target *parser.Schema, pat
 		{"$dynamicRef", source.DynamicRef, target.DynamicRef},
 	} {
 		if keyword.before != keyword.after {
+			severity := SeverityWarning
+			if keyword.name != "$anchor" || keyword.before != "" {
+				severity = d.grade(unknown, SeverityError, SeverityWarning)
+			}
 			d.addChange(result, path+"."+keyword.name, ChangeTypeModified, CategorySchema,
-				SeverityWarning, keyword.before, keyword.after,
+				severity, keyword.before, keyword.after,
 				fmt.Sprintf("%s changed from %q to %q", keyword.name, keyword.before, keyword.after))
 		}
 	}

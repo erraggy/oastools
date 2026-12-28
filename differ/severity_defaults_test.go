@@ -10,7 +10,8 @@ import (
 )
 
 // Pins the ModeBreaking severities that the package docs, rules.go and
-// docs/breaking-changes.md state. Update them together with this table.
+// docs/breaking-changes.md state, for components a client sends. Update them
+// together with this table. TestDiffGradesByDirection covers the other direction.
 func TestDocumentedDefaultSeverities(t *testing.T) {
 	const base = `openapi: 3.0.3
 info: {title: t, version: "1"}
@@ -23,7 +24,7 @@ paths:
         required: true
         content:
           application/xml: {schema: {type: string}}
-      responses: {"200": {description: ok}}
+      responses: {"200": {description: ok, headers: {X-Page: {schema: {type: integer}}}}}
     post:
       parameters:
         - {name: opt, in: query, schema: {type: string}}
@@ -31,6 +32,19 @@ paths:
         content:
           application/json: {schema: {type: string}}
           text/plain: {schema: {type: string}}
+      responses: {"200": {description: ok}}
+  /send:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - {$ref: "#/components/schemas/N"}
+                - {$ref: "#/components/schemas/S"}
+                - {$ref: "#/components/schemas/U"}
+                - {$ref: "#/components/schemas/O"}
+                - {$ref: "#/components/schemas/R"}
       responses: {"200": {description: ok}}
 components:
   schemas:
@@ -90,7 +104,7 @@ paths:
 `,
 			new:     ``,
 			message: `parameter "opt" in query removed`,
-			want:    SeverityWarning,
+			want:    SeverityError,
 		},
 		{
 			name: "removed request body",
@@ -101,7 +115,14 @@ paths:
 `,
 			new:     ``,
 			message: "request body removed",
-			want:    SeverityWarning,
+			want:    SeverityError,
+		},
+		{
+			name:    "removed optional response header",
+			old:     `, headers: {X-Page: {schema: {type: integer}}}`,
+			new:     ``,
+			message: `response header "X-Page" removed`,
+			want:    SeverityError,
 		},
 		{
 			name: "removed request media type",
@@ -164,7 +185,7 @@ paths:
 			old:     `properties: {p: {type: string}, q: {type: string}}`,
 			new:     `properties: {q: {type: string}}`,
 			message: `property "p" removed`,
-			want:    SeverityError,
+			want:    SeverityWarning,
 		},
 		{
 			name:    "removed optional property",
@@ -194,7 +215,7 @@ paths:
 			old:     `H: {type: string}`,
 			new:     `H: {type: integer}`,
 			message: "type changed",
-			want:    SeverityWarning,
+			want:    SeverityError,
 		},
 		{
 			name:    "lowered maximum",
@@ -223,7 +244,7 @@ paths:
 			old:     `additionalProperties: {type: string}`,
 			new:     `additionalProperties: false`,
 			message: "additionalProperties",
-			want:    SeverityWarning,
+			want:    SeverityError,
 		},
 	}
 
