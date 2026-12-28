@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,7 +76,7 @@ func TestConvertOAS3ToOAS2ReportsDroppedDiscriminatorExtensions(t *testing.T) {
 	}
 	result := &ConversionResult{}
 
-	discriminatorToStringForm(New(), schema, result, "definitions.Pet")
+	discriminatorToStringForm(New(), schema, result, docpath.RouteOf("definitions.Pet"))
 
 	require.Len(t, result.Issues, 1)
 	// Keys are sorted so the message is stable across map iteration order.
@@ -93,7 +94,7 @@ func TestConvertOAS3ToOAS2SilentWhenDiscriminatorHasNothingToDrop(t *testing.T) 
 	}
 	result := &ConversionResult{}
 
-	discriminatorToStringForm(New(), schema, result, "definitions.Pet")
+	discriminatorToStringForm(New(), schema, result, docpath.RouteOf("definitions.Pet"))
 
 	assert.Empty(t, result.Issues)
 	assert.True(t, schema.Discriminator.StringForm)
@@ -141,7 +142,7 @@ func TestDiscriminatorFormNormalizationReachesNestedSchemas(t *testing.T) {
 	walkSchemas(nested, discriminatorToObjectForm)
 	assert.False(t, nested.Properties["pet"].AllOf[0].Discriminator.StringForm)
 
-	discriminatorToStringForm(New(), nested, &ConversionResult{}, "test")
+	discriminatorToStringForm(New(), nested, &ConversionResult{}, docpath.RouteOf("test"))
 	assert.True(t, nested.Properties["pet"].AllOf[0].Discriminator.StringForm)
 }
 
@@ -160,7 +161,7 @@ func TestConvertOAS3ToOAS2ReportsDroppedDefaultMapping(t *testing.T) {
 	}
 
 	result := &ConversionResult{}
-	discriminatorToStringForm(New(), schema, result, "definitions.Pet")
+	discriminatorToStringForm(New(), schema, result, docpath.RouteOf("definitions.Pet"))
 
 	var found bool
 	for _, issue := range result.Issues {

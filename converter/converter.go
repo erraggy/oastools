@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"hash/maphash"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/erraggy/oastools/internal/docpath"
@@ -236,16 +235,20 @@ type conversion struct {
 	// neither kept nor counted.
 	leaveOutInfo bool
 	// unreported holds, while the schema of an inline declaration is walked, the
-	// reports of a keyword it loses that no issue has made yet, nil otherwise.
-	// Their paths are under unreportedAt, which each would hold a copy of.
-	unreported   map[inlineReport]bool
-	unreportedAt string
+	// flags met reading it that no issue has reported yet, nil for none.
+	unreported *unreportedFlags
 	// made holds the schemas made for the inline declaration in conversion.
 	made madeSchemas
 	// declared copies the inline declarations of the conversion in progress.
 	declared declaredCopier
 	// captured is given each issue added while it is set, in place of the result.
-	captured func(ConversionIssue)
+	captured func(docpath.Route, ConversionIssue)
+	// held holds the issues of a pass that goes backwards, nil outside one.
+	held *heldIssues
+	// latestAt and latestPath are the place of the latest issue whose path was
+	// written, and that path.
+	latestAt   docpath.Route
+	latestPath string
 	// sourceHeaders holds OAS 3.x component headers during 3.0-to-2.0 conversion
 	sourceHeaders map[string]*parser.Header
 
@@ -688,7 +691,7 @@ func (c *Converter) convertParsed(parseResult *parser.ParseResult, targetVersion
 		// No conversion needed, just copy the document
 		result.Document = parseResult.Document
 		result.Success = true
-		c.addIssue(result, "document", fmt.Sprintf("Source and target versions are the same (%s), no conversion needed", targetVersionStr), SeverityInfo)
+		c.addIssue(result, atDocument, fmt.Sprintf("Source and target versions are the same (%s), no conversion needed", targetVersionStr), SeverityInfo)
 		c.finishIssues(result)
 		return result, nil
 	}
@@ -756,6 +759,13 @@ func (c *Converter) convertParsed(parseResult *parser.ParseResult, targetVersion
 	return result, nil
 }
 
+// atDocument is where a conversion to the version of the source reports, and
+// atOpenAPI where every other one between OAS 3.x versions does.
+var (
+	atDocument = docpath.RouteOf("document")
+	atOpenAPI  = docpath.RouteOf("openapi")
+)
+
 // convertOAS3ToOAS3 handles version updates within OAS 3.x (e.g., 3.0.3 → 3.1.0)
 func (c *Converter) convertOAS3ToOAS3(parseResult *parser.ParseResult, targetVersion parser.OASVersion, result *ConversionResult) error {
 	// For OAS 3.x to 3.y conversions, we primarily just update the version string
@@ -774,7 +784,7 @@ func (c *Converter) convertOAS3ToOAS3(parseResult *parser.ParseResult, targetVer
 	result.Document = converted
 
 	// Add informational message about version update
-	c.addInfoWithContext(result, "openapi", fmt.Sprintf("Updated version from %s to %s", quoted(parseResult.Version), result.TargetVersion), "OAS 3.x versions are generally compatible, but verify features are supported")
+	c.addInfoWithContext(result, atOpenAPI, fmt.Sprintf("Updated version from %s to %s", quoted(parseResult.Version), result.TargetVersion), "OAS 3.x versions are generally compatible, but verify features are supported")
 
 	c.dropOAS31InfoFields(converted.Info, targetVersion, result)
 
@@ -782,7 +792,7 @@ func (c *Converter) convertOAS3ToOAS3(parseResult *parser.ParseResult, targetVer
 	// leaves it out gains an empty Paths Object (#519).
 	if targetVersion < parser.OASVersion310 && converted.Paths == nil {
 		converted.Paths = parser.Paths{}
-		c.addInfoWithContext(result, "paths", "Added an empty paths object", "OAS 3.0 requires the paths field, which the source leaves out")
+		c.addInfoWithContext(result, docpath.RouteOf("paths"), "Added an empty paths object", "OAS 3.0 requires the paths field, which the source leaves out")
 	}
 
 	// OAS 3.0 has no webhooks field. An empty one holds nothing, so it is cleared
@@ -814,7 +824,7 @@ func (c *Converter) convertOAS3ToOAS3(parseResult *parser.ParseResult, targetVer
 
 	// Last: the detections above read the document as the caller wrote it, and a
 	// pass that clears a field would take the value out from under them.
-	forEachOAS3Schema(converted, func(schema *parser.Schema, path string) {
+	forEachOAS3Schema(converted, func(schema *parser.Schema, path docpath.Route) {
 		c.applyOAS3SchemaPasses(schema, targetVersion, result, path)
 	})
 
@@ -837,14 +847,12 @@ type reportedMediaAt struct{ body, mediaType string }
 
 const contentSegment = ".content."
 
-// writtenAt reports whether path is how at is written.
-func (at reportedMediaAt) writtenAt(path string) bool {
-	rest, under := strings.CutPrefix(path, at.body)
-	name, content := strings.CutPrefix(rest, contentSegment)
-	return under && content && name == at.mediaType
+// writtenAt reports whether path is written as at is.
+func (at reportedMediaAt) writtenAt(path docpath.Route) bool {
+	return path.Is(at.body, contentSegment, at.mediaType)
 }
 
-// hash is maphash.String of the path at is written as, which it does not write.
+// hash is the hash of the path at is written as, which it does not write.
 func (at reportedMediaAt) hash() uint64 {
 	var h maphash.Hash
 	h.SetSeed(placeSeed)
@@ -879,15 +887,23 @@ func (p *reportedPlaces) add(at reportedMediaAt) {
 	p.many[hash] = append(p.many[hash], at)
 }
 
-func (p *reportedPlaces) holds(path string) bool {
+func (p *reportedPlaces) holds(path docpath.Route) bool {
 	writtenAt := func(at reportedMediaAt) bool { return at.writtenAt(path) }
-	return slices.ContainsFunc(p.few, writtenAt) ||
-		p.many != nil && slices.ContainsFunc(p.many[maphash.String(placeSeed, path)], writtenAt)
+	if slices.ContainsFunc(p.few, writtenAt) {
+		return true
+	}
+	if p.many == nil {
+		return false
+	}
+	var h maphash.Hash
+	h.SetSeed(placeSeed)
+	path.WriteHash(&h)
+	return slices.ContainsFunc(p.many[h.Sum64()], writtenAt)
 }
 
 // wasReported reports whether the fields of media were reported where at stands.
 func (c *Converter) wasReported(media *parser.MediaType, at *docpath.Path) bool {
-	// The path is written out only for a media type that was reported somewhere.
+	// The place is made only for a media type that was reported somewhere.
 	places, reported := c.reportedMedia[media]
-	return reported && places.holds(at.String())
+	return reported && places.holds(at.RouteUnder(docpath.Route{}))
 }

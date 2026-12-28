@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
@@ -17,7 +18,7 @@ import (
 
 // reportExternalPathItemRef reports a path item $ref naming another document,
 // which the conversion does not reach.
-func (c *Converter) reportExternalPathItemRef(ref string, result *ConversionResult, path string) {
+func (c *Converter) reportExternalPathItemRef(ref string, result *ConversionResult, path docpath.Route) {
 	if ref == "" || strings.HasPrefix(ref, "#") {
 		return
 	}
@@ -65,7 +66,7 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 			})
 		}
 
-		path := "paths." + pattern
+		path := docpath.Route{}.Child("paths", pattern)
 		spellings := pointerSpellingsOf(item.Ref, output)
 		i := slices.IndexFunc(spellings, func(tokens []string) bool {
 			_, object := output.at(tokens).(map[string]any)
@@ -89,7 +90,7 @@ func (c *Converter) checkLocalPathItemRefs(result *ConversionResult) {
 // components or webhooks, the result is src with that item's fields written into
 // it, and copied says which those are. written holds the operations already
 // written this way, since an operationId must stay unique.
-func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Document, written map[*parser.Operation]bool, result *ConversionResult, path string) (inlined *parser.PathItem, copied copiedFields) {
+func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Document, written map[*parser.Operation]bool, result *ConversionResult, path docpath.Route) (inlined *parser.PathItem, copied copiedFields) {
 	if src.Ref == "" {
 		return src, copied
 	}
@@ -126,7 +127,7 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 				continue
 			}
 			if written[original] {
-				c.addIssueWithContext(result, fmt.Sprintf("%s.%s.operationId", path, method.name),
+				c.addIssueWithContext(result, path.Field(method.name).Field("operationId"),
 					fmt.Sprintf("operationId %q is dropped: another path already holds a copy of this operation", quotedName(original.OperationID)),
 					"OAS 2.0 has no reusable path items, so each reference is written out in full")
 				unnamed := *original
@@ -142,7 +143,7 @@ func (c *Converter) inlinePathItemRef(src *parser.PathItem, doc *parser.OAS3Docu
 
 		item.Ref = from.Ref
 		for _, field := range overlayPathItem(&item, &from) {
-			c.addIssueWithContext(result, path+"."+field,
+			c.addIssueWithContext(result, path.Field(field),
 				fmt.Sprintf("%s is declared both beside a path item $ref and by its target; the one beside the $ref is kept", field),
 				"The specification leaves this undefined")
 		}

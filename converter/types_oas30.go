@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
@@ -43,7 +44,7 @@ func holdsTypeForOAS30(s *parser.Schema, source parser.OASVersion) bool {
 // an OAS 2.0 source it leaves one beside a boolean x-nullable to nullFromExtension,
 // which reads the two together, unless the type is null alone, which is written
 // with no nullable.
-func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path string) []placedSchema {
+func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, result *ConversionResult, path docpath.Route) []placedSchema {
 	if !held.typeForOAS30 {
 		return nil
 	}
@@ -62,10 +63,10 @@ func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, resu
 			p.schema.Nullable = false
 			message, context := nullableWithoutEffect(result)
 			if schemautil.ReadNull(p.schema, result.SourceOASVersion) == schemautil.NullAdmitted {
-				c.addInfoWithContext(result, p.at.String(), "'nullable: true' dropped, since the schema admits null without it", context)
+				c.addInfoWithContext(result, p.at, "'nullable: true' dropped, since the schema admits null without it", context)
 				continue
 			}
-			c.addIssueWithContext(result, p.at.String(), message, context)
+			c.addIssueWithContext(result, p.at, message, context)
 		}
 	}
 	return found
@@ -90,18 +91,18 @@ func (c *Converter) spellTypesForOAS30(found []placedSchema, held schemaSurvey, 
 			}
 		}
 	}
-	for _, p := range slices.Backward(found) {
+	c.eachBackward(found, result, func(p placedSchema) {
 		if nullMembers[p.schema] {
-			continue
+			return
 		}
 		constRefuses := c.constRefusesNull(p.schema, held, result)
-		at := p.at.String()
+		at := p.at
 		if fromOAS31 {
 			c.nullMemberForOAS30(p.schema, "anyOf", constRefuses, holders, result, at)
 			c.nullMemberForOAS30(p.schema, "oneOf", constRefuses, holders, result, at)
 		}
 		c.typeForOAS30(p.schema, constRefuses, holders, result, at)
-	}
+	})
 }
 
 // constRefusesNull reports whether s has a const that refuses null in the
@@ -133,7 +134,7 @@ const sinceConstRefusesNull = "since 'const' is not null and refuses null"
 // oneOf that is only where refusesNullForOAS30 says that every other member
 // refuses null: beside one that admits it the null member makes the oneOf refuse
 // null, and without it a reader that passes over the const would accept null.
-func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at string) {
+func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at docpath.Route) {
 	list := &s.AnyOf
 	if keyword == "oneOf" {
 		list = &s.OneOf
@@ -172,7 +173,7 @@ func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRe
 	if carrier < 0 {
 		for i, m := range members {
 			if schemautil.IsNullOnly(m) {
-				c.typeForOAS30(m, false, holders, result, fmt.Sprintf("%s.%s[%d]", at, keyword, i))
+				c.typeForOAS30(m, false, holders, result, at.At(keyword, i))
 			}
 		}
 		return
@@ -300,7 +301,7 @@ func becomeMember(s *parser.Schema, list *[]*parser.Schema, member *parser.Schem
 // and no others, but for those that describe an array: OAS 3.0 requires items
 // beside `type: array`, so they go with it. An array has one written where there is
 // none, whether in a list or alone in it.
-func (c *Converter) typeForOAS30(s *parser.Schema, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at string) {
+func (c *Converter) typeForOAS30(s *parser.Schema, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at docpath.Route) {
 	if name, single := s.Type.(string); s.Type == nil || single && name != "null" {
 		return
 	}

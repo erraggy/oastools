@@ -12,6 +12,7 @@ import (
 
 	"github.com/erraggy/oastools/builder"
 	"github.com/erraggy/oastools/httpvalidator"
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -2695,11 +2696,11 @@ func TestExtensionPassSkipsOnlySchemasItLeavesAlone(t *testing.T) {
 					c := New()
 					got, gotResult := build()
 					held := surveySchemas(got, gotResult, nil)
-					c.wrapRefsBesideKeywords(got, held, gotResult, "S")
-					c.extensionsFromOAS3Keywords(got, held, gotResult, "S")
+					c.wrapRefsBesideKeywords(got, held, gotResult, docpath.RouteOf("S"))
+					c.extensionsFromOAS3Keywords(got, held, gotResult, docpath.RouteOf("S"))
 					want, wantResult := build()
-					c.wrapRefsBesideKeywords(want, schemaSurvey{refSibling: true}, wantResult, "S")
-					c.writeAsExtensions(schemasHolding(want, "S", func(*parser.Schema) bool { return true }), schemaSurvey{}, wantResult)
+					c.wrapRefsBesideKeywords(want, schemaSurvey{refSibling: true}, wantResult, docpath.RouteOf("S"))
+					c.writeAsExtensions(schemasHolding(want, docpath.RouteOf("S"), func(*parser.Schema) bool { return true }), schemaSurvey{}, wantResult)
 					slices.SortFunc(gotResult.Issues, compareIssues)
 					slices.SortFunc(wantResult.Issues, compareIssues)
 					name := fmt.Sprintf("OAS %s, %s: %s, %s", source, parentName, firstName, secondName)

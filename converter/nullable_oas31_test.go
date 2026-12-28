@@ -277,7 +277,7 @@ func TestNullableRewrittenUnderEverySchemaKeyword(t *testing.T) {
 	}) {
 		t.Run(tt.field, func(t *testing.T) {
 			result := &ConversionResult{TargetVersion: "3.1.0"}
-			New().rewriteNullable(tt.root, result, "root")
+			New().rewriteNullable(tt.root, result, docpath.RouteOf("root"))
 
 			assert.False(t, tt.child.Nullable)
 			assert.Equal(t, []any{"string", "null"}, tt.child.Type)
@@ -302,7 +302,7 @@ func TestNullableIssuePathsNameTheSchema(t *testing.T) {
 	}
 
 	result := &ConversionResult{TargetVersion: "3.1.0"}
-	New().rewriteNullable(root, result, "root")
+	New().rewriteNullable(root, result, docpath.RouteOf("root"))
 
 	paths := make([]string, 0, len(result.Issues))
 	for _, issue := range result.Issues {

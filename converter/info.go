@@ -3,6 +3,7 @@ package converter
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -25,14 +26,14 @@ func (c *Converter) dropOAS31InfoFields(info *parser.Info, target parser.OASVers
 	}
 
 	if info.Summary != "" {
-		c.addIssueWithContext(result, "info.summary",
+		c.addIssueWithContext(result, docpath.RouteOf("info.summary"),
 			fmt.Sprintf("'summary' is OAS 3.1+ only and has no equivalent in OAS %s; dropped", result.TargetVersion),
 			fmt.Sprintf("The summary was %q. Move it into info.description, or keep the target at 3.1 or later", info.Summary))
 		info.Summary = ""
 	}
 
 	if l := info.License; l != nil && l.Identifier != "" {
-		c.addIssueWithContext(result, "info.license.identifier",
+		c.addIssueWithContext(result, docpath.RouteOf("info.license.identifier"),
 			fmt.Sprintf("'identifier' is OAS 3.1+ only and has no equivalent in OAS %s; dropped", result.TargetVersion),
 			fmt.Sprintf("The SPDX identifier was %q. Set info.license.url to the license's URL, or keep the target at 3.1 or later", l.Identifier))
 		l.Identifier = ""
@@ -47,7 +48,7 @@ func (c *Converter) dropFreeTextTermsOfService(info *parser.Info, result *Conver
 	if info == nil || info.TermsOfService == "" || stringutil.IsValidURL(info.TermsOfService) {
 		return
 	}
-	c.addIssueWithContext(result, "info.termsOfService",
+	c.addIssueWithContext(result, docpath.RouteOf("info.termsOfService"),
 		fmt.Sprintf("'termsOfService' is not a URL, which OAS %s requires; dropped", result.TargetVersion),
 		fmt.Sprintf("OAS 2.0 accepts free text here and the value was %q. Publish the terms at a URL and set termsOfService to it, or move the text into info.description", info.TermsOfService))
 	info.TermsOfService = ""
