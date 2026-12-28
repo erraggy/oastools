@@ -71,7 +71,7 @@ The direct dependencies, from `go.mod`:
 
 | Module | Used for |
 |--------|----------|
-| `go.yaml.in/yaml/v4` | YAML reading and writing. Pinned at `v4.0.0-rc.4` on purpose. |
+| `go.yaml.in/yaml/v4` | YAML reading and writing. |
 | `golang.org/x/text` | Unicode case and normalization when names are built or sanitized (`builder`, `fixer`, `internal/naming`) |
 | `golang.org/x/tools` | Import fixing in generated Go code (`generator`) and the code generator for the decoders |
 | `github.com/modelcontextprotocol/go-sdk` | The MCP server |
@@ -348,7 +348,7 @@ for path, item := range doc.Paths {
 - **`DeepCopy()`** is generated for the parser's document types and keeps what a JSON round trip would lose: `Schema.Type` as a string or a list, boolean versus numeric `exclusiveMinimum`, every `Extra` key, and a map key written with no value. `ParseResult.Copy()` deep copies `Document`, `Data`, `Errors`, `Warnings` and `SourceMap`; the copy does not keep the source's key order.
 - **`Equals()`** on `OAS2Document`, `OAS3Document`, `Schema` and `ParseResult` compares structure, reading a number alike from YAML and from JSON (up to 2^53: a JSON parse rounds a larger integer in a value such as `default` or an extension, [#612](https://github.com/erraggy/oastools/issues/612)). `ParseResult.Equals` ignores load metadata (path, format, timing, errors); `DocumentEquals` ignores the version too.
 - **Key order.** With `WithPreserveOrder(true)`, `MarshalOrderedJSON()` and `MarshalOrderedYAML()` write keys in the source's order. Without it they fall back to standard marshaling. With it they write `ParseResult.Data`, not `Document`, so a field set in `Document` afterwards is not in the output, while a change made inside a map or a list that the two share (section 4.1) is.
-- **Writing a document as YAML.** `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` writes any document as it stands, changed or not; it is what `MarshalOrderedYAML()` does on a result parsed without `WithPreserveOrder(true)`. Calling `yaml.Marshal(doc)` instead can write a string whose text begins with a space or a tab so that it is refused or read back as another string, with no error when it is written.
+- **Writing a document as YAML.** `(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()` writes any document as it stands, changed or not; it is what `MarshalOrderedYAML()` does on a result parsed without `WithPreserveOrder(true)`.
 
 The parse options, besides the inputs (`WithFilePath`, `WithBytes`, `WithReader`) and the limits above, are `WithResolveRefs`, `WithResolveHTTPRefs`, `WithBaseDir`, `WithHTTPClient`, `WithInsecureSkipVerify`, `WithUserAgent`, `WithSourceMap`, `WithPreserveOrder`, `WithSourceName`, `WithValidateStructure` and `WithLogger`. Parsing from bytes with a base directory:
 

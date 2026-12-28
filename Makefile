@@ -205,6 +205,11 @@ vet:
 	@echo "Running go vet..."
 	go vet ./...
 
+## newest-yaml-check: Build and run a module using oastools beside the newest YAML library and kin-openapi
+.PHONY: newest-yaml-check
+newest-yaml-check:
+	@scripts/newest-yaml-check.sh
+
 ## build-examples: Build every example module
 .PHONY: build-examples
 build-examples:

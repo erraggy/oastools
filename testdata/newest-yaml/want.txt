@@ -1,0 +1,62 @@
+openapi: 3.0.3
+info:
+    title: Newest YAML
+    description: |4-
+        	A first line that begins with a tab,
+        and a second one.
+    version: "1.0"
+servers:
+    - url: https://api.example.com/v1
+      description: Server with https scheme
+paths:
+    /marks:
+        get:
+            summary: |4-
+                  two spaces first
+                then a line break
+            operationId: listMarks
+            parameters:
+                - name: mark
+                  in: query
+                  schema:
+                    default: "<<"
+                    type: string
+                    enum:
+                        - "<<"
+                        - '>>'
+            responses:
+                "200":
+                    description: The marks.
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items:
+                                    $ref: '#/components/schemas/Mark'
+            security: []
+components:
+    schemas:
+        Mark:
+            type: object
+            properties:
+                marks:
+                    type: array
+                    items:
+                        type: string
+                text:
+                    default: "<<"
+                    type: string
+            example:
+                marks:
+                    - "<<"
+                text: "<<"
+    securitySchemes:
+        login:
+            type: oauth2
+            flows:
+                implicit:
+                    authorizationUrl: https://example.com/authorize
+                    scopes: {}
+security:
+    - login: []
+# kin-openapi reads "Newest YAML" with 1 paths

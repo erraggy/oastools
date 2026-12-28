@@ -370,8 +370,8 @@ func FuzzTagDirectivesAreThoseTheLibraryReads(f *testing.F) {
 				require.Error(t, ReadNode(data, &root), "%q", data)
 				continue
 			}
-			costly := len(stream.TagDirectives) > maxTagDirectives
-			for _, directive := range stream.TagDirectives {
+			costly := len(stream.Stream.TagDirectives) > maxTagDirectives
+			for _, directive := range stream.Stream.TagDirectives {
 				costly = costly || len(directive.Prefix) > maxTagLength
 			}
 			require.Equal(t, costly, err != nil, "%v for %q", err, data)
@@ -785,4 +785,18 @@ again: [*object, *list]
 	require.NoError(t, root.Decode(&got))
 	object, list := map[string]any{"x": 1}, []any{"x"}
 	assert.Equal(t, map[string]any{"object": object, "list": list, "again": []any{object, list}}, got)
+}
+
+// The library keeps the directives with what it read of the stream, and a node
+// that holds nothing of a stream has none.
+func TestTagDirectivesOfANodeWithNoStream(t *testing.T) {
+	assert.Empty(t, tagDirectives(nil))
+	assert.Empty(t, tagDirectives(&yaml.Node{Kind: yaml.DocumentNode}))
+
+	stream := streamNode(strings.NewReader("%TAG !e! tag:example.com,2026:\n--- !e!a 1\n"))
+	require.NotNil(t, stream)
+	directives := tagDirectives(stream)
+	require.Len(t, directives, 1)
+	assert.Equal(t, "!e!", directives[0].Handle)
+	assert.Equal(t, "tag:example.com,2026:", directives[0].Prefix)
 }

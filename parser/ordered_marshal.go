@@ -85,10 +85,6 @@ func (pr *ParseResult) MarshalOrderedJSONIndent(prefix, indent string) ([]byte, 
 //
 //	(&parser.ParseResult{Document: doc}).MarshalOrderedYAML()
 //
-// Calling yaml.Marshal on a document instead can write a string that holds a
-// line break, and whose text begins with a space or a tab, so that it is refused
-// or read back as another string, and returns no error when it does.
-//
 // Example:
 //
 //	p := parser.New()
@@ -365,6 +361,26 @@ func scalarNode(tag, value string) *yaml.Node {
 	return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
 }
 
+// yamlFloatText returns val as a text that is read back as the number val is
+// with no tag beside it, since the library writes a plain scalar without its
+// tag. An infinity and a NaN have YAML spellings of their own: Go's are read
+// back as strings. A number from 2^53 up is written with an exponent: its
+// shortest digits followed by zeros are an integer to a reader, and not always
+// the one the float is (2^63 would be read as 9223372036854776000).
+func yamlFloatText(val float64) string {
+	switch {
+	case math.IsInf(val, 1):
+		return ".inf"
+	case math.IsInf(val, -1):
+		return "-.inf"
+	case math.IsNaN(val):
+		return ".nan"
+	case math.Abs(val) >= 1<<53:
+		return strconv.FormatFloat(val, 'e', -1, 64)
+	}
+	return strconv.FormatFloat(val, 'f', -1, 64)
+}
+
 // valueToNode converts a Go value to a yaml.Node.
 func valueToNode(v any) (*yaml.Node, error) {
 	if v == nil {
@@ -381,7 +397,7 @@ func valueToNode(v any) (*yaml.Node, error) {
 	case uint64:
 		return scalarNode("!!int", strconv.FormatUint(val, 10)), nil
 	case float64:
-		return scalarNode("!!float", strconv.FormatFloat(val, 'f', -1, 64)), nil
+		return scalarNode("!!float", yamlFloatText(val)), nil
 	case string:
 		return scalarNode(yamlTagStr, val), nil
 	case []any:

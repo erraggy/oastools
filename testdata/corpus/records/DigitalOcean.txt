@@ -4,7 +4,7 @@ document DigitalOcean  oas 3.0.0  yaml  sha256 1e402b06f6d5b10b42d8b5173eb106d01
 version 3.0.0  format yaml
 errors 0  warnings 0
 paths 682  operations 987  schemas 1497
-written back sha256 95c8efa469e448e63022b66b36a55a1cf0f7d3a90111999c2d425e02378b30f7
+written back sha256 99e3e6cfe421cd0f9c899e63791ae6a265f2e125984e8de4538acd5fd8e1d403
 
 == validate (strict)
 errors 0  warnings 3
@@ -15,7 +15,7 @@ order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
 
 == fix (default fix types)
 fixes 0
-output sha256 95c8efa469e448e63022b66b36a55a1cf0f7d3a90111999c2d425e02378b30f7
+output sha256 99e3e6cfe421cd0f9c899e63791ae6a265f2e125984e8de4538acd5fd8e1d403
 output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 3
   warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.0.0.html#parameter-object]
@@ -25,7 +25,7 @@ order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
 
 == fix (all fix types)
 fixes 0
-output sha256 95c8efa469e448e63022b66b36a55a1cf0f7d3a90111999c2d425e02378b30f7
+output sha256 99e3e6cfe421cd0f9c899e63791ae6a265f2e125984e8de4538acd5fd8e1d403
 output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 3
   warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.0.0.html#parameter-object]
@@ -73,7 +73,7 @@ issues: critical 994  warning 56  info 7282
   1 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   sha256 of all 8332 lines 8ee88c1308f489b7b440b0b9573eea2f025ce70a6392e255a1aa2b027aa83365
-output sha256 6ab80d8ad6798ecd18537c16bb8dd474fb6009dc798b1631b15b6041d48c56af
+output sha256 b0f09feb9145e593ec65be8943992f25b0a5a198e259916ec9d47fe8f772bca1
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 990  warnings 0
   messages 990  kinds 3
@@ -91,7 +91,7 @@ issues: critical 0  warning 0  info 269
   5 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 269 lines ddc0583b587d9816d3bd32062f272db8bceb4cec98bb15b567246161ee24a377
-output sha256 c70eba5f67d485b35fe718de8d5be6d24df898d0e8bede662116dc010fe64627
+output sha256 17aed5d4cab4fb7e0a7c1ea223bcb18d5b32692210c72d20a36c2a8328ee370a
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 3
   warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.1.0.html#parameter-object]
@@ -107,7 +107,7 @@ issues: critical 0  warning 0  info 269
   5 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 269 lines 07b0204c35d24a296ed3f9177feaa16e6ff40ab8eb09893567841854dfcb2388
-output sha256 f5f70488f97dc43a08a54de7fb472e66e46e75ce9f90ec8e06de211e6f041e89
+output sha256 6973e1d88c2b8424c8769ad8bc8fd54b5686bab8cb9eb2db88516e680d6c46e6
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 3
   warning components.parameters.accept: Header parameter "Accept" SHALL be ignored: the specification ignores a header parameter named Accept, Content-Type or Authorization (compared ignoring case) [field name] [value "Accept"] [op operationId: apps_create] [spec https://spec.openapis.org/oas/v3.2.0.html#parameter-object]
@@ -142,5 +142,5 @@ warnings 2179
   682 x warning path_collision paths: path '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
   sha256 of all 2179 lines 3ca73ab1c172fd1d3dd5f913143e61662b4d64d92fa944d8d881227a1e6096da
 paths 682  operations 987  schemas 1497
-output sha256 25787303b0b2bc504c6055cfd6e4608df0ba7e31c6b73c17201f2727a74555e4
+output sha256 27ef2d9b990b81e91eb2dee2bb7815301d23f0b44b0198cd1dda4ed64e70cc40
 changes from source 0

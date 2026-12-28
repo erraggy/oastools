@@ -5,15 +5,16 @@ go 1.26.12
 require (
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/stretchr/testify v1.12.1
-	// Pinned deliberately. rc.5/rc.6 restructured loading and dumping into a
-	// three-stage pipeline, which costs +12-16% allocations on every parse and
-	// +35% allocations, +17% bytes and +18% time on marshal, buying only ~5%
-	// less total memory on parse. v4.0.0 final, measured 2026-11-26, keeps the
-	// cost and loses the saving: +15-22% allocations and +1-7% bytes on parse,
-	// +29-31% allocations and +11-13% bytes on yaml.Marshal (BuilderMarshal,
-	// JoinWriteResult). Do not bump without re-running the parser, joiner and
-	// builder benchmarks.
-	go.yaml.in/yaml/v4 v4.0.0-rc.4
+	// Not pinned below v4.0.0 any more: Go builds a program with the highest
+	// version anything in it asks for, other modules ask for v4.0.0, and
+	// oastools did not build beside it. Measured against v4.0.0-rc.4, the last
+	// version before loading and dumping became a three-stage pipeline, it
+	// costs +10-16% allocations and +2-6% bytes on a YAML parse, +42-49%
+	// allocations and +8-10% bytes on yaml.Marshal of a document, +37% and
+	// +16% on BuilderMarshal, +51% and +15% on JoinWriteResult. JSON read and
+	// written without the YAML library is unchanged. Before the next bump, run
+	// the parser, joiner and builder benchmarks and make newest-yaml-check.
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/text v0.44.0
 	golang.org/x/tools v0.53.0
 )

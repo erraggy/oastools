@@ -891,38 +891,38 @@ description: |4-
     and a second one
 ```
 
-A block written by hand needs the width too when its first line with text begins with a tab. Each value here is the same string, a tab and `text`:
+A block written by hand may leave the width out, also where its first line with text begins with a tab. Each value here is the same string, a tab and `text`:
 
 ```yaml
 info:
-  x-refused: |-
+  x-plain: |-
     	text
   x-stated: |2-
     	text
   x-quoted: "\ttext"
 ```
 
-The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools writes this string in quotes, since it holds no line break. With a line break at its end, `"\ttext\n"`, it is written as a block that states the width.
+Earlier releases of oastools refused the first with `found a tab character where an indentation space is expected`. oastools writes this string in quotes, since it holds no line break. With a line break at its end, `"\ttext\n"`, it is written as a block that states the width.
 
-`yaml.Marshal` writes such a string in quotes when it holds no line break, as `"\ttext"`, which is read back. On a document, or on any object of one, it can write a string that holds a line break without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
+`yaml.Marshal` of a document, or of any object of one, writes such a string the same way, as for the string `"\t\nb"` here:
 
 ```go
 op := &parser.Operation{
     Description: "\t\nb",
     Security:    []parser.SecurityRequirement{},
 }
-data, err := yaml.Marshal(op) // err is nil, and data cannot be read back
+data, err := yaml.Marshal(op) // description: |4-
 ```
 
-In earlier versions `yaml.Marshal` returned an error for this operation, because its `Security` is empty and not nil. It returns none now, for this operation or for the other objects it used to refuse with such a string in them:
+With the YAML library of earlier releases it wrote some of these strings without the width, or with a wrong one, so that the text was refused or read back without its indentation. Before that it returned an error for this operation, because its `Security` is empty and not nil. It returns none now, for this operation or for the other objects it used to refuse:
 
 - a `Responses`
 - an `Operation` whose `Security`, `Consumes` or `Produces` is empty and not nil
 - an `OAS3Document` whose `Webhooks`, or a `SecurityScheme` whose `Scopes`, is empty and not nil
 - an `Operation` or a `Components` with an entry in `CallbackRefs`
-- any object that holds one of these with such a string in it, up to the whole document
+- any object that holds one of these, up to the whole document
 
-Which call to use instead depends on what is to be written:
+Which call writes a document depends on what is to be written:
 
 | To write | Call |
 |---|---|
@@ -937,16 +937,6 @@ doc.Info.Title = "New"                              // not in the output
 doc.Info.Extra["x-a"] = "new"                       // not in the output
 doc.Info.Extra["x-b"].(map[string]any)["k"] = "new" // in the output
 ```
-
-One string is not kept by the calls in the table either: that of a `*yaml.Node` with `yaml.FoldedStyle` which you put into an `Extra` map yourself. It is written as the YAML library writes it, with no width added, and the reader refuses this one:
-
-```yaml
-x-note: >-
-    	text
-    more
-```
-
-A document that was parsed holds no such node, whatever style its source was written in.
 
 ### Memory Overhead
 

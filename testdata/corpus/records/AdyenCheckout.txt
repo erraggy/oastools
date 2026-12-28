@@ -4,14 +4,14 @@ document AdyenCheckout  oas 3.1.0  yaml  sha256 cf828de2fd6e9a62872435dd7606fa07
 version 3.1.0  format yaml
 errors 0  warnings 0
 paths 26  operations 28  schemas 264
-written back sha256 f74357ea6c44d8f24adfb06609489f89d7143a7c152f75211480e8fc9959e6b0
+written back sha256 800541bed9c7df724566ae7bc8bba1695d514fafd3060e1c187b359d0ea1bf6a
 
 == validate (strict)
 errors 0  warnings 0
 
 == fix (default fix types)
 fixes 0
-output sha256 f74357ea6c44d8f24adfb06609489f89d7143a7c152f75211480e8fc9959e6b0
+output sha256 800541bed9c7df724566ae7bc8bba1695d514fafd3060e1c187b359d0ea1bf6a
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -42,7 +42,7 @@ fixes 25
   pruned-unused-schema components.schemas.ResponseAdditionalDataOpi: removed unreferenced schema 'ResponseAdditionalDataOpi'
   pruned-unused-schema components.schemas.ResponseAdditionalDataSepa: removed unreferenced schema 'ResponseAdditionalDataSepa'
   pruned-unused-schema components.schemas.ResponseAdditionalDataSwish: removed unreferenced schema 'ResponseAdditionalDataSwish'
-output sha256 d2dcb89cdc2630f43316ad4055f067feaf3de01aabb6c246be64d96c67fb77ae
+output sha256 e4b53c48a60801222200bf75b45bdd139889953caee9f22c6bb26e9f05180565
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -57,7 +57,7 @@ issues: critical 0  warning 5  info 139
   1 x info components: $ref #/definitions/ShopperTaxInfo moved into '_' with the keywords beside it, which OAS 3.1.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   sha256 of all 144 lines 96739ed149ab95c99d94b42cd981b2a24bf002127583b6e2045a410f502ae384
-output sha256 39076f5d66c5d61bef3c59bc9eafb7bee2314c049193e4ab9ee0968bf225142d
+output sha256 9459822f12a0ea7b25cdac520ecf5d93db84c95b0281f4c6f17906a73a33ccd5
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -67,14 +67,14 @@ issues: critical 0  warning 2  info 2
   info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: 'nullable: true' dropped, where it had no effect (context: OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type')
   warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: 'nullable: true' dropped, where it had no effect (context: OAS 3.1.0 has no 'nullable' keyword, and admits null with "null" in 'type')
-output sha256 5c1ec7daad5ab8afb5f8c65db7777d8bbb6ee355892c41404027cd336fafb7eb
+output sha256 f562226eb814ccfe02f1be9ef3259966662e640a902520f7150e3da81561c2a2
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 3.2.0
 issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 44c0b72d3b4f2d99d81f2c7d82b2db9dcea4ee7fe4c556c8929c1b6720f16c6e
+output sha256 1c680f93c4502fb9915477c4b6612980f10c41c232aebd7c03e0b6c01b611fc1
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -96,5 +96,5 @@ warnings 290
   26 x warning path_collision paths: path '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
   sha256 of all 290 lines b01ee73500db3b98e21fa4f2684b06fb1285e762c31c8fb5f8ffa6ca28d1c15d
 paths 26  operations 28  schemas 264
-output sha256 f74357ea6c44d8f24adfb06609489f89d7143a7c152f75211480e8fc9959e6b0
+output sha256 800541bed9c7df724566ae7bc8bba1695d514fafd3060e1c187b359d0ea1bf6a
 changes from source 0

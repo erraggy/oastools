@@ -4,14 +4,14 @@ document Asana  oas 3.0.0  yaml  sha256 9468a38571551208f2f8ff5caa734b364cc6188a
 version 3.0.0  format yaml
 errors 0  warnings 0
 paths 219  operations 311  schemas 340
-written back sha256 7954c51d5059ef8b4cf9931762d94abc702b0f1770da4fc383b32b21b03b29b8
+written back sha256 0371b2bf306d82d0f623ee0909b2d8f809ff9e15c9a5faf89706ee80e10e2d6b
 
 == validate (strict)
 errors 0  warnings 0
 
 == fix (default fix types)
 fixes 0
-output sha256 7954c51d5059ef8b4cf9931762d94abc702b0f1770da4fc383b32b21b03b29b8
+output sha256 0371b2bf306d82d0f623ee0909b2d8f809ff9e15c9a5faf89706ee80e10e2d6b
 output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -28,7 +28,7 @@ fixes 11
   pruned-unused-schema components.schemas.TaskDependencyResponse: removed unreferenced schema 'TaskDependencyResponse'
   pruned-unused-schema components.schemas.UserTaskListRequest: removed unreferenced schema 'UserTaskListRequest'
   pruned-unused-schema components.schemas.WorkspaceMembershipRequest: removed unreferenced schema 'WorkspaceMembershipRequest'
-output sha256 263b53296b11c36819d9807bcdcb38be3ef836e09d2c5acb82f5db8defbfb030
+output sha256 80ca63924df676e4b295fe6b6ac4f4560feaf2d65e10c2807399d29cb2eeff54
 output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -48,7 +48,7 @@ issues: critical 313  warning 11  info 691
   1 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   1 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   sha256 of all 1015 lines 387fa4323704a5cca7f58296840b182ce0392eec6fed7e018da62d642bb31bb5
-output sha256 95c7207a3c79c2c58b3e5fc005eb83eff9d7f857f2f1280875640f50468aadaa
+output sha256 e02cc6cec318687406ee2ab2401f040113955a531a21433ebadf351dfc61650d
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 312  warnings 0
   messages 312  kinds 2
@@ -68,7 +68,7 @@ issues: critical 0  warning 28  info 191
   2 x warning paths: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.1.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 219 lines 195fc73fc27ebb34c408d93e75d6603c1652fb8f8da61ae277e2a72ec3368cdb
-output sha256 93056c51e8fd3e30abe7f9e26229892e78446aa1d0b63557134acea69dc84037
+output sha256 116d9b8a651e7c2260f5afc6301756557e87bf1235db2b9d0aed501d73fe6bd7
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -83,7 +83,7 @@ issues: critical 0  warning 28  info 191
   2 x warning paths: '_' beside a $ref dropped: OAS 3.0 ignores it there, and OAS 3.2.0 would apply it (context: Move it into an '_' with the $ref if it is meant to apply)
   1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 219 lines a37ccf59afbdb26078569ba4ea56446d0a99f9f1bd41cbb0b64814ae989b9428
-output sha256 fe922736838bc5643e17888c923f513cd2c160868cfae1bafdf0c535289ac225
+output sha256 1ebfa68f1814393a9e430979252e7821ec50ff75b32e360d15e90db72ceddeab
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -109,5 +109,5 @@ warnings 559
   219 x warning path_collision paths: path '_' kept existing value: <corpus>/asana-oas.yaml -> <corpus>/asana-oas.yaml
   sha256 of all 559 lines 47589b7a6bb206a6aff77caa5aeb1bba4abebcf8ef54ed5a7c8325b8cb019aef
 paths 219  operations 311  schemas 340
-output sha256 7b0b4d0d863343f4b7f79e488568521ac5fd615d8c461758950ac2140f87d177
+output sha256 0572aeb38bd7ee508e83408f181407669f245fedf5c63fc5815cec9ddf31d072
 changes from source 0

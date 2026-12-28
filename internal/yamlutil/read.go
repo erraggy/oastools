@@ -109,19 +109,27 @@ func checkTagDirectives(data []byte) error {
 		// text that begins the document, which may be below too many directives.
 		stream = streamNode(bytes.NewReader(data))
 	}
-	if stream == nil {
-		return nil
-	}
-	if len(stream.TagDirectives) > maxTagDirectives {
+	directives := tagDirectives(stream)
+	if len(directives) > maxTagDirectives {
 		return fmt.Errorf("yaml: the document begins with more than %d %%TAG directives", maxTagDirectives)
 	}
-	for _, directive := range stream.TagDirectives {
+	for _, directive := range directives {
 		if len(directive.Prefix) > maxTagLength {
 			return fmt.Errorf("yaml: a %%TAG directive declares a prefix of %d bytes, and a tag may have at most %d",
 				len(directive.Prefix), maxTagLength)
 		}
 	}
 	return nil
+}
+
+// tagDirectives returns the %TAG directives the library read for stream, the
+// node streamNode returned, or none where it read no stream: the library keeps
+// them with what it knows of the stream, not on the node itself.
+func tagDirectives(stream *yaml.Node) []yaml.TagDirective {
+	if stream == nil || stream.Stream == nil {
+		return nil
+	}
+	return stream.Stream.TagDirectives
 }
 
 // streamNode returns the node in which the library holds the directives above

@@ -199,14 +199,15 @@ func TestYAMLRefusalsBelowNestedShapesNameDeclaredTypes(t *testing.T) {
 			require.ErrorAs(t, err, &list)
 			require.Len(t, list.Errors, len(tt.want), "%v", err)
 			for i, want := range tt.want {
-				assert.True(t, strings.HasSuffix(list.Errors[i].Err.Error(), want), "%q does not end in %q", list.Errors[i].Err, want)
+				assert.True(t, strings.HasSuffix(list.Errors[i].Message, want), "%q does not end in %q", list.Errors[i].Message, want)
 			}
 		})
 	}
 }
 
 // Where the library gives up on a value it returns that error alone, and what it
-// refused before is reworded all the same, in the order it was found.
+// refused before is reworded all the same, in the order it was found. The error
+// it gave up with comes last, as the library wrote it, at the line it names.
 func TestYAMLRefusalsBeforeTheLibraryGivesUp(t *testing.T) {
 	for input, target := range map[string]any{
 		"style: s\nprefixEncoding: 1\nx-a: {? [a] : 1}":                 new(Encoding),
@@ -219,8 +220,71 @@ func TestYAMLRefusalsBeforeTheLibraryGivesUp(t *testing.T) {
 		require.Len(t, list.Errors, 2, input)
 		assert.NotContains(t, err.Error(), "yamlChecked", input)
 		assert.Contains(t, list.Errors[0].Error(), "line 3: cannot construct", input)
-		assert.Contains(t, list.Errors[1].Error(), "line 2: yaml: cannot use", input)
+		assert.Equal(t, "yaml: line 4: cannot use '[]interface {}{\"a\"}' as a map key; try decoding into yaml.Node", list.Errors[1].Error(), input)
+		assert.Equal(t, 1, strings.Count(err.Error(), "line 4: cannot use"), input)
+		assert.NotContains(t, err.Error(), "load error", input)
 	}
+
+	// A value the library cannot read as its tag says is refused with no place,
+	// and is given the line of the object that holds it, after an earlier
+	// refusal as with none.
+	for input, want := range map[string]string{
+		"title: ok\nproperties:\n  p:\n    maxLength: !!int abc\n":               "yaml: construct errors: line 4: yaml: cannot construct !!str `abc` as a !!int",
+		"title: ok\nproperties:\n  p:\n    allOf: x\n    maxLength: !!int abc\n": "yaml: construct errors: line 4: cannot construct !!str `x` into []*parser.Schema; line 4: yaml: cannot construct !!str `abc` as a !!int",
+	} {
+		assert.EqualError(t, yaml.Unmarshal([]byte(input), new(Schema)), want, input)
+	}
+}
+
+// What the library returned alone is put after the refusals it kept back: its
+// own refusal as it is, and any other error as a refusal at the node being read.
+func TestYAMLWithEarlierRefusals(t *testing.T) {
+	earlier := &yaml.LoadError{Stage: yaml.ConstructorStage, Message: "earlier", Mark: yaml.Mark{Line: 2}}
+	handing := func(node *yaml.Node, list error) func(any) error {
+		return func(v any) error {
+			if probe, ok := v.(*yamlNodeProbe); ok && node != nil {
+				probe.node = node
+			}
+			return list
+		}
+	}
+	kept := func() error { return &yaml.LoadErrors{Errors: []*yaml.LoadError{earlier}} }
+	node := &yaml.Node{Kind: yaml.MappingNode, Line: 7, Column: 3}
+	plain := errors.New("given up")
+	own := &yaml.LoadError{Stage: yaml.ConstructorStage, Message: "given up", Mark: yaml.Mark{Line: 9, Column: 1}}
+
+	// A list is all the library has, and with nothing kept back there is nothing to add.
+	list := kept()
+	assert.Same(t, list, yamlWithEarlierRefusals(handing(node, kept()), list))
+	assert.Same(t, plain, yamlWithEarlierRefusals(handing(node, nil), plain))
+	assert.Same(t, plain, yamlWithEarlierRefusals(handing(node, errors.New("no list")), plain))
+
+	var got *yaml.LoadErrors
+	require.ErrorAs(t, yamlWithEarlierRefusals(handing(node, kept()), own), &got)
+	require.Len(t, got.Errors, 2)
+	assert.Same(t, earlier, got.Errors[0])
+	assert.Same(t, own, got.Errors[1])
+
+	// A refusal that names no place is given the node's.
+	nowhere := &yaml.LoadError{Stage: yaml.ResolverStage, Message: "given up"}
+	require.ErrorAs(t, yamlWithEarlierRefusals(handing(node, kept()), nowhere), &got)
+	require.Len(t, got.Errors, 2)
+	assert.Equal(t, yaml.Mark{Line: 7, Column: 3}, got.Errors[1].Mark)
+	assert.ErrorIs(t, got.Errors[1], nowhere)
+
+	require.ErrorAs(t, yamlWithEarlierRefusals(handing(node, kept()), plain), &got)
+	require.Len(t, got.Errors, 2)
+	assert.Same(t, earlier, got.Errors[0])
+	assert.Equal(t, "given up", got.Errors[1].Message)
+	assert.Equal(t, yaml.ConstructorStage, got.Errors[1].Stage)
+	assert.Equal(t, yaml.Mark{Line: 7, Column: 3}, got.Errors[1].Mark)
+	assert.ErrorIs(t, got.Errors[1], plain)
+
+	// A null is handed to no method, so there is no node to take a place from.
+	require.ErrorAs(t, yamlWithEarlierRefusals(handing(nil, kept()), plain), &got)
+	require.Len(t, got.Errors, 2)
+	assert.Equal(t, yaml.Mark{}, got.Errors[1].Mark)
+	assert.ErrorIs(t, got.Errors[1], plain)
 }
 
 // A decode into a schema that held another keeps nothing of it from YAML. JSON
@@ -359,29 +423,30 @@ func TestYAMLLookLeavesItsMemoryEmpty(t *testing.T) {
 // here say they were read together, and one that was not is left as it is.
 func TestYAMLRefusalsReadTogetherAreSteppedOver(t *testing.T) {
 	const message = "cannot construct !!seq into parser.yamlCheckedSchema"
-	// The library gives its refusals a type it does not export, so five of its
-	// own are filled in.
+	// A refusal the library made prints as its refusals do, so five of its own
+	// are filled in.
 	var list *yaml.LoadErrors
 	require.ErrorAs(t, yaml.Unmarshal([]byte(`[[], [], [], [], []]`), new([]string)), &list)
 	require.Len(t, list.Errors, 5)
-	for i, err := range []error{
-		errors.New(message),
-		yamlReadRefusal{error: errors.New("first"), run: 3},
-		errors.New(message), // stepped over, though it was not read
-		yamlReadRefusal{error: errors.New("third"), run: 1},
-		errors.New(message),
+	for i, entry := range []struct {
+		message string
+		run     int
+	}{
+		{message, 0},
+		{"first", 3},
+		{message, 0}, // stepped over, though it was not read
+		{"third", 1},
+		{message, 0},
 	} {
-		list.Errors[i].Err = err
+		list.Errors[i].Message, list.Errors[i].Mark.Index = entry.message, -entry.run
 	}
 	readTogether := func() int {
-		var first yamlReadRefusal
-		require.ErrorAs(t, list.Errors[0].Err, &first)
-		return first.run
+		return -list.Errors[0].Mark.Index
 	}
 	texts := func() []string {
 		texts := make([]string, 0, len(list.Errors))
 		for _, entry := range list.Errors {
-			texts = append(texts, entry.Err.Error())
+			texts = append(texts, entry.Message)
 		}
 		return texts
 	}
