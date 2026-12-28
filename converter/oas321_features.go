@@ -3,6 +3,7 @@ package converter
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -18,66 +19,94 @@ import (
 // rewrite available here would change what the parameter serializes to.
 // https://spec.openapis.org/oas/v3.2.1.html#fixed-fields-for-use-with-schema
 func (c *Converter) detectOAS321Constraints(doc *parser.OAS3Document, result *ConversionResult) {
-	report := func(path string) {
-		c.addIssueWithContext(result, path,
+	report := func(at *docpath.Path) {
+		c.addIssueWithContext(result, at.RouteUnder(docpath.Route{}),
 			"cookie parameter has 'explode: false', which is invalid from OAS 3.2.1",
 			fmt.Sprintf("The parameter is preserved in the output, which is no longer a valid OAS %s document; "+
 				"remove 'explode: false' (the default for a cookie parameter is true) or keep the target below 3.2.1", result.TargetVersion))
 	}
 
+	at := &docpath.Path{}
+	at.Grow(schemaPositionDepth)
 	for pattern, item := range doc.Paths {
-		detectOAS321PathItem(item, "paths."+pattern, report)
+		at.Child("paths", pattern)
+		detectOAS321PathItem(item, at, report)
+		at.Pop()
 	}
 	for name, item := range doc.Webhooks {
-		detectOAS321PathItem(item, "webhooks."+name, report)
+		at.Child("webhooks", name)
+		detectOAS321PathItem(item, at, report)
+		at.Pop()
 	}
 	if doc.Components == nil {
 		return
 	}
+	at.Field("components")
 	for name, param := range doc.Components.Parameters {
-		detectOAS321Parameter(param, "components.parameters."+name, report)
+		at.Child("parameters", name)
+		detectOAS321Parameter(param, at, report)
+		at.Pop()
 	}
 	for name, item := range doc.Components.PathItems {
-		detectOAS321PathItem(item, "components.pathItems."+name, report)
+		at.Child("pathItems", name)
+		detectOAS321PathItem(item, at, report)
+		at.Pop()
 	}
 	for name, callback := range doc.Components.Callbacks {
-		detectOAS321Callback(callback, "components.callbacks."+name, report)
+		at.Child("callbacks", name)
+		detectOAS321Callback(callback, at, report)
+		at.Pop()
 	}
 }
 
-func detectOAS321PathItem(item *parser.PathItem, path string, report func(string)) {
+// detectOAS321PathItem walks the path item at locates.
+func detectOAS321PathItem(item *parser.PathItem, at *docpath.Path, report func(*docpath.Path)) {
 	if item == nil {
 		return
 	}
 	for i, param := range item.Parameters {
-		detectOAS321Parameter(param, fmt.Sprintf("%s.parameters[%d]", path, i), report)
+		at.At("parameters", i)
+		detectOAS321Parameter(param, at, report)
+		at.Pop()
 	}
 	for _, entry := range oas32PathItemOperations {
-		detectOAS321Operation(entry.get(item), path+"."+entry.method, report)
+		if op := entry.get(item); op != nil {
+			at.Field(entry.method)
+			detectOAS321Operation(op, at, report)
+			at.Pop()
+		}
 	}
 	for method, op := range item.AdditionalOperations {
-		detectOAS321Operation(op, path+".additionalOperations."+method, report)
+		at.Child("additionalOperations", method)
+		detectOAS321Operation(op, at, report)
+		at.Pop()
 	}
 }
 
-func detectOAS321Operation(op *parser.Operation, path string, report func(string)) {
+func detectOAS321Operation(op *parser.Operation, at *docpath.Path, report func(*docpath.Path)) {
 	if op == nil {
 		return
 	}
 	for i, param := range op.Parameters {
-		detectOAS321Parameter(param, fmt.Sprintf("%s.parameters[%d]", path, i), report)
+		at.At("parameters", i)
+		detectOAS321Parameter(param, at, report)
+		at.Pop()
 	}
 	for name, callback := range op.Callbacks {
-		detectOAS321Callback(callback, path+".callbacks."+name, report)
+		at.Child("callbacks", name)
+		detectOAS321Callback(callback, at, report)
+		at.Pop()
 	}
 }
 
-func detectOAS321Callback(callback *parser.Callback, path string, report func(string)) {
+func detectOAS321Callback(callback *parser.Callback, at *docpath.Path, report func(*docpath.Path)) {
 	if callback == nil {
 		return
 	}
 	for expression, item := range *callback {
-		detectOAS321PathItem(item, path+"."+expression, report)
+		at.Key(expression)
+		detectOAS321PathItem(item, at, report)
+		at.Pop()
 	}
 }
 
@@ -85,7 +114,7 @@ func detectOAS321Callback(callback *parser.Callback, path string, report func(st
 // described with `content` has no style to explode, and an unset `explode` is the
 // default of true, so only an explicit false is reported. The same conditions as
 // validator.validateCookieExplode.
-func detectOAS321Parameter(param *parser.Parameter, path string, report func(string)) {
+func detectOAS321Parameter(param *parser.Parameter, at *docpath.Path, report func(*docpath.Path)) {
 	if param == nil || param.Ref != "" || param.In != parser.ParamInCookie {
 		return
 	}
@@ -95,5 +124,5 @@ func detectOAS321Parameter(param *parser.Parameter, path string, report func(str
 	if param.Style != "" && param.Style != paramutil.StyleForm && param.Style != paramutil.StyleCookie {
 		return
 	}
-	report(path)
+	report(at)
 }

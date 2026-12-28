@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/internal/uriref"
@@ -219,18 +220,19 @@ func oas2AddressOf(servers []*parser.Server) (addr oas2Address, first int, lost 
 func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
 	addr, first, lost, written, elsewhere := oas2AddressOf(src.Servers)
 	if first < 0 {
-		c.reportUnkeptServers(dst.Extra, result, extServers)
+		c.reportUnkeptServers(dst.Extra, result, docpath.RouteOf(extServers))
 		return
 	}
-	c.keepServersReporting(&dst.Extra, src.Servers, result, extServers)
+	c.keepServersReporting(&dst.Extra, src.Servers, result, docpath.RouteOf(extServers))
 	dst.Host, dst.BasePath, dst.Schemes = addr.host, addr.basePath, addr.schemes
 
-	firstPath := "servers[" + strconv.Itoa(first) + "]"
+	at := docpath.Route{}.At("servers", first)
+	firstPath := at.String()
 	for _, loss := range lost {
-		c.addIssueWithContext(result, firstPath, loss.message, loss.context)
+		c.addIssueWithContext(result, at, loss.message, loss.context)
 	}
 	if written {
-		c.reportWrittenVariables(src.Servers, elsewhere, result, "servers")
+		c.reportWrittenVariables(src.Servers, elsewhere, result, docpath.RouteOf("servers"))
 	}
 
 	if len(elsewhere) > 0 {
@@ -242,7 +244,7 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 		if !written {
 			context = "OAS 2.0 names one host and one basePath, with a list of schemes, and " + firstPath + ", which they are taken from, gives none"
 		}
-		c.addIssueWithContext(result, "servers",
+		c.addIssueWithContext(result, docpath.RouteOf("servers"),
 			fmt.Sprintf("Multiple servers defined; %s cannot be said in OAS 2.0", quotedList(names, ", ")),
 			context+". The whole list is kept under "+extServers)
 	}
@@ -251,10 +253,10 @@ func (c *Converter) convertServersToHostBasePath(src *parser.OAS3Document, dst *
 // reportWrittenVariables reports the variables of each server the address was
 // read from, which is every server of the list but those elsewhere. path is that
 // of the list.
-func (c *Converter) reportWrittenVariables(servers []*parser.Server, elsewhere []int, result *ConversionResult, path string) {
+func (c *Converter) reportWrittenVariables(servers []*parser.Server, elsewhere []int, result *ConversionResult, path docpath.Route) {
 	for i, server := range servers {
 		if server != nil && len(server.Variables) > 0 && !slices.Contains(elsewhere, i) {
-			c.reportServerVariables(server, result, path+"["+strconv.Itoa(i)+"]")
+			c.reportServerVariables(server, result, path.Index(i))
 		}
 	}
 }
@@ -262,7 +264,7 @@ func (c *Converter) reportWrittenVariables(servers []*parser.Server, elsewhere [
 // reportUnkeptServers reports an x-servers extension a conversion back would
 // read as the servers, on an object that has no servers to keep under that name.
 // path is that of the extension.
-func (c *Converter) reportUnkeptServers(extra map[string]any, result *ConversionResult, path string) {
+func (c *Converter) reportUnkeptServers(extra map[string]any, result *ConversionResult, path docpath.Route) {
 	if _, readable := serverurl.FromExtension(extra[extServers]); readable {
 		c.addIssueWithContext(result, path,
 			"The "+extServers+" extension is carried as written, and a conversion back to OAS 3.x reads it as the servers",
@@ -275,7 +277,7 @@ func (c *Converter) reportUnkeptServers(extra map[string]any, result *Conversion
 // a credential in the userinfo, the query or the fragment, so the default is
 // left out for a URL holding one of them, and the other values are when a value
 // could begin or end one.
-func (c *Converter) reportServerVariables(server *parser.Server, result *ConversionResult, path string) {
+func (c *Converter) reportServerVariables(server *parser.Server, result *ConversionResult, path docpath.Route) {
 	prefix, _ := readServerURL(server)
 	for _, name := range maputil.SortedKeys(server.Variables) {
 		variable := server.Variables[name]
@@ -295,7 +297,7 @@ func (c *Converter) reportServerVariables(server *parser.Server, result *Convers
 				context += ": " + list
 			}
 		}
-		c.addIssueWithContext(result, path+".variables."+name, message, context)
+		c.addIssueWithContext(result, path.Child("variables", name), message, context)
 	}
 }
 
@@ -305,15 +307,15 @@ func (c *Converter) reportServerVariables(server *parser.Server, result *Convers
 // operation, with schemes of its own, the one part of the address an operation
 // may set. schemes is nil for a path item, which may set none. parent is the
 // path of the object the servers are written on.
-func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *parser.OAS2Document, schemes *[]string, extra *map[string]any, result *ConversionResult, parent, subject string) {
+func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *parser.OAS2Document, schemes *[]string, extra *map[string]any, result *ConversionResult, parent docpath.Route, subject string) {
 	addr, first, lost, _, elsewhere := oas2AddressOf(servers)
 	if first < 0 {
 		if len(*extra) > 0 {
-			c.reportUnkeptServers(*extra, result, parent+"."+extServers)
+			c.reportUnkeptServers(*extra, result, parent.Field(extServers))
 		}
 		return
 	}
-	c.keepServersReporting(extra, servers, result, parent+"."+extServers)
+	c.keepServersReporting(extra, servers, result, parent.Field(extServers))
 
 	root := oas2Address{host: doc.Host, basePath: doc.BasePath}
 	addr, wanted := oas2Address{host: addr.host, basePath: addr.basePath}, addr.schemes
@@ -324,7 +326,7 @@ func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *pars
 			if !inherits {
 				*schemes = wanted
 			}
-			c.reportWrittenVariables(servers, nil, result, parent+".servers")
+			c.reportWrittenVariables(servers, nil, result, parent.Field("servers"))
 			return
 		}
 	}
@@ -340,14 +342,14 @@ func (c *Converter) convertOverridingServers(servers []*parser.Server, doc *pars
 	default:
 		reason = "The servers name no scheme, which an operation's schemes cannot say"
 	}
-	c.addIssueWithContext(result, parent+".servers",
+	c.addIssueWithContext(result, parent.Field("servers"),
 		subject+" servers have no OAS 2.0 equivalent; kept under "+extServers,
 		reason+". OAS 2.0 names one host and one basePath for the whole document, so the "+strings.ToLower(subject)+" is described at the document's")
 }
 
 // keepServersReporting keeps servers under x-servers in extra, and reports an
 // extension of that name the source wrote for itself, which gives way.
-func (c *Converter) keepServersReporting(extra *map[string]any, servers []*parser.Server, result *ConversionResult, path string) {
+func (c *Converter) keepServersReporting(extra *map[string]any, servers []*parser.Server, result *ConversionResult, path docpath.Route) {
 	if _, own := (*extra)[extServers]; own {
 		c.addIssueWithContext(result, path,
 			"The "+extServers+" extension is replaced by the servers list",
@@ -410,17 +412,14 @@ func keepServers(extra *map[string]any, servers []*parser.Server) {
 // restoreServers returns the servers list kept under x-servers in extra and
 // removes the extension, so the list is the only holder of its values. A value
 // that is no servers list is left where it is, and reported unless it is an
-// empty list. parent is the path of the object holding the extension, empty for
-// the document.
-func (c *Converter) restoreServers(extra map[string]any, result *ConversionResult, parent string) []*parser.Server {
+// empty list. parent is where the object holding the extension is, the zero
+// Route for the document.
+func (c *Converter) restoreServers(extra map[string]any, result *ConversionResult, parent docpath.Route) []*parser.Server {
 	value, present := extra[extServers]
 	if !present {
 		return nil
 	}
-	path := extServers
-	if parent != "" {
-		path = parent + "." + extServers
-	}
+	path := parent.Field(extServers)
 	servers, ok := serverurl.FromExtension(value)
 	if !ok {
 		if list, isList := value.([]any); !isList || len(list) > 0 {
@@ -436,7 +435,7 @@ func (c *Converter) restoreServers(extra map[string]any, result *ConversionResul
 		for i, server := range servers {
 			if server.Name != "" {
 				server.Name = ""
-				c.addIssueWithContext(result, path+"["+strconv.Itoa(i)+"].name",
+				c.addIssueWithContext(result, path.Index(i).Field("name"),
 					"Server 'name' is an OAS 3.2 field; dropped",
 					fmt.Sprintf("OAS %s does not define it on a Server Object", result.TargetVersion))
 			}
@@ -449,14 +448,14 @@ func (c *Converter) restoreServers(extra map[string]any, result *ConversionResul
 // under x-servers in extra, the converted document's extensions, or else what
 // host, basePath and schemes say.
 func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]any, result *ConversionResult) []*parser.Server {
-	if kept := c.restoreServers(extra, result, ""); kept != nil {
+	if kept := c.restoreServers(extra, result, docpath.Route{}); kept != nil {
 		const message = "Servers are read from " + extServers
 		addr, _, _, _, _ := oas2AddressOf(kept)
 		written := oas2Address{host: src.Host, basePath: src.BasePath, schemes: src.Schemes}
 		if addr.same(written) {
-			c.addInfoWithContext(result, extServers, message, "host, basePath and schemes say the same as its first entry")
+			c.addInfoWithContext(result, docpath.RouteOf(extServers), message, "host, basePath and schemes say the same as its first entry")
 		} else {
-			c.addIssueWithContext(result, extServers, message+", which differ from the address host, basePath and schemes give",
+			c.addIssueWithContext(result, docpath.RouteOf(extServers), message+", which differ from the address host, basePath and schemes give",
 				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the document says host %q, basePath %q and schemes [%s], which are not read",
 					quotedRef(addr.host), quotedRef(addr.basePath), addr.schemes,
 					quotedRef(src.Host), quotedRef(src.BasePath), quotedList(src.Schemes, " ")))
@@ -467,11 +466,11 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 	// With no host the API is served where the document is, which a path alone says.
 	if src.Host == "" {
 		if len(src.Schemes) > 0 {
-			c.addIssueWithContext(result, "servers",
+			c.addIssueWithContext(result, docpath.RouteOf("servers"),
 				fmt.Sprintf("The schemes (%s) cannot be said without a host; dropped", quotedList(src.Schemes, ", ")),
 				"An OAS 3.x server URL names a scheme only together with a host")
 		}
-		c.addIssue(result, "servers", "No host specified in OAS 2.0 document, using default server", SeverityInfo)
+		c.addIssue(result, docpath.RouteOf("servers"), "No host specified in OAS 2.0 document, using default server", SeverityInfo)
 		url := cmp.Or(src.BasePath, "/")
 		if strings.HasPrefix(url, "//") {
 			// A reference that begins with two slashes names a host, so the path
@@ -482,7 +481,7 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 	}
 	schemes := src.Schemes
 	if len(schemes) == 0 {
-		c.addInfoWithContext(result, "servers", "No schemes specified in OAS 2.0 document, using "+schemeHTTPS,
+		c.addInfoWithContext(result, docpath.RouteOf("servers"), "No schemes specified in OAS 2.0 document, using "+schemeHTTPS,
 			"OAS 2.0 with no schemes is served under the scheme the document was fetched with")
 		schemes = []string{schemeHTTPS}
 	}
@@ -521,7 +520,7 @@ func (c *Converter) schemeServers(doc *parser.OAS2Document, schemes []string) []
 // kept under x-servers in extra, the converted operation's extensions, or else
 // what its own schemes say. Schemes that say something else than a kept list
 // are reported.
-func (c *Converter) convertOperationServers(op *parser.Operation, extra map[string]any, doc *parser.OAS2Document, result *ConversionResult, opPath string) []*parser.Server {
+func (c *Converter) convertOperationServers(op *parser.Operation, extra map[string]any, doc *parser.OAS2Document, result *ConversionResult, opPath docpath.Route) []*parser.Server {
 	kept := c.restoreServers(extra, result, opPath)
 	if kept == nil {
 		return c.convertOperationSchemes(op, doc, result, opPath)
@@ -529,7 +528,7 @@ func (c *Converter) convertOperationServers(op *parser.Operation, extra map[stri
 	if len(op.Schemes) > 0 {
 		addr, _, _, _, _ := oas2AddressOf(kept)
 		if !addr.same(oas2Address{host: doc.Host, basePath: doc.BasePath, schemes: op.Schemes}) {
-			c.addIssueWithContext(result, opPath+"."+extServers,
+			c.addIssueWithContext(result, opPath.Field(extServers),
 				"Servers are read from "+extServers+", which differ from the address the operation's schemes give at the document's host and basePath",
 				fmt.Sprintf("The list amounts to host %q, basePath %q and schemes %v; the operation says schemes [%s] at the document's host %q and basePath %q, which are not read",
 					quotedRef(addr.host), quotedRef(addr.basePath), addr.schemes, quotedList(op.Schemes, " "),
@@ -541,12 +540,12 @@ func (c *Converter) convertOperationServers(op *parser.Operation, extra map[stri
 
 // convertOperationSchemes returns the servers an OAS 2.0 operation's own schemes
 // amount to, which need the document's host to be said.
-func (c *Converter) convertOperationSchemes(op *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath string) []*parser.Server {
+func (c *Converter) convertOperationSchemes(op *parser.Operation, doc *parser.OAS2Document, result *ConversionResult, opPath docpath.Route) []*parser.Server {
 	if len(op.Schemes) == 0 {
 		return nil
 	}
 	if doc.Host == "" {
-		c.addIssueWithContext(result, opPath+".schemes",
+		c.addIssueWithContext(result, opPath.Field("schemes"),
 			fmt.Sprintf("The operation's schemes (%s) cannot be said without a host; dropped", quotedList(op.Schemes, ", ")),
 			"An OAS 3.x server URL names a scheme only together with a host")
 		return nil

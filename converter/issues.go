@@ -11,10 +11,13 @@ import (
 	"github.com/erraggy/oastools/internal/stringutil"
 )
 
-// issues.go is the one way an issue gets into a result. Each one is written in
-// full, counted, and offered to the run's keeper, which holds the first of them
-// in the order of compareIssues within the run's limits (see infoLast for the
-// one exception).
+// issues.go is the one way an issue gets into a result. Each one is counted and
+// offered to the run's keeper, which holds the first of them in the order of
+// compareIssues within the run's limits (see infoLast for the one exception).
+//
+// The document's author chooses how long the names in a path are and how many
+// issues stand under them, so an issue comes with its place as a docpath.Route,
+// and the path is written only for one the keeper takes.
 //
 // Two things about an issue are settled out of the order they used to be, so
 // that the keeper can compare it when it is added:
@@ -33,43 +36,40 @@ import (
 const noSourceLocation = -1
 
 // addIssue is a helper to add a conversion issue to the result
-func (c *Converter) addIssue(result *ConversionResult, path, message string, severity Severity) {
-	c.addIssueAt(result, ConversionIssue{Path: path, Message: message, Severity: severity}, true)
+func (c *Converter) addIssue(result *ConversionResult, at docpath.Route, message string, severity Severity) {
+	c.addIssueAt(result, at, ConversionIssue{Message: message, Severity: severity}, true)
 }
 
 // addIssueWithContext is a helper to add a conversion issue with context
-func (c *Converter) addIssueWithContext(result *ConversionResult, path, message, context string) {
-	c.addIssueAt(result, ConversionIssue{Path: path, Message: message, Severity: SeverityWarning, Context: context}, true)
+func (c *Converter) addIssueWithContext(result *ConversionResult, at docpath.Route, message, context string) {
+	c.addIssueAt(result, at, ConversionIssue{Message: message, Severity: SeverityWarning, Context: context}, true)
 }
 
 // addInfoWithContext is a helper to add an informational conversion issue with context
-func (c *Converter) addInfoWithContext(result *ConversionResult, path, message, context string) {
-	c.addIssueAt(result, ConversionIssue{Path: path, Message: message, Severity: SeverityInfo, Context: context}, true)
+func (c *Converter) addInfoWithContext(result *ConversionResult, at docpath.Route, message, context string) {
+	c.addIssueAt(result, at, ConversionIssue{Message: message, Severity: SeverityInfo, Context: context}, true)
 }
 
 // addIssueAt counts an issue and adds it to the result unless the run's limits
-// already rule it out (see Converter.MaxIssues). inSource is false for a path
-// that says where something is in the output alone, which has no source line.
+// already rule it out (see Converter.MaxIssues). at is where the issue is, which
+// becomes its Path. inSource is false for a place in the output alone, which has
+// no source line.
 //
 // While issues are captured, each is handed over as it is, to be added in full at
 // every place it is reported for. Every one captured is at a path of the source:
 // only spellDeclaration runs then, and only restoreDeepRefs, at the end of a
 // conversion, reports at another.
-func (c *Converter) addIssueAt(result *ConversionResult, issue ConversionIssue, inSource bool) {
+func (c *Converter) addIssueAt(result *ConversionResult, at docpath.Route, issue ConversionIssue, inSource bool) {
 	if c.captured != nil {
-		c.captured(issue)
+		c.captured(at, issue)
 		return
 	}
-	c.countIssue(result, issue, inSource)
+	c.countIssue(result, at, issue, inSource)
 }
 
 // countIssue is addIssueAt for an issue that is not to be captured.
-func (c *Converter) countIssue(result *ConversionResult, issue ConversionIssue, inSource bool) {
-	if c.unreported != nil {
-		if path, under := strings.CutPrefix(issue.Path, c.unreportedAt); under {
-			delete(c.unreported, inlineReport{path, issue.Message})
-		}
-	}
+func (c *Converter) countIssue(result *ConversionResult, at docpath.Route, issue ConversionIssue, inSource bool) {
+	c.unreported.took(at, issue.Message)
 	switch issue.Severity {
 	case SeverityInfo:
 		if c.leaveOutInfo {
@@ -81,11 +81,111 @@ func (c *Converter) countIssue(result *ConversionResult, issue ConversionIssue, 
 	case SeverityCritical:
 		result.CriticalCount++
 	}
-	issue.Message, issue.Context = c.moved.quoteOriginals(issue.Message), c.moved.quoteOriginals(issue.Context)
 	if !inSource {
 		issue.Line = noSourceLocation
 	}
+	c.offerIssue(result, at, issue)
+}
+
+// offerIssue offers the keeper an issue that is counted, writing its path unless
+// the last issue of the keeper's latest cut already rules it out.
+func (c *Converter) offerIssue(result *ConversionResult, at docpath.Route, issue ConversionIssue) {
+	last, cut := c.issues.Last()
+	order := 0
+	if cut {
+		order = c.comparePlace(at, issue.Severity, last)
+	}
+	switch {
+	case order > 0:
+		c.issues.Omit()
+		return
+	case order < 0 && c.held.takes(at, issue):
+		return
+	case cut && order == 0:
+		issue.Path = last.Path
+	default:
+		issue.Path = c.pathOf(at)
+	}
+	issue.Message, issue.Context = c.moved.quoteOriginals(issue.Message), c.moved.quoteOriginals(issue.Context)
 	c.issues.Offer(&result.Issues, issue)
+}
+
+// comparePlace orders an issue of severity at at against last by what the
+// keeper's order compares first: with infoLast whether each is an info message,
+// and then the path. Zero leaves the order to the rest of the issue.
+func (c *Converter) comparePlace(at docpath.Route, severity Severity, last ConversionIssue) int {
+	if c.infoLast() {
+		if order := compareInfo(severity, last.Severity); order != 0 {
+			return order
+		}
+	}
+	return at.Compare(last.Path)
+}
+
+// pathOf writes at. Several issues in a row are often at one place, and share the
+// text.
+func (c *Converter) pathOf(at docpath.Route) string {
+	if !at.Same(c.latestAt) {
+		c.latestAt, c.latestPath = at, at.String()
+	}
+	return c.latestPath
+}
+
+const (
+	// heldPathLen is how long a path has to be for its issue to be held.
+	heldPathLen = 1 << 10
+	// maxHeldBytes is about how much text heldIssues holds, beside paths.
+	maxHeldBytes = 4 << 20
+)
+
+// heldIssues holds the issues of a pass that goes through a schema backwards. In
+// the order such a pass adds them each one sorts before all the earlier ones, so
+// each would be kept for a time, and its path written, however few are kept in
+// the end. They are offered the other way around once the pass is done.
+type heldIssues struct {
+	issues []placedIssue
+	bytes  int
+}
+
+// placedIssue is an issue whose path is not written yet, and where it is.
+type placedIssue struct {
+	at    docpath.Route
+	issue ConversionIssue
+}
+
+// takes holds an issue, unless h is nil or the issue is as well offered at once:
+// a short path costs little to write.
+func (h *heldIssues) takes(at docpath.Route, issue ConversionIssue) bool {
+	if h == nil || at.Len() <= heldPathLen {
+		return false
+	}
+	h.issues = append(h.issues, placedIssue{at, issue})
+	h.bytes += issueSize(issue)
+	return true
+}
+
+// eachBackward calls visit with each of found, the last one first, and holds the
+// issues it adds until then.
+func (c *Converter) eachBackward(found []placedSchema, result *ConversionResult, visit func(placedSchema)) {
+	if len(found) == 0 {
+		return
+	}
+	held := &heldIssues{}
+	offer := func() {
+		c.held = nil
+		for _, h := range slices.Backward(held.issues) {
+			c.offerIssue(result, h.at, h.issue)
+		}
+		held.issues, held.bytes = held.issues[:0], 0
+	}
+	for _, p := range slices.Backward(found) {
+		c.held = held
+		visit(p)
+		if held.bytes >= maxHeldBytes {
+			offer()
+		}
+	}
+	offer()
 }
 
 // finishIssues leaves in the result the issues kept, in order and with their
@@ -160,10 +260,18 @@ func (c *Converter) infoLast() bool { return c.StrictMode && !c.IncludeInfo }
 // compareInfoLast is the order issues are kept in where infoLast says so: that
 // of compareIssues, with the info messages after everything else.
 func compareInfoLast(a, b ConversionIssue) int {
-	aInfo, bInfo := a.Severity == SeverityInfo, b.Severity == SeverityInfo
+	if order := compareInfo(a.Severity, b.Severity); order != 0 {
+		return order
+	}
+	return compareIssues(a, b)
+}
+
+// compareInfo orders an info message after any other issue.
+func compareInfo(a, b Severity) int {
+	aInfo, bInfo := a == SeverityInfo, b == SeverityInfo
 	switch {
 	case aInfo == bInfo:
-		return compareIssues(a, b)
+		return 0
 	case aInfo:
 		return 1
 	}

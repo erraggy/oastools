@@ -100,7 +100,7 @@ type flagAt struct {
 // The OAS 3.x features reported are those the schema itself uses, and the
 // nullable, writeOnly and deprecated of the components it was read from. Both
 // can name one place, and one flag there is reported once.
-func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *ConversionResult, path string) *parser.Schema {
+func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *ConversionResult, path docpath.Route) *parser.Schema {
 	if schema == nil {
 		return nil
 	}
@@ -117,12 +117,12 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 	declared, from := r.read(schema)
 	c.made.at = r.at
 	flags := declaredFlags(nil, declared, from)
-	at := path + ".schema"
-	c.unreported, c.unreportedAt = unreportedFlags(flags, result), at
+	at := path.Field("schema")
+	c.unreported = newUnreportedFlags(flags, result, at)
 	walkSchemaFeatures(c, schema, result, at, true)
 	c.reportInlineFlags(flags, result, at)
 	for _, u := range r.unread {
-		c.addIssueWithContext(result, at+u.path,
+		c.addIssueWithContext(result, at.Text(u.path),
 			fmt.Sprintf("Keywords beside a $ref left out: the converter does not know the dialect '%s', so it cannot tell whether they apply", quotedRef(u.dialect)),
 			"An OAS 2.0 inline declaration has no $ref to leave them beside. Move the $ref into an 'allOf' with them if they are meant to apply, or remove them if not")
 	}
@@ -160,31 +160,59 @@ func (c *Converter) inlineSchema(schema *parser.Schema, subject string, result *
 // report of a keyword an inline declaration loses.
 type inlineReport struct{ path, message string }
 
-// unreportedFlags returns the reports flags call for, at paths under the schema
-// they were met reading, or nil for none. They are gathered before the schema is
+// unreportedFlags is the reports the flags of a declaration call for that no
+// issue has made. Nil is none.
+type unreportedFlags struct {
+	// at is where the schema declared stands, which every path is under.
+	at      docpath.Route
+	reports map[inlineReport]bool
+	// longest is the length of the longest path in reports.
+	longest int
+}
+
+// newUnreportedFlags returns the reports flags call for, at paths under at, where
+// the schema they were met reading stands. They are gathered before the schema is
 // walked, since the walk reports those no $ref led to, and addIssueAt takes each
 // of them out as it does: the issues kept cannot be asked what was reported.
-func unreportedFlags(flags []flagAt, result *ConversionResult) map[inlineReport]bool {
+func newUnreportedFlags(flags []flagAt, result *ConversionResult, at docpath.Route) *unreportedFlags {
 	if len(flags) == 0 {
 		return nil
 	}
-	reports := make(map[inlineReport]bool)
+	u := &unreportedFlags{at: at, reports: make(map[inlineReport]bool)}
 	for _, flag := range flags {
 		for _, f := range inlineFlags(flag.schema, result) {
-			reports[inlineReport{flag.path, f.message}] = true
+			u.reports[inlineReport{flag.path, f.message}] = true
+			u.longest = max(u.longest, len(flag.path))
 		}
 	}
-	return reports
+	return u
+}
+
+// took takes out the report of message at at, if it is one of them.
+func (u *unreportedFlags) took(at docpath.Route, message string) {
+	// Most issues are at another place, and one below a name that no declaration
+	// reads has a path longer than any here.
+	if u == nil || at.Len()-u.at.Len() > u.longest {
+		return
+	}
+	if path, under := at.After(u.at); under {
+		delete(u.reports, inlineReport{path, message})
+	}
+}
+
+// holds reports whether the report of message at path is still to be made.
+func (u *unreportedFlags) holds(path, message string) bool {
+	return u != nil && u.reports[inlineReport{path, message}]
 }
 
 // reportInlineFlags reports each of flags, met reading the schema at path, that
 // is still unreported.
-func (c *Converter) reportInlineFlags(flags []flagAt, result *ConversionResult, path string) {
+func (c *Converter) reportInlineFlags(flags []flagAt, result *ConversionResult, path docpath.Route) {
 	for _, flag := range flags {
 		for _, f := range inlineFlags(flag.schema, result) {
 			// Reporting one takes it out, so that it is reported once.
-			if c.unreported[inlineReport{flag.path, f.message}] {
-				c.reportInlineFlag(f, result, path+flag.path)
+			if c.unreported.holds(flag.path, f.message) {
+				c.reportInlineFlag(f, result, path.Text(flag.path))
 			}
 		}
 	}
@@ -237,7 +265,7 @@ func inlineFlags(schema *parser.Schema, result *ConversionResult) []inlineFlag {
 }
 
 // reportInlineFlag adds the issue flag describes.
-func (c *Converter) reportInlineFlag(flag inlineFlag, result *ConversionResult, path string) {
+func (c *Converter) reportInlineFlag(flag inlineFlag, result *ConversionResult, path docpath.Route) {
 	if flag.severity == SeverityInfo {
 		c.addInfoWithContext(result, path, flag.message, flag.context)
 		return
@@ -248,7 +276,7 @@ func (c *Converter) reportInlineFlag(flag inlineFlag, result *ConversionResult, 
 // inlineEnum returns the enum of an inline declaration. OAS 2.0 declares no
 // const there, so one becomes the single member, and one its schema's enum does
 // not allow is reported. Only OAS 3.1 and later give const meaning.
-func (c *Converter) inlineEnum(schema *parser.Schema, result *ConversionResult, path string) []any {
+func (c *Converter) inlineEnum(schema *parser.Schema, result *ConversionResult, path docpath.Route) []any {
 	if schema.Const == nil || !c.isOAS31OrLater(result.SourceOASVersion) {
 		return deepCopyEnumValues(schema.Enum)
 	}

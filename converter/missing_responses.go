@@ -49,7 +49,7 @@ func missingResponse(op *parser.Operation) string {
 // addMissingResponse writes a default response into op, an operation of the
 // output that documents none, and reports it at path. problem is what
 // missingResponse returned for op.
-func (c *Converter) addMissingResponse(op *parser.Operation, problem string, result *ConversionResult, path string) {
+func (c *Converter) addMissingResponse(op *parser.Operation, problem string, result *ConversionResult, path docpath.Route) {
 	if op.Responses == nil {
 		op.Responses = &parser.Responses{}
 	}
@@ -121,7 +121,7 @@ func (c *Converter) addMissingResponsesIn(item *parser.PathItem, at *docpath.Pat
 	}
 	visit := func(op *parser.Operation) {
 		if problem := missingResponse(op); problem != "" {
-			c.addMissingResponse(op, problem, result, at.String())
+			c.addMissingResponse(op, problem, result, at.RouteUnder(docpath.Route{}))
 		}
 		c.addMissingCallbackResponses(op.Callbacks, at, result)
 	}

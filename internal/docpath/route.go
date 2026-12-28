@@ -48,6 +48,23 @@ func RouteOf(base string) Route {
 	return Route{}.Text(base)
 }
 
+// RouteOfKeys returns the Route that writes keys joined by dots, each as [Route.Key]
+// takes it. It keeps none of the slice.
+func RouteOfKeys(keys []string) Route {
+	if len(keys) == 0 {
+		return Route{}
+	}
+	steps := make([]routeStep, len(keys))
+	for i, key := range keys {
+		steps[i] = routeStep{seg: segment{key: key, at: keyOnly}, size: len(key)}
+		if i > 0 {
+			steps[i].up = &steps[i-1]
+			steps[i].size += steps[i-1].size + 1
+		}
+	}
+	return Route{last: &steps[len(keys)-1]}
+}
+
 // IsZero reports whether the Route has no step, and so writes "".
 func (r Route) IsZero() bool { return r.last == nil }
 
@@ -57,6 +74,60 @@ func (r Route) Len() int {
 		return 0
 	}
 	return r.last.size
+}
+
+// Same reports whether the two are one Route: other is r or a copy of it. Two
+// Routes made apart are not, though they may write the same text.
+func (r Route) Same(other Route) bool { return r.last == other.last }
+
+// Is reports whether the text of the Route is that of parts one after another,
+// without writing either.
+func (r Route) Is(parts ...string) bool {
+	size := 0
+	for _, part := range parts {
+		size += len(part)
+	}
+	if r.Len() != size {
+		return false
+	}
+	reader := r.reader()
+	piece := reader.next()
+	for _, part := range parts {
+		for part != "" {
+			n := min(len(piece), len(part))
+			if piece[:n] != part[:n] {
+				return false
+			}
+			piece, part = piece[n:], part[n:]
+			if piece == "" {
+				piece = reader.next()
+			}
+		}
+	}
+	return true
+}
+
+// After returns what the Route writes after base, and whether it was made from
+// base by taking steps, or is base itself.
+func (r Route) After(base Route) (rest string, ok bool) {
+	count := 0
+	at := r.last
+	for ; at != nil && at != base.last; at = at.up {
+		count++
+	}
+	if at != base.last {
+		return "", false
+	}
+	reader := r.reader()
+	for range reader.count - count {
+		reader.skip()
+	}
+	var b strings.Builder
+	b.Grow(r.Len() - base.Len())
+	for piece := reader.next(); piece != ""; piece = reader.next() {
+		b.WriteString(piece)
+	}
+	return b.String(), true
 }
 
 // Field takes the step to a fixed field, such as items or responses.
@@ -99,6 +170,31 @@ func (r Route) Text(text string) Route {
 		return r
 	}
 	return r.step(segment{field: text, at: textOnly}, true)
+}
+
+// Join takes every step of under, the first after a dot. Joined to the zero
+// Route, or with it, the other is returned as it is.
+func (r Route) Join(under Route) Route {
+	switch {
+	case under.last == nil:
+		return r
+	case r.last == nil:
+		return under
+	}
+	count := 0
+	for s := under.last; s != nil; s = s.up {
+		count++
+	}
+	steps := make([]routeStep, count)
+	for i, s := count-1, under.last; i >= 0; i, s = i-1, s.up {
+		steps[i] = *s
+		steps[i].size += r.last.size + 1
+		if i > 0 {
+			steps[i].up = &steps[i-1]
+		}
+	}
+	steps[0].up, steps[0].glued = r.last, false
+	return Route{last: &steps[count-1]}
 }
 
 func (r Route) step(seg segment, glued bool) Route {
@@ -186,10 +282,7 @@ func (r Route) Compare(text string) int {
 	same := 0
 	piece := reader.next()
 	for piece != "" && same < len(text) {
-		n := 0
-		for n < len(piece) && same+n < len(text) && piece[n] == text[same+n] {
-			n++
-		}
+		n := Same(piece, text[same:], 0)
 		same += n
 		if n < len(piece) {
 			piece = piece[n:]
@@ -379,6 +472,9 @@ func (r Route) reader() routeReader {
 	return reader
 }
 
+// skip passes over the step that is next.
+func (reader *routeReader) skip() { reader.step, reader.part = reader.step+1, 0 }
+
 // next returns the next piece that is not empty, or "" after the last one.
 func (reader *routeReader) next() string {
 	steps := reader.near[:]
@@ -395,7 +491,7 @@ func (reader *routeReader) next() string {
 				return piece
 			}
 		}
-		reader.step, reader.part = reader.step+1, 0
+		reader.skip()
 	}
 	return ""
 }

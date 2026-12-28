@@ -6,13 +6,14 @@ package converter
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
 // applyOAS3SchemaPasses converts a schema in place for a target OAS 3.x version.
 // The caller owns the deep copy. The nullable rewrite also keys on the source
 // version in result; every other pass keys on the target alone.
-func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion parser.OASVersion, result *ConversionResult, path string) {
+func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion parser.OASVersion, result *ConversionResult, path docpath.Route) {
 	if schema == nil {
 		return
 	}
@@ -45,7 +46,7 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 // prefixItemsForOAS30 rewrites a 2020-12 tuple into what OAS 3.0 can spell.
 // prefixItemsToTuple produces the draft 4 array form, which is not legal OAS 3.0
 // either, and tupleForOAS30 then collapses or drops it.
-func prefixItemsForOAS30(c *Converter, schema *parser.Schema, holders unevaluatedHolders, result *ConversionResult, path string) {
+func prefixItemsForOAS30(c *Converter, schema *parser.Schema, holders unevaluatedHolders, result *ConversionResult, path docpath.Route) {
 	prefixItemsToTuple(c, schema, result, path, oas30Spelling)
 	// Diagnostics name prefixItems, not the draft 4 form produced above.
 	tupleForOAS30(c, schema, holders, result, path, prefixItemsTuple)
@@ -57,7 +58,7 @@ func prefixItemsForOAS30(c *Converter, schema *parser.Schema, holders unevaluate
 //
 // Where both bounds are present only the binding one survives, which is lossless:
 // `x <= M and x < E` is `x < E` when E <= M and `x <= M` otherwise.
-func (c *Converter) fixSchemaExclusiveMinMaxForOAS30(schema *parser.Schema, result *ConversionResult, path string) {
+func (c *Converter) fixSchemaExclusiveMinMaxForOAS30(schema *parser.Schema, result *ConversionResult, path docpath.Route) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		if e, ok, exact := numericBound(s.ExclusiveMaximum); ok {
 			source := s.ExclusiveMaximum
@@ -87,7 +88,7 @@ func (c *Converter) fixSchemaExclusiveMinMaxForOAS30(schema *parser.Schema, resu
 // reportInexactBound notes a bound that the float64 the OAS 2.0 and 3.0 models
 // use cannot hold. The converted document states a different boundary from the
 // source, so it is a change in meaning rather than a rounding detail.
-func (c *Converter) reportInexactBound(exact bool, field string, source any, converted float64, result *ConversionResult, path string) {
+func (c *Converter) reportInexactBound(exact bool, field string, source any, converted float64, result *ConversionResult, path docpath.Route) {
 	if exact {
 		return
 	}

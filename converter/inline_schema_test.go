@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -188,7 +189,7 @@ func TestInlineSchemaWalkTerminatesOnCycles(t *testing.T) {
 	for _, schema := range []*parser.Schema{cyclic, first, array} {
 		c := newConverter()
 		c.convertOAS3ParameterToOAS2(&parser.Parameter{Name: "p", In: "query", Schema: schema},
-			&ConversionResult{}, "p")
+			&ConversionResult{}, docpath.RouteOf("p"))
 	}
 }
 
@@ -203,7 +204,7 @@ func TestInlineSchemaLeavesSourceUntouched(t *testing.T) {
 	c := newConverter()
 	c.sourceSchemas = map[string]*parser.Schema{"Id": {Type: "integer"}}
 	for _, schema := range []*parser.Schema{array, tuple, composed} {
-		declared := c.inlineSchema(schema, "Parameter", &ConversionResult{}, "p")
+		declared := c.inlineSchema(schema, "Parameter", &ConversionResult{}, docpath.RouteOf("p"))
 		assert.Equal(t, "array", declared.Type)
 	}
 	assert.Same(t, element, array.Items)
@@ -212,7 +213,7 @@ func TestInlineSchemaLeavesSourceUntouched(t *testing.T) {
 	assert.Nil(t, composed.Type)
 
 	body := c.convertOAS3ParameterToOAS2(&parser.Parameter{Name: "b", In: "body", Schema: element},
-		&ConversionResult{}, "p")
+		&ConversionResult{}, docpath.RouteOf("p"))
 	assert.NotEmpty(t, body.Schema.Ref)
 }
 
@@ -222,7 +223,7 @@ func TestInlineSchemaKeepsPositionOfUnreadElement(t *testing.T) {
 	array := &parser.Schema{Type: "array"}
 	array.PrefixItems = []*parser.Schema{array, {Type: "integer"}}
 
-	declared := newConverter().inlineSchema(array, "Parameter", &ConversionResult{}, "p")
+	declared := newConverter().inlineSchema(array, "Parameter", &ConversionResult{}, docpath.RouteOf("p"))
 	require.Len(t, declared.PrefixItems, 2)
 	require.NotNil(t, declared.PrefixItems[0])
 	assert.Nil(t, declared.PrefixItems[0].Type)
@@ -1089,7 +1090,7 @@ func TestInlineDeclarationReportsFlagsWhereItReadThem(t *testing.T) {
 			c := newConverter()
 			c.sourceSchemas = schemas
 			result := &ConversionResult{SourceVersion: "3.1.0", SourceOASVersion: parser.OASVersion310}
-			declared := c.inlineSchema(p.schema, "Parameter", result, "p")
+			declared := c.inlineSchema(p.schema, "Parameter", result, docpath.RouteOf("p"))
 
 			for range depth {
 				require.Equal(t, "array", declared.Type)
@@ -1118,7 +1119,7 @@ func TestInlineDeclarationReadsElementsOnce(t *testing.T) {
 				schema = &parser.Schema{AllOf: []*parser.Schema{hold(schema)}}
 			}
 			result := &ConversionResult{}
-			newConverter().inlineSchema(schema, "Parameter", result, "p")
+			newConverter().inlineSchema(schema, "Parameter", result, docpath.RouteOf("p"))
 			assert.Empty(t, result.Issues)
 		})
 	}
