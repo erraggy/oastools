@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -203,159 +204,212 @@ func hasInvalidSchemaNameChars(name string, charset nameCharset) bool {
 	return false
 }
 
-// isPackageQualifiedName returns true if name appears to be a package-qualified
-// schema name (contains a dot but no brackets indicating generics).
-// Examples: "common.Pet" → true, "Response[User]" → false, "Pet" → false
-func isPackageQualifiedName(name string) bool {
-	return strings.Contains(name, ".") && !strings.ContainsAny(name, "[]<>")
-}
-
-// parseGenericName extracts the base name and type parameters from a generic-style name.
-// Returns the base name, list of type parameters, and the bracket style used.
-// If the name is not generic-style, returns the name as base with empty params.
-//
-// Examples:
-//
-//	"Response[User]" -> ("Response", ["User"], '[')
-//	"Map[string,int]" -> ("Map", ["string", "int"], '[')
-//	"List<Item>" -> ("List", ["Item"], '<')
-//	"PlainName" -> ("PlainName", nil, 0)
-func parseGenericName(name string) (base string, params []string, bracketStyle rune) {
-	// Try square brackets first
-	if idx := strings.Index(name, "["); idx != -1 {
-		endIdx := strings.LastIndex(name, "]")
-		if endIdx > idx {
-			base = name[:idx]
-			paramStr := name[idx+1 : endIdx]
-			params = splitTypeParams(paramStr)
-			return base, params, '['
-		}
-	}
-
-	// Try angle brackets
-	if idx := strings.Index(name, "<"); idx != -1 {
-		endIdx := strings.LastIndex(name, ">")
-		if endIdx > idx {
-			base = name[:idx]
-			paramStr := name[idx+1 : endIdx]
-			params = splitTypeParams(paramStr)
-			return base, params, '<'
-		}
-	}
-
-	// Not a generic name
-	return name, nil, 0
-}
-
-// splitTypeParams splits a parameter string by commas, handling nested brackets.
-// This correctly handles nested generic types like "User,List[Item],int".
-//
-// Examples:
-//
-//	"User" -> ["User"]
-//	"string,int" -> ["string", "int"]
-//	"User,List[Item],int" -> ["User", "List[Item]", "int"]
-//	"Map[K,V],List[T]" -> ["Map[K,V]", "List[T]"]
-func splitTypeParams(s string) []string {
-	if s == "" {
-		return nil
-	}
-
-	var (
-		params  []string
-		current strings.Builder
-		depth   = 0
-	)
-	for _, r := range s {
-		switch r {
-		case '[', '<':
-			depth++
-			current.WriteRune(r)
-		case ']', '>':
-			depth--
-			current.WriteRune(r)
-		case ',':
-			if depth == 0 {
-				// Top-level comma - end of parameter
-				param := strings.TrimSpace(current.String())
-				if param != "" {
-					params = append(params, param)
-				}
-				current.Reset()
-			} else {
-				// Nested comma - part of parameter
-				current.WriteRune(r)
-			}
-		default:
-			current.WriteRune(r)
-		}
-	}
-
-	// Add final parameter
-	param := strings.TrimSpace(current.String())
-	if param != "" {
-		params = append(params, param)
-	}
-
-	return params
-}
+// unnamedSchema is the name given to a schema whose own name leaves nothing a
+// name can be made of.
+const unnamedSchema = "UnnamedSchema"
 
 // transformSchemaName applies the naming strategy to generate a valid schema name
 // from an invalid generic-style name.
 //
-// Examples with GenericNamingOf:
+// Examples with GenericNamingOf and an empty ParamSeparator:
 //
 //	"Response[User]" -> "ResponseOfUser"
 //	"Map[string,int]" -> "MapOfStringOfInt"
 //	"Response[List[User]]" -> "ResponseOfListOfUser"
+//
+// A name is generic when it holds a "[" with a "]" somewhere after it: the text
+// before the first "[" is the base and the text up to the last "]" is the type
+// parameters, split at the commas that no bracket inside them encloses. A name
+// with no such pair is read the same way for "<" and ">". Whatever follows the
+// closing bracket is left out. Each parameter is read as a name in turn, after
+// the leading "*" of a Go pointer comes off it, and is put into PascalCase
+// unless the configuration preserves its casing. A parameter that is
+// package-qualified (it holds a dot and no bracket) is not cased itself, so
+// it keeps its dots where it is a parameter of the name as a whole. Inside a
+// parameter that is cased, it is cased with that parameter and loses them:
+// "A[common.Pet]" keeps "common.Pet" and "A[B[common.Pet]]" has "BCommonPet".
+//
+// The author of a document chooses how long a name is and how deeply it nests,
+// and a level of nesting takes two bytes. So the name is read in one pass over
+// positions worked out once (see [nameWriter]), with no call and no copy of the
+// remaining text for each level.
 func transformSchemaName(name string, config GenericNamingConfig, charset nameCharset) string {
-	// Handle empty or whitespace-only names
-	if strings.TrimSpace(name) == "" {
-		return "UnnamedSchema"
-	}
-
-	base, params, _ := parseGenericName(name)
-
-	// If no type parameters, the whole name is one fragment. It gets the same
+	// With no opening bracket the whole name is one fragment. It gets the same
 	// treatment a base or a type parameter would, so a path-qualified name
 	// reduces the same way whether or not it happens to be generic:
 	// "example.com/pkg/Pet" and "Resp[example.com/pkg/Pet]" both keep their
-	// qualification as dots rather than losing it to underscores.
-	if len(params) == 0 {
-		fragment := toNameFragment(name, charset)
-		if fragment == "" {
-			return "UnnamedSchema"
+	// qualification as dots rather than losing it to underscores. An empty
+	// or whitespace-only name leaves no fragment.
+	if !strings.ContainsAny(name, "[<") {
+		if fragment := toNameFragment(name, charset); fragment != "" {
+			return fragment
 		}
-		return fragment
+		return unnamedSchema
 	}
 
-	// The base is spliced into the result below, so it carries whatever the
-	// original name had in front of the bracket — "Res ponse[User]" and
-	// "pkg/v1.Response[Pet]" both reach here. Only the parameters were being
-	// cleaned, so the base needs the same treatment or the new name is no more
-	// legal than the old one.
-	base = toNameFragment(base, charset)
+	w := newNameWriter(name, config, charset)
+	w.out = make([]byte, 0, len(name))
+	w.schemaName(0, len(name))
+	for len(w.todo) > 0 {
+		step := w.todo[len(w.todo)-1]
+		w.todo = w.todo[:len(w.todo)-1]
+		if step.leaves {
+			w.leaveParam(step)
+		} else {
+			w.nextParam(step)
+		}
+	}
+	return string(w.out)
+}
 
-	// Recursively transform nested generic types in parameters
-	transformedParams := make([]string, len(params))
-	for i, param := range params {
-		transformedParams[i] = transformTypeParam(param, config, charset)
+// The two bracket styles a generic name is written in, in the order they are
+// tried.
+var (
+	nameOpeners = [2]byte{'[', '<'}
+	nameClosers = [2]byte{']', '>'}
+)
+
+// nameIndex answers, for any part of a name, the questions reading it as a
+// generic name asks, each without reading the part: where its first opening
+// bracket is, where its last closing one is, and where its next comma outside
+// every bracket is. Asking the text instead reads the rest of the name at each
+// level of nesting.
+type nameIndex struct {
+	// opens[style][i] is the first position at or after i that holds the
+	// style's opening bracket, or the name's length.
+	opens [2][]int
+	// closes[style][i] is the last position before i that holds the style's
+	// closing bracket, or -1.
+	closes [2][]int
+	// comma[i] is the first position at or after i that holds a comma as deep
+	// in brackets as position i is, or the name's length. Depth counts both
+	// styles together and may go below where it began, as a count of the
+	// brackets in a part of the name does.
+	comma []int
+}
+
+func newNameIndex(name string) nameIndex {
+	n := len(name)
+	// One allocation holds the five lists and, after them, the list the last
+	// of them is worked out with.
+	positions := make([]int, 6*(n+1))
+	cut := func() []int {
+		part := positions[: n+1 : n+1]
+		positions = positions[n+1:]
+		return part
+	}
+	idx := nameIndex{opens: [2][]int{cut(), cut()}, closes: [2][]int{cut(), cut()}, comma: cut()}
+
+	depth, lowest, highest := 0, 0, 0
+	for style := range idx.closes {
+		idx.closes[style][0] = -1
+	}
+	for i := range n {
+		for style, closer := range nameClosers {
+			idx.closes[style][i+1] = idx.closes[style][i]
+			if name[i] == closer {
+				idx.closes[style][i+1] = i
+			}
+		}
+		depth += bracketStep(name[i])
+		lowest, highest = min(lowest, depth), max(highest, depth)
 	}
 
-	// Apply strategy
+	// The nearest comma to the right at each depth, as the name is read from
+	// its end.
+	nearest := positions[:highest-lowest+1]
+	for i := range nearest {
+		nearest[i] = n
+	}
+	for style := range idx.opens {
+		idx.opens[style][n] = n
+	}
+	idx.comma[n] = n
+	for i := n - 1; i >= 0; i-- {
+		for style, opener := range nameOpeners {
+			idx.opens[style][i] = idx.opens[style][i+1]
+			if name[i] == opener {
+				idx.opens[style][i] = i
+			}
+		}
+		depth -= bracketStep(name[i])
+		if name[i] == ',' {
+			nearest[depth-lowest] = i
+		}
+		idx.comma[i] = nearest[depth-lowest]
+	}
+	return idx
+}
+
+// bracketStep is what a character adds to the depth of the text after it.
+func bracketStep(c byte) int {
+	switch c {
+	case '[', '<':
+		return 1
+	case ']', '>':
+		return -1
+	}
+	return 0
+}
+
+// nameStep is work a [nameWriter] has put off until what it wrote in between
+// is finished.
+type nameStep struct {
+	// A step that does not leave a parameter reads the next one of a list:
+	// lo and hi bound the text of the list not yet read (lo is hi or past
+	// it once its last parameter is read), and first says none has been written.
+	lo, hi int
+	first  bool
+
+	// leaves marks the end of a parameter put into PascalCase, with the
+	// casing the text around it was written in and where its text began.
+	leaves          bool
+	pascal, capNext bool
+	start           int
+	// cut is the start of a rune that the text around the parameter ended
+	// with, see [nameWriter.cut].
+	cut string
+}
+
+// nameWriter writes the new name of one generic schema name. A parameter that
+// is generic itself is not handed to a call of its own: what remains to be
+// done after it waits in todo, so a name nested a million levels deep needs no
+// more stack than a flat one.
+type nameWriter struct {
+	name    string
+	config  GenericNamingConfig
+	charset nameCharset
+	idx     nameIndex
+	out     []byte
+	todo    []nameStep
+
+	// What the strategy writes after the base, between two parameters and
+	// after the last one.
+	prefix, between, suffix string
+
+	// pascal is set while the text written belongs to a parameter put into
+	// PascalCase, and capNext while its next letter begins a word.
+	pascal, capNext bool
+	title           cases.Caser
+	// cut holds the last bytes of the text cased so far when they are the
+	// start of a rune that the text ends within. Only a separator of the
+	// configuration that is not UTF-8 ends so. The bytes are not written until
+	// the text that follows shows what they are: the rest of the rune, when a
+	// separator that begins with it comes next, and otherwise bytes that are
+	// no rune, each written as U+FFFD.
+	cut string
+}
+
+func newNameWriter(name string, config GenericNamingConfig, charset nameCharset) nameWriter {
+	w := nameWriter{name: name, config: config, charset: charset, idx: newNameIndex(name)}
 	switch config.Strategy {
 	case GenericNamingOf:
-		return base + "Of" + strings.Join(transformedParams, config.ParamSeparator+"Of")
-
+		w.prefix, w.between = "Of", config.ParamSeparator+"Of"
 	case GenericNamingFor:
-		return base + "For" + strings.Join(transformedParams, config.ParamSeparator+"For")
-
+		w.prefix, w.between = "For", config.ParamSeparator+"For"
 	case GenericNamingFlattened:
-		return base + strings.Join(transformedParams, "")
-
 	case GenericNamingDot:
-		return base + "." + strings.Join(transformedParams, ".")
-
+		w.prefix, w.between = ".", "."
 	default: // GenericNamingUnderscore
 		sep := config.Separator
 		if sep == "" {
@@ -365,38 +419,207 @@ func transformSchemaName(name string, config GenericNamingConfig, charset nameCh
 		if paramSep == "" {
 			paramSep = "_"
 		}
-		return base + sep + strings.Join(transformedParams, paramSep) + sep
+		w.prefix, w.between, w.suffix = sep, paramSep, sep
 	}
+	if !config.PreserveCasing {
+		// Use golang.org/x/text/cases for proper Unicode title casing
+		w.title = cases.Title(language.English, cases.NoLower)
+	}
+	return w
 }
 
-// transformTypeParam transforms a type parameter while preserving package qualification.
-// It strips leading pointer asterisks and preserves package-qualified names.
+// schemaName writes the new name of name[lo:hi], or its base and the start of
+// its parameters, leaving the parameters to todo.
+func (w *nameWriter) schemaName(lo, hi int) {
+	if baseEnd, paramsLo, paramsHi, ok := w.generic(lo, hi); ok {
+		if _, _, _, any := w.param(paramsLo, paramsHi); any {
+			// The base is spliced into the result, so it carries whatever the
+			// original name had in front of the bracket: "Res ponse[User]"
+			// and "pkg/v1.Response[Pet]" both reach here. It needs the
+			// treatment a parameter gets or the new name is no more legal
+			// than the old one.
+			w.write(toNameFragment(w.name[lo:baseEnd], w.charset))
+			w.write(w.prefix)
+			w.todo = append(w.todo, nameStep{lo: paramsLo, hi: paramsHi, first: true})
+			return
+		}
+	}
+	// With no type parameters the whole name is one fragment, and a name of
+	// nothing but space, or of nothing, leaves none.
+	if fragment := toNameFragment(w.name[lo:hi], w.charset); fragment != "" {
+		w.write(fragment)
+		return
+	}
+	w.write(unnamedSchema)
+}
+
+// generic reads name[lo:hi] as a base and bracketed type parameters: where the
+// base ends and where the text between the brackets begins and ends. Square
+// brackets are tried first, and a name that has a pair of them is not tried
+// for angle brackets, whatever is between them.
+func (w *nameWriter) generic(lo, hi int) (baseEnd, paramsLo, paramsHi int, ok bool) {
+	for style := range nameOpeners {
+		if open := w.idx.opens[style][lo]; open < hi {
+			if end := w.idx.closes[style][hi]; end > open {
+				return open, open + 1, end, true
+			}
+		}
+	}
+	return 0, 0, 0, false
+}
+
+// param finds the first type parameter in name[lo:hi], a list split at the
+// commas no bracket in it encloses: the parameter's bounds with the space
+// around it left out, and where the list goes on after it, which is hi or
+// past it after the last one. A part of the list with nothing but space in it is no
+// parameter. ok is false when the list has none left.
+func (w *nameWriter) param(lo, hi int) (start, end, next int, ok bool) {
+	for lo < hi {
+		partEnd := min(w.idx.comma[lo], hi)
+		part := w.name[lo:partEnd]
+		start = lo + len(part) - len(strings.TrimLeftFunc(part, unicode.IsSpace))
+		end = start + len(strings.TrimSpace(part))
+		lo = partEnd + 1
+		if start < end {
+			return start, end, lo, true
+		}
+	}
+	return 0, 0, 0, false
+}
+
+// nextParam writes the next type parameter of a list, or what ends the list.
+func (w *nameWriter) nextParam(step nameStep) {
+	start, end, next, ok := w.param(step.lo, step.hi)
+	if !ok {
+		w.write(w.suffix)
+		return
+	}
+	if !step.first {
+		w.write(w.between)
+	}
+	w.todo = append(w.todo, nameStep{lo: next, hi: step.hi})
+	w.typeParam(start, end)
+}
+
+// typeParam writes the type parameter name[lo:hi] while preserving package
+// qualification, which the casing of a parameter around it still removes.
 // Examples:
 //
 //	"*common.Pet" → "common.Pet" (pointer stripped, package preserved)
 //	"common.Pet" → "common.Pet" (package preserved)
 //	"*User" → "User" (pointer stripped, then PascalCased if configured)
-//	"List[User]" → recursively transformed
-func transformTypeParam(param string, config GenericNamingConfig, charset nameCharset) string {
+//	"List[User]" → read as a name of its own
+func (w *nameWriter) typeParam(lo, hi int) {
 	// Strip leading pointer asterisks (Go pointer syntax leaking from code generators)
-	param = strings.TrimLeft(param, "*")
+	for lo < hi && w.name[lo] == '*' {
+		lo++
+	}
 
 	// If it's a package-qualified name (like common.Pet), preserve the
 	// qualification to avoid corrupting the reference, cleaning only the
 	// characters that cannot survive into a schema name
-	if isPackageQualifiedName(param) {
-		return toNameFragment(param, charset)
+	if w.packageQualified(lo, hi) {
+		w.write(toNameFragment(w.name[lo:hi], w.charset))
+		return
 	}
 
-	// For generic types or simple names, apply normal transformation
-	transformed := transformSchemaName(param, config, charset)
-
-	// Apply PascalCase if not preserving casing (for non-package names)
-	if !config.PreserveCasing {
-		transformed = toPascalCase(transformed)
+	// A generic type or a simple name is read as a name, in PascalCase unless
+	// casing is preserved. Its casing starts afresh, and what was in force
+	// around it comes back when it ends.
+	if !w.config.PreserveCasing {
+		// A cut rune is written here as what it is if the parameter writes
+		// anything, since cased text begins with a whole rune. If it writes
+		// nothing that is taken back, and the rune stays cut.
+		step := nameStep{leaves: true, pascal: w.pascal, capNext: w.capNext, cut: w.cut}
+		w.endCut()
+		step.start = len(w.out)
+		w.todo = append(w.todo, step)
+		w.pascal, w.capNext = true, true
 	}
+	w.schemaName(lo, hi)
+}
 
-	return transformed
+// packageQualified reports whether name[lo:hi] appears to be a
+// package-qualified name: it contains a dot but no brackets indicating
+// generics. Examples: "common.Pet" → true, "Response[User]" → false,
+// "Pet" → false. The brackets are asked of the index, so the text is read for
+// its dot only where nothing is nested in it.
+func (w *nameWriter) packageQualified(lo, hi int) bool {
+	for style := range nameOpeners {
+		if w.idx.opens[style][lo] < hi || w.idx.closes[style][hi] >= lo {
+			return false
+		}
+	}
+	return strings.Contains(w.name[lo:hi], ".")
+}
+
+// leaveParam ends a parameter put into PascalCase. A parameter that wrote
+// anything leaves the text around it in the middle of a word: PascalCase holds
+// no separator, and its first letter is cased already. One that wrote nothing
+// leaves the casing around it where it was.
+func (w *nameWriter) leaveParam(step nameStep) {
+	w.endCut()
+	w.pascal = step.pascal
+	if len(w.out) > step.start {
+		w.capNext = false
+		return
+	}
+	w.out = w.out[:step.start-len(step.cut)*utf8.RuneLen(utf8.RuneError)]
+	w.capNext, w.cut = step.capNext, step.cut
+}
+
+// endCut writes the bytes of a cut rune as text that ends there.
+func (w *nameWriter) endCut() {
+	for range len(w.cut) {
+		w.writeRune(utf8.RuneError)
+	}
+	w.cut = ""
+}
+
+// write adds text to the new name, in PascalCase inside a parameter that is put
+// into it: separators (underscore, hyphen, dot, slash, space) are left out and
+// the letter after one is capitalized, as the first letter is.
+//
+// Examples:
+//
+//	"user_data" -> "UserData"
+//	"some-name" -> "SomeName"
+//	"alreadyPascal" -> "AlreadyPascal"
+//
+// Text is cased as one text however many calls write it (see the cut field),
+// and once, by the innermost parameter it belongs to. Casing it again
+// for each parameter around that one, as nesting would have it, changes
+// nothing: cased text holds no separator, and the title case of a letter is
+// its own title case.
+func (w *nameWriter) write(text string) {
+	if !w.pascal {
+		w.out = append(w.out, text...)
+		return
+	}
+	if w.cut != "" {
+		text, w.cut = w.cut+text, ""
+	}
+	for i, r := range text {
+		if !utf8.FullRuneInString(text[i:]) {
+			w.cut = text[i:]
+			return
+		}
+		w.writeRune(r)
+	}
+}
+
+// writeRune adds one rune of the text of a parameter put into PascalCase.
+func (w *nameWriter) writeRune(r rune) {
+	if r == '_' || r == '-' || r == '.' || r == '/' || r == ' ' {
+		w.capNext = true
+		return
+	}
+	if w.capNext {
+		w.out = append(w.out, w.title.String(string(r))...)
+		w.capNext = false
+	} else {
+		w.out = utf8.AppendRune(w.out, r)
+	}
 }
 
 // toNameFragment reduces one fragment of a generated schema name — a base name
@@ -464,44 +687,6 @@ func sanitizeSchemaName(name string, charset nameCharset) string {
 	s = strings.Trim(s, "_")
 
 	return s
-}
-
-// toPascalCase converts a string to PascalCase.
-// Separators (underscore, hyphen, dot, slash, space) trigger capitalization.
-//
-// Examples:
-//
-//	"user_data" -> "UserData"
-//	"some-name" -> "SomeName"
-//	"alreadyPascal" -> "AlreadyPascal"
-func toPascalCase(s string) string {
-	if s == "" {
-		return ""
-	}
-
-	// Use golang.org/x/text/cases for proper Unicode title casing
-	titleCaser := cases.Title(language.English, cases.NoLower)
-
-	var result strings.Builder
-	result.Grow(len(s))
-
-	capitalizeNext := true
-
-	for _, r := range s {
-		if r == '_' || r == '-' || r == '.' || r == '/' || r == ' ' {
-			capitalizeNext = true
-			continue
-		}
-		if capitalizeNext {
-			// Use the title caser for proper Unicode handling
-			result.WriteString(titleCaser.String(string(r)))
-			capitalizeNext = false
-		} else {
-			result.WriteRune(r)
-		}
-	}
-
-	return result.String()
 }
 
 // splitSchemaRef splits a schema $ref into its prefix and its name token, for
