@@ -570,14 +570,17 @@ func (r *refDoc) anyUnseen(schema *parser.Schema, test func(*parser.Schema) bool
 		return false
 	}
 	seen[schema] = true
-	if schema.DynamicRef != "" || test(schema) {
-		return true
-	}
 	if schema.Ref != "" {
 		target, ok := r.schemaAt(schema.Ref)
 		if !ok || r.anyUnseen(target, test, seen) {
 			return true
 		}
+		if !r.besideSchemaRef {
+			return false // what stands beside the reference is ignored
+		}
+	}
+	if schema.DynamicRef != "" || test(schema) {
+		return true
 	}
 	found := false
 	eachSubschema(schema, func(child *parser.Schema, under keyword) {

@@ -160,13 +160,17 @@ func (r *refDoc) addPart(s *shape, schema *parser.Schema, seen map[*parser.Schem
 
 // alwaysRequired returns the required names of a schema but for those of a property
 // that it, or a schema applied with it, says is left out one way: a writeOnly one,
-// and before OAS 3.1 a readOnly one (see [refDoc.unusedWays]).
+// and before OAS 3.1 a readOnly one (see [refDoc.unusedWays]), whether the property's
+// schema says so or one applied to the property does.
 func (r *refDoc) alwaysRequired(schema *parser.Schema, names []string) []string {
 	left := make(map[string]bool)
 	if r.anyInPlace(schema, func(part *parser.Schema) bool {
 		for name, property := range part.Properties {
-			// A reference that is not followed may lead to either annotation.
-			left[name] = left[name] || r.unusedWays(property) != 0 || r.anyInPlace(property, func(*parser.Schema) bool { return false })
+			// The annotation can stand on a schema applied to the property, and a
+			// reference that is not followed may lead to either one.
+			left[name] = left[name] || r.unusedWays(property) != 0 || r.anyInPlace(property, func(applied *parser.Schema) bool {
+				return applied != property && (applied.WriteOnly || applied.ReadOnly && r.readOnlyUnsent)
+			})
 		}
 		return false
 	}) {
