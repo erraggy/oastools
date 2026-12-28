@@ -108,16 +108,21 @@ func buildMissingParamDescription(paramName, paramType, paramFormat string) stri
 }
 
 // findMissingPathParams finds path parameters declared in the path template but missing from the operation.
-// Returns a sorted list of missing parameter names for deterministic output.
+// templateParams is the template's parameter names in sorted order, as
+// templateParameterNames returns them, so the result is sorted too.
+//
+// The names are read from the template by the caller, once for the path item,
+// and not here: a template is as long as the document's author likes, and
+// reading it again for each operation costs the template times the number of
+// operations.
 //
 // Declared parameters may be $refs into the document's reusable parameter
 // definitions, so resolver is used to look through them. When a $ref cannot be
 // resolved no parameters are reported missing: adding one that the reference
 // already declares would produce a duplicate name+location, which is worse than
 // leaving the spec as-is.
-func findMissingPathParams(pathPattern string, pathItem *parser.PathItem, op *parser.Operation, resolver paramutil.Resolver) []string {
-	pathParams := extractPathParameters(pathPattern)
-	if len(pathParams) == 0 {
+func findMissingPathParams(templateParams []string, pathItem *parser.PathItem, op *parser.Operation, resolver paramutil.Resolver) []string {
+	if len(templateParams) == 0 {
 		return nil
 	}
 
@@ -126,16 +131,12 @@ func findMissingPathParams(pathPattern string, pathItem *parser.PathItem, op *pa
 		return nil
 	}
 
-	// Collect missing params (pre-allocate with max possible capacity)
-	missing := make([]string, 0, len(pathParams))
-	for paramName := range pathParams {
+	var missing []string
+	for _, paramName := range templateParams {
 		if !declaredParams[paramName] {
 			missing = append(missing, paramName)
 		}
 	}
-
-	// Sort for deterministic output
-	sort.Strings(missing)
 	return missing
 }
 

@@ -62,6 +62,10 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 		// Sort methods for deterministic order
 		methods := maputil.SortedKeys(operations)
 
+		// The template is read once for the path item, not once for each of
+		// its operations.
+		templateParams := templateParameterNames(pathPattern)
+
 		for _, method := range methods {
 			op := operations[method]
 			if op == nil {
@@ -69,7 +73,7 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 			}
 
 			// Find missing parameters
-			missingParams := findMissingPathParams(pathPattern, pathItem, op, resolver)
+			missingParams := findMissingPathParams(templateParams, pathItem, op, resolver)
 			if len(missingParams) == 0 {
 				continue
 			}
