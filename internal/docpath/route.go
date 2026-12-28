@@ -29,7 +29,8 @@ import (
 // A walk that hands a Route down and does not keep it allocates nothing for its
 // steps, which then stay on the stack. That holds because the methods that take
 // a step are small enough to be inlined, and because none of the others keeps a
-// step, or returns a string a step holds.
+// step, or returns a string a step holds. Reading a step that holds a position
+// of 100 or more writes its digits, which is a small allocation each time.
 type Route struct {
 	_    [0]func() // makes a use of == or of a Route as a map key a compile error
 	last *routeStep
