@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -244,7 +245,7 @@ func transformSchemaName(name string, config GenericNamingConfig, charset nameCh
 	}
 
 	w := newNameWriter(name, config, charset)
-	w.out.Grow(len(name))
+	w.out = make([]byte, 0, len(name))
 	w.schemaName(0, len(name))
 	for len(w.todo) > 0 {
 		step := w.todo[len(w.todo)-1]
@@ -255,7 +256,7 @@ func transformSchemaName(name string, config GenericNamingConfig, charset nameCh
 			w.nextParam(step)
 		}
 	}
-	return w.out.String()
+	return string(w.out)
 }
 
 // The two bracket styles a generic name is written in, in the order they are
@@ -362,6 +363,9 @@ type nameStep struct {
 	leaves          bool
 	pascal, capNext bool
 	start           int
+	// cut is the start of a rune that the text around the parameter ended
+	// with, see [nameWriter.cut].
+	cut string
 }
 
 // nameWriter writes the new name of one generic schema name. A parameter that
@@ -373,7 +377,7 @@ type nameWriter struct {
 	config  GenericNamingConfig
 	charset nameCharset
 	idx     nameIndex
-	out     strings.Builder
+	out     []byte
 	todo    []nameStep
 
 	// What the strategy writes after the base, between two parameters and
@@ -384,6 +388,13 @@ type nameWriter struct {
 	// PascalCase, and capNext while its next letter begins a word.
 	pascal, capNext bool
 	title           cases.Caser
+	// cut holds the last bytes of the text cased so far when they are the
+	// start of a rune that the text ends within. Only a separator of the
+	// configuration that is not UTF-8 ends so. The bytes are not written until
+	// the text that follows shows what they are: the rest of the rune, when a
+	// separator that begins with it comes next, and otherwise bytes that are
+	// no rune, each written as U+FFFD.
+	cut string
 }
 
 func newNameWriter(name string, config GenericNamingConfig, charset nameCharset) nameWriter {
@@ -513,7 +524,13 @@ func (w *nameWriter) typeParam(lo, hi int) {
 	// casing is preserved. Its casing starts afresh, and what was in force
 	// around it comes back when it ends.
 	if !w.config.PreserveCasing {
-		w.todo = append(w.todo, nameStep{leaves: true, pascal: w.pascal, capNext: w.capNext, start: w.out.Len()})
+		// A cut rune is written here as what it is if the parameter writes
+		// anything, since cased text begins with a whole rune. If it writes
+		// nothing that is taken back, and the rune stays cut.
+		step := nameStep{leaves: true, pascal: w.pascal, capNext: w.capNext, cut: w.cut}
+		w.endCut()
+		step.start = len(w.out)
+		w.todo = append(w.todo, step)
 		w.pascal, w.capNext = true, true
 	}
 	w.schemaName(lo, hi)
@@ -538,10 +555,22 @@ func (w *nameWriter) packageQualified(lo, hi int) bool {
 // no separator, and its first letter is cased already. One that wrote nothing
 // leaves the casing around it where it was.
 func (w *nameWriter) leaveParam(step nameStep) {
+	w.endCut()
 	w.pascal = step.pascal
-	if w.capNext = step.capNext; w.out.Len() > step.start {
+	if len(w.out) > step.start {
 		w.capNext = false
+		return
 	}
+	w.out = w.out[:step.start-len(step.cut)*utf8.RuneLen(utf8.RuneError)]
+	w.capNext, w.cut = step.capNext, step.cut
+}
+
+// endCut writes the bytes of a cut rune as text that ends there.
+func (w *nameWriter) endCut() {
+	for range len(w.cut) {
+		w.writeRune(utf8.RuneError)
+	}
+	w.cut = ""
 }
 
 // write adds text to the new name, in PascalCase inside a parameter that is put
@@ -554,26 +583,39 @@ func (w *nameWriter) leaveParam(step nameStep) {
 //	"some-name" -> "SomeName"
 //	"alreadyPascal" -> "AlreadyPascal"
 //
-// Text is cased once, by the innermost parameter it belongs to. Casing it again
+// Text is cased as one text however many calls write it (see the cut field),
+// and once, by the innermost parameter it belongs to. Casing it again
 // for each parameter around that one, as nesting would have it, changes
 // nothing: cased text holds no separator, and the title case of a letter is
 // its own title case.
 func (w *nameWriter) write(text string) {
 	if !w.pascal {
-		w.out.WriteString(text)
+		w.out = append(w.out, text...)
 		return
 	}
-	for _, r := range text {
-		if r == '_' || r == '-' || r == '.' || r == '/' || r == ' ' {
-			w.capNext = true
-			continue
+	if w.cut != "" {
+		text, w.cut = w.cut+text, ""
+	}
+	for i, r := range text {
+		if !utf8.FullRuneInString(text[i:]) {
+			w.cut = text[i:]
+			return
 		}
-		if w.capNext {
-			w.out.WriteString(w.title.String(string(r)))
-			w.capNext = false
-		} else {
-			w.out.WriteRune(r)
-		}
+		w.writeRune(r)
+	}
+}
+
+// writeRune adds one rune of the text of a parameter put into PascalCase.
+func (w *nameWriter) writeRune(r rune) {
+	if r == '_' || r == '-' || r == '.' || r == '/' || r == ' ' {
+		w.capNext = true
+		return
+	}
+	if w.capNext {
+		w.out = append(w.out, w.title.String(string(r))...)
+		w.capNext = false
+	} else {
+		w.out = utf8.AppendRune(w.out, r)
 	}
 }
 

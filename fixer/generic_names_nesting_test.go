@@ -147,7 +147,9 @@ func namingConfigs() []GenericNamingConfig {
 	strategies := []GenericNamingStrategy{
 		GenericNamingUnderscore, GenericNamingOf, GenericNamingFor, GenericNamingFlattened, GenericNamingDot,
 	}
-	separators := [][2]string{{"_", "_"}, {"", ""}, {"x", "y"}, {".", "-"}, {"_and_", " "}, {"é", "ß"}, {"_", "y"}, {"-", "é"}, {"/", "/"}}
+	separators := [][2]string{{"_", "_"}, {"", ""}, {"x", "y"}, {".", "-"}, {"_and_", " "}, {"é", "ß"}, {"_", "y"}, {"-", "é"}, {"/", "/"},
+		// Separators that are not UTF-8, which side by side can make a rune.
+		{"\xc3", "\xa9"}, {"\xa9\xc3", "\xa9\xc3"}, {"\xe2\x82", "\xac"}, {"\xe2", "\x82\xac"}, {"\xf0\x9f", "\x98"}}
 	configs := make([]GenericNamingConfig, 0, 2*len(separators)*len(strategies))
 	for _, strategy := range strategies {
 		for _, separator := range separators {
@@ -181,7 +183,7 @@ func TestTransformSchemaNameReadsANameAsTheRecursiveReadingDoes(t *testing.T) {
 		"Map<string,List<Item>>", "Response[List<User>]", "List<Map[K,V]>",
 		// A base, a parameter or a whole name with nothing in it.
 		"[]", "[User]", "A[]", "A[ ]", "A[,]", "A[ , ,]", "A[,B]", "A[B,]", "A[B,,C]", "A[[]]", "A[B[]]", "A[*]", "A[**]",
-		"A[* ]", "A[ * b]", "A[-]", "A[.]", "A[_]", "A[B[-],C]", "A[B[.],c]", "A[B[-,c]]", "A[B[c,-,d]]", "A[B[c,d]]", "A[b[c[d,e],f],g]", "A[[-,c]]", "<>", "A<>", "A< >", "[[[]]]",
+		"A[* ]", "A[ * b]", "A[-]", "A[.]", "A[_]", "A[B[-],C]", "A[B[.],c]", "A[B[-,c]]", "A[B[c,-,d]]", "A[B[c,d]]", "A[b[c[d,e],f],g]", "A[[-,c]]", "A[B[-,-,-]]", "A[B[-,c,-],-]", "A[B[C[-],-],d]", "A[[-],[-],[-]]", "A[[[-]],[x.y],[[-]]]", "<>", "A<>", "A< >", "[[[]]]",
 		// Brackets that do not pair.
 		"A[", "A]", "]A[", "A[B", "A]B[", "A[B]]", "A[[B]", "A[B]C", "A[B]C]", "A[B],C]", "A[B],C[D]", "A[B[C],D]]E",
 		"A[]]B,C]", "A[B>,C]", "A[B<,C]", "A[B,C<D]", "A<B]", "A<B[C>]", "A<B[C]>", "A[B<C]>", "A>B<C[D]", "A<B]>",
@@ -220,6 +222,7 @@ func TestTransformSchemaNameReadsANameAsTheRecursiveReadingDoes(t *testing.T) {
 func FuzzTransformSchemaName(f *testing.F) {
 	for _, seed := range []string{"Response[List[User]]", "Map<string,List<Item>>", "A[B],C]", "A[*a.b,c/d[e]]"} {
 		f.Add(seed, uint8(0), "_", "_", false, false)
+		f.Add(seed, uint8(0), "\xc3", "\xa9", false, false)
 	}
 	f.Fuzz(func(t *testing.T, name string, strategy uint8, separator, paramSeparator string, preserve, oas3 bool) {
 		config := GenericNamingConfig{
