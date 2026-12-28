@@ -34,6 +34,25 @@ jobs:
     - name: Check corpus records
       run: make corpus-check
 
+  # The verdicts of Python jsonschema that the differ's grades are held to are
+  # committed; this records them again and fails when they differ
+  outside-verdicts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: 3.x
+
+    - name: Install jsonschema
+      run: pip install jsonschema==4.26.0
+
+    - name: Check outside verdicts
+      run: make outside-check
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15  # Allow time for full check suite

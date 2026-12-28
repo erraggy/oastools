@@ -44,8 +44,9 @@ type BreakingChangeRule struct {
 // Not every rule is applied yet. The rules that take effect are each group's
 // Added and Removed, Operation.OperationIDModified and Extension.Modified; the
 // others match no change. An Added or Removed rule applies to every change of
-// that type in its group, so Schema.Removed also covers removed properties and
-// required list entries.
+// that type in its group, so Schema.Removed also covers removed properties, enum
+// values and required list entries. Enum changes are in the schema group wherever
+// they stand, a parameter's included.
 type BreakingRulesConfig struct {
 	// Operation configures rules for operation-level changes
 	Operation *OperationRules
@@ -109,10 +110,12 @@ type OperationRules struct {
 	Added *BreakingChangeRule
 }
 
-// ParameterRules configures rules for parameter changes.
+// ParameterRules configures rules for parameter changes. The defaults are those
+// outside webhooks and callbacks, where the client answers the request instead of
+// making it, so that for example a parameter becoming required is SeverityInfo.
 type ParameterRules struct {
 	// Removed configures the rule for when a parameter is removed.
-	// Default: SeverityError (required) / SeverityWarning (optional)
+	// Default: SeverityError, for an optional one too
 	// A reusable parameter definition removed: SeverityWarning
 	Removed *BreakingChangeRule
 
@@ -130,7 +133,7 @@ type ParameterRules struct {
 	TypeChanged *BreakingChangeRule
 
 	// FormatChanged configures the rule for format changes.
-	// Default: SeverityWarning
+	// Default: SeverityError, or SeverityWarning for one removed or widened (int32 to int64)
 	FormatChanged *BreakingChangeRule
 
 	// StyleChanged configures the rule for style changes.
@@ -146,10 +149,11 @@ type ParameterRules struct {
 	DescriptionModified *BreakingChangeRule
 }
 
-// RequestBodyRules configures rules for request body changes.
+// RequestBodyRules configures rules for request body changes. The defaults are
+// those outside webhooks and callbacks, as for [ParameterRules].
 type RequestBodyRules struct {
 	// Removed configures the rule for when a request body is removed.
-	// Default: SeverityError (required) / SeverityWarning (optional)
+	// Default: SeverityError, for an optional one too
 	// A reusable request body definition removed: SeverityWarning
 	Removed *BreakingChangeRule
 
@@ -175,7 +179,8 @@ type RequestBodyRules struct {
 	SchemaChanged *BreakingChangeRule
 }
 
-// ResponseRules configures rules for response changes.
+// ResponseRules configures rules for response changes. The defaults are those
+// outside webhooks and callbacks, as for [ParameterRules].
 type ResponseRules struct {
 	// Removed configures the rule for when a response is removed.
 	// Default: SeverityError (success codes) / SeverityWarning (error codes)
@@ -192,7 +197,7 @@ type ResponseRules struct {
 	DescriptionModified *BreakingChangeRule
 
 	// MediaTypeRemoved configures the rule for when a media type is removed.
-	// Default: SeverityWarning
+	// Default: SeverityError
 	MediaTypeRemoved *BreakingChangeRule
 
 	// MediaTypeAdded configures the rule for when a media type is added.
@@ -200,7 +205,7 @@ type ResponseRules struct {
 	MediaTypeAdded *BreakingChangeRule
 
 	// HeaderRemoved configures the rule for when a header is removed.
-	// Default: SeverityWarning
+	// Default: SeverityError, for an optional header too
 	HeaderRemoved *BreakingChangeRule
 
 	// HeaderAdded configures the rule for when a header is added.
@@ -213,6 +218,9 @@ type ResponseRules struct {
 }
 
 // SchemaRules configures rules for schema changes.
+//
+// A schema used both in requests and in responses, or in neither, gets the more
+// severe of the two defaults. In a webhook or a callback the two are swapped.
 type SchemaRules struct {
 	// Removed configures the rule for when a schema is removed.
 	// Default: SeverityError
@@ -223,67 +231,72 @@ type SchemaRules struct {
 	Added *BreakingChangeRule
 
 	// TypeChanged configures the rule for type changes.
-	// Default: SeverityError
+	// Default: SeverityError, or SeverityWarning if the type only widened for a sent value or only narrowed for a received one
 	TypeChanged *BreakingChangeRule
 
 	// FormatChanged configures the rule for format changes.
-	// Default: SeverityWarning
+	// Default: SeverityError, or SeverityWarning for one removed or widened (int32 to int64) in a request
+	// and for one added or narrowed in a response
 	FormatChanged *BreakingChangeRule
 
 	// RequiredAdded configures the rule for when an entry is added to a schema's required list.
-	// Default: SeverityError
+	// Default: SeverityError in a request, SeverityInfo in a response
 	RequiredAdded *BreakingChangeRule
 
 	// RequiredRemoved configures the rule for when an entry is removed from a schema's required list.
-	// Default: SeverityInfo
+	// Default: SeverityInfo in a request, SeverityError in a response
 	RequiredRemoved *BreakingChangeRule
 
 	// PropertyRemoved configures the rule for when a property is removed.
-	// Default: SeverityError (required) / SeverityWarning (optional)
+	// Default: SeverityWarning, or SeverityError for a required one in a response.
+	// SeverityError in a response whose schema writes additionalProperties and takes more under that name,
+	// and in a request whose schema can no longer hold it (additionalProperties: false)
 	PropertyRemoved *BreakingChangeRule
 
 	// PropertyAdded configures the rule for when a property is added.
-	// Default: SeverityWarning (required) / SeverityInfo (optional)
+	// Default: SeverityInfo, or SeverityWarning for one newly required in a request.
+	// SeverityError in a request whose schema wrote additionalProperties and took more under that name,
+	// and in a response whose schema could not hold it (additionalProperties: false)
 	PropertyAdded *BreakingChangeRule
 
 	// EnumValueRemoved configures the rule for when an enum value is removed.
-	// Default: SeverityError
+	// Default: SeverityError in a request, SeverityInfo in a response
 	EnumValueRemoved *BreakingChangeRule
 
 	// EnumValueAdded configures the rule for when an enum value is added.
-	// Default: SeverityInfo
+	// Default: SeverityInfo in a request, SeverityError in a response
 	EnumValueAdded *BreakingChangeRule
 
 	// MaximumDecreased configures the rule for when maximum is decreased.
-	// Default: SeverityError
+	// Default: SeverityError in a request, SeverityWarning in a response
 	MaximumDecreased *BreakingChangeRule
 
 	// MinimumIncreased configures the rule for when minimum is increased.
-	// Default: SeverityError
+	// Default: SeverityError in a request, SeverityWarning in a response
 	MinimumIncreased *BreakingChangeRule
 
 	// MaxLengthDecreased configures the rule for when maxLength is decreased.
-	// Default: SeverityError
+	// Default: SeverityError in a request, SeverityWarning in a response
 	MaxLengthDecreased *BreakingChangeRule
 
 	// MinLengthIncreased configures the rule for when minLength is increased.
-	// Default: SeverityError
+	// Default: SeverityError in a request, SeverityWarning in a response
 	MinLengthIncreased *BreakingChangeRule
 
 	// PatternChanged configures the rule for when pattern is changed.
-	// Default: SeverityWarning (an added pattern is SeverityError)
+	// Default: SeverityError, or SeverityWarning for one added in a response or removed in a request
 	PatternChanged *BreakingChangeRule
 
 	// NullableRemoved configures the rule for when nullable is removed.
-	// Default: SeverityError
+	// Default: SeverityError in a request, SeverityWarning in a response
 	NullableRemoved *BreakingChangeRule
 
 	// NullableAdded configures the rule for when nullable is added.
-	// Default: SeverityWarning
+	// Default: SeverityWarning in a request, SeverityError in a response
 	NullableAdded *BreakingChangeRule
 
 	// AdditionalPropertiesChanged configures the rule for additionalProperties changes.
-	// Default: SeverityError when omitted or true becomes false; otherwise depends on the change
+	// Default: SeverityError when a request accepts less or a response accepts more; otherwise depends on the change
 	AdditionalPropertiesChanged *BreakingChangeRule
 
 	// DescriptionModified configures the rule for description changes.

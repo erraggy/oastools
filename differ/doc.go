@@ -40,8 +40,10 @@ Changes are categorized by the part of the specification that changed:
 In ModeBreaking, changes are assigned severity levels:
 
   - SeverityCritical: Critical breaking changes, such as a removed endpoint
-  - SeverityError: Breaking changes, such as a removed operation, a new required parameter or a schema type change
-  - SeverityWarning: Potentially problematic changes, such as a deprecated operation or a raised maximum
+  - SeverityError: Breaking changes, such as a removed operation, a removed parameter, a new required
+    parameter or a new enum value in a response
+  - SeverityWarning: Potentially problematic changes, such as a deprecated operation or an added
+    error response
   - SeverityInfo: Non-breaking changes, such as an added endpoint or optional parameter
 
 # Example (Simple Diff)
@@ -276,13 +278,25 @@ Common breaking changes detected in ModeBreaking:
 
   - Removed endpoints (SeverityCritical)
   - Removed operations (SeverityError)
-  - Removed required parameters (SeverityError)
+  - Removed parameters, required or optional: a client that sent one gets another
+    result (SeverityError). A header parameter that OAS 3 says is ignored (Accept,
+    Content-Type, Authorization) is SeverityWarning, and no other change written in
+    one is breaking. A component such a header names by $ref is graded as one any
+    other header or body may use
   - Added required parameters or request bodies (SeverityError)
   - Changed parameter types, except an OAS 2.0 parameter widening from integer to number (SeverityError)
-  - Removed required request bodies or required properties (SeverityError)
+  - Removed request bodies, required or optional (SeverityError)
+  - Removed response headers, required or optional (SeverityError). A Content-Type
+    entry, which OAS 3 says is ignored, is SeverityWarning, and no other change
+    written in one is breaking (a component it names by $ref is graded as one any
+    other header may use)
   - Made optional parameters required (SeverityError)
-  - Removed enum values (SeverityError)
-  - Removed success response codes (SeverityError)
+  - Schemas that accept less in a request, such as a removed enum value (SeverityError)
+  - Schemas that accept more in a response, such as an added enum value (SeverityError)
+  - Another media type in the content of a parameter or a response header (SeverityError)
+  - Removed success response codes, or any response code of a webhook (SeverityError)
+  - Listed response codes that the default response or a range such as 4XX described
+    in another way, or stopped listing them (SeverityError)
   - Removed schemas (SeverityError)
   - Removed security schemes or changed scheme types (SeverityError)
 
@@ -295,9 +309,9 @@ reported is the difference between what stands at a place in each document.
     where it is declared.
   - Where the names differ, what the two stand for is compared. Where a $ref
     stands on one side only, what it stands for is compared with what is written
-    on the other. The differences are listed once, at the first such place the
-    documents hold in path order (or else the first found inside another pair),
-    and every such place gets a "<place>.$ref" change carrying the gravest
+    on the other. The differences are listed once for requests and once for
+    responses, at the first such place the documents hold in path order (or else
+    the first found inside another pair), and every such place gets a "<place>.$ref" change carrying the gravest
     severity found. Alike, nothing is reported.
   - Schemas, responses, request bodies, headers, links, path items and OAS 3.2
     media types are read this way. A parameter $ref is read through for each
@@ -317,10 +331,10 @@ reported is the difference between what stands at a place in each document.
     the order they come.
   - Only a $ref to a component of the same document is followed. Another document,
     a pointer into a component, an anchor and a name nothing defines are compared
-    as strings: a changed one is a WARNING.
+    as strings: a changed one is an ERROR, or a WARNING for a link.
   - Pairs are followed 32 deep. Once comparing them has added about 100,000
     changes and places, no further pair is started, though one already started is
-    compared in full. A place past either bound gets a WARNING saying it was not
+    compared in full. A place past either bound gets an ERROR saying it was not
     compared.
   - Between OAS 2.0 and 3.x, the schemas both documents declare under one name
     are compared, and one declared on a single side is not reported. Shared
@@ -338,8 +352,8 @@ Common non-breaking changes in ModeBreaking:
   - Added endpoints or operations (SeverityInfo)
   - Added optional parameters (SeverityInfo)
   - Made required parameters optional (SeverityInfo)
-  - Added enum values (SeverityInfo)
-  - Added success response codes (SeverityInfo)
+  - Added enum values in a request, removed ones in a response (SeverityInfo)
+  - Added success response codes that no default response or range covered (SeverityInfo)
   - Documentation updates (SeverityInfo)
 
 # Version Compatibility
@@ -373,6 +387,8 @@ Header comparison includes:
   - Required flag changes
   - Type modifications (deprecation status and style in ModeSimple only)
   - Schema changes (delegates to schema comparison)
+  - Content changes, as those of a parameter's content: the schema of its media type is
+    compared, and another media type is a removal and an addition
   - Extensions on Header objects
   - Header names compared ignoring case, and media type keys compared as HTTP
     compares them, so a respelled name is not a removal and an addition
@@ -406,11 +422,11 @@ Subschemas by name:
   - patternProperties, $defs
 
 Identifiers:
-  - $id, $anchor, $dynamicAnchor and $dynamicRef, as strings (a changed one is a
-    WARNING, and what it reaches is not followed)
+  - $id, $anchor, $dynamicAnchor and $dynamicRef, as strings (what a changed one
+    reaches is not followed, so it is an ERROR unless it is a new $anchor)
 
 Numeric constraints:
-  - multipleOf (a changed value), maximum, minimum
+  - multipleOf, maximum, minimum
 
 String constraints:
   - maxLength, minLength, pattern
@@ -420,18 +436,96 @@ Array constraints:
 
 Object constraints:
   - maxProperties, minProperties
-  - entries of the required list (with smart severity: adding one=ERROR, removing one=INFO)
+  - entries of the required list
 
 OAS-specific fields:
   - nullable, readOnly, writeOnly, deprecated
 
-Schema comparison uses smart severity assignment in breaking mode:
-  - ERROR: Schema type changes, new required entries, added minimum, maximum, length or count bounds, lowered max values, raised min values
-  - WARNING: Changes that might affect consumers (raised max values, lowered min values, format and multipleOf changes)
-  - INFO: Removing entries from a schema's required list
+In ModeBreaking a schema change is graded by the way its values travel. Where
+the client sends them (parameters and request bodies) a schema that accepts less
+breaks it. Where it receives them (response bodies and headers) a schema that
+accepts more does. In a callback or a webhook the API makes the request, so the
+two are the other way round.
 
-A change is graded as if its schema applied to the value directly. Under not, if
-and oneOf the effect can be the reverse.
+  - An enum value or a type added, a limit relaxed, a required entry removed:
+    ERROR in a response, and INFO or WARNING in a request
+  - An enum value or a type removed, a limit tightened, a required entry added:
+    ERROR in a request, and INFO or WARNING in a response
+  - A property or a tuple position added: ERROR in a request where the source
+    wrote a keyword for what it did not name (additionalProperties: true, items:
+    true) that took a value the definition refuses. Removed: ERROR in a response
+    where the target writes one that takes more. Where no such keyword is written
+    the author said nothing of other properties, and an addition is INFO. The
+    first positions an array is given are the exception: where no schema applied
+    to every such array defined any, a prefixItems entry that asks something of an
+    element is an ERROR in a request, as a new items is
+  - A changed pattern, and any other change where it is not worked out which side
+    accepts more: ERROR
+
+A reusable schema is graded by every use the operations of both documents make of
+it, through any number of $refs. One used both ways, or not at all, gets the
+stricter grade. A writeOnly property counts as only sent, and in OAS 2.0 and 3.0 a
+readOnly one as only received. From OAS 3.1 readOnly is an annotation, so such a
+property counts as sent too and its required entry holds for a request, also where
+only the version of the document changed. A readOnly property that a request could hold
+and should not hold any more is an ERROR, whether its schema or only the version changed:
+
+	openapi: 3.0.3 # was 3.1.0
+	...
+	properties:
+	  id: {type: string, readOnly: true} # ERROR in a request
+
+Raising the version is an ERROR in a request too, for the required entry of a readOnly
+property, which a request could leave out before, and for a readOnly in items,
+additionalItems or additionalProperties, or on the schema of a whole body, parameter or
+header, which OAS 2.0 and 3.0 give no meaning:
+
+	openapi: 3.1.0 # was 3.0.3
+	...
+	type: array
+	items: {type: string, readOnly: true} # ERROR in a request
+
+A readOnly removed is an ERROR in a request where the source is OAS 2.0 or 3.0, since the
+required entry holds for a request from then on. Where the source is 3.1 or later the
+server accepts no less than before, so it is a WARNING. A readOnly property that comes
+where additionalProperties of such a source called it readOnly already is INFO:
+
+	additionalProperties: {type: string, readOnly: true}
+	properties:
+	  id: {type: string, readOnly: true} # added
+
+A property that leaves such an object is an ERROR in a request where it was not readOnly
+itself, since that keyword governs it from then on.
+
+What is written beside a $ref applies from OAS 3.1 only. Raising the version is graded as
+adding it, and lowering the version as removing it:
+
+	openapi: 3.1.0 # was 3.0.3
+	...
+	properties:
+	  note: {$ref: "#/components/schemas/Text", maxLength: 3} # ERROR in a request
+
+Where Text says maxLength: 3 itself, that is no change.
+
+The readOnly can stand in any schema applied to the same object, and one that a $ref
+not followed may hold counts too. So can a writeOnly, which takes the required entry of a
+property out of effect for a response at every version:
+
+	required: [secret] # ERROR in a response
+	properties:
+	  secret: {type: string}
+	allOf:
+	  - properties:
+	      secret: {type: string, writeOnly: true} # added
+
+A property that is both counts as neither, whichever schemas say so.
+
+An OAS 2.0 tuple and the prefixItems that take its place are compared position by position,
+and additionalItems beside the one with items beside the other.
+
+Under not, a schema that accepts more makes the whole accept less, and is graded so. An unevaluatedProperties or unevaluatedItems is read for what the schemas it stands
+around leave to it, and the entries of oneOf for whether they can share a value.
+The deep dive lists every rule.
 
 Note: Recursive schema properties (properties, items, allOf, oneOf, anyOf, not) are
 compared separately to avoid cyclic comparison issues.

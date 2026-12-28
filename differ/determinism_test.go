@@ -86,6 +86,7 @@ func TestDiffChangesAreInTheSameOrderEveryRun(t *testing.T) {
 func TestDiffAddedRequiredIsBreaking(t *testing.T) {
 	d := New()
 	d.Mode = ModeBreaking
+	d.at = position{fixed: sent}
 
 	severityOf := func(source, target []*parser.Parameter) Severity {
 		result := &DiffResult{}
@@ -294,7 +295,8 @@ components:
 }
 
 // A request body that is a $ref has no required flag of its own until it is read,
-// so a required body added or removed by reference is judged by what it points at.
+// so a body added by reference is judged by what it points at. One removed is an
+// error whether it was required or not.
 func TestDiffReadsReferencedRequestBodies(t *testing.T) {
 	const head = `
 openapi: 3.0.3
@@ -326,7 +328,7 @@ components:
 		{"required added through an alias", without, with("Alias"), true},
 		{"optional added by reference", without, with("Opt"), false},
 		{"required removed by reference", with("Req"), without, true},
-		{"optional removed by reference", with("Opt"), without, false},
+		{"optional removed by reference", with("Opt"), without, true},
 		{"required removed, only the source defines it", with("Req"), bare, true},
 		{"required added, only the target defines it", bare, with("Req"), true},
 	}

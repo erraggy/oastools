@@ -13,9 +13,8 @@ import (
 func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path string, result *DiffResult) {
 	// Required changed
 	if source.Required != target.Required {
-		// Making an optional parameter required is an error, making a required one optional is info
-		d.addChangeConditional(result, path+".required", ChangeTypeModified, CategoryParameter,
-			!source.Required && target.Required, SeverityError, SeverityInfo,
+		d.addChange(result, path+".required", ChangeTypeModified, CategoryParameter,
+			d.grade(requiredEffect(target.Required), SeverityError, SeverityInfo),
 			source.Required, target.Required, fmt.Sprintf("required changed from %v to %v", source.Required, target.Required))
 	}
 
@@ -33,21 +32,22 @@ func (d *Differ) diffParameterUnified(source, target *parser.Parameter, path str
 	// Format changed
 	if source.Format != target.Format {
 		d.addChange(result, path+".format", ChangeTypeModified, CategoryParameter,
-			SeverityWarning, source.Format, target.Format, fmt.Sprintf("format changed from %q to %q", source.Format, target.Format))
+			d.grade(formatEffect(source.Format, target.Format), SeverityError, SeverityWarning), source.Format, target.Format, fmt.Sprintf("format changed from %q to %q", source.Format, target.Format))
 	}
 
 	// Schema comparison (OAS 3.x)
 	if source.Schema != nil || target.Schema != nil {
 		if source.Schema != nil && target.Schema != nil {
-			d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
+			d.diffValueSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 		} else if source.Schema == nil {
 			d.addChange(result, path+".schema", ChangeTypeAdded, CategoryParameter,
-				SeverityInfo, nil, target.Schema, "parameter schema added")
+				d.grade(schemaBesideEffect(nil, target.Schema, source.Content != nil), SeverityError, SeverityInfo), nil, target.Schema, "parameter schema added")
 		} else {
 			d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryParameter,
-				SeverityWarning, source.Schema, nil, "parameter schema removed")
+				d.grade(schemaBesideEffect(source.Schema, nil, target.Content != nil), SeverityError, SeverityWarning), source.Schema, nil, "parameter schema removed")
 		}
 	}
+	d.diffValueContentUnified(source.Content, target.Content, CategoryParameter, path, result)
 
 	// Compare Parameter extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
@@ -93,9 +93,12 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 	// Find removed parameters
 	for key, sourceParam := range sourceMap {
 		if _, exists := targetMap[key]; !exists {
-			severity := SeverityWarning
-			if d.Mode == ModeBreaking && sourceParam.Required {
-				severity = SeverityError
+			// An optional one too: a client that sent it gets another result, and
+			// one that read it in a webhook request no longer finds it. A header
+			// that OAS 3 says is ignored as a parameter was never either.
+			severity := d.grade(unknown, SeverityError, SeverityWarning)
+			if ignoredParameter(d.sourceVersion, sourceParam) {
+				severity = SeverityWarning
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), ChangeTypeRemoved, CategoryParameter,
 				severity, sourceParam, nil, fmt.Sprintf("parameter %q in %s removed", sourceParam.Name, sourceParam.In))
@@ -107,8 +110,8 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 		sourceParam, exists := sourceMap[key]
 		if !exists {
 			severity := SeverityInfo
-			if d.Mode == ModeBreaking && targetParam.Required {
-				severity = SeverityError
+			if targetParam.Required && !ignoredParameter(d.targetVersion, targetParam) {
+				severity = d.grade(narrowed, SeverityError, SeverityInfo)
 			}
 			d.addChange(result, fmt.Sprintf("%s[%s]", path, parameterLabel(targetParam)), ChangeTypeAdded, CategoryParameter,
 				severity, nil, targetParam, fmt.Sprintf("parameter %q in %s added", targetParam.Name, targetParam.In))
@@ -120,8 +123,18 @@ func (d *Differ) diffParametersUnified(source, target []*parser.Parameter, path 
 		}
 
 		// Compare parameter details
+		at := d.at
+		d.at.ignored = ignoredParameter(d.sourceVersion, sourceParam) && ignoredParameter(d.targetVersion, targetParam)
 		d.diffParameterUnified(sourceParam, targetParam, fmt.Sprintf("%s[%s]", path, parameterLabel(sourceParam)), result)
+		d.at = at
 	}
+}
+
+// ignoredParameter reports whether a parameter describes nothing in a document of
+// the given version: OAS 3 says that a header parameter named Accept, Content-Type
+// or Authorization is ignored. OAS 2.0 has no such rule.
+func ignoredParameter(version parser.OASVersion, param *parser.Parameter) bool {
+	return version != parser.OASVersion20 && param.In == parser.ParamInHeader && httputil.IsIgnoredHeaderParam(param.Name)
 }
 
 // requestBodyRequired reports whether a request body is required, reading a $ref
@@ -156,8 +169,8 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 
 	if source == nil {
 		severity := SeverityInfo
-		if d.Mode == ModeBreaking && requestBodyRequired(d.targetRefs.requestBodies, target) {
-			severity = SeverityError
+		if requestBodyRequired(d.targetRefs.requestBodies, target) {
+			severity = d.grade(narrowed, SeverityError, SeverityInfo)
 		}
 		d.addChange(result, path, ChangeTypeAdded, CategoryRequestBody,
 			severity, nil, target, "request body added")
@@ -165,12 +178,9 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 	}
 
 	if target == nil {
-		severity := SeverityWarning
-		if d.Mode == ModeBreaking && requestBodyRequired(d.sourceRefs.requestBodies, source) {
-			severity = SeverityError
-		}
+		// An optional one too: what a client sent in it is no longer read.
 		d.addChange(result, path, ChangeTypeRemoved, CategoryRequestBody,
-			severity, source, nil, "request body removed")
+			d.grade(unknown, SeverityError, SeverityWarning), source, nil, "request body removed")
 		return
 	}
 
@@ -180,9 +190,8 @@ func (d *Differ) diffRequestBodyUnified(source, target *parser.RequestBody, path
 
 	// Required changed
 	if source.Required != target.Required {
-		// Making optional required is error, making required optional is info
-		d.addChangeConditional(result, path+".required", ChangeTypeModified, CategoryRequestBody,
-			!source.Required && target.Required, SeverityError, SeverityInfo,
+		d.addChange(result, path+".required", ChangeTypeModified, CategoryRequestBody,
+			d.grade(requiredEffect(target.Required), SeverityError, SeverityInfo),
 			source.Required, target.Required, fmt.Sprintf("required changed from %v to %v", source.Required, target.Required))
 	}
 
@@ -205,8 +214,12 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 	// Find removed media types
 	for key, entry := range sourceFolded {
 		if _, exists := targetFolded[key]; !exists {
+			change := narrowed
+			if covering, ok := coveringMediaType(targetFolded, key); ok {
+				change |= d.mediaTypeReplaced(entry.value, covering)
+			}
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, entry.name), ChangeTypeRemoved, CategoryRequestBody,
-				SeverityError, entry.value, nil, fmt.Sprintf("request body media type %q removed", entry.name))
+				d.grade(change, SeverityError, SeverityInfo), entry.value, nil, fmt.Sprintf("request body media type %q removed", entry.name))
 		}
 	}
 
@@ -214,8 +227,12 @@ func (d *Differ) diffRequestBodyContentUnified(source, target map[string]*parser
 	for key, targetEntry := range targetFolded {
 		sourceEntry, exists := sourceFolded[key]
 		if !exists {
+			change := widened
+			if covering, ok := coveringMediaType(sourceFolded, key); ok {
+				change |= d.mediaTypeReplaced(covering, targetEntry.value)
+			}
 			d.addChange(result, fmt.Sprintf("%s.content.%s", path, targetEntry.name), ChangeTypeAdded, CategoryRequestBody,
-				SeverityInfo, nil, targetEntry.value, fmt.Sprintf("request body media type %q added", targetEntry.name))
+				d.grade(change, SeverityError, SeverityInfo), nil, targetEntry.value, fmt.Sprintf("request body media type %q added", targetEntry.name))
 			continue
 		}
 
@@ -235,13 +252,13 @@ func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaTyp
 
 	// Compare schemas if present
 	if source.Schema != nil && target.Schema != nil {
-		d.diffSchemaUnified(source.Schema, target.Schema, path+".schema", result)
+		d.diffValueSchemaUnified(source.Schema, target.Schema, path+".schema", result)
 	} else if source.Schema != nil && target.Schema == nil {
 		d.addChange(result, path+".schema", ChangeTypeRemoved, CategoryRequestBody,
-			SeverityError, source.Schema, nil, "request body schema removed")
+			d.grade(acceptedEffect(source.Schema, nil), SeverityError, SeverityWarning), source.Schema, nil, "request body schema removed")
 	} else if source.Schema == nil && target.Schema != nil {
 		d.addChange(result, path+".schema", ChangeTypeAdded, CategoryRequestBody,
-			SeverityWarning, nil, target.Schema, "request body schema added")
+			d.grade(acceptedEffect(nil, target.Schema), SeverityError, SeverityWarning), nil, target.Schema, "request body schema added")
 	}
 
 	// Compare MediaType extensions
@@ -274,8 +291,11 @@ func (d *Differ) diffOperationUnified(source, target *parser.Operation, inherite
 		d.targetParams.Effective(inherited.target, target.Parameters),
 		path+".parameters", result)
 
-	// Compare responses
+	// Compare responses, which travel the other way
+	request := d.at
+	d.at = request.reverse()
 	d.diffResponsesUnified(source.Responses, target.Responses, path+".responses", result)
+	d.at = request
 
 	// Compare request body (OAS 3.x)
 	if source.RequestBody != nil || target.RequestBody != nil {
@@ -332,6 +352,8 @@ func (d *Differ) diffPathItemUnified(source, target *parser.PathItem, path strin
 
 // diffPathsUnified compares Paths objects
 func (d *Differ) diffPathsUnified(source, target parser.Paths, path string, result *DiffResult) {
+	d.at = position{fixed: sent}
+
 	// Find removed paths
 	for pathName, sourceItem := range source {
 		targetItem, exists := target[pathName]
@@ -366,12 +388,12 @@ func (d *Differ) diffComponentsUnified(source, target *parser.Components, path s
 	d.diffSecuritySchemesUnified(source.SecuritySchemes, target.SecuritySchemes, path+".securitySchemes", result)
 
 	// Compare the other reusable definitions
-	diffDefinitionsUnified(d, source.Parameters, target.Parameters, path+".parameters", "parameter", CategoryParameter, d.diffParameterDefinitionUnified, result)
-	diffDefinitionsUnified(d, source.RequestBodies, target.RequestBodies, path+".requestBodies", "request body", CategoryRequestBody, d.diffRequestBodyUnified, result)
-	diffDefinitionsUnified(d, source.Responses, target.Responses, path+".responses", "response", CategoryResponse, d.diffResponseUnified, result)
-	diffDefinitionsUnified(d, source.Headers, target.Headers, path+".headers", "header", CategoryResponse, d.diffHeaderUnified, result)
-	diffDefinitionsUnified(d, source.Links, target.Links, path+".links", "link", CategoryResponse, d.diffLinkUnified, result)
-	diffDefinitionsUnified(d, source.PathItems, target.PathItems, path+".pathItems", "path item", CategoryEndpoint, d.diffPathItemUnified, result)
+	diffDefinitionsUnified(d, source.Parameters, target.Parameters, path+".parameters", "parameter", parameterComponent, CategoryParameter, d.diffParameterDefinitionUnified, result)
+	diffDefinitionsUnified(d, source.RequestBodies, target.RequestBodies, path+".requestBodies", "request body", requestBodyComponent, CategoryRequestBody, d.diffRequestBodyUnified, result)
+	diffDefinitionsUnified(d, source.Responses, target.Responses, path+".responses", "response", responseComponent, CategoryResponse, d.diffResponseUnified, result)
+	diffDefinitionsUnified(d, source.Headers, target.Headers, path+".headers", "header", headerComponent, CategoryResponse, d.diffHeaderUnified, result)
+	diffDefinitionsUnified(d, source.Links, target.Links, path+".links", "link", linkComponent, CategoryResponse, d.diffLinkUnified, result)
+	diffDefinitionsUnified(d, source.PathItems, target.PathItems, path+".pathItems", "path item", pathItemComponent, CategoryEndpoint, d.diffPathItemUnified, result)
 
 	// Compare mediaTypes (OAS 3.2+)
 	d.diffMediaTypesUnified(source.MediaTypes, target.MediaTypes, path+".mediaTypes", result)
@@ -384,15 +406,16 @@ func (d *Differ) diffComponentsUnified(source, target *parser.Components, path s
 // or removing one changes nothing a client sends or receives until something
 // refers to it, so neither is breaking. compare is given an entry written with no
 // value as an empty definition.
-func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path, kind string, category ChangeCategory,
+func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path, label string, kind componentKind, category ChangeCategory,
 	compare func(source, target *V, path string, result *DiffResult), result *DiffResult) {
 	for name, sourceValue := range source {
 		targetValue, exists := target[name]
 		if !exists {
 			d.addChange(result, path+"."+name, ChangeTypeRemoved, category,
-				SeverityWarning, sourceValue, nil, fmt.Sprintf("%s %q removed", kind, name))
+				SeverityWarning, sourceValue, nil, fmt.Sprintf("%s %q removed", label, name))
 			continue
 		}
+		d.at = position{component: componentKey{kind, name}}
 		before, after := orEmpty(sourceValue), orEmpty(targetValue)
 		compare(before, after, path+"."+name, result)
 	}
@@ -400,7 +423,7 @@ func diffDefinitionsUnified[V any](d *Differ, source, target map[string]*V, path
 	for name, targetValue := range target {
 		if _, exists := source[name]; !exists {
 			d.addChange(result, path+"."+name, ChangeTypeAdded, category,
-				SeverityInfo, nil, targetValue, fmt.Sprintf("%s %q added", kind, name))
+				SeverityInfo, nil, targetValue, fmt.Sprintf("%s %q added", label, name))
 		}
 	}
 }
@@ -425,10 +448,11 @@ func (d *Differ) diffParameterDefinitionUnified(source, target *parser.Parameter
 				SeverityError, source.Name, target.Name, fmt.Sprintf("name changed from %q to %q", source.Name, target.Name))
 		}
 	}
+	d.at.ignored = ignoredParameter(d.sourceVersion, source) && ignoredParameter(d.targetVersion, target)
 	d.diffParameterUnified(source, target, path, result)
 }
 
 // diffMediaTypesUnified compares reusable MediaType definitions (OAS 3.2+)
 func (d *Differ) diffMediaTypesUnified(source, target map[string]*parser.MediaType, path string, result *DiffResult) {
-	diffDefinitionsUnified(d, source, target, path, "mediaType", CategorySchema, d.diffMediaTypeUnified, result)
+	diffDefinitionsUnified(d, source, target, path, "mediaType", mediaTypeComponent, CategorySchema, d.diffMediaTypeUnified, result)
 }

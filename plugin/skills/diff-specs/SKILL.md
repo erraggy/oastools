@@ -48,9 +48,12 @@ Results are paginated (default limit: 100). There are more changes while `offset
 
 1. **Breaking (critical/error)** -- the changes `breaking_only: true` returns, such as:
    - Removed endpoints or operations
-   - Removed required parameters, required request bodies or success responses
-   - Added required parameters, or new entries in a schema's `required` list
-   - Enum removals, schema type changes, a lowered maximum
+   - Removed parameters, request bodies or response headers (optional ones too), or success responses
+   - Added required parameters
+   - In what clients send: enum values removed, new `required` entries, a lowered maximum, a property added to an object that says `additionalProperties: true` (one added where `additionalProperties` is not written and nothing else names it is Info, or Warning when it is newly required)
+   - In what clients receive: enum values added, `required` entries removed, a raised maximum, a required property removed
+   - Unrelated schema type changes, such as `string` to `integer`
+   - Schema changes the diff cannot rank, such as a changed `pattern`: check whether the new one accepts what the old one did
    - Removed security schemes or changed scheme types
 
 2. **Everything else** -- the changes in the full result that are not in the breaking list. To split them into Warning and Info, run `oastools diff --breaking --format json <old> <new>` on the command line and read each change's `Severity` (`0` error, `1` warning, `2` info, `3` critical).
@@ -62,7 +65,7 @@ Changes to operation `security` requirements and OAuth scopes are not reported, 
 For each breaking change:
 
 - Describe **what** changed (the specific path and property)
-- Explain **why** it breaks consumers (e.g., "Clients sending requests to `DELETE /users/{id}` will get 404")
+- Explain **why** it breaks consumers (e.g., "Clients sending requests to `DELETE /users/{id}` will get 404"). For a schema change, say whether clients send or receive the value
 - Estimate the **scope of impact** (how many operations/schemas are affected)
 
 ## Step 4: Suggest migration path
