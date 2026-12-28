@@ -398,7 +398,7 @@ if errors.Is(err, oaserrors.ErrResourceLimit) {
 
 The default is the larger of 64 MiB and 32 times the size of the source. The
 count is an estimate: the text of what is added, and the memory its objects and
-lists take, which is mostly more than JSON takes (over 800 bytes for an added
+lists take, which is mostly more than JSON takes (over 800 bytes on a 64-bit system for an added
 parameter's schema). A dry run counts as the real run does, so a preview is
 refused where the fix would be. A refused run returns no result; with
 `WithMutableInput(true)` the document has been changed up to where the run

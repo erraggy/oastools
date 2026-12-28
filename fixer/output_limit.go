@@ -54,7 +54,8 @@ var (
 	// stringBytes is what a string takes besides its text.
 	stringBytes = int64(unsafe.Sizeof(""))
 	// parameterBytes is what an added parameter takes besides its name, and
-	// schemaBytes what the schema of one takes from OAS 3.0 on: over 800 bytes,
+	// schemaBytes what the schema of one takes from OAS 3.0 on: over 800 bytes on a
+	// 64-bit system,
 	// however little it says.
 	parameterBytes = int64(unsafe.Sizeof(parser.Parameter{})) + listSlotBytes
 	schemaBytes    = int64(unsafe.Sizeof(parser.Schema{}))

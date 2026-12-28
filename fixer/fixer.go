@@ -219,7 +219,7 @@ type Fixer struct {
 	// operation that shares one, and a value for each part of a CSV enum
 	// wherever the enum is used. A run counts the size of the source, when the
 	// parse result gives it, and what each of those adds: its text, and the
-	// memory its objects and lists take, which is over 800 bytes for an added
+	// memory its objects and lists take, which on a 64-bit system is over 800 bytes for an added
 	// parameter's schema. One that comes to more is refused with an
 	// [oaserrors.ResourceLimitError], and so is a source over the limit that
 	// needs no fix. A dry run of a parsed document counts as the real run does
