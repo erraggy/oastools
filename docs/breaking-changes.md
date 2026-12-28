@@ -93,7 +93,7 @@ Changes classified as **Warning** typically won't break consumers but may affect
 
 ### Info (Non-breaking changes)
 
-Changes classified as **Info** are backward compatible and generally improve the API without affecting existing consumers.
+Changes classified as **Info** are backward compatible and generally improve the API without affecting existing consumers that rely on what the document states. A property added where the schema said nothing of its name is Info, and can still refuse a request that already sent that name with another kind of value.
 
 **Examples:**
 

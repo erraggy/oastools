@@ -2525,3 +2525,85 @@ S:
 		assert.Contains(t, gradedSummaries(diffCaseSpecs(t, before, after)), tt.want+at, tt.version+tt.beside)
 	}
 }
+
+// A Reference Object ignores what is written beside its $ref, so a schema written there is
+// no use of the component it names.
+func TestDiffUseWrittenBesideTheRefOfAReferenceObject(t *testing.T) {
+	doc := func(version, response, values string) string {
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      parameters:
+        - {$ref: "#/components/parameters/P"}
+      requestBody: {content: {application/json: {schema: {$ref: "#/components/schemas/S"}}}}
+      responses:
+        "200": ` + response + `
+components:
+  parameters:
+    P: {name: p, in: query, schema: {type: string}}
+  headers:
+    H: {schema: {type: string}}
+  requestBodies:
+    B: {content: {application/json: {schema: {type: string}}}}
+  responses:
+    R: {description: ok}
+  schemas:
+    S: {enum: [` + values + `]}
+`
+	}
+	const used = `{schema: {$ref: "#/components/schemas/S"}}`
+	const at = " added document.components.schemas.S.enum"
+	for name, tt := range map[string]struct{ response, want string }{
+		"a response that is no reference":      {`{description: ok, content: {application/json: ` + used + `}}`, "error"},
+		"content beside a response reference":  {`{$ref: "#/components/responses/R", content: {application/json: ` + used + `}}`, "info"},
+		"a header beside a response reference": {`{$ref: "#/components/responses/R", headers: {X: ` + used + `}}`, "info"},
+		"a schema beside a header reference":   {`{description: ok, headers: {X: {$ref: "#/components/headers/H", schema: {$ref: "#/components/schemas/S"}}}}`, "info"},
+	} {
+		for _, version := range []string{"3.0.3", "3.1.0"} {
+			got := gradedSummaries(diffCaseSpecs(t, doc(version, tt.response, "a"), doc(version, tt.response, "a, b")))
+			assert.Contains(t, got, tt.want+at, name+" at "+version)
+		}
+	}
+}
+
+// The same for a parameter and a request body, where the component is one a response uses.
+func TestDiffUseWrittenBesideTheRefOfASentReferenceObject(t *testing.T) {
+	doc := func(version, parameter, body, values string) string {
+		return `
+openapi: ` + version + `
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      parameters:
+        - ` + parameter + `
+      requestBody: ` + body + `
+      responses:
+        "200": {description: ok, content: {application/json: {schema: {$ref: "#/components/schemas/S"}}}}
+components:
+  parameters:
+    P: {name: p, in: query, schema: {type: string}}
+  requestBodies:
+    B: {content: {application/json: {schema: {type: string}}}}
+  schemas:
+    S: {enum: [` + values + `]}
+`
+	}
+	const used = `{$ref: "#/components/schemas/S"}`
+	const plainParameter, plainBody = `{$ref: "#/components/parameters/P"}`, `{$ref: "#/components/requestBodies/B"}`
+	const at = " removed document.components.schemas.S.enum"
+	for name, tt := range map[string]struct{ parameter, body, want string }{
+		"a parameter that is no reference":        {`{name: q, in: query, schema: ` + used + `}`, plainBody, "error"},
+		"a schema beside a parameter reference":   {`{$ref: "#/components/parameters/P", schema: ` + used + `}`, plainBody, "info"},
+		"a body that is no reference":             {plainParameter, `{content: {application/json: {schema: ` + used + `}}}`, "error"},
+		"content beside a request body reference": {plainParameter, `{$ref: "#/components/requestBodies/B", content: {application/json: {schema: ` + used + `}}}`, "info"},
+	} {
+		for _, version := range []string{"3.0.3", "3.1.0"} {
+			got := gradedSummaries(diffCaseSpecs(t, doc(version, tt.parameter, tt.body, "a, b"), doc(version, tt.parameter, tt.body, "b")))
+			assert.Contains(t, got, tt.want+at, name+" at "+version)
+		}
+	}
+}

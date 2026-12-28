@@ -968,6 +968,9 @@ func (w *useWalk) parameter(param *parser.Parameter, in direction) {
 		return
 	}
 	reachRef(w, w.doc.parameters, param.Ref, w.doc.parameterPrefix, parameterComponent, in)
+	if param.Ref != "" {
+		return // a Reference Object: what stands beside the $ref is ignored
+	}
 	w.schema(param.Schema, in, true)
 	w.content(param.Content, in)
 }
@@ -977,6 +980,9 @@ func (w *useWalk) requestBody(body *parser.RequestBody, in direction) {
 		return
 	}
 	reachRef(w, w.doc.requestBodies, body.Ref, pathutil.RefPrefixRequestBodies, requestBodyComponent, in)
+	if body.Ref != "" {
+		return // a Reference Object: what stands beside the $ref is ignored
+	}
 	w.content(body.Content, in)
 }
 
@@ -985,6 +991,9 @@ func (w *useWalk) response(response *parser.Response, in direction) {
 		return
 	}
 	reachRef(w, w.doc.responses, response.Ref, w.doc.responsePrefix, responseComponent, in)
+	if response.Ref != "" {
+		return // a Reference Object: what stands beside the $ref is ignored
+	}
 	for _, header := range response.Headers {
 		w.header(header, in)
 	}
@@ -997,6 +1006,9 @@ func (w *useWalk) header(header *parser.Header, in direction) {
 		return
 	}
 	reachRef(w, w.doc.headers, header.Ref, pathutil.RefPrefixHeaders, headerComponent, in)
+	if header.Ref != "" {
+		return // a Reference Object: what stands beside the $ref is ignored
+	}
 	w.schema(header.Schema, in, true)
 	w.content(header.Content, in)
 }

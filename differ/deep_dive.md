@@ -648,7 +648,7 @@ A schema used both ways, or by no operation, gets the stricter of the two grades
 | Component schema removed | ERROR | ERROR | ERROR |
 | Component schema added, `title` or `description` changed, `deprecated` unset | INFO | INFO | INFO |
 
-Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change no client can break on by itself: an annotation, a definition nothing applies, a constraint that asks nothing new, one whose break is a change of its own, or a property defined where the schema [said nothing of the names it left out](#properties-and-elements-defined-on-one-side-only).
+Where the differ does not work out whether a schema accepts more or less, the change is an ERROR in every column. A row that stays below ERROR in every column is a change that breaks no client relying on what the document states: an annotation, a definition nothing applies, a constraint that asks nothing new, one whose break is a change of its own, or a property defined where the schema [said nothing of the names it left out](#properties-and-elements-defined-on-one-side-only). The last of these can still refuse a client that sent such a name.
 
 #### readOnly and writeOnly
 
@@ -881,7 +881,7 @@ In a webhook or a callback the API makes the request and the client answers it, 
 
 The same holds for what is not a schema. A parameter, a request body or a header made required is graded like a `required` entry added, and one made optional like an entry removed. A parameter, a request body or a response header that is removed is an ERROR, optional or required, in `paths` and in a webhook: a client that sent it gets another result, since it is no longer read, and one that read it no longer finds it. OAS 3 says that a header parameter named `Accept`, `Content-Type` or `Authorization`, and a response header named `Content-Type`, are ignored, so removing one of those from an OAS 3 document takes nothing from a client and stays a WARNING. For the same reason adding one as required, making one required and a change to its schema are graded as harmless. A media type removed from a request body is an ERROR and one added is INFO. In a webhook, where the client has to read the body, the reverse holds. A media type removed from a response is an ERROR both ways: a client that asks for it by an `Accept` header is refused, and one that sends the response can no longer send it. A response code removed from a webhook is an ERROR for that reason too, an error code as well.
 
-A status code that a document stops listing is covered from then on by its range (`4XX`) or by `default`, and one it starts to list was covered by them before. Where the two do not say the same of the answer, the change is an ERROR for a client that relied on the first. The message names the entry. A media type and the range that covers it (`*/*`) are read the same way. Here a client was told that a 404 is a string:
+A status code that a document stops listing is covered from then on by its range (`4XX`) or by `default`, where the document has one of them, and one it starts to list was covered by them before in the same way. With neither entry, the code alone is removed or added. Where the two do not say the same of the answer, the change is an ERROR for a client that relied on the first. The message names the entry. A media type and the range that covers it (`*/*`) are read the same way. Here a client was told that a 404 is a string:
 
 ```yaml
 responses:
@@ -1101,10 +1101,10 @@ From 3.1 to 2.0 the lowered version is reported for the schemas under `component
 
 #### Entries of oneOf
 
-A value has to match one entry of `oneOf` and no other, so an entry that shares a value with another one can refuse it. An entry is graded as in the table where it is known to share none with the others. Two entries are known to where:
+A value has to match one entry of `oneOf` and no other, so an entry that shares a value with another one can refuse it. An entry is graded as in the table where it is known to share none with the others. Two entries are known to share no value where:
 
-- their types differ (`string` and `integer`)
-- their `enum` or `const` values do
+- they have no type in common (`string` and `integer`; an `integer` is a `number` too, so those two overlap)
+- their `enum` or `const` values have no value in common
 - both take only objects, and one requires a property that the other does not allow, or allows only values this list tells apart. The property can be a `kind` with a `const` of its own in each. A `writeOnly` one does not count, nor a `readOnly` one before OAS 3.1, since it can be left out one way
 
 Entries under `allOf` and behind a `$ref` count as part of the schema. Among entries that may overlap, one added or removed is an ERROR in a request and in a response, and so is any change inside one, but for a [property defined or removed where nothing is written for the others](#properties-and-elements-defined-on-one-side-only), which is an ERROR one way only. A request with `3` was accepted here, and matches both entries now:
