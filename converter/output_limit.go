@@ -165,6 +165,16 @@ func (b *outputBudget) addWritten(object, written any, used int64) {
 	b.add(1, size)
 }
 
+// addWrittenApart is addWritten where the copies of object differ in one text of
+// written, which is counted apart from the size remembered for every copy.
+func (b *outputBudget) addWrittenApart(object, written any, used int64, text *string) {
+	own := *text
+	*text = ""
+	b.addWritten(object, written, used)
+	b.add(1, int64(len(own)))
+	*text = own
+}
+
 func (b *outputBudget) remember(object any, size int64) {
 	if b.sizes == nil {
 		b.sizes = make(map[any]int64)
@@ -172,8 +182,10 @@ func (b *outputBudget) remember(object any, size int64) {
 	b.sizes[object] = size
 }
 
-// sizeOf is writtenSize, which need not read on once a value is larger than the
-// limit can be.
+// sizeOf is about how many bytes a copy of value takes (see sizeUpTo), read no
+// further than the limit can be. Every size that is counted is read by it, since
+// a value of a type declared outside parser is shared and not copied: nothing but
+// this would meet the end of one that holds another at too many places.
 func (b *outputBudget) sizeOf(value any) int64 {
 	return sizeUpTo(max(b.max, times(b.source, maxHeldSourceRatio)), value)
 }
@@ -190,15 +202,12 @@ func (b *outputBudget) addNames(names []string, overhead int64) {
 	b.add(1, size)
 }
 
-// writtenSize is about how many bytes a copy of value takes: the memory of each
+// sizeUpTo is about how many bytes a copy of value takes: the memory of each
 // object, list and map in it, which for a small one is far more than its text,
 // and its texts, which a copy shares but writing it repeats. It reads every field
-// by reflection, so a field parser adds is counted too.
-func writtenSize(value any) int64 { return sizeUpTo(math.MaxInt64, value) }
-
-// sizeUpTo is writtenSize for a value of up to limit bytes, and some number over
-// limit for a larger one. A document built in Go can hold one object at more
-// places than there is time to read.
+// by reflection, so a field parser adds is counted too. For a value of more than
+// limit bytes it is some number over limit, since a document built in Go can hold
+// one object at more places than there is time to read.
 func sizeUpTo(limit int64, value any) int64 {
 	v := reflect.ValueOf(value)
 	if !v.IsValid() {

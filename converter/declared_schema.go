@@ -366,11 +366,11 @@ func (c *Converter) declaredSize(s *parser.Schema) int64 {
 	}
 	var size int64
 	for s != nil {
-		size = plus(size, itemsBytes+plus(writtenSize(s.Extra), plus(writtenSize(s.Default), writtenSize(s.Format)+writtenSize(s.Pattern))))
+		size = plus(size, itemsBytes+plus(c.output.sizeOf(s.Extra), plus(c.output.sizeOf(s.Default), c.output.sizeOf(s.Format)+c.output.sizeOf(s.Pattern))))
 		if s.Const != nil {
-			size = plus(size, writtenSize(s.Const))
+			size = plus(size, c.output.sizeOf(s.Const))
 		} else {
-			size = plus(size, writtenSize(s.Enum))
+			size = plus(size, c.output.sizeOf(s.Enum))
 		}
 		s = firstElement(s)
 	}

@@ -175,7 +175,8 @@ func (c *Converter) convertOAS3PathItemToOAS2(src *parser.PathItem, copied copie
 		used := c.output.used
 		converted := c.convertOAS3OperationToOAS2(op, doc, result, path)
 		if original := copied.operations[op]; original != nil {
-			c.output.addWritten(original, converted, used)
+			// Only one of the copies keeps the operationId.
+			c.output.addWrittenApart(original, converted, used, &converted.OperationID)
 		}
 		return converted
 	})
@@ -336,8 +337,9 @@ func (c *Converter) reportDroppedMediaTypeFields(content map[string]*parser.Medi
 // convertOAS3RequestBodyToOAS2 converts an OAS 3.x requestBody to OAS 2.0 body parameter
 //
 // copied says the body is one a reference at bodyPath leads to, not the object
-// written there.
-func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, copied bool, result *ConversionResult, bodyPath string) (*parser.Parameter, []string) {
+// written there, and override is the description the references to it give it, ""
+// for its own.
+func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody, copied bool, override string, result *ConversionResult, bodyPath string) (*parser.Parameter, []string) {
 	if requestBody == nil {
 		return nil, nil
 	}
@@ -389,7 +391,7 @@ func (c *Converter) convertOAS3RequestBodyToOAS2(requestBody *parser.RequestBody
 		bodyParam.Schema = &parser.Schema{}
 	}
 	if copied {
-		c.output.addWritten(requestBody, []any{bodyParam, consumes}, used)
+		c.addDescribedCopy(requestBody, []any{bodyParam, consumes}, used, &bodyParam.Description, override, result)
 	}
 
 	return bodyParam, consumes
@@ -603,8 +605,7 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 		}
 
 		if alias {
-			c.output.addWritten(scheme, secDef, c.output.used)
-			c.describeCopy(&secDef.Description, description, result)
+			c.addDescribedCopy(scheme, secDef, c.output.used, &secDef.Description, description, result)
 			c.addInfoWithContext(result, path,
 				fmt.Sprintf("Security scheme $ref %s written as a copy of the scheme it names", quotedRef(src.Components.SecuritySchemes[name].Ref)),
 				"An OAS 2.0 security definition cannot be a reference")

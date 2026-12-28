@@ -2,7 +2,9 @@ package converter
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -207,4 +209,65 @@ components:
 	src, ok := parsed.OAS3Document()
 	require.True(t, ok)
 	assert.Equal(t, []any{"x", "y"}, src.Components.Schemas["A"].AllOf[0].Items.(*parser.Schema).AllOf[0].Enum)
+}
+
+// Every declaration of a document is what it is alone, whichever were read before
+// it. The elements of an array, of an array in it and of a tuple are read into
+// schemas used again, as the array itself is.
+func TestEachOfManyDeclarationsIsAsItIsAlone(t *testing.T) {
+	both := []string{
+		"{type: array, items: {allOf: [{type: string}]}}",
+		"{allOf: [{type: integer}]}",
+		"{allOf: [{type: array, items: {allOf: [{type: boolean}]}}]}",
+		"{type: array, items: {type: array, items: {allOf: [{type: string, maxLength: 3}]}}}",
+		"{type: array, items: {allOf: [{type: array, maxItems: 2, items: {allOf: [{type: number, maximum: 4, x-e: [n]}]}}]}}",
+		"{type: array, items: [{allOf: [{type: integer, minimum: 2}]}, {allOf: [{type: string}]}]}",
+		"{type: array, items: {type: array, items: [{allOf: [{type: boolean}]}, {type: string}]}}",
+		"{anyOf: [{type: array, items: {allOf: [{type: number}]}}, {type: object}]}",
+		"{oneOf: [{type: array, items: {$ref: '#/components/schemas/T'}}, {type: string}]}",
+		"{$ref: '#/components/schemas/T'}",
+	}
+	later := []string{
+		"{type: array, prefixItems: [{allOf: [{type: integer, maximum: 9}]}, {allOf: [{type: string}]}]}",
+		"{type: array, prefixItems: [{type: array, prefixItems: [{allOf: [{type: boolean}]}]}], items: {allOf: [{type: string}]}}",
+		"{allOf: [{type: array, prefixItems: [{$ref: '#/components/schemas/T'}]}]}",
+		"{type: array, items: {anyOf: [{const: 1}, {type: object}]}}",
+	}
+	const components = "components: {schemas: {T: {allOf: [{type: array, minItems: 1, items: {allOf: [{type: string, enum: [t]}]}}]}}}\n"
+	for header, schemas := range map[string][]string{oas30Header: both, oas31Header: append(later, both...)} {
+		convert := func(schemas []string) *parser.Operation {
+			var params, headers strings.Builder
+			for i, schema := range schemas {
+				fmt.Fprintf(&params, "        - {name: q%d, in: query, schema: %s}\n", i, schema)
+				fmt.Fprintf(&headers, "            H%d: {schema: %s}\n", i, schema)
+			}
+			parsed := parseRepeated(t, header+"paths:\n  /a:\n    get:\n      parameters:\n"+params.String()+
+				"      responses:\n        '200':\n          description: d\n          headers:\n"+headers.String()+components)
+			result, err := New().ConvertParsed(*parsed, "2.0")
+			require.NoError(t, err)
+			doc, ok := result.Document.(*parser.OAS2Document)
+			require.True(t, ok)
+			return doc.Paths["/a"].Get
+		}
+		alone := make([]*parser.Operation, len(schemas))
+		for i, schema := range schemas {
+			alone[i] = convert([]string{schema})
+			require.NotEmpty(t, alone[i].Responses.Codes["200"].Headers["H0"].Type, schema)
+		}
+		r := rand.New(rand.NewPCG(1, 2))
+		for range 30 {
+			order := r.Perm(len(schemas))
+			listed := make([]string, len(order))
+			for at, i := range order {
+				listed[at] = schemas[i]
+			}
+			got := convert(listed)
+			for at, i := range order {
+				want := *alone[i].Parameters[0]
+				want.Name = got.Parameters[at].Name
+				require.Equal(t, &want, got.Parameters[at], "%s after %v", schemas[i], listed[:at])
+				require.Equal(t, alone[i].Responses.Codes["200"].Headers["H0"], got.Responses.Codes["200"].Headers[fmt.Sprintf("H%d", at)], schemas[i])
+			}
+		}
+	}
 }

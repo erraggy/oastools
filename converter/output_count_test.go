@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -176,6 +178,54 @@ func TestASizeIsReadNoFurtherThanTheLimit(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// Whatever reads a size stops at the limit: a value an operation takes from its
+// path item, and each value a declaration takes from its schema.
+func TestEveryReaderOfASizeStopsAtTheLimit(t *testing.T) {
+	type pair struct{ Left, Right *pair }
+	value := &pair{}
+	for range 80 {
+		value = &pair{value, value}
+	}
+	extra := map[string]any{"x-v": value}
+	inherited := &parser.OAS2Document{
+		Swagger: "2.0", OASVersion: parser.OASVersion20, Info: &parser.Info{Title: "t", Version: "1"},
+		Parameters: map[string]*parser.Parameter{"B": {Name: "b", In: "body", Schema: &parser.Schema{Type: "string"}}},
+		Paths: parser.Paths{"/a": {
+			Parameters: []*parser.Parameter{{Ref: "#/parameters/B", Extra: extra}}, Post: &parser.Operation{}, Put: &parser.Operation{}}},
+	}
+	parsed := map[string]parser.ParseResult{
+		"inherited": {Document: inherited, Version: "2.0", OASVersion: parser.OASVersion20},
+	}
+	ref := "#/components/schemas/S"
+	for name, held := range map[string]struct{ named, use *parser.Schema }{
+		"default": {&parser.Schema{Type: "string", Default: value}, &parser.Schema{Ref: ref}},
+		"const":   {&parser.Schema{Type: "string", Const: value}, &parser.Schema{Ref: ref}},
+		"enum":    {&parser.Schema{Type: "string", Enum: []any{value}}, &parser.Schema{Ref: ref}},
+		"extra":   {&parser.Schema{Type: "string"}, &parser.Schema{AllOf: []*parser.Schema{{Ref: ref}}, Extra: extra}},
+	} {
+		parsed[name] = parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+			Paths:      parser.Paths{"/a": {Get: &parser.Operation{Parameters: []*parser.Parameter{{Name: "q", In: "query", Schema: held.use}}}}},
+			Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": held.named}},
+		}}
+	}
+	for _, name := range maputil.SortedKeys(parsed) {
+		t.Run(name, func(t *testing.T) {
+			source := parsed[name]
+			source.SourceSize = 1000
+			target := "2.0"
+			if source.OASVersion == parser.OASVersion20 {
+				target = "3.0.3"
+			}
+			// Read to its end, the value takes longer than there is.
+			for _, limit := range []int{0, 1 << 20} {
+				_, err := ConvertWithOptions(WithParsed(source), WithTargetVersion(target), WithMaxOutputBytes(limit))
+				require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+			}
+		})
+	}
+}
+
 // A value that nests deeper than sizer has room to list is read to its end, and
 // one that then reaches itself no further.
 func TestADeepValueIsReadToItsEnd(t *testing.T) {
@@ -232,6 +282,60 @@ func TestTheDescriptionOfAReferenceIsCountedForEachCopy(t *testing.T) {
 	doc, ok := result.Document.(*parser.OAS2Document)
 	require.True(t, ok)
 	assert.Equal(t, "own", doc.Parameters["A"].Description)
+}
+
+// A copy that is given the description of its reference does not hold that of what
+// it names, whichever of the two copies is made first.
+func TestADescriptionThatIsReplacedIsNotCounted(t *testing.T) {
+	const size, limit = 1 << 20, 8 << 20
+	big := strings.Repeat("d", size)
+	for components, target := range map[string]string{
+		"parameters":      "{name: q, in: query, schema: {type: string}, description: " + big + "}",
+		"requestBodies":   "{content: {a/b: {schema: {type: string}}}, description: " + big + "}",
+		"securitySchemes": "{type: apiKey, name: k, in: header, description: " + big + "}",
+	} {
+		aliases := func(name string, count int, beside string) string {
+			var b strings.Builder
+			for i := range count {
+				fmt.Fprintf(&b, "    %s%03d: {$ref: '#/components/%s/P'%s}\n", name, i, components, beside)
+			}
+			return b.String()
+		}
+		convert := func(aliases string) error {
+			parsed := parseRepeated(t, oas31Header+"paths: {}\ncomponents:\n  "+components+":\n    P: "+target+"\n"+aliases)
+			_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"), WithMaxOutputBytes(limit))
+			return err
+		}
+		const short = ", description: short"
+		require.NoError(t, convert(aliases("A", 100, short)), components)
+		// Those that keep the long one count it, before others and after them.
+		require.NoError(t, convert(aliases("A", 3, "")+aliases("B", 100, short)), components)
+		requireRefused(t, convert(aliases("A", 100, short)+aliases("B", 10, "")), limit)
+		requireRefused(t, convert(aliases("A", 10, "")+aliases("B", 100, short)), limit)
+	}
+	// The same for what is named by its place in an operation.
+	body, param := "{content: {a/b: {schema: {type: string}}}, description: "+big+"}", "{name: q, in: query, schema: {type: string}, description: "+big+"}"
+	deep := func(beside string) error {
+		parsed := parseRepeated(t, oas31Header+repeatedPaths(100, "{post: {parameters: [{$ref: '#/webhooks/w/post/parameters/0'"+beside+"}], requestBody: {$ref: '#/webhooks/w/post/requestBody'"+beside+"}, "+noBody+"}}")+
+			"webhooks: {w: {post: {parameters: ["+param+"], requestBody: "+body+", "+noBody+"}}}\n")
+		_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"), WithMaxOutputBytes(limit))
+		return err
+	}
+	require.NoError(t, deep(", description: short"))
+	requireRefused(t, deep(""), limit)
+}
+
+// Of the copies of an operation one keeps its operationId, and the others do not
+// count it.
+func TestADroppedOperationIDIsNotCounted(t *testing.T) {
+	doc := repeatedPaths(100, "{$ref: '#/components/pathItems/I'}") +
+		"components: {pathItems: {I: {get: {operationId: " + strings.Repeat("o", 1<<20) + ", " + noBody + "}}}}\n"
+	parsed := parseRepeated(t, oas31Header+doc)
+	_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"), WithMaxOutputBytes(8<<20))
+	require.NoError(t, err)
+	// The source and the copy that keeps it come to over 2 MiB.
+	_, err = ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"), WithMaxOutputBytes(2<<20))
+	requireRefused(t, err, 2<<20)
 }
 
 // An extension or a parameter the path item writes itself takes the place of its
