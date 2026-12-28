@@ -4,6 +4,7 @@ import (
 	"errors"
 	"hash/maphash"
 	"strconv"
+	"sync"
 
 	"github.com/erraggy/oastools/internal/docpath"
 )
@@ -92,6 +93,53 @@ func (p *InvalidTypePositions) Entries(path string, fields ...string) int {
 		return 0
 	}
 	return p.entries[hashPosition(path, fields)]
+}
+
+// PositionPath is a path held as its parts, which adds its text to a hash
+// without building it. A caller that visits every object of a document and
+// asks about each one holds its path this way, since the text of a path is as
+// long as every name above it.
+type PositionPath interface {
+	// WriteHash adds the text of the path to h.
+	WriteHash(h *maphash.Hash)
+	// Len returns the length of that text.
+	Len() int
+}
+
+// positionHashes holds the hashes HasAt and EntriesAt read a path into, which
+// handing one to a PositionPath would otherwise allocate each time.
+var positionHashes = sync.Pool{New: func() any { return new(maphash.Hash) }}
+
+func hashPositionAt(path PositionPath, fields []string) positionHash {
+	h, _ := positionHashes.Get().(*maphash.Hash)
+	h.SetSeed(positionSeed)
+	path.WriteHash(h)
+	for i, field := range fields {
+		if i > 0 || path.Len() > 0 {
+			_ = h.WriteByte('.')
+		}
+		_, _ = h.WriteString(field)
+	}
+	sum := positionHash(h.Sum64())
+	positionHashes.Put(h)
+	return sum
+}
+
+// HasAt is Has for a path held as its parts.
+func (p *InvalidTypePositions) HasAt(path PositionPath, fields ...string) bool {
+	if p == nil {
+		return false
+	}
+	_, ok := p.at[hashPositionAt(path, fields)]
+	return ok
+}
+
+// EntriesAt is Entries for a path held as its parts.
+func (p *InvalidTypePositions) EntriesAt(path PositionPath, fields ...string) int {
+	if p == nil {
+		return 0
+	}
+	return p.entries[hashPositionAt(path, fields)]
 }
 
 // InvalidTypePositions returns where the values are that r.Errors reports with

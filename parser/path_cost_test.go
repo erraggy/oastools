@@ -191,3 +191,51 @@ func TestExplainsAtAnswersAsExplainDoes(t *testing.T) {
 	// The table reaches every way an error is explained, and most pairs are not.
 	assert.Equal(t, 17, explained)
 }
+
+func TestInvalidTypePositionsAnswerForAPathHeldAsItsParts(t *testing.T) {
+	result, err := ParseWithOptions(WithBytes([]byte(`openapi: 3.0.3
+info: {title: [not, text], version: "1"}
+paths:
+  /pets:
+    get:
+      parameters:
+        - {name: 5, in: query, schema: {type: string}}
+      responses:
+        "200": {description: ok, content: {text/plain: 1, text/html: 2}}
+`)))
+	require.NoError(t, err)
+	positions := result.InvalidTypePositions()
+	require.NotNil(t, positions)
+	root := docpath.Route{}
+	parameter := docpath.RouteOf("paths").Key("/pets").Key("get").At("parameters", 0)
+	response := docpath.RouteOf("paths").Key("/pets").Key("get").Child("responses", "200")
+	for _, tt := range []struct {
+		path   docpath.Route
+		fields []string
+	}{
+		{root, []string{"info", "title"}},
+		{root, []string{"info"}},
+		{root, nil},
+		{docpath.RouteOf("info"), []string{"title"}},
+		{docpath.RouteOf("info.title"), nil},
+		{parameter, []string{"name"}},
+		{parameter, []string{"in"}},
+		{parameter, nil},
+		{response, []string{"content"}},
+		{response, []string{"content", "text/plain"}},
+	} {
+		text := tt.path.String()
+		assert.Equal(t, positions.Has(text, tt.fields...), positions.HasAt(tt.path, tt.fields...), "%q %v", text, tt.fields)
+		assert.Equal(t, positions.Entries(text, tt.fields...), positions.EntriesAt(tt.path, tt.fields...), "%q %v", text, tt.fields)
+	}
+	assert.True(t, positions.HasAt(root, "info", "title"))
+	assert.True(t, positions.HasAt(parameter, "name"))
+	assert.Equal(t, 2, positions.EntriesAt(response, "content"))
+	var none *InvalidTypePositions
+	assert.False(t, none.HasAt(parameter, "name"))
+	assert.Zero(t, none.EntriesAt(response, "content"))
+	assert.Zero(t, testing.AllocsPerRun(100, func() {
+		_ = positions.HasAt(parameter, "name")
+		_ = positions.EntriesAt(response, "content")
+	}))
+}
