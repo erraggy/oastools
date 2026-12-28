@@ -473,7 +473,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds what the parser reported and `HasParseErrors()` says whether there were any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
 
-**The list of fixes has a limit, the fixing has none.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`). The fixed document has a limit of its own: a run whose fixes would bring it past the larger of 64 MiB and 32 times its source is refused with an error matching `oaserrors.ErrResourceLimit` (`WithMaxOutputBytes`).
+**The list of fixes has a limit, and so has the fixed document.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`). Those limits are on the list, not on the fixing. The document is limited apart from them: a run whose fixes would bring it past the larger of 64 MiB and 32 times its source is refused with an error matching `oaserrors.ErrResourceLimit` (`WithMaxOutputBytes`).
 
 **Duplicate operationIds** are renamed by a template. The default `{operationId}{n}` gives `getUser`, `getUser2`, `getUser3`. Placeholders are `{operationId}`, `{method}`, `{path}`, `{tag}`, `{tags}` and `{n}`, each with optional modifiers such as `:pascal` or `:upper` (`WithOperationIdNamingConfig`, `--operationid-template`).
 
@@ -1566,7 +1566,7 @@ result, err := parser.ParseWithOptions(
 
 When resolution would pass `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocuments`, the document is returned as written with a warning; the values are counted before anything is copied. A file or URL that failed to load is remembered for the rest of the pass, so one dead reference used many times costs one attempt.
 
-**Results.** The author of a document also chooses how many issues it has and how long each is. The validator, fixer, converter and joiner each list the first 100,000, and at most about 64 MiB of text, and count the rest in an `Omitted` field; the parser does the same for its structure errors, with a fixed limit. A converted document, generated code, and what a join states on each path are held to a limit of their own, and past it the call returns an error that matches `oaserrors.ErrResourceLimit`.
+**Results.** The author of a document also chooses how many issues it has and how long each is. The validator, fixer, converter and joiner each list the first 100,000, and at most about 64 MiB of text, and count the rest in an `Omitted` field; the parser does the same for its structure errors, with a fixed limit. A converted document, a fixed document, generated code, and what a join states on each path are held to a limit of their own, and past it the call returns an error that matches `oaserrors.ErrResourceLimit`.
 
 ### 21.2 YAML
 

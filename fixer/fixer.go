@@ -222,7 +222,11 @@ type Fixer struct {
 	// memory its objects and lists take, which is over 800 bytes for an added
 	// parameter's schema. One that comes to more is refused with an
 	// [oaserrors.ResourceLimitError], and so is a source over the limit that
-	// needs no fix. A dry run counts as the real run does. Zero is the default,
+	// needs no fix. A dry run of a parsed document counts as the real run does
+	// (one of a document built in Go that holds an object at several places
+	// counts it at each, where the real run fixes it once). An enum that lists
+	// a CSV text many times, and the tags a naming template joins with {tags},
+	// are held to what is left before they are put together. Zero is the default,
 	// the larger of 64 MiB and 32 times the size of the source. A negative
 	// number is no limit.
 	//

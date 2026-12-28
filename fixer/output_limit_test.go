@@ -1,12 +1,12 @@
 package fixer
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,6 +30,16 @@ type repeatedText struct {
 	name string
 	fix  FixType
 	doc  func(n int) string
+	// opts are what the fix needs set to write that much.
+	opts []Option
+}
+
+// tagsTemplate is a naming template that joins an operation's tags.
+func tagsTemplate() Option {
+	config := DefaultOperationIdNamingConfig()
+	config.Template = "{operationId}_{tags:upper}_{n}"
+	config.TagSeparator = "--"
+	return WithOperationIdNamingConfig(config)
 }
 
 // repeat writes each(i) for i below n.
@@ -58,33 +68,42 @@ func repeatedTexts() []repeatedText {
 		{"a parameter per template name and operation", FixTypeMissingPathParameter, func(n int) string {
 			return limitOAS3Header + "paths:\n  " + template("", n) + ":\n    additionalOperations:\n" +
 				repeat(n, func(i int) string { return fmt.Sprintf("      M%d: {}\n", i) })
-		}},
+		}, nil},
 		{"a parameter per template name and operation in OAS 2.0", FixTypeMissingPathParameter, func(n int) string {
 			return limitOAS2Header + "paths:\n" + repeat(max(1, n/20), func(i int) string {
 				return fmt.Sprintf("  %s: {get: {}, put: {}, post: {}, delete: {}, options: {}, head: {}, patch: {}}\n",
 					template(fmt.Sprintf("%d", i), 4*n))
 			})
-		}},
+		}, nil},
 		{"an operationId per operation sharing a long one", FixTypeDuplicateOperationId, func(n int) string {
 			return limitOAS3Header + "x-id: &id " + strings.Repeat("a", 250*n) + "\npaths:\n" +
 				repeat(4*n, func(i int) string { return fmt.Sprintf("  /p%d: {get: {operationId: *id, %s}}\n", i, noResponses) })
-		}},
+		}, nil},
 		{"an operationId per webhook sharing a long one", FixTypeDuplicateOperationId, func(n int) string {
 			return limitOAS3Header + "x-id: &id " + strings.Repeat("a", 250*n) + "\nwebhooks:\n" +
 				repeat(4*n, func(i int) string { return fmt.Sprintf("  w%d: {post: {operationId: *id, %s}}\n", i, noResponses) })
-		}},
+		}, nil},
 		{"an operationId per operation sharing a long one in OAS 2.0", FixTypeDuplicateOperationId, func(n int) string {
 			return limitOAS2Header + "x-id: &id " + strings.Repeat("a", 250*n) + "\npaths:\n" +
 				repeat(4*n, func(i int) string { return fmt.Sprintf("  /p%d: {get: {operationId: *id, %s}}\n", i, noResponses) })
-		}},
+		}, nil},
 		{"enum values per schema sharing a CSV enum", FixTypeEnumCSVExpanded, func(n int) string {
 			return limitOAS3Header + "x-enum: &enum " + csv(125*n) + "\npaths: {}\ncomponents:\n  schemas:\n" +
 				repeat(n, func(i int) string { return fmt.Sprintf("    S%d: {type: integer, enum: *enum}\n", i) })
-		}},
+		}, nil},
 		{"enum values per OAS 2.0 parameter sharing a CSV enum", FixTypeEnumCSVExpanded, func(n int) string {
 			return limitOAS2Header + "x-enum: &enum " + csv(125*n) + "\npaths: {}\nparameters:\n" +
 				repeat(n, func(i int) string { return fmt.Sprintf("  P%d: {name: q, in: query, type: number, enum: *enum}\n", i) })
-		}},
+		}, nil},
+		{"enum values per listing of a CSV text in one enum", FixTypeEnumCSVExpanded, func(n int) string {
+			return limitOAS3Header + "x-csv: &csv '" + strings.TrimSuffix(strings.Repeat("7,", 125*n), ",") + "'\npaths: {}\ncomponents:\n  schemas:\n" +
+				"    S: {type: integer, enum: [" + strings.TrimSuffix(strings.Repeat("*csv,", 4*n), ",") + "]}\n"
+		}, nil},
+		{"an operationId joining a tag listed many times", FixTypeDuplicateOperationId, func(n int) string {
+			return limitOAS3Header + "x-tag: &tag " + strings.Repeat("a", 250*n) + "\npaths:\n" +
+				"  /a: {get: {operationId: same, " + noResponses + "}}\n" +
+				"  /b: {get: {operationId: same, tags: [" + strings.TrimSuffix(strings.Repeat("*tag,", 4*n), ",") + "], " + noResponses + "}}\n"
+		}, []Option{tagsTemplate()}},
 	}
 }
 
@@ -131,7 +150,7 @@ func TestARepeatedFixIsRefusedBeforeItIsKept(t *testing.T) {
 				var result *FixResult
 				var err error
 				spent := bytesAllocatedBy(func() {
-					result, err = FixWithOptions(WithParsed(parsed), WithMutableInput(true), WithEnabledFixes(tt.fix), WithDryRun(dryRun))
+					result, err = FixWithOptions(append(tt.opts, WithParsed(parsed), WithMutableInput(true), WithEnabledFixes(tt.fix), WithDryRun(dryRun))...)
 				})
 				reached := requireRefused(t, err, 64<<20)
 				assert.Contains(t, reached, string(tt.fix))
@@ -144,52 +163,47 @@ func TestARepeatedFixIsRefusedBeforeItIsKept(t *testing.T) {
 	}
 }
 
-// What is counted has to be near what is written: a place that is not counted
+// What is counted has to be near what the fix keeps: a place that is not counted
 // leaves a document many times the limit it is held to.
-func TestWhatIsCountedCoversWhatAFixWrites(t *testing.T) {
+func TestWhatIsCountedCoversWhatAFixKeeps(t *testing.T) {
+	pathcosttest.SkipInRaceBuild(t)
 	for _, tt := range repeatedTexts() {
 		t.Run(tt.name, func(t *testing.T) {
-			parsed := parseRepeated(t, tt.doc(60))
+			doc := tt.doc(60)
 			fix := func(limit int, dryRun bool) (*FixResult, error) {
-				return FixWithOptions(WithParsed(parsed), WithEnabledFixes(tt.fix), WithMaxOutputBytes(limit), WithDryRun(dryRun))
+				return FixWithOptions(append(tt.opts, WithParsed(parseRepeated(t, doc)), WithMutableInput(true),
+					WithEnabledFixes(tt.fix), WithMaxOutputBytes(limit), WithDryRun(dryRun))...)
 			}
-			free, err := fix(-1, false)
-			require.NoError(t, err)
-			data, err := json.Marshal(free.Document)
-			require.NoError(t, err)
-			written := len(data)
-			require.Greater(t, written, 3*int(parsed.SourceSize)/2, "the fix repeats nothing")
-			// A copy shares its texts, which writing it repeats.
-			held := int(bytesAllocatedBy(func() { deepCopied(t, free.Document) }))
+			// What the fix keeps is what the heap grows by, with one fix listed.
+			// Writing the document does not show it: JSON repeats what a source
+			// says through an alias, fixed or not.
+			parsed := parseRepeated(t, doc)
+			grown, fixed := heapAfter(func() any {
+				result, err := FixWithOptions(append(tt.opts, WithParsed(parsed), WithMutableInput(true),
+					WithEnabledFixes(tt.fix), WithMaxOutputBytes(-1), WithMaxFixes(1))...)
+				require.NoError(t, err)
+				return result
+			})
+			runtime.KeepAlive(fixed)
+			runtime.KeepAlive(parsed)
+			kept := int(grown)
+			require.Greater(t, kept, 3*len(doc)/2, "the fix repeats nothing")
 
 			// The refusal is the same on every run, and a dry run has it too.
-			low := max(written, held) * 2 / 3
+			low := kept / 2
 			for i := range 20 {
-				_, err = fix(low, i%2 == 1)
+				_, err := fix(low, i%2 == 1)
 				requireRefused(t, err, int64(low))
 			}
 			for _, dryRun := range []bool{false, true} {
 				want, err := fix(-1, dryRun)
 				require.NoError(t, err)
-				got, err := fix(2*(written+held), dryRun)
-				require.NoError(t, err, "what is counted is over twice what is written and held")
+				got, err := fix(len(doc)+2*kept, dryRun)
+				require.NoError(t, err, "what is counted is over twice what is kept")
 				assert.Equal(t, want, got)
 			}
 		})
 	}
-}
-
-// deepCopied returns a copy of a fixed document.
-func deepCopied(t testing.TB, doc any) any {
-	t.Helper()
-	switch doc := doc.(type) {
-	case *parser.OAS2Document:
-		return doc.DeepCopy()
-	case *parser.OAS3Document:
-		return doc.DeepCopy()
-	}
-	require.Failf(t, "not a document", "%T", doc)
-	return nil
 }
 
 func TestTheSourceCountsOnceForAFix(t *testing.T) {
@@ -374,6 +388,110 @@ func TestAnAddedParameterIsCountedAtItsSize(t *testing.T) {
 	assert.Zero(t, addedParametersSize(nil, false))
 }
 
+// The tags a name joins are asked for as they are written, before a modifier,
+// and only where the template joins them.
+func TestTheTagsANameJoinsAreAskedForFirst(t *testing.T) {
+	assert.True(t, templateJoinsTags("{operationId}{tags}"))
+	assert.True(t, templateJoinsTags("{tags:upper}_{n}"))
+	assert.False(t, templateJoinsTags("{operationId}_{tag}_{n}"))
+	assert.False(t, templateJoinsTags("tags"))
+	assert.Zero(t, joinedSize(nil, "--"))
+	assert.Equal(t, int64(2), joinedSize([]string{"ab"}, "--"))
+	assert.Equal(t, int64(len("ab--c--def")), joinedSize([]string{"ab", "c", "def"}, "--"))
+	assert.Equal(t, int64(len("ab_c")), joinedSize([]string{"ab", "c"}, ""))
+
+	const doc = limitOAS3Header + `paths:
+  /a: {get: {operationId: same, responses: {'200': {description: d}}}}
+  /b: {get: {operationId: same, tags: [a-long-tag-of-the-first, a-long-tag-of-the-second], responses: {'200': {description: d}}}}
+`
+	const joined = "A-LONG-TAG-OF-THE-FIRST--A-LONG-TAG-OF-THE-SECOND"
+	name := len("same_"+joined+"_2") + int(stringBytes)
+	fix := func(limit int, opts ...Option) (*parser.OAS3Document, error) {
+		parsed := parseRepeated(t, doc)
+		_, err := FixWithOptions(append(opts, WithParsed(parsed), WithMutableInput(true), WithMaxOutputBytes(len(doc)+limit),
+			WithEnabledFixes(FixTypeDuplicateOperationId))...)
+		return parsed.Document.(*parser.OAS3Document), err
+	}
+	fixed, err := fix(name, tagsTemplate())
+	require.NoError(t, err)
+	assert.Equal(t, "same_"+joined+"_2", fixed.Paths["/b"].Get.OperationID)
+	_, err = fix(name-1, tagsTemplate())
+	requireRefused(t, err, int64(len(doc)+name-1))
+
+	// The joined tags alone are over this limit, which the default template,
+	// joining none, is within.
+	short := len("same2") + int(stringBytes)
+	require.Less(t, short, len(joined))
+	fixed, err = fix(short)
+	require.NoError(t, err)
+	assert.Equal(t, "same2", fixed.Paths["/b"].Get.OperationID)
+	fixed, err = fix(len(joined)-1, tagsTemplate())
+	assert.Contains(t, requireRefused(t, err, int64(len(doc)+len(joined)-1)), "duplicate-operation-id fix")
+	assert.Equal(t, "same", fixed.Paths["/b"].Get.OperationID)
+}
+
+// The parts of a CSV text that are no number are counted, and only the first
+// are kept to be named: one enum can list such a text any number of times.
+func TestSkippedPartsAreCountedAndTheFirstKept(t *testing.T) {
+	var skipped skippedParts
+	for i := range maxSkippedNamed + 5 {
+		skipped.add(fmt.Sprintf("x%d", i))
+	}
+	assert.Equal(t, maxSkippedNamed+5, skipped.count)
+	require.Len(t, skipped.first, maxSkippedNamed)
+	assert.Equal(t, fmt.Sprintf("x%d", maxSkippedNamed-1), skipped.first[maxSkippedNamed-1])
+
+	assert.Equal(t, "a, b, ... and 3 more", quotedList([]string{"a", "b"}, 5))
+	assert.Equal(t, "a, b", quotedList([]string{"a", "b"}, 2))
+	assert.Empty(t, quotedList(nil, 0))
+	// The first 52 of these reach the length a description quotes.
+	assert.True(t, strings.HasSuffix(quotedList(slices.Repeat([]string{"abcdefgh"}, 100), 1000), "abcdefgh, ... and 948 more"))
+
+	pathcosttest.SkipInRaceBuild(t)
+	const parts, listed = 2000, 500
+	parsed := parseRepeated(t, limitOAS3Header+"x-csv: &csv '1,"+strings.TrimSuffix(strings.Repeat("x,", parts), ",")+
+		"'\npaths: {}\ncomponents:\n  schemas:\n    S: {type: integer, enum: ["+strings.TrimSuffix(strings.Repeat("*csv,", listed), ",")+"]}\n")
+	var result *FixResult
+	var err error
+	spent := bytesAllocatedBy(func() {
+		result, err = FixWithOptions(WithParsed(parsed), WithMutableInput(true), WithEnabledFixes(FixTypeEnumCSVExpanded))
+	})
+	require.NoError(t, err)
+	require.Len(t, result.Fixes, 1)
+	assert.Contains(t, result.Fixes[0].Description, fmt.Sprintf("expanded CSV enum string to %d values (skipped %d invalid: x, x, ", listed, parts*listed))
+	assert.True(t, strings.HasSuffix(result.Fixes[0].Description, " more)"), result.Fixes[0].Description)
+	// What reading a part that is no number allocates is the standard library's
+	// own, about 80 bytes; a list of them all and an error for each were 200.
+	assert.Less(t, spent, uint64(parts*listed*120), "allocated %d MB", spent>>20)
+}
+
+// An expansion stops at the first value past the room there is.
+func TestAnExpansionStopsPastItsRoom(t *testing.T) {
+	enum := []any{"1,2,3", 4, "5", "6,7"}
+	all, _, expandedAny := expandCSVEnumValues("integer", enum, math.MaxInt)
+	assert.True(t, expandedAny)
+	assert.Len(t, all, 7)
+	for most, want := range map[int]int{0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 7, 7: 7} {
+		got, _, _ := expandCSVEnumValues("integer", enum, most)
+		assert.Len(t, got, want, "room for %d", most)
+	}
+
+	b := newOutputBudget(100, 4)
+	assert.Equal(t, 4, b.room(24))
+	assert.Equal(t, 96, b.room(1))
+	assert.True(t, b.fits(FixTypeEnumCSVExpanded, 96))
+	assert.Zero(t, b.used-4, "asking counts nothing")
+	assert.False(t, b.fits(FixTypeEnumCSVExpanded, 97))
+	assert.ErrorContains(t, b.refusal(), "enum-csv-expanded fix")
+	assert.False(t, b.fits(FixTypeDuplicateOperationId, 1), "a run that was refused stays refused")
+	assert.ErrorContains(t, b.refusal(), "enum-csv-expanded fix")
+	assert.Zero(t, b.room(1))
+
+	none := newOutputBudget(-1, 4)
+	assert.Equal(t, math.MaxInt, none.room(24))
+	assert.True(t, none.fits(FixTypeEnumCSVExpanded, math.MaxInt64))
+}
+
 func TestOutputBudget(t *testing.T) {
 	b := newOutputBudget(10, 4)
 	assert.True(t, b.add(FixTypeEnumCSVExpanded, 6))
@@ -390,6 +508,6 @@ func TestOutputBudget(t *testing.T) {
 	assert.True(t, none.add(FixTypeEnumCSVExpanded, math.MaxInt64))
 	assert.NoError(t, none.refusal())
 
-	full := newOutputBudget(math.MaxInt64, 1)
+	full := outputBudget{max: math.MaxInt64, used: 1}
 	assert.False(t, full.add(FixTypeEnumCSVExpanded, math.MaxInt64))
 }

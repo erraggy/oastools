@@ -413,7 +413,9 @@ func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path docpath.Rou
 	if result.output.reached {
 		return
 	}
-	expanded, skippedParts, hadExpansion := expandCSVEnumValues(schemaType, *enum)
+	// The expansion stops at one value more than there is room for, which add
+	// then refuses: one enum can list a CSV text any number of times.
+	expanded, skipped, hadExpansion := expandCSVEnumValues(schemaType, *enum, result.output.room(enumValueBytes))
 	if !hadExpansion || len(expanded) == 0 {
 		return
 	}
@@ -430,9 +432,9 @@ func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path docpath.Rou
 
 	f.addFix(result, func() Fix {
 		description := fmt.Sprintf("expanded CSV enum string to %d individual values", len(expanded))
-		if len(skippedParts) > 0 {
+		if skipped.count > 0 {
 			description = fmt.Sprintf("expanded CSV enum string to %d values (skipped %d invalid: %s)",
-				len(expanded), len(skippedParts), quotedList(skippedParts))
+				len(expanded), skipped.count, quotedList(skipped.first, skipped.count))
 		}
 		return Fix{
 			Type:        FixTypeEnumCSVExpanded,
@@ -445,20 +447,44 @@ func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path docpath.Rou
 }
 
 // quotedList joins values as a description quotes them: each one shortened, and
-// once the list is long the number of those left out in their place.
-func quotedList(values []string) string {
+// once the list is long the number of those left out in their place. values are
+// the first of count.
+func quotedList(values []string, count int) string {
 	var b strings.Builder
 	for i, value := range values {
 		if i > 0 {
 			b.WriteString(", ")
 		}
 		if b.Len() >= stringutil.MaxQuotedPath {
-			fmt.Fprintf(&b, "... and %d more", len(values)-i)
-			break
+			fmt.Fprintf(&b, "... and %d more", count-i)
+			return b.String()
 		}
 		b.WriteString(stringutil.Quoted(value))
 	}
+	if count > len(values) {
+		fmt.Fprintf(&b, ", ... and %d more", count-len(values))
+	}
 	return b.String()
+}
+
+// skippedParts is the parts of an enum's CSV texts that are no number of its
+// type: how many, and the first of them, which are all a description names. One
+// enum can list a text of many such parts any number of times, so a list of
+// every one is as long as the document's author likes.
+type skippedParts struct {
+	count int
+	first []string
+}
+
+// maxSkippedNamed is how many skipped parts are kept to be named. quotedList
+// stops at stringutil.MaxQuotedPath bytes, and each part takes at least one.
+const maxSkippedNamed = stringutil.MaxQuotedPath
+
+func (s *skippedParts) add(part string) {
+	s.count++
+	if len(s.first) < maxSkippedNamed {
+		s.first = append(s.first, part)
+	}
 }
 
 // isCSVEnumCandidate returns true if the enum declared under schemaType looks
@@ -484,15 +510,21 @@ func isCSVEnumCandidate(schemaType string, enum []any) bool {
 }
 
 // expandCSVEnumValues expands CSV strings in enum values to individual values.
-// Returns the expanded enum, any parts that were skipped due to parse errors,
+// Returns the expanded enum, the parts that were skipped due to parse errors,
 // and whether any expansion occurred. Invalid values within a CSV string
-// (e.g., non-numeric strings for integer type) are tracked in skippedParts.
-func expandCSVEnumValues(schemaType string, enum []any) (expanded []any, skippedParts []string, hadExpansion bool) {
+// (e.g., non-numeric strings for integer type) are tracked in skipped.
+//
+// It stops once the expanded enum holds more than most values, and returns what
+// it has: the caller keeps none of an enum that long.
+func expandCSVEnumValues(schemaType string, enum []any, most int) (expanded []any, skipped skippedParts, hadExpansion bool) {
 	if !isCSVEnumCandidate(schemaType, enum) {
-		return enum, nil, false
+		return enum, skipped, false
 	}
 
 	for _, v := range enum {
+		if len(expanded) > most {
+			break
+		}
 		switch val := v.(type) {
 		case string:
 			if strings.Contains(val, ",") {
@@ -503,12 +535,15 @@ func expandCSVEnumValues(schemaType string, enum []any) (expanded []any, skipped
 					if part == "" {
 						continue
 					}
-					parsed, err := parseNumericValue(part, schemaType)
-					if err == nil {
-						expanded = append(expanded, parsed)
-					} else {
+					parsed, ok := parseNumericValue(part, schemaType)
+					if !ok {
 						// Track skipped parts for reporting
-						skippedParts = append(skippedParts, part)
+						skipped.add(part)
+						continue
+					}
+					expanded = append(expanded, parsed)
+					if len(expanded) > most {
+						break
 					}
 				}
 			} else {
@@ -521,25 +556,21 @@ func expandCSVEnumValues(schemaType string, enum []any) (expanded []any, skipped
 		}
 	}
 
-	return expanded, skippedParts, hadExpansion
+	return expanded, skipped, hadExpansion
 }
 
-// parseNumericValue parses a string into the appropriate numeric type.
-func parseNumericValue(s string, schemaType string) (any, error) {
+// parseNumericValue parses a string into the numeric type schemaType names, and
+// reports whether it is one. It makes no error to say why not: a CSV text can
+// hold any number of parts that are not.
+func parseNumericValue(s string, schemaType string) (any, bool) {
 	switch schemaType {
 	case "integer":
 		v, err := strconv.ParseInt(s, 10, 64)
-		if err != nil {
-			return nil, fmt.Errorf("fixer: invalid integer value: %s", s)
-		}
-		return v, nil
+		return v, err == nil
 	case "number":
 		v, err := strconv.ParseFloat(s, 64)
-		if err != nil {
-			return nil, fmt.Errorf("fixer: invalid number value: %s", s)
-		}
-		return v, nil
+		return v, err == nil
 	default:
-		return nil, fmt.Errorf("fixer: unsupported type: %s", schemaType)
+		return nil, false
 	}
 }

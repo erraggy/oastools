@@ -24,6 +24,12 @@ import (
 // fix that writes something for each use counts it with outputBudget.add before
 // keeping it, and gets a document in repeatedTexts (output_limit_test.go).
 //
+// One thing of the three can itself be far more than the limit: an enum that
+// lists one CSV text many times, and a name whose template joins a list of tags
+// that are one text. So the expansion is given the room there is and stops when
+// it is past it (outputBudget.room), and the joined tags are asked for before
+// they are joined (outputBudget.fits).
+//
 // A fix that writes one thing for each thing the document writes is not counted:
 // a stub for a missing reference and a new name for a schema are no more than a
 // small multiple of the source.
@@ -109,6 +115,32 @@ func (b *outputBudget) add(by FixType, size int64) bool {
 	}
 	b.used += size
 	return true
+}
+
+// fits reports whether size more bytes could be kept, without counting them. It
+// is asked before something is built whose size is known first, so that what
+// would be refused is not made. A size that does not fit ends the run as add does.
+func (b *outputBudget) fits(by FixType, size int64) bool {
+	if b.reached {
+		return false
+	}
+	if b.max != 0 && size > b.max-b.used {
+		b.reached, b.by = true, by
+		return false
+	}
+	return true
+}
+
+// room is how many more values of each bytes may be kept, and more than any
+// list holds where there is no limit.
+func (b *outputBudget) room(each int64) int {
+	if b.reached {
+		return 0
+	}
+	if b.max == 0 {
+		return math.MaxInt
+	}
+	return int(min((b.max-b.used)/each, math.MaxInt))
 }
 
 // refusal returns the error of a run that reached the limit, and nil for any

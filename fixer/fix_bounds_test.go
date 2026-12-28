@@ -559,8 +559,8 @@ func TestTheRefCollectorKeepsTheFirstWarnings(t *testing.T) {
 }
 
 func TestALongListOfSkippedValuesIsQuotedInPart(t *testing.T) {
-	assert.Equal(t, "a, b, c", quotedList([]string{"a", "b", "c"}))
-	long := quotedList(slices.Repeat([]string{"abcdefgh"}, 1000))
+	assert.Equal(t, "a, b, c", quotedList([]string{"a", "b", "c"}, 3))
+	long := quotedList(slices.Repeat([]string{"abcdefgh"}, 1000), 1000)
 	assert.Less(t, len(long), 600)
 	assert.True(t, strings.HasSuffix(long, "abcdefgh, ... and 948 more"), long)
 }
