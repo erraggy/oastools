@@ -764,7 +764,6 @@ func (p *Parser) validateOAS2Info(errs *structureErrorList, info *Info) {
 
 func (p *Parser) validateOAS2Paths(errs *structureErrorList, paths map[string]*PathItem) {
 	operationIDs := make(map[string]docpath.Route)
-	root := docpath.RouteOf("paths")
 
 	// Sorted, so the error list and the operation a duplicate operationId names as
 	// the first are the same on every run.
@@ -775,7 +774,7 @@ func (p *Parser) validateOAS2Paths(errs *structureErrorList, paths map[string]*P
 		}
 
 		// Validate path pattern
-		at := root.Key(pathPattern)
+		at := docpath.Route{}.Child("paths", pathPattern)
 		if pathPattern != "" && pathPattern[0] != '/' {
 			errs.addAt(fieldFault(StructurePathPattern, at), "oas 2.0: invalid path pattern 'paths.%s': path must begin with '/'", qp(pathPattern))
 		}
@@ -941,7 +940,6 @@ func (p *Parser) validateOAS3PathsRequirement(errs *structureErrorList, doc *OAS
 
 func (p *Parser) validateOAS3Paths(errs *structureErrorList, paths map[string]*PathItem, version string) {
 	operationIDs := make(map[string]docpath.Route)
-	root := docpath.RouteOf("paths")
 
 	for _, pathPattern := range maputil.SortedKeys(paths) {
 		pathItem := paths[pathPattern]
@@ -950,7 +948,7 @@ func (p *Parser) validateOAS3Paths(errs *structureErrorList, paths map[string]*P
 		}
 
 		// Validate path pattern
-		at := root.Key(pathPattern)
+		at := docpath.Route{}.Child("paths", pathPattern)
 		if pathPattern != "" && pathPattern[0] != '/' {
 			errs.addAt(fieldFault(StructurePathPattern, at), "oas %s: invalid path pattern 'paths.%s': path must begin with '/'", qv(version), qp(pathPattern))
 		}
@@ -1072,7 +1070,6 @@ func (p *Parser) validateOAS3Parameter(errs *structureErrorList, param *Paramete
 // Webhooks are similar to paths - they map webhook names to PathItems
 func (p *Parser) validateOAS3Webhooks(errs *structureErrorList, webhooks map[string]*PathItem, version string) {
 	operationIDs := make(map[string]docpath.Route)
-	root := docpath.RouteOf("webhooks")
 
 	for _, webhookName := range maputil.SortedKeys(webhooks) {
 		pathItem := webhooks[webhookName]
@@ -1083,7 +1080,7 @@ func (p *Parser) validateOAS3Webhooks(errs *structureErrorList, webhooks map[str
 		// Validate each webhook's operations
 		// Note: webhook names don't have the same path pattern requirements as paths
 		// (they don't need to start with '/')
-		p.validateOAS3PathItem(errs, pathItem, root.Key(webhookName), operationIDs, version)
+		p.validateOAS3PathItem(errs, pathItem, docpath.Route{}.Child("webhooks", webhookName), operationIDs, version)
 	}
 }
 
