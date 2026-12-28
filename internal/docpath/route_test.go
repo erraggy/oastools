@@ -215,7 +215,6 @@ func TestRouteDeeperThanUsualIsWrittenWhole(t *testing.T) {
 	assert.Equal(t, path.String(), route.String())
 	assert.Equal(t, 0, route.Compare(path.String()))
 	assert.Equal(t, stringutil.QuotedPath(path.String()), route.Quoted())
-	assert.Equal(t, path.String(), string(route.AppendTo(nil)))
 	seed := maphash.MakeSeed()
 	var h maphash.Hash
 	h.SetSeed(seed)
@@ -288,15 +287,6 @@ func TestRouteComparesAcrossTheDotOfAStep(t *testing.T) {
 	}
 }
 
-func TestRouteAppendsItsTextToWhatIsThere(t *testing.T) {
-	route := RouteOf("paths").Key("/pets").At("parameters", 120).Text("x").Index(4)
-	buf := append(make([]byte, 0, 256), "at "...)
-	got := route.AppendTo(buf)
-	assert.Equal(t, "at paths./pets.parameters[120]x[4]", string(got))
-	assert.Same(t, &buf[0], &got[0], "a buffer with room was not used")
-	assert.Equal(t, "at ", string(Route{}.AppendTo(buf)))
-}
-
 func TestAPathGivesTheRouteOfWhereItIs(t *testing.T) {
 	var path Path
 	assert.True(t, path.Route().IsZero())
@@ -317,7 +307,6 @@ func TestAPathGivesTheRouteOfWhereItIs(t *testing.T) {
 func TestRouteStepsThatAreNotKeptCostNothing(t *testing.T) {
 	const last = "paths./pets.get.parameters[7].schema.type"
 	var h maphash.Hash
-	buf := make([]byte, 0, 256)
 	order, size := 0, 0
 	allocated := testing.AllocsPerRun(100, func() {
 		operation := Route{}.Child("paths", "/pets").Key("get")
@@ -326,7 +315,6 @@ func TestRouteStepsThatAreNotKeptCostNothing(t *testing.T) {
 			order += schema.Compare(last)
 			size += schema.Len()
 			schema.WriteHash(&h)
-			buf = schema.AppendTo(buf[:0])
 		}
 	})
 	assert.Zero(t, allocated)

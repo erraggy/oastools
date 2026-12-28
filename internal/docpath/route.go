@@ -3,7 +3,6 @@ package docpath
 import (
 	"cmp"
 	"hash/maphash"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -126,16 +125,10 @@ func (r Route) After(base Route) (rest string, ok bool) {
 	if size == 0 {
 		return "", true
 	}
-	text := make([]byte, size)
-	end := size
-	for s := r.last; s != base.last; s = s.up {
-		pieces := s.pieces()
-		for i := len(pieces) - 1; i >= 0; i-- {
-			end -= len(pieces[i])
-			copy(text[end:], pieces[i])
-		}
-	}
-	return string(text), true
+	var b strings.Builder
+	b.Grow(size)
+	r.last.writeString(&b, base.last)
+	return b.String(), true
 }
 
 // Join takes every step of under, the first after a dot. Joined to the zero
@@ -257,37 +250,24 @@ func (r Route) String() string {
 	}
 	var b strings.Builder
 	b.Grow(size)
-	r.last.writeString(&b)
+	r.last.writeString(&b, nil)
 	return b.String()
 }
 
-// writeString writes what the step and those before it write. A route of more
-// steps than are held at once is written a stretch at a time, the first first,
-// so that no step is put in a list, which would move every step to the heap.
-func (s *routeStep) writeString(b *strings.Builder) {
-	near, from, before := s.nearSteps(nil)
-	if before != nil {
-		before.writeString(b)
+// writeString writes what the step and those before it write, of the steps
+// below after: of every step when that is nil. A route of more steps than are
+// held at once is written a stretch at a time, the first first, so that no step
+// is put in a list, which would move every step to the heap.
+func (s *routeStep) writeString(b *strings.Builder, after *routeStep) {
+	near, from, before := s.nearSteps(after)
+	if before != after {
+		before.writeString(b, after)
 	}
 	for _, step := range near[from:] {
 		for _, piece := range step.pieces() {
 			b.WriteString(piece)
 		}
 	}
-}
-
-// AppendTo adds the text of the path to dst, as append does.
-func (r Route) AppendTo(dst []byte) []byte {
-	end := len(dst) + r.Len()
-	dst = slices.Grow(dst, end-len(dst))[:end]
-	for s := r.last; s != nil; s = s.up {
-		pieces := s.pieces()
-		for i := len(pieces) - 1; i >= 0; i-- {
-			end -= len(pieces[i])
-			copy(dst[end:], pieces[i])
-		}
-	}
-	return dst
 }
 
 // WriteHash adds the text of the path to a hash, without writing that text.
