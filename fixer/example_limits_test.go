@@ -1,10 +1,12 @@
 package fixer_test
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
 	"github.com/erraggy/oastools/fixer"
+	"github.com/erraggy/oastools/oaserrors"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -56,4 +58,50 @@ paths:
 	// Output:
 	// two fixes: listed 2 of 3 fixes, 1 omitted, 3 parameters declared
 	// one byte: listed 1 of 3 fixes, 2 omitted, 3 parameters declared
+}
+
+// ExampleWithMaxOutputBytes demonstrates limiting how large a fixed document
+// may be. A fix that writes something for each use of what the document writes
+// once can make a small document large, and a run that comes to more than the
+// limit is refused.
+func ExampleWithMaxOutputBytes() {
+	// The path has three parameters, and neither operation declares any.
+	spec := `
+openapi: 3.0.3
+info:
+  title: Orders API
+  version: 1.0.0
+paths:
+  /shops/{shop}/orders/{order}/items/{item}:
+    get:
+      responses:
+        '200':
+          description: Success
+    delete:
+      responses:
+        '204':
+          description: Deleted
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// The default allows a document of this size 64 MiB.
+	result, err := fixer.FixWithOptions(fixer.WithParsed(*parsed))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("default: %d parameters added\n", result.FixCount)
+
+	// Six parameters, each with a schema of its own, take more than 2 KiB.
+	_, err = fixer.FixWithOptions(
+		fixer.WithParsed(*parsed),
+		fixer.WithMaxOutputBytes(2<<10),
+	)
+	fmt.Println("2 KiB:", errors.Is(err, oaserrors.ErrResourceLimit))
+
+	// Output:
+	// default: 6 parameters added
+	// 2 KiB: true
 }
