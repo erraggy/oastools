@@ -310,9 +310,9 @@ func selfDroppedWarning(consequence, dropped, kept, firstFile, secondFile string
 // newMeaninglessSelfDroppedWarning reports that dropped, the $self of
 // secondFile, differs from kept, the one the joined document keeps from
 // firstFile (empty when it declares none), and is not kept. secondFile declares
-// a version before the one that introduced $self, so its relative references
-// were written against its own location, which the message says in place of
-// what NewSelfDroppedWarning says.
+// a version before the one that introduced $self, so the message says that no
+// relative reference in it was written against dropped, where
+// NewSelfDroppedWarning says they were.
 func newMeaninglessSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, col int) *JoinWarning {
 	w := selfDroppedWarning(fmt.Sprintf("%s declares a version before OpenAPI %s, where $self has no meaning, so no "+
 		"relative reference in it was written against the one dropped", secondFile, selfIntroduced),
@@ -402,8 +402,9 @@ func NewRelativeRefsRebasedWarning(example string, count int, kept, firstFile, s
 }
 
 // newMeaninglessSelfRefsRebasedWarning is NewRelativeRefsRebasedWarning for a
-// later document that wrote a $self its version does not define: its relative
-// references were written against its own location all the same.
+// later document that wrote a $self its version does not define, whether the
+// one kept or another: its relative references were written against its own
+// location all the same.
 func newMeaninglessSelfRefsRebasedWarning(example string, count int, kept, firstFile, secondFile string) *JoinWarning {
 	refs, pronoun := relativeRefsPhrase(example, count, "now resolves", "now resolve")
 	return relativeRefsWarning(fmt.Sprintf("the $self of %s has no meaning before OpenAPI %s, so its %s against the "+

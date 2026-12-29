@@ -1493,7 +1493,9 @@ paths:
               schema:
                 $ref: ./shared.yaml#/Pet
 `,
-			wantRebased: []string{rebased},
+			wantRebased: []string{"the $self of second.yaml has no meaning before OpenAPI 3.2.0, so its relative reference " +
+				"'./shared.yaml#/Pet' now resolves against the $self 'https://a.example.com/api' the joined document keeps " +
+				"from first.yaml: resolve or rebase it before joining"},
 		},
 		{
 			name:  "the same $self",
