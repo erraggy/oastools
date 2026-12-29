@@ -391,6 +391,28 @@ func TestDiffRequestBodyMediaTypeUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 0,
 		},
+		{
+			name: "itemSchema required field added",
+			source: &parser.MediaType{
+				ItemSchema: &parser.Schema{
+					Type: "object",
+					Properties: map[string]*parser.Schema{
+						"name": {Type: "string"},
+					},
+				},
+			},
+			target: &parser.MediaType{
+				ItemSchema: &parser.Schema{
+					Type: "object",
+					Properties: map[string]*parser.Schema{
+						"name": {Type: "string"},
+					},
+					Required: []string{"name"},
+				},
+			},
+			mode:          ModeBreaking,
+			expectedCount: 1,
+		},
 	}
 
 	for _, tt := range tests {

@@ -261,6 +261,11 @@ func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaTyp
 			d.grade(acceptedEffect(nil, target.Schema), SeverityError, SeverityWarning), nil, target.Schema, "request body schema added")
 	}
 
+	// OAS 3.2+ sequential media type fields
+	d.diffMediaTypeItemSchemaUnified(source.ItemSchema, target.ItemSchema, CategoryRequestBody, path+".itemSchema", SeverityWarning, result)
+	d.diffEncodingPointerUnified(source.ItemEncoding, target.ItemEncoding, CategoryRequestBody, path+".itemEncoding", result)
+	d.diffPrefixEncodingsUnified(source.PrefixEncoding, target.PrefixEncoding, CategoryRequestBody, path+".prefixEncoding", result)
+
 	// Compare MediaType extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }

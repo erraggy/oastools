@@ -316,6 +316,56 @@ func TestDiffMediaTypeUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 0,
 		},
+		{
+			name: "itemSchema required field added",
+			source: &parser.MediaType{
+				ItemSchema: &parser.Schema{
+					Type: "object",
+					Properties: map[string]*parser.Schema{
+						"name": {Type: "string"},
+					},
+				},
+			},
+			target: &parser.MediaType{
+				ItemSchema: &parser.Schema{
+					Type: "object",
+					Properties: map[string]*parser.Schema{
+						"name": {Type: "string"},
+					},
+					Required: []string{"name"},
+				},
+			},
+			mode:          ModeBreaking,
+			expectedCount: 1,
+			checkPath:     "test.itemSchema.required[name]",
+		},
+		{
+			name: "itemEncoding contentType changed",
+			source: &parser.MediaType{
+				ItemEncoding: &parser.Encoding{ContentType: "application/json"},
+			},
+			target: &parser.MediaType{
+				ItemEncoding: &parser.Encoding{ContentType: "application/xml"},
+			},
+			mode:          ModeBreaking,
+			expectedCount: 1,
+			checkPath:     "test.itemEncoding.contentType",
+		},
+		{
+			name: "prefixEncoding entry added",
+			source: &parser.MediaType{
+				PrefixEncoding: []*parser.Encoding{{ContentType: "application/json"}},
+			},
+			target: &parser.MediaType{
+				PrefixEncoding: []*parser.Encoding{
+					{ContentType: "application/json"},
+					{ContentType: "application/xml"},
+				},
+			},
+			mode:          ModeBreaking,
+			expectedCount: 1,
+			checkPath:     "test.prefixEncoding[1]",
+		},
 	}
 
 	for _, tt := range tests {
@@ -751,4 +801,53 @@ func TestDiffLinkUnified(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Regression for erraggy/oastools#904: itemSchema on a sequential media type must
+// be compared like schema.
+func TestDiffRequestBodyItemSchemaBreaking(t *testing.T) {
+	const head = `
+openapi: 3.2.0
+info: {title: Pets, version: "1"}
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          application/jsonl:
+            itemSchema:
+              type: object
+              properties:
+                name: {type: string}
+      responses:
+        "200": {description: The pets were added}
+`
+	const newSpec = `
+openapi: 3.2.0
+info: {title: Pets, version: "1"}
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          application/jsonl:
+            itemSchema:
+              type: object
+              properties:
+                name: {type: string}
+              required: [name]
+      responses:
+        "200": {description: The pets were added}
+`
+	result := diffCaseSpecs(t, head, newSpec)
+	require.NotEmpty(t, result.Changes, "expected a breaking change in itemSchema")
+	var found bool
+	for _, c := range result.Changes {
+		if c.Path == "document.paths./pets.post.requestBody.content.application/jsonl.itemSchema.required[name]" &&
+			c.Message == `required field "name" added` {
+			found = true
+			break
+		}
+	}
+	assert.True(t, found, "change summaries: %v", changeSummaries(result))
 }
