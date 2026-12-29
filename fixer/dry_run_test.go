@@ -346,39 +346,6 @@ func TestAFixOfADocumentThatHoldsItselfReturns(t *testing.T) {
 	}
 }
 
-// The copy a fix works on is shaped as the document is, so the run on a copy
-// lists what the run on the document itself lists, and the document returned
-// shares a schema where the caller's does.
-func TestAFixKeepsWhatTheDocumentShares(t *testing.T) {
-	build := func() (*parser.OAS3Document, *parser.Schema) {
-		doc, node := selfHoldingBase()
-		shared := &parser.Schema{Type: "integer", Enum: []any{"1,2"}}
-		node.Properties = map[string]*parser.Schema{"one": shared, "two": shared}
-		return doc, shared
-	}
-	run := func(mutable bool) (*parser.OAS3Document, *parser.Schema, *FixResult) {
-		doc, shared := build()
-		parsed := parser.ParseResult{Document: doc, Version: doc.OpenAPI, OASVersion: doc.OASVersion, SourceFormat: parser.SourceFormatYAML}
-		result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(everyFix...), WithInferTypes(true), WithMutableInput(mutable))
-		require.NoError(t, err)
-		return doc, shared, result
-	}
-
-	_, _, onTheDocument := run(true)
-	doc, shared, onACopy := run(false)
-	assert.Equal(t, onTheDocument.Fixes, onACopy.Fixes)
-	assert.Equal(t, onTheDocument.Document, onACopy.Document)
-
-	fixed, ok := onACopy.Document.(*parser.OAS3Document)
-	require.True(t, ok)
-	properties := fixed.Components.Schemas["Node"].Properties
-	assert.NotSame(t, shared, properties["one"])
-	assert.Same(t, properties["one"], properties["two"])
-	assert.Equal(t, []any{int64(1), int64(2)}, properties["one"].Enum)
-	assert.Equal(t, []any{"1,2"}, shared.Enum, "the caller's document")
-	assert.Same(t, shared, doc.Components.Schemas["Node"].Properties["two"])
-}
-
 // The OAS 2.0 entry point copies as the OAS 3 one does.
 func TestAFixOfAnOAS2DocumentThatHoldsItselfReturns(t *testing.T) {
 	build := func() *parser.OAS2Document {

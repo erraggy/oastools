@@ -194,16 +194,16 @@ type Fixer struct {
 	// itself, whatever MutableInput says: a later pass reads what an earlier
 	// one wrote. FixResult.Document is then the document as given.
 	//
-	// The copy is shaped as the document is, as it is without MutableInput: an
-	// object a document built in Go holds at several places is one object in
-	// the copy, fixed once, and a document that holds itself is copied. A pass
-	// that keeps no memory of what it has visited still follows such a
-	// document without end, on a copy or not: the CSV enum pass for a schema
-	// that holds itself, and it, the schema rename and the passes that collect
-	// references (stubs, the schema prune) for a path item reached again
-	// through its own callback, a header through its own content, or an
-	// OAS 2.0 items object that is its own items. No parsed document holds
-	// itself.
+	// The copy is a tree, as it is without MutableInput. So for a document
+	// built in Go that holds one object at several places, a dry run lists a
+	// fix at each, where a real run with MutableInput fixes the object once.
+	// A document built in Go that holds itself is copied too, and the copy
+	// holds itself as it does. A pass that keeps no memory of what it has
+	// visited still follows such a document without end, on a copy or not.
+	// The CSV enum pass keeps none. The schema rename and the passes that
+	// collect references (stubs, the schema prune) keep it for a schema, and
+	// not for everything else that can hold itself, such as a path item
+	// reached again through its own callback. No parsed document holds itself.
 	DryRun bool
 	// StubConfig configures how missing reference stubs are created.
 	StubConfig StubConfig
@@ -241,7 +241,9 @@ type Fixer struct {
 	// memory its objects and lists take, which on a 64-bit system is over 800 bytes for an added
 	// parameter's schema. One that comes to more is refused with an
 	// [oaserrors.ResourceLimitError], and so is a source over the limit that
-	// needs no fix. A dry run counts as the real run does. An enum that lists
+	// needs no fix. A dry run of a parsed document counts as the real run does
+	// (one of a document built in Go that holds an object at several places
+	// counts it at each, where the real run fixes it once). An enum that lists
 	// a CSV text many times, and the tags a naming template joins with {tags},
 	// are held to what is left before they are put together. The tags are
 	// measured as written, so a modifier that takes characters out, as

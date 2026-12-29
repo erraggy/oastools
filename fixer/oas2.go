@@ -21,9 +21,8 @@ func (f *Fixer) fixOAS2(parseResult parser.ParseResult, result *FixResult) (*Fix
 
 	// The passes write to doc. The caller's document is theirs unless they
 	// handed it over, and a dry run changes no document at all, so both get a
-	// copy to write to. The copy is shaped as the document is: one built in Go
-	// may hold a schema at two places or hold itself, and the generated
-	// DeepCopy makes the first twice and never returns from the second.
+	// copy to write to. A document built in Go may hold itself, and the
+	// generated DeepCopy never returns from one that does.
 	doc := srcDoc
 	if f.DryRun || !f.MutableInput {
 		doc = doccopy.Copy(srcDoc)

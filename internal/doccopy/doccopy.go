@@ -1,16 +1,11 @@
-// Package doccopy copies a document so that the copy is shaped as the original
-// is: a value the original reaches by two ways is one value in the copy, and a
-// value that holds itself holds itself in the copy.
+// Package doccopy copies a document that may hold itself.
 //
 // The generated DeepCopy methods of the parser types read a document as a
-// tree. One built in Go need not be: a schema may be given to two properties,
-// and a schema may hold itself (s.Items = s). A parse gives each use a schema
-// of its own and no document that holds itself, though with references
-// resolved two schemas can hold one example or enum. The
-// generated copy makes a schema once for each way to it, and never returns
-// from one that holds itself: it ends the process with a stack overflow, which
-// Go cannot recover from. Copy is for a caller that has to copy whatever
-// document it is handed.
+// tree. One built in Go need not be: a schema may hold itself (s.Items = s),
+// and the generated copy never returns from one that does. It ends the process
+// with a stack overflow, which Go cannot recover from. No parsed document
+// holds itself. Copy is for a caller that has to copy whatever document it is
+// handed.
 package doccopy
 
 import (
@@ -31,17 +26,23 @@ import (
 // function, a channel, and a struct or an array held by value in a field of
 // type any, with whatever it holds.
 //
-// Each pointer, map and slice of the original is copied once, so the copy
-// shares where the original shares and Copy returns for a document that holds
-// itself. A nil doc gives nil.
+// The copy is the one DeepCopy makes, except where the document holds itself.
+// A pointer, map or slice met again while it is being copied, which is one
+// that holds itself, is its own copy there, so the copy holds itself where the
+// original does. One reached by two ways that do not pass through each other
+// is copied for each, as DeepCopy copies it: the copy shares nothing between
+// two places, whatever the original shares. A nil doc gives nil.
 func Copy[T any](doc *T) *T {
 	c := copier{made: make(map[origin]reflect.Value), free: make(map[reflect.Type][]entry)}
 	return c.value(reflect.ValueOf(doc)).Interface().(*T)
 }
 
-// origin names one pointer, map or slice of the original. The type is part of
-// it because a struct and its first field begin at one address, and the length
-// because two slices can begin at one address and end at different ones.
+// origin names one pointer, map or slice of the original. A pointer is named
+// by the type it points to, so that one schema held under two pointer types is
+// one origin, and a struct and its first field, which begin at one address,
+// are two. A map and a slice are named by their own type, and a slice by its
+// length too, since two slices can begin at one address and end at different
+// ones.
 type origin struct {
 	at     unsafe.Pointer
 	typ    reflect.Type
@@ -49,8 +50,10 @@ type origin struct {
 }
 
 type copier struct {
-	// made holds the copy of each pointer, map and slice met so far. An entry
-	// is added before what it holds is copied, which is what ends a cycle.
+	// made holds the copy of each pointer, map and slice that is being copied:
+	// those on the way from the document to the value in hand. An entry is
+	// added before what it holds is copied, which is what ends a cycle, and
+	// taken away after, which is what copies a shared value for each use.
 	made map[origin]reflect.Value
 	// free holds, for each map type, the entries no map is being read into.
 	free map[reflect.Type][]entry
@@ -142,9 +145,8 @@ func (c *copier) value(v reflect.Value) reflect.Value {
 }
 
 // followed reports whether held, the value in a field of type any, is copied.
-// A pointer, a map and a slice are, each once. A struct or an array held by
-// value is not remembered, so one that holds another by value at two places
-// would be copied twice for each level: it is kept, as DeepCopy keeps it.
+// A pointer, a map and a slice are. A struct or an array held by value is
+// kept with what it holds, as DeepCopy keeps it.
 func followed(held reflect.Value) bool {
 	switch held.Kind() {
 	case reflect.Pointer, reflect.Map, reflect.Slice:
@@ -164,17 +166,18 @@ func (c *copier) pointer(v reflect.Value) reflect.Value {
 	if v.IsNil() || !copied(v.Type().Elem()) {
 		return v
 	}
-	key := origin{at: v.UnsafePointer(), typ: v.Type()}
+	key := origin{at: v.UnsafePointer(), typ: v.Type().Elem()}
+	// The pointer kept is of the unnamed type reflect.New gives, and v may be
+	// of a named one.
 	if out, ok := c.made[key]; ok {
-		return out
+		return out.Convert(v.Type())
 	}
-	made := reflect.New(v.Type().Elem())
-	// reflect.New gives the unnamed pointer type, and v may be of a named one.
-	out := made.Convert(v.Type())
+	out := reflect.New(v.Type().Elem())
 	c.made[key] = out
-	made.Elem().Set(v.Elem())
-	c.fill(made.Elem(), v.Elem())
-	return out
+	out.Elem().Set(v.Elem())
+	c.fill(out.Elem(), v.Elem())
+	delete(c.made, key)
+	return out.Convert(v.Type())
 }
 
 // entry is a place to read one key of a map into and one for its value.
@@ -216,6 +219,7 @@ func (c *copier) mapping(v reflect.Value) reflect.Value {
 		}
 	}
 	c.free[t] = append(c.free[t], pair)
+	delete(c.made, key)
 	return out
 }
 
@@ -241,6 +245,7 @@ func (c *copier) slice(v reflect.Value) reflect.Value {
 			c.fill(out.Index(i), v.Index(i))
 		}
 	}
+	delete(c.made, key)
 	return out
 }
 

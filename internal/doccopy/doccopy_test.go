@@ -252,56 +252,56 @@ func TestCopyKeepsBlankEntriesNilAndEmpty(t *testing.T) {
 	})
 }
 
-func TestCopySharesWhereTheDocumentShares(t *testing.T) {
+// What a document built in Go shares without holding itself is copied for
+// each use, as DeepCopy copies it. Kept shared, a fix made through one use
+// would show through the others, and a fixer run on a copy would do something
+// else than it does today (one operation under two paths has one operationId).
+func TestCopyOfASharedValueIsOneForEachUse(t *testing.T) {
 	shared := &parser.Schema{Type: "string", Enum: []any{"a,b"}}
 	list := []any{"x"}
 	object := map[string]any{"k": list}
 	required := []string{"a", "b", "c"}
+	operation := &parser.Operation{OperationID: "one"}
 	holder := &parser.Schema{
 		Properties: map[string]*parser.Schema{"a": shared, "b": shared},
 		Items:      shared,
 		AllOf:      []*parser.Schema{shared},
 		Default:    object,
 		Example:    object,
-		Extra:      map[string]any{"x-list": list, "x-schema": shared},
+		Extra:      map[string]any{"x-list": list},
 		Required:   required,
 	}
-	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
-		"Holder": holder,
-		"Shared": shared,
-		"Other":  {Properties: holder.Properties, Required: required[:2]},
-	}}}
+	doc := &parser.OAS3Document{
+		Paths: parser.Paths{"/a": {Get: operation}, "/b": {Get: operation}},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"Holder": holder,
+			"Shared": shared,
+			"Other":  {Properties: holder.Properties, Required: required[:2]},
+		}},
+	}
 
 	made := Copy(doc)
 	require.Equal(t, doc, made)
+	require.Equal(t, doc.DeepCopy(), made)
+	assert.Empty(t, sharedPlaces(doc, made, 5))
 
+	assert.NotSame(t, made.Paths["/a"].Get, made.Paths["/b"].Get)
 	schemas := made.Components.Schemas
-	one := schemas["Shared"]
-	assert.NotSame(t, shared, one)
 	got := schemas["Holder"]
-	assert.Same(t, one, got.Properties["a"])
-	assert.Same(t, one, got.Properties["b"])
-	assert.Same(t, one, got.Items)
-	assert.Same(t, one, got.AllOf[0])
-	assert.Same(t, one, got.Extra["x-schema"])
+	assert.NotSame(t, schemas["Shared"], got.Properties["a"])
+	assert.NotSame(t, got.Properties["a"], got.Properties["b"])
+	assert.NotSame(t, got.Properties["a"], got.Items)
+	assert.NotSame(t, got.Items, got.AllOf[0])
 
-	// A write through one use is seen through the others, as in the original.
 	got.Default.(map[string]any)["new"] = true
-	assert.Contains(t, got.Example, "new")
-	assert.NotContains(t, object, "new")
+	assert.NotContains(t, got.Example, "new")
 	got.Extra["x-list"].([]any)[0] = "changed"
-	assert.Equal(t, "changed", got.Example.(map[string]any)["k"].([]any)[0])
-	assert.Equal(t, "x", list[0])
+	assert.Equal(t, "x", got.Example.(map[string]any)["k"].([]any)[0])
 	schemas["Other"].Properties["c"] = nil
-	assert.Contains(t, got.Properties, "c")
-	assert.NotContains(t, holder.Properties, "c")
+	assert.NotContains(t, got.Properties, "c")
 
-	// Two slices that begin at one place and end at different ones are two
-	// slices: each keeps its own length.
 	assert.Equal(t, []string{"a", "b", "c"}, got.Required)
 	assert.Equal(t, []string{"a", "b"}, schemas["Other"].Required)
-	got.Required[0] = "changed"
-	assert.Equal(t, "a", required[0])
 }
 
 // selfHolding builds documents that reach themselves, one for each kind of
@@ -439,12 +439,13 @@ func TestCopyKeepsWhatIsNotADocumentValue(t *testing.T) {
 	assert.Equal(t, 1, called)
 	assert.Equal(t, ch, made.Extra["x-chan"])
 
-	// A pointer to a plain value is followed, once.
+	// A pointer to a plain value is followed.
 	copied := made.Extra["x-number"].(*int)
 	assert.NotSame(t, held, copied)
 	assert.Equal(t, 7, *copied)
-	assert.Same(t, copied, made.Extra["x-number-again"])
-	assert.Same(t, copied, *made.Extra["x-pointer-twice"].(**int))
+	assert.NotSame(t, held, made.Extra["x-number-again"])
+	assert.NotSame(t, held, *made.Extra["x-pointer-twice"].(**int))
+	assert.Equal(t, 7, **made.Extra["x-pointer-twice"].(**int))
 }
 
 func TestCopyOfValuesHeldByValue(t *testing.T) {
@@ -476,7 +477,9 @@ func TestCopyOfValuesHeldByValue(t *testing.T) {
 	extra := made.Components.Schemas["S"].Extra
 	one := extra["x-inner"].(*parser.Schema)
 	assert.NotSame(t, inner, one)
-	assert.Same(t, one, extra["x-array-ptr"].(*[2]any)[1], "an array behind a pointer is copied")
+	behind := extra["x-array-ptr"].(*[2]any)[1]
+	assert.NotSame(t, inner, behind, "an array behind a pointer is copied")
+	assert.Equal(t, inner, behind)
 	assert.Equal(t, plain, extra["x-plain-array"])
 
 	// A struct or an array held by value in a field of type any is kept with
@@ -495,19 +498,28 @@ func TestCopyOfValuesHeldByValue(t *testing.T) {
 	deep := &parser.Schema{Items: nested, Default: pairs}
 	assert.Equal(t, deep, Copy(deep))
 
-	// An array and its first element begin at one address, and are two values.
-	first := &parser.Schema{}
-	pair := &[2]*parser.Schema{first, first}
-	holder := &parser.Schema{Extra: map[string]any{"x-pair": pair, "x-first": &pair[0], "x-slice": pair[:1], "x-whole": pair[:]}}
-	got := Copy(holder)
-	gotPair := got.Extra["x-pair"].(*[2]*parser.Schema)
+	// An array and its first element begin at one address and are two values:
+	// a pointer to the element, held by the element, closes its own loop and
+	// is not taken for the array being copied.
+	pair := &[2]any{}
+	pair[0] = &pair[0]
+	gotPair := Copy(&parser.Schema{Default: pair}).Default.(*[2]any)
 	assert.NotSame(t, pair, gotPair)
-	assert.NotSame(t, first, gotPair[0])
-	assert.Same(t, gotPair[0], gotPair[1])
-	assert.Same(t, gotPair[0], *got.Extra["x-first"].(**parser.Schema))
-	assert.Len(t, got.Extra["x-slice"], 1)
-	assert.Len(t, got.Extra["x-whole"], 2)
-	assert.Same(t, gotPair[0], got.Extra["x-whole"].([]*parser.Schema)[1])
+	first, ok := gotPair[0].(*any)
+	require.True(t, ok, "the copy holds a %T", gotPair[0])
+	assert.Same(t, first, *first)
+	assert.NotSame(t, &pair[0], first)
+
+	// Two slices that begin at one place and end at different ones are two
+	// slices: the shorter, held by the longer, keeps its length.
+	whole := make([]any, 2)
+	whole[0] = whole[:1]
+	gotWhole := Copy(&parser.Schema{Default: whole}).Default.([]any)
+	require.Len(t, gotWhole, 2)
+	short, ok := gotWhole[0].([]any)
+	require.True(t, ok)
+	require.Len(t, short, 1)
+	assert.Len(t, short[0], 1)
 }
 
 type namedPointer *parser.Schema
@@ -523,6 +535,16 @@ func TestCopyKeepsANamedPointerType(t *testing.T) {
 	require.True(t, ok, "the copy holds a %T", made.Extra["x-named"])
 	assert.NotSame(t, schema, (*parser.Schema)(named))
 	assert.Equal(t, schema, (*parser.Schema)(named))
+
+	// One schema held under both pointer types, and holding itself under the
+	// named one, is one schema in the copy.
+	loop := &parser.Schema{}
+	loop.Extra = map[string]any{"x-self": namedPointer(loop)}
+	got := Copy(loop)
+	assert.NotSame(t, loop, got)
+	self, ok := got.Extra["x-self"].(namedPointer)
+	require.True(t, ok, "the copy holds a %T", got.Extra["x-self"])
+	assert.Same(t, got, (*parser.Schema)(self))
 }
 
 // TestCopyAllocatesAsTheGeneratedCopyDoes holds the cost of a copy to the
