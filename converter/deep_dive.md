@@ -998,8 +998,8 @@ reported, except in the places named below the table:
 | XML Object (under a Schema) | `nodeType` |
 | Discriminator Object (under a Schema) | `defaultMapping` |
 
-Each is preserved in the output. A field under a callback, and the name of a
-server on a path item or an operation, is preserved without a report, so
+Each is preserved in the output. The name of a server on a path item or
+an operation is preserved without a report, so
 validate the output. `converter/oas32_features.go`
 is what defines this set, so check there if this table and the tool disagree.
 

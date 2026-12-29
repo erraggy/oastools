@@ -686,3 +686,141 @@ webhooks:
 		})
 	}
 }
+
+// TestDownconvertReportsCallbackFields covers inline, nested and component callbacks.
+func TestDownconvertReportsCallbackFields(t *testing.T) {
+	spec := `openapi: 3.2.0
+info: {title: T, version: "1"}
+paths:
+  /a:
+    post:
+      callbacks:
+        done:
+          '{$request.body#/url}':
+            post:
+              requestBody:
+                content:
+                  application/json:
+                    schema: {type: object, xml: {nodeType: element}}
+              callbacks:
+                again:
+                  '{$request.body#/next}':
+                    post:
+                      responses:
+                        "200": {description: OK, summary: Nested}
+              responses:
+                "200": {description: OK, summary: Done}
+      responses:
+        "200": {description: OK, summary: Accepted}
+components:
+  callbacks:
+    C:
+      '{$request.body#/url}':
+        post:
+          responses:
+            "200": {description: OK, summary: Done}
+`
+	path := filepath.Join(t.TempDir(), "callbacks.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(spec), 0o600))
+	for _, target := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(target, func(t *testing.T) {
+			result, err := New().Convert(path, target)
+			require.NoError(t, err)
+			var found []string
+			for _, issue := range result.Issues {
+				if strings.Contains(issue.Message, "OAS 3.2+ only") {
+					field, _, _ := strings.Cut(issue.Message, " is OAS 3.2+ only")
+					found = append(found, issue.Path+": "+field)
+				}
+			}
+			if target == "3.2.0" {
+				assert.Empty(t, found)
+				return
+			}
+			if target == "2.0" {
+				assert.Equal(t, []string{"paths./a.post.responses.200: 'summary'"}, found)
+				return
+			}
+			assert.ElementsMatch(t, []string{
+				"paths./a.post.responses.200: 'summary'",
+				"paths./a.post.callbacks.done.{$request.body#/url}.post.requestBody.content.application/json.schema.xml: 'nodeType'",
+				"paths./a.post.callbacks.done.{$request.body#/url}.post.responses.200: 'summary'",
+				"paths./a.post.callbacks.done.{$request.body#/url}.post.callbacks.again.{$request.body#/next}.post.responses.200: 'summary'",
+				"components.callbacks.C.{$request.body#/url}.post.responses.200: 'summary'",
+			}, found)
+		})
+	}
+}
+
+// Unlike callback recursion, each top-level use of a shared Go path item
+// has its own location in the converted document.
+func TestDownconvertReportsSharedPathItemLocations(t *testing.T) {
+	item := &parser.PathItem{Get: &parser.Operation{Responses: &parser.Responses{
+		Codes: map[string]*parser.Response{"200": {Description: "ok", Summary: "S"}},
+	}}}
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0", OASVersion: parser.OASVersion320,
+		Info:  &parser.Info{Title: "t", Version: "1"},
+		Paths: parser.Paths{"/a": item, "/b": item},
+	}
+	result, err := New().ConvertParsed(parser.ParseResult{
+		Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320,
+	}, "2.0")
+	require.NoError(t, err)
+
+	var found []string
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "'summary' is OAS 3.2+ only") {
+			found = append(found, issue.Path)
+		}
+	}
+	assert.Equal(t, []string{"paths./a.get.responses.200", "paths./b.get.responses.200"}, found)
+	converted, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Contains(t, converted.Paths, "/a")
+	assert.Contains(t, converted.Paths, "/b")
+}
+
+// A hand-built callback graph can share path items or point back to itself.
+// The same field must be reported once, at the first deterministic location.
+func TestDetectOAS32CallbackGraph(t *testing.T) {
+	item := &parser.PathItem{Query: &parser.Operation{}}
+	loop := parser.Callback{"a": item, "b": item, "nil": nil}
+	item.Query.Callbacks = map[string]*parser.Callback{"loop": &loop}
+	callback := parser.Callback{"z": item, "a": item}
+	callbacks := map[string]*parser.Callback{"z": &callback, "a": &callback, "nil": nil}
+	var reported []string
+	var at docpath.Path
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		New().detectOAS32CallbackFeatures(callbacks, &at, parser.OASVersion310,
+			func(at *docpath.Path, field string) { reported = append(reported, at.String()+": "+field) },
+			make(map[*parser.PathItem]bool), 0)
+	}()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("callback graph traversal did not terminate")
+	}
+	assert.Equal(t, []string{"callbacks.a.a: query"}, reported)
+	assert.Empty(t, at.String())
+}
+
+// Distinct path items need a separate depth guard even with a visited set.
+func TestDetectOAS32CallbackDepth(t *testing.T) {
+	head := &parser.PathItem{Query: &parser.Operation{}}
+	current := head
+	for range maxOAS32PathItemNestingDepth + 50 {
+		next := &parser.PathItem{Query: &parser.Operation{}}
+		callback := parser.Callback{"next": next}
+		current.Query.Callbacks = map[string]*parser.Callback{"next": &callback}
+		current = next
+	}
+	var at docpath.Path
+	var count int
+	New().detectOAS32PathItemFeatures(head, &at, parser.OASVersion310,
+		func(_ *docpath.Path, _ string) { count++ }, make(map[*parser.PathItem]bool), 0)
+	assert.Equal(t, maxOAS32PathItemNestingDepth+1, count)
+	assert.Empty(t, at.String())
+}
