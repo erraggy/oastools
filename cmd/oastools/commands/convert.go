@@ -165,7 +165,7 @@ func HandleConvert(args []string) error {
 		Writef(os.Stderr, "oastools version: %s\n", oastools.Version())
 		Writef(os.Stderr, "Specification: %s\n", FormatSpecPath(specPath))
 		Writef(os.Stderr, "Source Version: %s\n", escapeControl(result.SourceVersion))
-		Writef(os.Stderr, "Target Version: %s\n", escapeControl(result.TargetVersion))
+		Writef(os.Stderr, "Target Version: %s\n", result.TargetVersion)
 		OutputSpecStats(result.SourceSize, result.Stats, result.LoadTime)
 		Writef(os.Stderr, "Total Time: %v\n\n", totalTime)
 

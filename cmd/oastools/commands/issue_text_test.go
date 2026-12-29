@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/erraggy/oastools/differ"
 	"github.com/erraggy/oastools/internal/issues"
 	"github.com/erraggy/oastools/internal/severity"
 	"github.com/stretchr/testify/assert"
@@ -100,6 +101,7 @@ paths:
 func TestEscapeControl(t *testing.T) {
 	assert.Equal(t, "/päth/{id}", escapeControl("/päth/{id}"))
 	assert.Equal(t, `a\nb\r\tc\x1b[2K\x7f\u009b`, escapeControl("a\nb\r\tc\x1b[2K\x7f\u009b"))
+	assert.Equal(t, `\x1fa \u0080\x00`, escapeControl("\x1fa \u0080\x00"), "the first and last of each range")
 }
 
 // TestEscapeControl_CharactersThatMoveText covers what is no control character
@@ -215,6 +217,20 @@ func TestIssueText_EscapesEveryFieldADocumentFills(t *testing.T) {
 	}
 }
 
+func TestChangeText_EscapesDocumentText(t *testing.T) {
+	change := differ.Change{
+		Path: "paths./a" + hostile, Message: "m" + hostile, Severity: differ.SeverityError,
+		Type: differ.ChangeTypeRemoved, Category: differ.CategoryEndpoint,
+	}
+	assertHostileEscaped(t, changeText(change, false))
+	assertHostileEscaped(t, changeText(change, true))
+
+	// No change carries a location yet; one that does names its file.
+	change.File, change.Line, change.Column = "f"+hostile, 3, 5
+	located := changeText(change, true)
+	assert.Equal(t, "f"+hostileSeen+":3:5: paths./a"+hostileSeen+": m"+hostileSeen, located)
+}
+
 func TestIssueText_KeepsTheLineBreaksItWritesItself(t *testing.T) {
 	issue := issues.Issue{
 		Path: "paths./a.get", Message: "message", Severity: severity.SeverityError,
@@ -225,7 +241,10 @@ func TestIssueText_KeepsTheLineBreaksItWritesItself(t *testing.T) {
 
 func TestReportLines_EscapeDocumentText(t *testing.T) {
 	hostilePath := writeTestSpec(t, "path.yaml", `openapi: 3.0.3
-info: {title: t, version: "1"}
+info:
+  title: t
+  version: "1"
+  "x-kept`+hostileYAML+`": {a: 1}
 paths:
   "/a`+hostileYAML+`":
     get:
@@ -282,6 +301,9 @@ actions:
     update: {description: d}
   - target: "$.info['none`+hostileYAML+`']"
     update: {x: 1}
+  - target: "$.info"
+    update:
+      "x-kept`+hostileYAML+`":
 `)
 	out := filepath.Join(t.TempDir(), "out.yaml")
 
@@ -310,12 +332,16 @@ actions:
 			[]string{
 				`  - action[2] target "$.info['none` + hostileSeen + `']": target matched no nodes`,
 				`  [0] update: $.paths['/a` + hostileSeen + `'] (1 match(es))`,
+				// The overlay package writes the key as a JSONPath name, with its own escape for an escape code.
+				`: update['x-kept\n  ✗ paths./x: forged error line\u001b[2K\r\u202e\u2028\u2029'] is null where the target holds an object, so the target's value is kept`,
 			}},
 		{"overlay dry run", func() error { return HandleOverlay([]string{"apply", "-s", hostilePath, "--dry-run", overlayFile}) },
 			[]string{
 				`  [0] update: $.paths['/a` + hostileSeen + `'] (1 match(es))`,
 				`  [1] update: d` + hostileSeen + ` (1 match(es))`,
 				`  - action[2] target "$.info['none` + hostileSeen + `']": target would match no nodes`,
+				// The overlay package writes the key as a JSONPath name, with its own escape for an escape code.
+				`: update['x-kept\n  ✗ paths./x: forged error line\u001b[2K\r\u202e\u2028\u2029'] is null where the target holds an object, so the target's value is kept`,
 			}},
 		{"parse warning", func() error {
 			var err error

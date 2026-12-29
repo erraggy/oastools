@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -76,6 +77,25 @@ paths: {}
 			assertNothingHostile(t, output)
 		})
 	}
+}
+
+// TestDiff_EscapesTheVersionsSideBySide covers the two column header, which
+// diff prints only for two short paths.
+func TestDiff_EscapesTheVersionsSideBySide(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.yaml", "b.yaml"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(`openapi: "3.1.0-`+name[:1]+hostileYAML+`"
+info: {title: t, version: "1"}
+paths: {}
+`), 0o600))
+	}
+	t.Chdir(dir)
+
+	output := captureStdout(t, func() { require.NoError(t, HandleDiff([]string{"--breaking", "a.yaml", "b.yaml"})) })
+
+	assert.Contains(t, output, "Source: a.yaml")
+	assert.Contains(t, output, `  OAS Version: 3.1.0-a`+hostileSeen+`   OAS Version: 3.1.0-b`+hostileSeen+"\n")
+	assertNothingHostile(t, output)
 }
 
 func TestParse_EscapesTheInfoItPrints(t *testing.T) {
