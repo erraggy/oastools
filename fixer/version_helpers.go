@@ -35,6 +35,10 @@ func schemaPathPrefix(version parser.OASVersion) string {
 // Exact keys are registered first and never overwritten, so a decoded key that
 // would collide with another rename's exact spelling loses to it.
 //
+// A decoded key is not the name of a schema, so its value begins with
+// [decodedMark]: a reference that is such a key as a whole is rewritten, and a
+// pointer that goes on past one is not taken to lead into the schema.
+//
 // The decoded pass runs in sorted order because two names can share a decoded
 // form without either being it — "A%2FB[Pet]" and "A~1B[Pet]" both reduce to
 // "A/B[Pet]" — and only one of them can claim that key. Ranging over the map
@@ -44,9 +48,19 @@ func schemaPathPrefix(version parser.OASVersion) string {
 // Values are ready to write into a $ref, so the new name is escaped per RFC
 // 6901: a name containing "/" or "~" must build the pointer that reaches the
 // renamed component.
-func buildRefRenameMap(renames map[string]string, accessor parser.DocumentAccessor) map[string]string {
+//
+// kept lists the schemas that keep their names. Each is registered too, exactly
+// as spelled and with an empty value, which means the schema is held and a
+// reference to it stands. Without that, a reference to one, or into one, could
+// be taken for another schema's decoded spelling ("PetA" beside a renamed
+// "Pet%41"), or for a pointer into a renamed schema an earlier part of its name
+// denotes. They are registered first, so no decoded spelling takes their place.
+func buildRefRenameMap(renames map[string]string, kept []string, accessor parser.DocumentAccessor) map[string]string {
 	prefix := accessor.SchemaRefPrefix()
-	refRenames := make(map[string]string, len(renames)*2)
+	refRenames := make(map[string]string, len(renames)*2+len(kept))
+	for _, name := range kept {
+		refRenames[prefix+name] = ""
+	}
 
 	oldNames := make([]string, 0, len(renames))
 	for oldName, newName := range renames {
@@ -58,7 +72,7 @@ func buildRefRenameMap(renames map[string]string, accessor parser.DocumentAccess
 	for _, oldName := range oldNames {
 		decoded := prefix + pathutil.DecodeRefToken(oldName)
 		if _, taken := refRenames[decoded]; !taken {
-			refRenames[decoded] = prefix + pathutil.EscapeRefToken(renames[oldName])
+			refRenames[decoded] = decodedMark + prefix + pathutil.EscapeRefToken(renames[oldName])
 		}
 	}
 
@@ -218,9 +232,12 @@ func (f *Fixer) renameInvalidSchemas(
 	charset := charsetForVersion(accessor.GetVersion())
 
 	candidates := make([]string, 0, len(schemas))
+	var kept []string
 	for name := range schemas {
 		if hasInvalidSchemaNameChars(name, charset) {
 			candidates = append(candidates, name)
+		} else {
+			kept = append(kept, name)
 		}
 	}
 	sort.Strings(candidates)
@@ -263,5 +280,5 @@ func (f *Fixer) renameInvalidSchemas(
 	}
 
 	// Build and return ref renames map
-	return buildRefRenameMap(renames, accessor)
+	return buildRefRenameMap(renames, kept, accessor)
 }

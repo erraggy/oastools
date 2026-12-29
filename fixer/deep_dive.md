@@ -136,6 +136,48 @@ earlier releases the search for an operationId stopped after 9,999 names, and
 every further duplicate got the original operationId followed by `10000`, so the
 fixed document still held duplicates.
 
+**How a `$ref` that goes on past a schema is read**
+
+A `$ref` may point inside a component, as `#/components/schemas/User/properties/age`
+does. `FixTypeStubMissingRef`, `FixTypePrunedUnusedSchema` and
+`FixTypeRenamedGenericSchema` read it as a use of `User`: nothing is stubbed for
+it, `User` is kept, and when `User` is renamed the rest of the pointer stays as
+written. The stub pass reads a response reference the same way.
+
+A reference is read three ways. Two find the schema's name the way `validate`
+does: as written, where `/` ends the name and `~1` and `~0` are undone, and
+percent-decoded, where `%2F` ends the name too and `P%65t` is `Pet`. The third
+is the fixer's own: the whole of what follows the prefix is one name, because
+some generators write a name that holds a `/` without escaping it
+(`#/definitions/pkg/store.Pet` for a definition named `pkg/store.Pet`). The
+fixer does not look inside a schema or read the rest of the pointer, so it
+cannot tell which reading resolves, and it tries every reading for every
+reference. It can therefore count as found a reference `validate` still
+reports. What each pass does with them:
+
+- Stubbing adds nothing when any reading finds a schema, whether or not the
+  rest of the pointer leads anywhere. `validate` still reports a pointer that
+  leads nowhere:
+
+  ```yaml
+  schema: {$ref: "#/components/schemas/User/properties/nope"} # no stub
+  ```
+
+- A reference no reading finds is stubbed under the whole name, so
+  `#/definitions/gone/store.Pet` adds a definition named `gone/store.Pet`.
+  `validate` reads that reference as a pointer into `gone` and still reports it.
+  A reference that percent-encodes its prefix and goes on past a name
+  (`#%2Fdefinitions%2Fgone%2Fstore.Pet`) gets no stub, since `validate` reads
+  it only as a pointer into `gone` and no stub is reached by it.
+- What is missing is decided against the document as it was given, before any
+  stub is added, so the stub for `#/definitions/Pet` does not stand in for the
+  one `#/definitions/Pet/properties/id` gets.
+- Pruning keeps every schema any reading finds.
+- A rename follows the first reading that names a schema the document holds:
+  the whole name, then the name as written (`a~1b` is the schema `a/b`, and
+  `P%65t` is a schema called `P%65t`), then the decoded name (`P%65t` is `Pet`).
+  A reference to a schema that keeps its name is left alone.
+
 **Why are some fixes disabled by default?**
 
 Disabled fixes fall into two categories:
