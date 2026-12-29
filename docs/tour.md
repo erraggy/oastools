@@ -811,7 +811,7 @@ The same idea is spelled differently in each OpenAPI version. A field that may b
 | 3.x | a higher 3.x | Full support, each rewrite reported |
 | 3.x | 2.0 | Some features cannot be expressed. Most are reported, but not every schema keyword: `oneOf`, `anyOf`, `not` and `const`, for example, are written as they are |
 | 3.1 | 3.0 | Accepted. Not everything 3.1 adds is rewritten or reported yet |
-| 3.2 | 3.0 or 3.1 | Lossy: each 3.2 field in use is preserved, and reported except for the name of a server on a path item or an operation, so the result is not valid for the target until you act on it |
+| 3.2 | 3.0 or 3.1 | Lossy: each 3.2 field in use is preserved and reported, so the result is not valid for the target until you act on it |
 
 With `--strict`, a reported warning fails the command. A downgrade can still carry across something the target version does not define without reporting it, and `validate` catches only some of those, so read what a downgrade writes. The [converter deep dive](packages/converter.md), the [CLI reference](cli-reference.md) and the [white paper](whitepaper.md#7-converter-package) have the detail for each pair.
 

@@ -974,7 +974,7 @@ keyword, so whoever wrote it may expect null to be accepted, and 2.0 does not.
 ### OAS 3.2 -> OAS 3.0 / 3.1
 
 Whenever the target is below 3.2, the OAS 3.2 fixed fields the source uses are
-reported, except in the places named below the table:
+reported:
 
 ```text
 '<field>' is OAS 3.2+ only and has no equivalent in OAS <target>
@@ -998,9 +998,7 @@ reported, except in the places named below the table:
 | XML Object (under a Schema) | `nodeType` |
 | Discriminator Object (under a Schema) | `defaultMapping` |
 
-Each is preserved in the output. The name of a server on a path item or
-an operation is preserved without a report, so
-validate the output. `converter/oas32_features.go`
+Each is preserved in the output, so validate the output. `converter/oas32_features.go`
 is what defines this set, so check there if this table and the tool disagree.
 
 **The field is preserved rather than dropped**, so the output is not a valid

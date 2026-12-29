@@ -48,17 +48,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		at.Pop()
 	}
 
-	// An OAS 2.0 document holds its source's servers under x-servers alone, where
-	// a name is as valid as any other extension value.
-	if result.TargetOASVersion != parser.OASVersion20 {
-		for i, server := range doc.Servers {
-			if server != nil && server.Name != "" {
-				at.At("servers", i)
-				report(at, "name")
-				at.Pop()
-			}
-		}
-	}
+	detectOAS32ServerFeatures(doc.Servers, at, result.TargetOASVersion, report)
 
 	for i, tag := range doc.Tags {
 		if tag == nil {
@@ -170,6 +160,24 @@ type oas32Reporter func(at *docpath.Path, field string)
 // path items and cycles in caller-built documents.
 const maxOAS32PathItemNestingDepth = 100
 
+// detectOAS32ServerFeatures reports the `name` of each server in the servers list
+// of the object at locates.
+//
+// An OAS 2.0 document holds its source's servers under x-servers alone, where a
+// name is as valid as any other extension value.
+func detectOAS32ServerFeatures(servers []*parser.Server, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
+	if target == parser.OASVersion20 {
+		return
+	}
+	for i, server := range servers {
+		if server != nil && server.Name != "" {
+			at.At("servers", i)
+			report(at, "name")
+			at.Pop()
+		}
+	}
+}
+
 // detectOAS32PathItemFeatures walks the Path Item at locates. The caller visits
 // path item maps in key order so a shared item reports at a deterministic site.
 func (c *Converter) detectOAS32PathItemFeatures(
@@ -192,6 +200,7 @@ func (c *Converter) detectOAS32PathItemFeatures(
 		visited[item] = true
 	}
 
+	detectOAS32ServerFeatures(item.Servers, at, target, report)
 	for i, param := range item.Parameters {
 		at.At("parameters", i)
 		c.detectOAS32ParameterFeatures(param, at, target, report)
@@ -248,12 +257,13 @@ var oas32PathItemOperations = []struct {
 	{httputil.MethodQuery, func(p *parser.PathItem) *parser.Operation { return p.Query }},
 }
 
-// detectOAS32OperationFeatures walks one operation's parameters, request body and
-// responses and nested callback path items.
+// detectOAS32OperationFeatures walks one operation's servers, parameters, request
+// body and responses and nested callback path items.
 func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpath.Path, target parser.OASVersion, report oas32Reporter, visited map[*parser.PathItem]bool, depth int) {
 	if op == nil {
 		return
 	}
+	detectOAS32ServerFeatures(op.Servers, at, target, report)
 	for i, param := range op.Parameters {
 		at.At("parameters", i)
 		c.detectOAS32ParameterFeatures(param, at, target, report)
