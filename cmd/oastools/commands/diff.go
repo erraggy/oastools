@@ -244,12 +244,7 @@ func HandleDiff(args []string) error {
 
 			fmt.Printf("%s Changes (%d):\n", category, len(changes))
 			for _, change := range changes {
-				if flags.SourceMap && change.HasLocation() {
-					// IDE-friendly format: file:line:column: path: message
-					fmt.Printf("  %s: %s: %s\n", change.Location(), change.Path, change.Message)
-				} else {
-					fmt.Printf("  %s\n", change.String())
-				}
+				fmt.Printf("  %s\n", changeText(change, flags.SourceMap))
 			}
 			fmt.Println()
 		}
@@ -275,12 +270,7 @@ func HandleDiff(args []string) error {
 		// Simple mode - just print all changes
 		fmt.Printf("Changes (%d):\n", len(result.Changes))
 		for _, change := range result.Changes {
-			if flags.SourceMap && change.HasLocation() {
-				// IDE-friendly format: file:line:column: path: message
-				fmt.Printf("  %s: %s: %s\n", change.Location(), change.Path, change.Message)
-			} else {
-				fmt.Printf("  %s\n", change.String())
-			}
+			fmt.Printf("  %s\n", changeText(change, flags.SourceMap))
 		}
 	}
 
