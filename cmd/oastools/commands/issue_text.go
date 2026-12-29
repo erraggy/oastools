@@ -46,13 +46,20 @@ func movesText(r rune) bool {
 	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Bidi_Control, r)
 }
 
+// escapeControlKeepingLines is escapeControl for text that is several lines by
+// design: a line break stays, and so text from a document can still start a
+// line there.
+func escapeControlKeepingLines(s string) string {
+	return escapeWhere(s, func(r rune) bool { return r != '\n' && movesText(r) })
+}
+
 // ErrorText returns the text of the error a command ended with, as the CLI
 // prints it after "Error: ". An error keeps the line breaks it is written
 // with, since several are a list (colliding names, the faults of a YAML
 // document), and every other character escapeControl escapes is escaped. So a
 // line break a document put into the text an error quotes still breaks the line.
 func ErrorText(err error) string {
-	return escapeWhere(err.Error(), func(r rune) bool { return r != '\n' && movesText(r) })
+	return escapeControlKeepingLines(err.Error())
 }
 
 // issueText returns an issue as the CLI prints it. With sourceMap, an issue

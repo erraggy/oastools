@@ -129,6 +129,22 @@ func TestEscapeControl_CharactersThatMoveText(t *testing.T) {
 	}
 }
 
+func TestEscapeControl_TextWithNothingToEscapeIsNotCopied(t *testing.T) {
+	text := "paths./päth/{id}.get: שלום, a message of ordinary length with nothing in it to escape"
+	var escaped, lines string
+	allocations := testing.AllocsPerRun(100, func() {
+		escaped = escapeControl(text)
+		lines = escapeControlKeepingLines(text)
+	})
+	assert.Zero(t, allocations)
+	assert.Equal(t, text, escaped)
+	assert.Equal(t, text, lines)
+}
+
+func TestEscapeControlKeepingLines(t *testing.T) {
+	assert.Equal(t, "a\nb\\r\\tc\\x1b[2K\\u202e\n", escapeControlKeepingLines("a\nb\r\tc\x1b[2K\u202e\n"))
+}
+
 // hostile is text a document can hold that, printed as written, starts a line
 // of its own, erases the line it is on, or reverses the text after it.
 const (

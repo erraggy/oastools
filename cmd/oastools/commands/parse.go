@@ -135,21 +135,21 @@ func HandleParse(args []string) error {
 			case *parser.OAS2Document:
 				Writef(os.Stderr, "Document Type: OpenAPI 2.0 (Swagger)\n")
 				if doc.Info != nil {
-					Writef(os.Stderr, "Title: %s\n", doc.Info.Title)
-					Writef(os.Stderr, "Description: %s\n", doc.Info.Description)
-					Writef(os.Stderr, "Version: %s\n", doc.Info.Version)
+					Writef(os.Stderr, "Title: %s\n", escapeControl(doc.Info.Title))
+					Writef(os.Stderr, "Description: %s\n", escapeControlKeepingLines(doc.Info.Description))
+					Writef(os.Stderr, "Version: %s\n", escapeControl(doc.Info.Version))
 				}
 				Writef(os.Stderr, "Paths: %d\n", len(doc.Paths))
 
 			case *parser.OAS3Document:
 				Writef(os.Stderr, "Document Type: OpenAPI 3.x\n")
 				if doc.Info != nil {
-					Writef(os.Stderr, "Title: %s\n", doc.Info.Title)
+					Writef(os.Stderr, "Title: %s\n", escapeControl(doc.Info.Title))
 					if doc.Info.Summary != "" {
-						Writef(os.Stderr, "Summary: %s\n", doc.Info.Summary)
+						Writef(os.Stderr, "Summary: %s\n", escapeControl(doc.Info.Summary))
 					}
-					Writef(os.Stderr, "Description: %s\n", doc.Info.Description)
-					Writef(os.Stderr, "Version: %s\n", doc.Info.Version)
+					Writef(os.Stderr, "Description: %s\n", escapeControlKeepingLines(doc.Info.Description))
+					Writef(os.Stderr, "Version: %s\n", escapeControl(doc.Info.Version))
 				}
 				Writef(os.Stderr, "Servers: %d\n", len(doc.Servers))
 				Writef(os.Stderr, "Paths: %d\n", len(doc.Paths))

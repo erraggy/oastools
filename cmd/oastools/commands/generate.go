@@ -321,7 +321,7 @@ func HandleGenerate(args []string) error {
 	} else {
 		fmt.Printf("Specification: %s\n", specPath)
 	}
-	fmt.Printf("OAS Version: %s\n", result.SourceVersion)
+	fmt.Printf("OAS Version: %s\n", escapeControl(result.SourceVersion))
 	fmt.Printf("Source Size: %s\n", parser.FormatBytes(result.SourceSize))
 	fmt.Printf("Package: %s\n", result.PackageName)
 	fmt.Printf("Types: %d\n", result.GeneratedTypes)
