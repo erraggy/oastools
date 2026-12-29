@@ -5,20 +5,27 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/erraggy/oastools/differ"
 	"github.com/erraggy/oastools/internal/issues"
 )
 
-// escapeControl writes each control character of s as its Go escape (\n, \x1b),
-// so text from a document cannot start a line of its own or drive the terminal.
+// escapeControl writes each character of s that moves what a terminal shows as
+// its Go escape (\n, \x1b, \u202e), so text from a document cannot start a line
+// of its own, drive the terminal, or reverse the text printed after it.
 func escapeControl(s string) string {
-	if strings.IndexFunc(s, unicode.IsControl) < 0 {
+	return escapeWhere(s, movesText)
+}
+
+// escapeWhere writes each character of s that hidden names as its Go escape.
+func escapeWhere(s string, hidden func(rune) bool) string {
+	if strings.IndexFunc(s, hidden) < 0 {
 		return s
 	}
 	var b strings.Builder
 	for _, r := range s {
-		if unicode.IsControl(r) {
+		if hidden(r) {
 			quoted := strconv.QuoteRune(r)
 			b.WriteString(quoted[1 : len(quoted)-1])
 		} else {
@@ -26,6 +33,26 @@ func escapeControl(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// movesText reports whether r is a control character, a line or paragraph
+// separator (U+2028, U+2029), which some terminals break a line at, or a
+// bidirectional control such as U+202E, which reorders the text around it.
+// None of the three is a control character to Unicode's category Cc alone.
+func movesText(r rune) bool {
+	if r < utf8.RuneSelf {
+		return r < ' ' || r == 0x7f
+	}
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Bidi_Control, r)
+}
+
+// ErrorText returns the text of the error a command ended with, as the CLI
+// prints it after "Error: ". An error keeps the line breaks it is written
+// with, since several are a list (colliding names, the faults of a YAML
+// document), and every other character escapeControl escapes is escaped. So a
+// line break a document put into the text an error quotes still breaks the line.
+func ErrorText(err error) string {
+	return escapeWhere(err.Error(), func(r rune) bool { return r != '\n' && movesText(r) })
 }
 
 // issueText returns an issue as the CLI prints it. With sourceMap, an issue
