@@ -349,11 +349,11 @@ func handleOverlayValidate(args []string) error {
 		Writef(os.Stderr, "Parse Time: %v\n", parseTime)
 		Writef(os.Stderr, "Total Time: %v\n\n", totalTime)
 
-		Writef(os.Stderr, "Overlay Version: %s\n", o.Version)
-		Writef(os.Stderr, "Overlay Title: %s\n", o.Info.Title)
+		Writef(os.Stderr, "Overlay Version: %s\n", escapeControl(o.Version))
+		Writef(os.Stderr, "Overlay Title: %s\n", escapeControl(o.Info.Title))
 		Writef(os.Stderr, "Actions: %d\n", len(o.Actions))
 		if o.Extends != "" {
-			Writef(os.Stderr, "Extends: %s\n", o.Extends)
+			Writef(os.Stderr, "Extends: %s\n", escapeControl(o.Extends))
 		}
 		Writef(os.Stderr, "\n")
 	}

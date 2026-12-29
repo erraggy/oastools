@@ -418,7 +418,7 @@ func HandleJoin(args []string) error {
 		} else {
 			Writef(os.Stderr, "Output: <stdout>\n")
 		}
-		Writef(os.Stderr, "OAS Version: %s\n", result.Version)
+		Writef(os.Stderr, "OAS Version: %s\n", escapeControl(result.Version))
 		Writef(os.Stderr, "Paths: %d\n", result.Stats.PathCount)
 		Writef(os.Stderr, "Operations: %d\n", result.Stats.OperationCount)
 		Writef(os.Stderr, "Schemas: %d\n", result.Stats.SchemaCount)
@@ -431,9 +431,9 @@ func HandleJoin(args []string) error {
 		if len(result.Consolidations) > 0 {
 			Writef(os.Stderr, "Consolidations (%d):\n", len(result.Consolidations))
 			for _, consolidation := range result.Consolidations {
-				Writef(os.Stderr, "  %s %s\n", consolidation.Survivor, provenanceLabel(consolidation.SurvivorGenerated))
+				Writef(os.Stderr, "  %s %s\n", escapeControl(consolidation.Survivor), provenanceLabel(consolidation.SurvivorGenerated))
 				for _, folded := range consolidation.Folded {
-					Writef(os.Stderr, "    <- %s %s%s\n", folded.Name,
+					Writef(os.Stderr, "    <- %s %s%s\n", escapeControl(folded.Name),
 						provenanceLabel(folded.Generated), outcomeLabel(folded.Pointer))
 				}
 			}

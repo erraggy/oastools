@@ -233,7 +233,7 @@ func Writef(w io.Writer, format string, args ...any) {
 func OutputSpecHeader(specPath, version string) {
 	Writef(os.Stderr, "oastools version: %s\n", oastools.Version())
 	Writef(os.Stderr, "Specification: %s\n", FormatSpecPath(specPath))
-	Writef(os.Stderr, "OAS Version: %s\n", version)
+	Writef(os.Stderr, "OAS Version: %s\n", escapeControl(version))
 }
 
 // OutputSpecStats outputs the common specification statistics to stderr.
