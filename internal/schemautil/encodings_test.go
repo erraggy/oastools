@@ -15,15 +15,26 @@ func withHeader() *parser.Encoding {
 	return &parser.Encoding{Headers: map[string]*parser.Header{"X-H": {}}}
 }
 
+// textPath writes places as dotted text.
+type textPath struct{}
+
+func (textPath) Field(p, name string) string { return p + "." + name }
+
+func (textPath) Key(p, field, key string) string { return p + "." + field + "." + key }
+
+func (textPath) Index(p, field string, i int) string {
+	return p + "." + field + "[" + strconv.Itoa(i) + "]"
+}
+
 func headerPaths(mt *parser.MediaType) []string {
 	var paths []string
-	for path := range EncodingHeaders(mt, "m", DottedMember) {
+	for path := range EncodingHeadersAt(mt, "m", textPath{}) {
 		paths = append(paths, path)
 	}
 	return paths
 }
 
-func TestEncodingHeaders(t *testing.T) {
+func TestEncodingHeadersAt(t *testing.T) {
 	assert.Empty(t, headerPaths(nil))
 	assert.Empty(t, headerPaths(&parser.MediaType{}))
 
@@ -48,13 +59,13 @@ func TestEncodingHeaders(t *testing.T) {
 	}, headerPaths(mt))
 }
 
-func TestEncodingHeadersEndsOnALoop(t *testing.T) {
+func TestEncodingHeadersAtEndsOnALoop(t *testing.T) {
 	loop := withHeader()
 	loop.ItemEncoding = loop
 	assert.Equal(t, []string{"m.itemEncoding.headers"}, headerPaths(&parser.MediaType{ItemEncoding: loop}))
 }
 
-func TestEncodingHeadersStopsWhenAsked(t *testing.T) {
+func TestEncodingHeadersAtStopsWhenAsked(t *testing.T) {
 	// Whichever of the three places the first headers are found in, breaking
 	// there reads no further.
 	for name, mt := range map[string]*parser.MediaType{
@@ -64,7 +75,7 @@ func TestEncodingHeadersStopsWhenAsked(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			count := 0
-			for range EncodingHeaders(mt, "m", DottedMember) {
+			for range EncodingHeadersAt(mt, "m", textPath{}) {
 				count++
 				break
 			}
@@ -76,7 +87,7 @@ func TestEncodingHeadersStopsWhenAsked(t *testing.T) {
 func TestEncodingWithoutHeadersAllocatesNothing(t *testing.T) {
 	mt := &parser.MediaType{Encoding: map[string]*parser.Encoding{"a": {}, "b": {}}}
 	assert.Zero(t, testing.AllocsPerRun(100, func() {
-		for range EncodingHeaders(mt, "m", DottedMember) {
+		for range EncodingHeadersAt(mt, "m", textPath{}) {
 			require.Fail(t, "no headers to yield")
 		}
 	}))
@@ -98,7 +109,7 @@ func headerMapsTestMediaType() *parser.MediaType {
 	}
 }
 
-func TestEncodingHeaderMapsYieldsTheMapsOfEncodingHeadersInItsOrder(t *testing.T) {
+func TestEncodingHeaderMapsYieldsTheMapsOfEncodingHeadersAtInItsOrder(t *testing.T) {
 	names := func(headers map[string]*parser.Header) string {
 		require.Len(t, headers, 1)
 		for name := range headers {
@@ -113,7 +124,7 @@ func TestEncodingHeaderMapsYieldsTheMapsOfEncodingHeadersInItsOrder(t *testing.T
 	} {
 		t.Run(name, func(t *testing.T) {
 			var want, got []string
-			for _, headers := range EncodingHeaders(mt, "m", DottedMember) {
+			for _, headers := range EncodingHeadersAt(mt, "m", textPath{}) {
 				want = append(want, names(headers))
 			}
 			for headers := range EncodingHeaderMaps(mt) {
