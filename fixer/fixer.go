@@ -194,11 +194,13 @@ type Fixer struct {
 	// itself, whatever MutableInput says: a later pass reads what an earlier
 	// one wrote. FixResult.Document is then the document as given.
 	//
-	// The copy is a tree, as it is without MutableInput. So for a document
-	// built in Go that holds one object at several places, a dry run lists a
-	// fix at each, where a real run with MutableInput fixes the object once.
-	// And a document built in Go that holds itself cannot be copied: a dry run
-	// of one ends the process, as a run without MutableInput does.
+	// The copy is shaped as the document is, as it is without MutableInput: an
+	// object a document built in Go holds at several places is one object in
+	// the copy, fixed once, and a document that holds itself is copied. Some
+	// passes still follow such a document without end, on a copy or not: the
+	// CSV enum pass for a schema that holds itself, and it and the passes that
+	// collect references (stubs, the schema prune) for a path item reached
+	// again through its own callback. No parsed document is either.
 	DryRun bool
 	// StubConfig configures how missing reference stubs are created.
 	StubConfig StubConfig

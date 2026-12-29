@@ -1,0 +1,527 @@
+package doccopy
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/internal/blanktest"
+	"github.com/erraggy/oastools/parser"
+)
+
+// sharedPlaces lists up to limit places where b holds the very pointer, map or
+// slice that a holds at the same place. It is written apart from the copier,
+// with no memory of what it has visited, so it is for values that are trees.
+func sharedPlaces(a, b any, limit int) []string {
+	var found []string
+	var walk func(x, y reflect.Value, path string)
+	walk = func(x, y reflect.Value, path string) {
+		if len(found) >= limit {
+			return
+		}
+		switch x.Kind() {
+		case reflect.Interface:
+			if !x.IsNil() && !y.IsNil() {
+				walk(x.Elem(), y.Elem(), path)
+			}
+		case reflect.Pointer:
+			if x.IsNil() || y.IsNil() {
+				return
+			}
+			if x.UnsafePointer() == y.UnsafePointer() {
+				found = append(found, path+" (pointer)")
+				return
+			}
+			walk(x.Elem(), y.Elem(), path)
+		case reflect.Map:
+			if x.IsNil() || y.IsNil() {
+				return
+			}
+			if x.UnsafePointer() == y.UnsafePointer() {
+				found = append(found, path+" (map)")
+				return
+			}
+			for entries := x.MapRange(); entries.Next(); {
+				if other := y.MapIndex(entries.Key()); other.IsValid() {
+					walk(entries.Value(), other, fmt.Sprintf("%s[%v]", path, entries.Key()))
+				}
+			}
+		case reflect.Slice:
+			if x.Len() == 0 || y.Len() == 0 {
+				return
+			}
+			if x.UnsafePointer() == y.UnsafePointer() {
+				found = append(found, path+" (slice)")
+				return
+			}
+			for i := range min(x.Len(), y.Len()) {
+				walk(x.Index(i), y.Index(i), fmt.Sprintf("%s[%d]", path, i))
+			}
+		case reflect.Array:
+			for i := range x.Len() {
+				walk(x.Index(i), y.Index(i), fmt.Sprintf("%s[%d]", path, i))
+			}
+		case reflect.Struct:
+			for i := range x.NumField() {
+				walk(x.Field(i), y.Field(i), path+"."+x.Type().Field(i).Name)
+			}
+		}
+	}
+	walk(reflect.ValueOf(a), reflect.ValueOf(b), "")
+	return found
+}
+
+// fillEvery gives every field below v a value that is not its zero value. A
+// type already on the path from the root is left nil, which ends the
+// recursion.
+func fillEvery(v reflect.Value, onPath map[reflect.Type]int) {
+	switch v.Kind() {
+	case reflect.String:
+		v.SetString("fill")
+	case reflect.Bool:
+		v.SetBool(true)
+	case reflect.Int, reflect.Int64:
+		v.SetInt(1)
+	case reflect.Float64:
+		v.SetFloat(1)
+	case reflect.Interface:
+		// What a parse puts into a field of type any: an object holding a list.
+		v.Set(reflect.ValueOf(map[string]any{"list": []any{map[string]any{"deep": "fill"}, "text"}}))
+	case reflect.Pointer:
+		if onPath[v.Type().Elem()] >= 1 {
+			return
+		}
+		elem := reflect.New(v.Type().Elem())
+		fillEvery(elem.Elem(), onPath)
+		v.Set(elem)
+	case reflect.Struct:
+		onPath[v.Type()]++
+		for i := range v.NumField() {
+			fillEvery(v.Field(i), onPath)
+		}
+		onPath[v.Type()]--
+	case reflect.Slice:
+		s := reflect.MakeSlice(v.Type(), 2, 2)
+		fillEvery(s.Index(0), onPath)
+		fillEvery(s.Index(1), onPath)
+		v.Set(s)
+	case reflect.Map:
+		m := reflect.MakeMap(v.Type())
+		elem := reflect.New(v.Type().Elem()).Elem()
+		fillEvery(elem, onPath)
+		m.SetMapIndex(reflect.ValueOf("fill").Convert(v.Type().Key()), elem)
+		v.Set(m)
+	default:
+		panic("fillEvery has no value for a " + v.Kind().String())
+	}
+}
+
+func TestCopyOfEveryFieldIsEqualAndSharesNothing(t *testing.T) {
+	oas3, oas2 := &parser.OAS3Document{}, &parser.OAS2Document{}
+	fillEvery(reflect.ValueOf(oas3).Elem(), map[reflect.Type]int{})
+	fillEvery(reflect.ValueOf(oas2).Elem(), map[reflect.Type]int{})
+	// The schema-or-bool fields hold a schema or a tuple of them.
+	oas3.Components.Schemas["fill"].Items = &parser.Schema{Properties: map[string]*parser.Schema{"p": {Type: "string"}}}
+	oas3.Components.Schemas["fill"].AdditionalProperties = []*parser.Schema{{Type: "string"}, nil}
+
+	require.NotEmpty(t, sharedPlaces(oas3, oas3, 1), "the check finds a shared value")
+
+	made3 := Copy(oas3)
+	assert.Equal(t, oas3, made3)
+	assert.Empty(t, sharedPlaces(oas3, made3, 5), "the copy holds a value of the original")
+	made2 := Copy(oas2)
+	assert.Equal(t, oas2, made2)
+	assert.Empty(t, sharedPlaces(oas2, made2, 5), "the copy holds a value of the original")
+}
+
+// committedDocuments returns every JSON and YAML file in the repository.
+func committedDocuments(t *testing.T) []string {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	require.NoError(t, err)
+	var files []string
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if name := d.Name(); path != root && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "site") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		switch strings.ToLower(filepath.Ext(path)) {
+		case ".json", ".yaml", ".yml":
+			files = append(files, path)
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	return files
+}
+
+// TestCopyIsTheGeneratedCopyForEveryCommittedDocument holds Copy to the
+// generated DeepCopy over the documents a parse returns, which are the ones
+// both can copy.
+func TestCopyIsTheGeneratedCopyForEveryCommittedDocument(t *testing.T) {
+	const largest = 4 << 20
+	compared := 0
+	for _, path := range committedDocuments(t) {
+		if info, err := os.Stat(path); err != nil || (testing.Short() && info.Size() > largest) {
+			continue
+		}
+		result, err := parser.ParseWithOptions(parser.WithFilePath(path))
+		if err != nil || result == nil {
+			continue
+		}
+		var generated, made any
+		switch doc := result.Document.(type) {
+		case *parser.OAS3Document:
+			generated, made = doc.DeepCopy(), Copy(doc)
+		case *parser.OAS2Document:
+			generated, made = doc.DeepCopy(), Copy(doc)
+		default:
+			continue
+		}
+		compared++
+		if !assert.True(t, reflect.DeepEqual(generated, made), "%s: Copy and DeepCopy disagree", path) ||
+			!assert.True(t, reflect.DeepEqual(result.Document, made), "%s: the copy is not the document", path) {
+			continue
+		}
+		assert.Empty(t, sharedPlaces(result.Document, made, 5), "%s: the copy holds a value of the original", path)
+	}
+	assert.Greater(t, compared, 100, "too few documents were compared for the walk to have found the repository")
+}
+
+func TestCopyKeepsBlankEntriesNilAndEmpty(t *testing.T) {
+	t.Run("a blank entry in every map of pointers", func(t *testing.T) {
+		oas3, oas2 := blanktest.OAS3(), blanktest.OAS2()
+		assert.Equal(t, oas3, Copy(oas3))
+		assert.Equal(t, oas3.DeepCopy(), Copy(oas3))
+		assert.Equal(t, oas2, Copy(oas2))
+		assert.Equal(t, oas2.DeepCopy(), Copy(oas2))
+	})
+
+	t.Run("written and empty is not absent", func(t *testing.T) {
+		op := &parser.Operation{
+			Security: []parser.SecurityRequirement{},
+			Consumes: []string{},
+			Extra:    map[string]any{"x-list": []any{}, "x-map": map[string]any{}, "x-nil-list": []any(nil), "x-nil-map": map[string]any(nil), "x-null": nil},
+		}
+		doc := &parser.OAS3Document{
+			Paths:    parser.Paths{"/a": {Get: op}, "/blank": nil},
+			Webhooks: map[string]*parser.PathItem{},
+		}
+		made := Copy(doc)
+
+		assert.Equal(t, doc, made)
+		get := made.Paths["/a"].Get
+		assert.NotNil(t, get.Security)
+		assert.NotNil(t, get.Consumes)
+		assert.Nil(t, get.Produces)
+		assert.Nil(t, get.Callbacks)
+		assert.NotNil(t, made.Webhooks)
+		assert.Nil(t, made.Components)
+		assert.NotNil(t, get.Extra["x-list"])
+		assert.NotNil(t, get.Extra["x-map"])
+		assert.Contains(t, get.Extra, "x-null")
+		assert.Nil(t, get.Extra["x-nil-map"])
+		assert.Nil(t, get.Extra["x-nil-list"])
+		assert.Contains(t, made.Paths, "/blank")
+	})
+
+	t.Run("an empty list with room is not shared", func(t *testing.T) {
+		room := make([]string, 0, 4)
+		schema := &parser.Schema{Required: room}
+		made := Copy(schema)
+		require.NotNil(t, made.Required)
+		made.Required = append(made.Required, "theirs")
+		assert.Equal(t, []string{""}, room[:1], "an append to the copy wrote into the original")
+	})
+
+	t.Run("no document", func(t *testing.T) {
+		assert.Nil(t, Copy[parser.OAS3Document](nil))
+	})
+}
+
+func TestCopySharesWhereTheDocumentShares(t *testing.T) {
+	shared := &parser.Schema{Type: "string", Enum: []any{"a,b"}}
+	list := []any{"x"}
+	object := map[string]any{"k": list}
+	required := []string{"a", "b", "c"}
+	holder := &parser.Schema{
+		Properties: map[string]*parser.Schema{"a": shared, "b": shared},
+		Items:      shared,
+		AllOf:      []*parser.Schema{shared},
+		Default:    object,
+		Example:    object,
+		Extra:      map[string]any{"x-list": list, "x-schema": shared},
+		Required:   required,
+	}
+	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{
+		"Holder": holder,
+		"Shared": shared,
+		"Other":  {Properties: holder.Properties, Required: required[:2]},
+	}}}
+
+	made := Copy(doc)
+	require.Equal(t, doc, made)
+
+	schemas := made.Components.Schemas
+	one := schemas["Shared"]
+	assert.NotSame(t, shared, one)
+	got := schemas["Holder"]
+	assert.Same(t, one, got.Properties["a"])
+	assert.Same(t, one, got.Properties["b"])
+	assert.Same(t, one, got.Items)
+	assert.Same(t, one, got.AllOf[0])
+	assert.Same(t, one, got.Extra["x-schema"])
+
+	// A write through one use is seen through the others, as in the original.
+	got.Default.(map[string]any)["new"] = true
+	assert.Contains(t, got.Example, "new")
+	assert.NotContains(t, object, "new")
+	got.Extra["x-list"].([]any)[0] = "changed"
+	assert.Equal(t, "changed", got.Example.(map[string]any)["k"].([]any)[0])
+	assert.Equal(t, "x", list[0])
+	schemas["Other"].Properties["c"] = nil
+	assert.Contains(t, got.Properties, "c")
+	assert.NotContains(t, holder.Properties, "c")
+
+	// Two slices that begin at one place and end at different ones are two
+	// slices: each keeps its own length.
+	assert.Equal(t, []string{"a", "b", "c"}, got.Required)
+	assert.Equal(t, []string{"a", "b"}, schemas["Other"].Required)
+	got.Required[0] = "changed"
+	assert.Equal(t, "a", required[0])
+}
+
+// selfHolding builds documents that reach themselves, one for each kind of
+// value that can close the loop.
+var selfHolding = map[string]func() (*parser.OAS3Document, func(t *testing.T, made *parser.OAS3Document)){
+	"a schema that is its own items": func() (*parser.OAS3Document, func(*testing.T, *parser.OAS3Document)) {
+		s := &parser.Schema{Type: "array"}
+		s.Items = s
+		return schemaDocument(s), func(t *testing.T, made *parser.OAS3Document) {
+			node := made.Components.Schemas["Node"]
+			assert.Same(t, node, node.Items)
+		}
+	},
+	"a schema among its own properties": func() (*parser.OAS3Document, func(*testing.T, *parser.OAS3Document)) {
+		s := &parser.Schema{Type: "object"}
+		s.Properties = map[string]*parser.Schema{"self": s}
+		return schemaDocument(s), func(t *testing.T, made *parser.OAS3Document) {
+			node := made.Components.Schemas["Node"]
+			assert.Same(t, node, node.Properties["self"])
+		}
+	},
+	"a schema in its own allOf, by way of another": func() (*parser.OAS3Document, func(*testing.T, *parser.OAS3Document)) {
+		s := &parser.Schema{}
+		s.AllOf = []*parser.Schema{{Not: s}}
+		return schemaDocument(s), func(t *testing.T, made *parser.OAS3Document) {
+			node := made.Components.Schemas["Node"]
+			assert.Same(t, node, node.AllOf[0].Not)
+		}
+	},
+	"a schema in its own tuple": func() (*parser.OAS3Document, func(*testing.T, *parser.OAS3Document)) {
+		s := &parser.Schema{}
+		s.Items = []*parser.Schema{s}
+		return schemaDocument(s), func(t *testing.T, made *parser.OAS3Document) {
+			node := made.Components.Schemas["Node"]
+			assert.Same(t, node, node.Items.([]*parser.Schema)[0])
+		}
+	},
+	"an extension object that holds itself": func() (*parser.OAS3Document, func(*testing.T, *parser.OAS3Document)) {
+		m := map[string]any{}
+		m["loop"] = m
+		return schemaDocument(&parser.Schema{Extra: map[string]any{"x-loop": m}}), func(t *testing.T, made *parser.OAS3Document) {
+			loop := made.Components.Schemas["Node"].Extra["x-loop"].(map[string]any)
+			assert.Equal(t, reflect.ValueOf(loop).UnsafePointer(), reflect.ValueOf(loop["loop"]).UnsafePointer())
+			assert.NotEqual(t, reflect.ValueOf(m).UnsafePointer(), reflect.ValueOf(loop).UnsafePointer())
+		}
+	},
+	"a default list that holds itself": func() (*parser.OAS3Document, func(*testing.T, *parser.OAS3Document)) {
+		l := []any{"first", nil}
+		l[1] = l
+		return schemaDocument(&parser.Schema{Default: l}), func(t *testing.T, made *parser.OAS3Document) {
+			list := made.Components.Schemas["Node"].Default.([]any)
+			inner := list[1].([]any)
+			assert.Equal(t, reflect.ValueOf(list).UnsafePointer(), reflect.ValueOf(inner).UnsafePointer())
+			assert.NotEqual(t, reflect.ValueOf(l).UnsafePointer(), reflect.ValueOf(list).UnsafePointer())
+		}
+	},
+	"a path item reached again through a callback": func() (*parser.OAS3Document, func(*testing.T, *parser.OAS3Document)) {
+		item := &parser.PathItem{Get: &parser.Operation{}}
+		item.Get.Callbacks = map[string]*parser.Callback{"again": {"{$request.body#/url}": item}}
+		doc := &parser.OAS3Document{Paths: parser.Paths{"/a": item}}
+		return doc, func(t *testing.T, made *parser.OAS3Document) {
+			got := made.Paths["/a"]
+			assert.NotSame(t, item, got)
+			assert.Same(t, got, (*got.Get.Callbacks["again"])["{$request.body#/url}"])
+		}
+	},
+	"an encoding that is its own item encoding": func() (*parser.OAS3Document, func(*testing.T, *parser.OAS3Document)) {
+		e := &parser.Encoding{}
+		e.ItemEncoding = e
+		e.Encoding = map[string]*parser.Encoding{"part": e}
+		doc := &parser.OAS3Document{Components: &parser.Components{MediaTypes: map[string]*parser.MediaType{"m": {ItemEncoding: e}}}}
+		return doc, func(t *testing.T, made *parser.OAS3Document) {
+			got := made.Components.MediaTypes["m"].ItemEncoding
+			assert.NotSame(t, e, got)
+			assert.Same(t, got, got.ItemEncoding)
+			assert.Same(t, got, got.Encoding["part"])
+		}
+	},
+}
+
+func schemaDocument(s *parser.Schema) *parser.OAS3Document {
+	return &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"Node": s}}}
+}
+
+func TestCopyReturnsForADocumentThatHoldsItself(t *testing.T) {
+	for name, build := range selfHolding {
+		t.Run(name, func(t *testing.T) {
+			doc, check := build()
+			made := Copy(doc)
+			require.NotNil(t, made)
+			assert.NotSame(t, doc, made)
+			// reflect.DeepEqual follows a value that holds itself once.
+			assert.True(t, reflect.DeepEqual(doc, made), "the copy is not the document")
+			if doc.Components != nil && doc.Components.Schemas != nil {
+				assert.NotSame(t, doc.Components.Schemas["Node"], made.Components.Schemas["Node"])
+			}
+			check(t, made)
+		})
+	}
+}
+
+type foreign struct {
+	Names []string
+	Next  *foreign
+}
+
+func TestCopyKeepsWhatIsNotADocumentValue(t *testing.T) {
+	when := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
+	theirs := &foreign{Names: []string{"a"}}
+	theirs.Next = theirs
+	called := 0
+	fn := func() { called++ }
+	ch := make(chan int)
+	number := 7
+	held := &number
+	schema := &parser.Schema{Extra: map[string]any{
+		"x-time":          when,
+		"x-time-pointer":  &when,
+		"x-struct":        foreign{Names: theirs.Names},
+		"x-pointer":       theirs,
+		"x-func":          fn,
+		"x-chan":          ch,
+		"x-number":        held,
+		"x-number-again":  held,
+		"x-pointer-twice": &held,
+	}}
+
+	made := Copy(schema)
+
+	assert.Equal(t, when, made.Extra["x-time"])
+	assert.Same(t, &when, made.Extra["x-time-pointer"])
+	assert.Same(t, theirs, made.Extra["x-pointer"], "a struct of another package is the caller's, as DeepCopy leaves it")
+	assert.Equal(t, reflect.ValueOf(theirs.Names).UnsafePointer(), reflect.ValueOf(made.Extra["x-struct"].(foreign).Names).UnsafePointer())
+	made.Extra["x-func"].(func())()
+	assert.Equal(t, 1, called)
+	assert.Equal(t, ch, made.Extra["x-chan"])
+
+	// A pointer to a plain value is followed, once.
+	copied := made.Extra["x-number"].(*int)
+	assert.NotSame(t, held, copied)
+	assert.Equal(t, 7, *copied)
+	assert.Same(t, copied, made.Extra["x-number-again"])
+	assert.Same(t, copied, *made.Extra["x-pointer-twice"].(**int))
+}
+
+func TestCopyOfValuesHeldByValue(t *testing.T) {
+	inner := &parser.Schema{Type: "string"}
+	array := [2]any{map[string]any{"k": "v"}, inner}
+	plain := [2]string{"a", "b"}
+	schema := &parser.Schema{Extra: map[string]any{
+		"x-schema-value": parser.Schema{Not: inner, Required: []string{"r"}},
+		"x-array":        array,
+		"x-array-ptr":    &array,
+		"x-plain-array":  plain,
+		"x-inner":        inner,
+	}}
+	doc := &parser.OAS3Document{
+		Servers:    []*parser.Server{{Variables: map[string]parser.ServerVariable{"v": {Enum: []string{"a"}, Extra: map[string]any{"x-a": []any{"b"}}}}}},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": schema}},
+	}
+
+	made := Copy(doc)
+	require.Equal(t, doc, made)
+	assert.Empty(t, sharedPlaces(doc, made, 5))
+
+	extra := made.Components.Schemas["S"].Extra
+	one := extra["x-inner"].(*parser.Schema)
+	assert.NotSame(t, inner, one)
+	assert.Same(t, one, extra["x-schema-value"].(parser.Schema).Not)
+	assert.Same(t, one, extra["x-array"].([2]any)[1])
+	assert.Same(t, one, extra["x-array-ptr"].(*[2]any)[1])
+	assert.Equal(t, plain, extra["x-plain-array"])
+
+	// An array and its first element begin at one address, and are two values.
+	first := &parser.Schema{}
+	pair := &[2]*parser.Schema{first, first}
+	holder := &parser.Schema{Extra: map[string]any{"x-pair": pair, "x-first": &pair[0], "x-slice": pair[:1], "x-whole": pair[:]}}
+	got := Copy(holder)
+	gotPair := got.Extra["x-pair"].(*[2]*parser.Schema)
+	assert.NotSame(t, pair, gotPair)
+	assert.NotSame(t, first, gotPair[0])
+	assert.Same(t, gotPair[0], gotPair[1])
+	assert.Same(t, gotPair[0], *got.Extra["x-first"].(**parser.Schema))
+	assert.Len(t, got.Extra["x-slice"], 1)
+	assert.Len(t, got.Extra["x-whole"], 2)
+	assert.Same(t, gotPair[0], got.Extra["x-whole"].([]*parser.Schema)[1])
+}
+
+// TestCopyAllocatesAsTheGeneratedCopyDoes holds the cost of a copy to the
+// generated one's: an allocation for each value copied and no more for each
+// map entry or each value of type any.
+func TestCopyAllocatesAsTheGeneratedCopyDoes(t *testing.T) {
+	doc := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{}}}
+	for i := range 200 {
+		doc.Components.Schemas[fmt.Sprintf("S%03d", i)] = &parser.Schema{
+			Type:       "object",
+			Required:   []string{"a"},
+			Properties: map[string]*parser.Schema{"a": {Type: "string", Enum: []any{"x", "y", 1.5}}, "b": {Type: "integer"}},
+			Example:    map[string]any{"a": "x", "b": 1, "c": []any{"one", 2.0, true}, "d": map[string]any{"e": "f"}},
+		}
+	}
+	generated := testing.AllocsPerRun(5, func() { _ = doc.DeepCopy() })
+	made := testing.AllocsPerRun(5, func() { _ = Copy(doc) })
+	assert.LessOrEqual(t, made, generated*1.1, "Copy made %v allocations where DeepCopy made %v", made, generated)
+}
+
+// A parse result keeps fields to itself, which no other package can set.
+func TestCopyLeavesAnUnexportedFieldAsAssigned(t *testing.T) {
+	result, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.0.3
+info:
+  title: t
+  version: "1"
+paths: {}
+`)), parser.WithSourceMap(true))
+	require.NoError(t, err)
+
+	made := Copy(result)
+
+	assert.Equal(t, result, made)
+	assert.NotSame(t, result.Document, made.Document)
+	assert.Equal(t, result.Document, made.Document)
+	assert.Empty(t, sharedPlaces(result.Document, made.Document, 5))
+}

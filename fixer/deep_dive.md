@@ -255,9 +255,13 @@ passes run in full on a copy the fixer keeps to itself, because a later pass
 reads what an earlier one wrote (a stub, a schema's new name), so the document
 passed in is never changed, with `WithMutableInput(true)` either, and
 `result.Document` is that document as given. The copy is the cost of a preview.
-It is a tree, like the copy a run without `WithMutableInput(true)` makes: for a
-document built in Go that holds one object at several places, a dry run lists a
-fix at each place, and one that holds itself cannot be copied at all.
+It is shaped as the document is, like the copy a run without
+`WithMutableInput(true)` makes: an object that a document built in Go holds at
+several places is one object in the copy and is fixed once, and a document that
+holds itself is copied. Some passes still follow such a document without end,
+on a copy or not: the CSV enum pass for a schema that holds itself, and it and
+the passes that collect references (stubs, the schema prune) for a path item
+reached again through its own callback. No parsed document is either.
 
 ### Generic Schema Renaming
 

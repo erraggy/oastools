@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -226,4 +227,195 @@ func TestADryRunLeavesADocumentBuiltInGoWithoutItsVersion(t *testing.T) {
 	assert.Equal(t, parser.Unknown, doc.OASVersion)
 	assert.Empty(t, doc.Paths["/a/{x}"].AdditionalOperations["PURGE"].Parameters)
 	assert.Same(t, doc, result.Document)
+}
+
+// holdsItself builds OAS 3.0 documents that no file can give: each reaches
+// itself, by the kind of value its name says. Each needs the path parameter
+// fix. The second result is the fixes run on it: the CSV enum pass follows a
+// schema without remembering it, and the passes that collect references do so
+// for a path item, so those are left to the documents they return for.
+var holdsItself = map[string]func() (*parser.OAS3Document, []FixType){
+	"a schema that is its own items": func() (*parser.OAS3Document, []FixType) {
+		doc, node := selfHoldingBase()
+		node.Type = "array"
+		node.Items = node
+		return doc, fixesBut(FixTypeEnumCSVExpanded)
+	},
+	"a schema among its own properties": func() (*parser.OAS3Document, []FixType) {
+		doc, node := selfHoldingBase()
+		node.Properties = map[string]*parser.Schema{"self": node}
+		return doc, fixesBut(FixTypeEnumCSVExpanded)
+	},
+	"an inline schema in its own allOf": func() (*parser.OAS3Document, []FixType) {
+		doc, _ := selfHoldingBase()
+		inline := &parser.Schema{}
+		inline.AllOf = []*parser.Schema{inline}
+		doc.Paths["/pets/{id}"].Get.Responses.Codes["200"].Content["application/json"].Schema = inline
+		return doc, fixesBut(FixTypeEnumCSVExpanded)
+	},
+	"an extension that holds itself": func() (*parser.OAS3Document, []FixType) {
+		doc, node := selfHoldingBase()
+		loop := map[string]any{}
+		loop["loop"] = loop
+		node.Extra = map[string]any{"x-loop": loop}
+		return doc, everyFix
+	},
+	"a default that holds itself": func() (*parser.OAS3Document, []FixType) {
+		doc, node := selfHoldingBase()
+		list := []any{nil}
+		list[0] = list
+		node.Default = list
+		return doc, everyFix
+	},
+	"a path item reached again through a callback": func() (*parser.OAS3Document, []FixType) {
+		doc, _ := selfHoldingBase()
+		item := doc.Paths["/pets/{id}"]
+		item.Get.Callbacks = map[string]*parser.Callback{"again": {"{$request.body#/url}": item}}
+		return doc, fixesBut(FixTypeEnumCSVExpanded, FixTypeStubMissingRef, FixTypePrunedUnusedSchema)
+	},
+}
+
+func fixesBut(left ...FixType) []FixType {
+	var fixes []FixType
+	for _, fix := range everyFix {
+		if !slices.Contains(left, fix) {
+			fixes = append(fixes, fix)
+		}
+	}
+	return fixes
+}
+
+// selfHoldingBase returns a document whose one operation lacks its path
+// parameter, and the component schema its response names.
+func selfHoldingBase() (*parser.OAS3Document, *parser.Schema) {
+	node := &parser.Schema{Type: "object"}
+	return &parser.OAS3Document{
+		OpenAPI:    "3.0.3",
+		OASVersion: parser.OASVersion303,
+		Info:       &parser.Info{Title: "holds itself", Version: "1"},
+		Paths: parser.Paths{"/pets/{id}": &parser.PathItem{Get: &parser.Operation{
+			OperationID: "getPet",
+			Responses: &parser.Responses{Codes: map[string]*parser.Response{"200": {
+				Description: "ok",
+				Content:     map[string]*parser.MediaType{"application/json": {Schema: &parser.Schema{Ref: "#/components/schemas/Node"}}},
+			}}},
+		}}},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Node": node}},
+	}, node
+}
+
+// A fix that copies the document used to end the process with a stack
+// overflow for a document that holds itself, and a dry run copies whatever
+// MutableInput says (#546), so each case here runs in every mode.
+func TestAFixOfADocumentThatHoldsItselfReturns(t *testing.T) {
+	for name, build := range holdsItself {
+		t.Run(name, func(t *testing.T) {
+			var first []Fix
+			for _, mode := range []struct{ dry, mutable bool }{{true, true}, {true, false}, {false, false}, {false, true}} {
+				doc, fixes := build()
+				parsed := parser.ParseResult{Document: doc, Version: doc.OpenAPI, OASVersion: doc.OASVersion, SourceFormat: parser.SourceFormatYAML}
+				get := doc.Paths["/pets/{id}"].Get
+
+				result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(fixes...),
+					WithInferTypes(true), WithDryRun(mode.dry), WithMutableInput(mode.mutable))
+				require.NoError(t, err, "dry run %t, mutable input %t", mode.dry, mode.mutable)
+
+				require.Positive(t, result.FixCount, "the document needs a fix")
+				if first == nil {
+					first = result.Fixes
+				}
+				assert.Equal(t, first, result.Fixes, "dry run %t, mutable input %t", mode.dry, mode.mutable)
+
+				written := mode.mutable && !mode.dry
+				if written {
+					assert.Len(t, get.Parameters, 1, "the document handed over holds the fix")
+				} else {
+					assert.Empty(t, get.Parameters, "the caller's document")
+				}
+				if mode.dry || mode.mutable {
+					assert.Same(t, doc, result.Document)
+					continue
+				}
+				fixed, ok := result.Document.(*parser.OAS3Document)
+				require.True(t, ok)
+				assert.NotSame(t, doc, fixed)
+				assert.Len(t, fixed.Paths["/pets/{id}"].Get.Parameters, 1)
+				assert.NotSame(t, get, fixed.Paths["/pets/{id}"].Get)
+			}
+		})
+	}
+}
+
+// The copy a fix works on is shaped as the document is, so the run on a copy
+// lists what the run on the document itself lists, and the document returned
+// shares a schema where the caller's does.
+func TestAFixKeepsWhatTheDocumentShares(t *testing.T) {
+	build := func() (*parser.OAS3Document, *parser.Schema) {
+		doc, node := selfHoldingBase()
+		shared := &parser.Schema{Type: "integer", Enum: []any{"1,2"}}
+		node.Properties = map[string]*parser.Schema{"one": shared, "two": shared}
+		return doc, shared
+	}
+	run := func(mutable bool) (*parser.OAS3Document, *parser.Schema, *FixResult) {
+		doc, shared := build()
+		parsed := parser.ParseResult{Document: doc, Version: doc.OpenAPI, OASVersion: doc.OASVersion, SourceFormat: parser.SourceFormatYAML}
+		result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(everyFix...), WithInferTypes(true), WithMutableInput(mutable))
+		require.NoError(t, err)
+		return doc, shared, result
+	}
+
+	_, _, onTheDocument := run(true)
+	doc, shared, onACopy := run(false)
+	assert.Equal(t, onTheDocument.Fixes, onACopy.Fixes)
+	assert.Equal(t, onTheDocument.Document, onACopy.Document)
+
+	fixed, ok := onACopy.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	properties := fixed.Components.Schemas["Node"].Properties
+	assert.NotSame(t, shared, properties["one"])
+	assert.Same(t, properties["one"], properties["two"])
+	assert.Equal(t, []any{int64(1), int64(2)}, properties["one"].Enum)
+	assert.Equal(t, []any{"1,2"}, shared.Enum, "the caller's document")
+	assert.Same(t, shared, doc.Components.Schemas["Node"].Properties["two"])
+}
+
+// The OAS 2.0 entry point copies as the OAS 3 one does.
+func TestAFixOfAnOAS2DocumentThatHoldsItselfReturns(t *testing.T) {
+	build := func() *parser.OAS2Document {
+		node := &parser.Schema{Type: "object"}
+		node.Properties = map[string]*parser.Schema{"self": node, "again": node}
+		return &parser.OAS2Document{
+			Swagger:    "2.0",
+			OASVersion: parser.OASVersion20,
+			Info:       &parser.Info{Title: "holds itself", Version: "1"},
+			Paths: parser.Paths{"/pets/{id}": &parser.PathItem{Get: &parser.Operation{
+				Responses: &parser.Responses{Codes: map[string]*parser.Response{"200": {
+					Description: "ok",
+					Schema:      &parser.Schema{Ref: "#/definitions/Node"},
+				}}},
+			}}},
+			Definitions: map[string]*parser.Schema{"Node": node},
+		}
+	}
+	for _, mode := range []struct{ dry, mutable bool }{{true, true}, {true, false}, {false, false}} {
+		doc := build()
+		parsed := parser.ParseResult{Document: doc, Version: doc.Swagger, OASVersion: doc.OASVersion, SourceFormat: parser.SourceFormatYAML}
+
+		result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(fixesBut(FixTypeEnumCSVExpanded)...),
+			WithInferTypes(true), WithDryRun(mode.dry), WithMutableInput(mode.mutable))
+		require.NoError(t, err, "dry run %t, mutable input %t", mode.dry, mode.mutable)
+
+		assert.Positive(t, result.FixCount)
+		assert.Empty(t, doc.Paths["/pets/{id}"].Get.Parameters, "the caller's document")
+		if mode.dry {
+			assert.Same(t, doc, result.Document)
+			continue
+		}
+		fixed, ok := result.Document.(*parser.OAS2Document)
+		require.True(t, ok)
+		node := fixed.Definitions["Node"]
+		assert.NotSame(t, doc.Definitions["Node"], node)
+		assert.Same(t, node, node.Properties["self"])
+		assert.Same(t, node, node.Properties["again"])
+	}
 }
