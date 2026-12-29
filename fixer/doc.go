@@ -77,8 +77,10 @@
 //     The default template "{operationId}{n}" produces names like getUser, getUser2,
 //     getUser3. Supports placeholders ({operationId}, {method}, {path}, {tag}, {tags},
 //     {n}) and modifiers (:pascal, :camel, :snake, :kebab, :upper, :lower). Every
-//     duplicate gets a name of its own, however many there are. This fix is opt-in
-//     and must be explicitly enabled.
+//     duplicate gets a name of its own, however many there are. A document built
+//     in Go may hold one operation or path item at several places: each place
+//     after the first is given one of its own, which shares everything below it,
+//     and is renamed. This fix is opt-in and must be explicitly enabled.
 //
 //   - Stub missing references (FixTypeStubMissingRef): Creates stub definitions for
 //     unresolved local $ref pointers to schemas and responses. When a specification references a schema or

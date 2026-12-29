@@ -262,7 +262,8 @@ func TestCopyKeepsBlankEntriesNilAndEmpty(t *testing.T) {
 // What a document built in Go shares without holding itself is copied for
 // each use, as DeepCopy copies it. Kept shared, a fix made through one use
 // would show through the others, and a fixer run on a copy would do something
-// else than it does today (one operation under two paths has one operationId).
+// else than it does today (a schema under two names is renamed and pruned as
+// two schemas).
 func TestCopyOfASharedValueIsOneForEachUse(t *testing.T) {
 	shared := &parser.Schema{Type: "string", Enum: []any{"a,b"}}
 	list := []any{"x"}
