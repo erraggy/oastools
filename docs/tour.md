@@ -7,7 +7,7 @@ description: A visual tour of oastools. Three ways in, one engine, and a worked 
 
 <div class="tour-facts">
   <span>OpenAPI <strong>2.0 to 3.2</strong></span>
-  <span>Current as of <strong>v1.77.0</strong></span>
+  <span>Current as of <strong>v1.78.0</strong></span>
   <span><strong>MIT</strong> license</span>
   <span>Go <strong>1.26</strong> or later</span>
 </div>
@@ -34,8 +34,8 @@ oastools replaces that patchwork with one Go engine that ships three ways: a com
   </div>
   <div class="tour-kpi">
     <span class="tour-kpi__label">Releases</span>
-    <span class="tour-kpi__value">151</span>
-    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.77.0 on December 27, 2026.</span>
+    <span class="tour-kpi__value">152</span>
+    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.78.0 on December 29, 2026.</span>
   </div>
 </div>
 
@@ -811,7 +811,7 @@ The same idea is spelled differently in each OpenAPI version. A field that may b
 | 3.x | a higher 3.x | Full support, each rewrite reported |
 | 3.x | 2.0 | Some features cannot be expressed. Most are reported, but not every schema keyword: `oneOf`, `anyOf`, `not` and `const`, for example, are written as they are |
 | 3.1 | 3.0 | Accepted. Not everything 3.1 adds is rewritten or reported yet |
-| 3.2 | 3.0 or 3.1 | Lossy: each 3.2 field in use is reported and preserved, so the result is not valid for the target until you act on it |
+| 3.2 | 3.0 or 3.1 | Lossy: each 3.2 field in use is preserved, and reported except under a callback and for the name of a server on a path item or an operation, so the result is not valid for the target until you act on it |
 
 With `--strict`, a reported warning fails the command. A downgrade can still carry across something the target version does not define without reporting it, and `validate` catches only some of those, so read what a downgrade writes. The [converter deep dive](packages/converter.md), the [CLI reference](cli-reference.md) and the [white paper](whitepaper.md#7-converter-package) have the detail for each pair.
 
@@ -866,7 +866,7 @@ The server is configured with `OASTOOLS_` environment variables. The defaults:
 
 See [MCP Server](mcp-server.md) for every tool and setting, and [Claude Code Plugin](claude-code-plugin.md) for the plugin.
 
-## 151 releases, three phases
+## 152 releases, three phases
 
 The repository was created on November 9, 2025, and v1.0.0 shipped a day later. The toolkit grew outward for two months, reached AI assistants in February 2026, and spent the second half of 2026 on conformance, security and determinism.
 
@@ -911,7 +911,8 @@ The repository was created on November 9, 2025, and v1.0.0 shipped a day later. 
     | Dec 13, 2026 | v1.74.0 | Join, convert and builder fidelity, and a much faster validate |
     | Dec 20, 2026 | v1.75.0 | Faster on large documents, and one answer on every run |
     | Dec 27, 2026 | v1.76.0 | Stricter validation, conversions the target version can read, and numbers that keep their digits |
-    | Dec 27, 2026 | v1.77.0 | Limits on what a document or a request can cost, on by default |
+    | Dec 28, 2026 | v1.77.0 | Limits on what a document or a request can cost, on by default |
+    | Dec 29, 2026 | v1.78.0 | Breaking changes graded by the direction a schema travels, a limit on what fixes can add, and builds beside yaml v4.0.0 again |
 
 Two rules come up again and again in the release notes.
 

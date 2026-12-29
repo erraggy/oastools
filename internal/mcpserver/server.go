@@ -83,7 +83,7 @@ func registerAllTools(server *mcp.Server) {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "convert",
-		Description: "Convert an OpenAPI Specification document between versions (2.0, 3.0, 3.1). Returns conversion issues and the converted document. Whether x-nullable, x-write-only and x-deprecated beside a $ref in an OAS 2.0 document apply is set by apply_extensions_beside_ref, defaulting to OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF.",
+		Description: "Convert an OpenAPI Specification document between versions (2.0, 3.0, 3.1, 3.2). Returns conversion issues and the converted document. Whether x-nullable, x-write-only and x-deprecated beside a $ref in an OAS 2.0 document apply is set by apply_extensions_beside_ref, defaulting to OASTOOLS_CONVERT_APPLY_EXTENSIONS_BESIDE_REF.",
 	}, handleConvert)
 
 	mcp.AddTool(server, &mcp.Tool{

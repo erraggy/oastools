@@ -556,7 +556,7 @@ func (f *Fixer) Fix(specPath string) (*FixResult, error) {
 		return nil, fmt.Errorf("fixer: failed to parse specification: %w", err)
 	}
 
-	// Fix() owns the parsed document, so always mutate in place.
+	// Fix() owns the parsed document, so mutate in place (a dry run copies all the same).
 	origMutable := f.MutableInput
 	f.MutableInput = true
 	defer func() { f.MutableInput = origMutable }()

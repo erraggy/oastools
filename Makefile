@@ -261,8 +261,9 @@ vuln:
 
 ## check: Run check-ci, integration-test-scenarios and corpus-check-vendored, then git status
 ##
-## These are what CI runs on a pull request: its corpus-check compares the
-## records of the committed corpus documents, the only ones it has, and
+## CI runs these on a pull request, and also newest-yaml-check and
+## outside-check, which this target does not run. The corpus-check of CI compares
+## the records of the committed corpus documents, the only ones it has, and
 ## corpus-check-vendored compares the same ones. The race detector and the docs
 ## build run on main only.
 .PHONY: check

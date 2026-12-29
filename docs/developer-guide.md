@@ -576,6 +576,8 @@ for _, fix := range result.Fixes {
 }
 ```
 
+A dry run lists the fixes a real run with the same options makes, missing reference stubs included. The document passed in is not changed, with `WithMutableInput(true)` either, and `result.Document` is that document, not a fixed copy.
+
 **Mutable Input (Skip Defensive Copy):**
 
 By default, `FixWithOptions` deep-copies the parsed document to avoid mutating the caller's data. When you own the input and don't need it afterward, use `WithMutableInput(true)` to skip the copy and fix in place:
@@ -603,6 +605,20 @@ pass2, _ := fixer.FixWithOptions(
     fixer.WithMutableInput(true), // Safe - we own pass1's document
     fixer.WithEnabledFixes(fixer.FixTypeRenamedGenericSchema),
 )
+```
+
+**Limiting the Fixed Document:**
+
+Three fixes write something for each use of what the document writes once: a missing path parameter, a new operationId, and the values of a CSV enum. A run that comes to more than the larger of 64 MiB and 32 times the size of the source is refused, and a dry run is refused where the real run would be. `WithMaxOutputBytes` sets another limit, and a negative number is none:
+
+```go
+result, err := fixer.FixWithOptions(
+    fixer.WithFilePath("openapi.yaml"),
+    fixer.WithMaxOutputBytes(256<<20), // 256 MiB
+)
+if errors.Is(err, oaserrors.ErrResourceLimit) {
+    // Nothing was returned: the fixed document would be larger than that.
+}
 ```
 
 ### HTTP Validator Package
@@ -1099,7 +1115,7 @@ for _, category := range categoryOrder {
 // Customize which changes are considered breaking
 rules := &differ.BreakingRulesConfig{
     Operation: &differ.OperationRules{
-        // Downgrade operationId changes from error to info
+        // Downgrade operationId changes from warning to info
         OperationIDModified: &differ.BreakingChangeRule{
             Severity: differ.SeverityPtr(differ.SeverityInfo),
         },
@@ -1980,7 +1996,7 @@ joinResult, err := j.JoinParsed([]parser.ParseResult{
 })
 ```
 
-> **Tip:** When chaining multiple fixer passes, use `WithMutableInput(true)` on subsequent passes to skip the defensive copy. Each `ToParseResult()` output is a fresh document you already own, so in-place mutation is safe and avoids unnecessary allocations.
+> **Tip:** When chaining multiple fixer passes, use `WithMutableInput(true)` on subsequent passes to skip the defensive copy. The `ToParseResult()` output of a pass that copied its input is a fresh document you already own, so in-place mutation is safe and avoids unnecessary allocations. After a dry run it holds the document you passed in, so do not hand that on with `WithMutableInput(true)` if you still need it.
 
 **Overlay to Validator/Converter:**
 

@@ -18,12 +18,14 @@ Always start with a dry run to see what would change:
 
 Include any specific fix flags the user requested:
 
-- `fix_schema_names` -- Rename generic names like Object1, Model2 to meaningful names
+- `fix_schema_names` -- Rename schemas whose names are illegal for the document's OAS version, such as `Response[User]`, and rewrite the `$ref`s to them
 - `fix_duplicate_operationids` -- Deduplicate operationId values
 - `prune` -- Remove empty paths and unused schemas
-- `stub_missing_refs` -- Create stub schemas for missing `$ref` targets
+- `stub_missing_refs` -- Create stub schemas and responses for missing `$ref` targets
 
 If no specific flags are given, the tool applies the default fixes: adding missing path parameters, and setting `required: true` on path parameters that omit it.
+
+A document whose fixes would make it far larger than its source is refused with a `resource limit exceeded` error, in a dry run as well. The error names the fix that reached the limit, or says that the source alone is over it. The tool has no setting for the limit. When the named fix is one the user asked for, run again without its flag.
 
 ## Step 2: Present the preview
 

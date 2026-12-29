@@ -5,7 +5,7 @@
 After making changes to Go source files:
 
 ```bash
-make check  # Runs the quality checks (`check-ci`, which is tidy, fmt, lint, lint-md, vuln, build-examples and test, then integration-test-scenarios and corpus-check-vendored) and shows git status; these are what CI runs on a pull request
+make check  # Runs the quality checks (`check-ci`, which is tidy, fmt, lint, lint-md, vuln, build-examples and test, then integration-test-scenarios and corpus-check-vendored) and shows git status; CI runs these on a pull request, and also newest-yaml-check and outside-check, which make check does not run
 ```
 
 ## Building
@@ -33,6 +33,7 @@ make lint         # Run golangci-lint
 make lint-install # Install the golangci-lint version the Makefile pins
 make lint-md      # Lint markdown files (markdownlint-cli2)
 make vuln         # govulncheck at the version pinned in the Makefile (needs network; part of make check)
+make newest-yaml-check # Build and run a program using oastools beside the newest YAML library and kin-openapi (needs network; not part of make check)
 ```
 
 ## Maintenance
