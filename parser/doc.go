@@ -76,7 +76,8 @@
 // key with no text at all (!!null "") is an error returned by the parse, which
 // names its line and column. This is what a parse does: yaml.Unmarshal straight
 // into a type of this package leaves the YAML library to read the keys, and the
-// library drops an entry whose key it resolves to null.
+// library drops an entry whose key it resolves to null. It also leaves out an
+// unquoted << written as a value, which a parse reads as that text.
 //
 // Only the document being parsed is checked. A value of the wrong type that $ref
 // resolution brings in from another file or URL is left out with no error.

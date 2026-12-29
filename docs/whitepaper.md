@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.77.0<br>
+**Current as of:** v1.78.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -469,7 +469,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Every `$ref` spelling is followed.** Generators mix escaping conventions, for example percent-encoding brackets while leaving `/` raw. A reference is looked up exactly as written first and percent-decoded second, so a schema genuinely named `Foo%20Bar` still matches itself while `#/definitions/Paged%5BPet%5D` reaches `Paged[Pet]`. Pruning reads references the same way, so it does not delete a schema a differently escaped reference uses.
 
-**The input is not changed.** The fixer deep-copies the parsed document before working on it. `WithMutableInput(true)` skips that copy when the caller hands over a document it will not use again, for example when chaining fix passes. `Fixer.Fix`, which parses the file itself, always works in place.
+**The input is not changed.** The fixer deep-copies the parsed document before working on it. `WithMutableInput(true)` skips that copy when the caller hands over a document it will not use again, for example when chaining fix passes. `Fixer.Fix`, which parses the file itself, works in place, except in a dry run.
 
 **Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds what the parser reported and `HasParseErrors()` says whether there were any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
 
@@ -581,7 +581,7 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 
 **Keywords beside a `$ref`.** OAS 2.0 and 3.0 ignore every keyword beside a `$ref`, and OAS 3.1 applies them. A keyword that can refuse a value, and `readOnly`, `writeOnly` and `deprecated`, is dropped, with a Warning at its own path, wherever the output would apply it, so the converted document accepts what the source did; annotations such as `description` are kept. From OAS 3.1 or later to 3.0 or 2.0, the `$ref` moves into an `allOf` with Info, so such a keyword keeps applying, as do `readOnly`, `writeOnly` and `deprecated`.
 
-**Between OAS 3.x versions.** Every schema is converted for the target: `exclusiveMinimum` and `exclusiveMaximum` between the 3.0 boolean form and the 3.1 number form, and tuples between `items` arrays and `prefixItems`. When the target is below 3.2, each OAS 3.2 field the source uses is reported as a Warning and left in the output, so a 3.2 to 3.0 conversion can return a document its declared version does not define:
+**Between OAS 3.x versions.** Every schema is converted for the target: `exclusiveMinimum` and `exclusiveMaximum` between the 3.0 boolean form and the 3.1 number form, and tuples between `items` arrays and `prefixItems`. When the target is below 3.2, the OAS 3.2 fields the source uses are left in the output and reported as Warnings, except under a callback and the name of a server on a path item or an operation, so a 3.2 to 3.0 conversion can return a document its declared version does not define:
 
 ```text
 '<field>' is OAS 3.2+ only and has no equivalent in OAS 3.0.3
@@ -1335,9 +1335,9 @@ Parse cost of real documents (Apple M4, Go 1.26, `BenchmarkCorpus_ParseBytes`):
 
 | Document | Format | Time | Allocations |
 |----------|--------|------|-------------|
-| GitHub | JSON | 133 ms | 0.91M |
-| Stripe | YAML | 174 ms | 1.94M |
-| Microsoft Graph | YAML | 1.21 s | 14.7M |
+| GitHub | JSON | 133 ms | 0.90M |
+| Stripe | YAML | 174 ms | 2.09M |
+| Microsoft Graph | YAML | 1.21 s | 15.8M |
 
 `BenchmarkCorpus_ParseBytes` parses each [corpus](#18-real-world-validation) document from memory and needs the `corpus` build tag. `BenchmarkParseCore` parses the small, medium and large fixtures from memory; it is quick, but its fixtures are too small to show a cost that grows with nesting or with the number of schemas.
 
@@ -1361,7 +1361,7 @@ Each pool resets what it hands out.
 
 ### 17.6 Mutable Input for the Fixer
 
-The fixer copies its input before changing it, so the caller's document is untouched. `fixer.WithMutableInput(true)` (or `Fixer.MutableInput`) hands ownership to the fixer, which then changes the document in place and skips the copy. Use it when the caller made its own copy or chains fixer passes; the original must not be used afterwards. `BenchmarkFixParsed` measures the default, copying path; no benchmark measures the mutable path separately.
+The fixer copies its input before changing it, so the caller's document is untouched. `fixer.WithMutableInput(true)` (or `Fixer.MutableInput`) hands ownership to the fixer, which then changes the document in place and skips the copy. A dry run copies the document all the same and changes nothing the caller holds. Use it when the caller made its own copy or chains fixer passes; the original must not be used afterwards. `BenchmarkFixParsed` measures the default, copying path; no benchmark measures the mutable path separately.
 
 ### 17.7 Validator Reference Lookups on Demand
 
@@ -1566,7 +1566,7 @@ When resolution would pass `MaxResolvedNodes`, `MaxRefDepth` or `MaxCachedDocume
 
 ### 21.2 YAML
 
-The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse and a `$ref` file build their maps with the library's own pairwise check switched off. The library also prints a list or an object used as a key in full, with every alias written out, and writes the prefix a `%TAG` directive declares into every value tagged with it, so `yamlutil.ReadNode` refuses such a key, a tag or tag prefix of more than 128 bytes, and more than 64 `%TAG` directives. The library works out a number or a date again at each alias that leads to it, so `ReadNode` also refuses one of more than 1,024 bytes that has an anchor or is part of a list or an object that has one. It decodes a `!!binary` value again for each alias of it, so `yamlutil.ShareBinary` decodes each one once and every alias reads the same text. The parse, each file or URL a `$ref` names, and an overlay file are read through it. The YAML library version is pinned in `go.mod`.
+The YAML library compares every pair of keys in a mapping and builds an error for each matching pair, so a small file repeating one key thousands of times costs gigabytes. `internal/yamlutil` refuses a mapping that repeats a key by reading the node tree first, naming the first ten repeats, and the parse and a `$ref` file build their maps with the library's own pairwise check switched off. The library also prints a list or an object used as a key in full, with every alias written out, and writes the prefix a `%TAG` directive declares into every value tagged with it, so `yamlutil.ReadNode` refuses such a key, a tag or tag prefix of more than 128 bytes, and more than 64 `%TAG` directives. The library works out a number or a date again at each alias that leads to it, so `ReadNode` also refuses one of more than 1,024 bytes that has an anchor or is part of a list or an object that has one. It decodes a `!!binary` value again for each alias of it, so `yamlutil.ShareBinary` decodes each one once and every alias reads the same text. The parse, each file or URL a `$ref` names, and an overlay file are read through it. `go.mod` names the oldest version of the YAML library oastools builds with. A program that uses oastools gets a newer one when another of its modules asks for it, and `make newest-yaml-check` builds and runs such a program with the newest release.
 
 ### 21.3 Generated Code
 
