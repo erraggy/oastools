@@ -301,7 +301,7 @@ func HandleFix(args []string) error {
 		} else {
 			Writef(os.Stderr, "Specification: %s\n", specPath)
 		}
-		Writef(os.Stderr, "OAS Version: %s\n", result.SourceVersion)
+		Writef(os.Stderr, "OAS Version: %s\n", escapeControl(result.SourceVersion))
 		Writef(os.Stderr, "Paths: %d\n", result.Stats.PathCount)
 		Writef(os.Stderr, "Operations: %d\n", result.Stats.OperationCount)
 		Writef(os.Stderr, "Schemas: %d\n", result.Stats.SchemaCount)

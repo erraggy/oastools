@@ -12,6 +12,9 @@ import (
 // RenderSummaryTable renders a table of results.
 // In quiet mode, headers are omitted and rows are tab-separated for piping.
 // In normal mode, a fixed-width table with headers is rendered.
+// A cell is one line of text from the document, so each is printed through
+// escapeControl: a line break or a tab in it would otherwise read as the end
+// of the row or of the cell. A cell with nothing to escape is not copied.
 func RenderSummaryTable(w io.Writer, headers []string, rows [][]string, quiet bool) {
 	if len(rows) == 0 {
 		return
@@ -24,8 +27,8 @@ func RenderSummaryTable(w io.Writer, headers []string, rows [][]string, quiet bo
 	}
 	for _, row := range rows {
 		for i, cell := range row {
-			if i < len(widths) && len(cell) > widths[i] {
-				widths[i] = len(cell)
+			if printed := len(escapeControl(cell)); i < len(widths) && printed > widths[i] {
+				widths[i] = printed
 			}
 		}
 	}
@@ -44,6 +47,7 @@ func RenderSummaryTable(w io.Writer, headers []string, rows [][]string, quiet bo
 	// Print rows
 	for _, row := range rows {
 		for i, cell := range row {
+			cell = escapeControl(cell)
 			if quiet {
 				if i > 0 {
 					_, _ = fmt.Fprint(w, "\t")
