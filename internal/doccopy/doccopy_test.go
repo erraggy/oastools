@@ -403,6 +403,108 @@ func TestCopyReturnsForADocumentThatHoldsItself(t *testing.T) {
 	}
 }
 
+// A document that holds itself is copied as it is shaped: each value once.
+// Copied once for each way to it, schemas that all name each other would cost
+// a copy for each route through them, which for forty is more than there is
+// memory for.
+func TestCopyOfADocumentThatHoldsItselfIsShapedAsItIs(t *testing.T) {
+	const count = 40
+	schemas := make(map[string]*parser.Schema, count)
+	for i := range count {
+		schemas[fmt.Sprintf("S%02d", i)] = &parser.Schema{Type: "object"}
+	}
+	shared := &parser.Schema{Type: "string"}
+	for _, schema := range schemas {
+		schema.Properties = map[string]*parser.Schema{"shared": shared}
+		for name, other := range schemas {
+			schema.Properties[name] = other
+		}
+	}
+	operation := &parser.Operation{OperationID: "one"}
+	doc := &parser.OAS3Document{
+		Paths:      parser.Paths{"/a": {Get: operation}, "/b": {Get: operation}},
+		Components: &parser.Components{Schemas: schemas},
+	}
+
+	made := Copy(doc)
+
+	require.True(t, reflect.DeepEqual(doc, made), "the copy is not the document")
+	got := made.Components.Schemas
+	require.Len(t, got, count)
+	for name, schema := range got {
+		assert.NotSame(t, schemas[name], schema)
+		require.Len(t, schema.Properties, count+1)
+		for other, property := range schema.Properties {
+			if other == "shared" {
+				assert.Same(t, got["S00"].Properties["shared"], property)
+				assert.NotSame(t, shared, property)
+				continue
+			}
+			require.Same(t, got[other], property, "%s.properties.%s", name, other)
+		}
+	}
+	// What such a document shares outside its loop is shared in the copy too.
+	assert.Same(t, made.Paths["/a"].Get, made.Paths["/b"].Get)
+	assert.NotSame(t, operation, made.Paths["/a"].Get)
+}
+
+// The first way of copying stops at the first value met again, whichever kind
+// of value closes the loops: gone on with, it would cost a copy for each
+// route through them.
+func TestCopyStopsTheFirstWayForEachKindOfLoop(t *testing.T) {
+	const count = 40
+
+	t.Run("pointers", func(t *testing.T) {
+		schemas := make([]*parser.Schema, count)
+		for i := range schemas {
+			schemas[i] = &parser.Schema{}
+		}
+		at := func(i int) *parser.Schema { return schemas[i%count] }
+		for i, schema := range schemas {
+			schema.Not, schema.If, schema.Then, schema.Else = at(i+1), at(i+2), at(i+3), at(i+4)
+			schema.Contains, schema.PropertyNames, schema.ContentSchema = at(i+5), at(i+6), at(i+7)
+		}
+		made := Copy(schemas[0])
+		assert.NotSame(t, schemas[0], made)
+		assert.Same(t, made.Not.Not, made.If)
+		assert.Same(t, made.Not.If, made.Then)
+	})
+
+	t.Run("maps", func(t *testing.T) {
+		maps := make([]map[string]any, count)
+		for i := range maps {
+			maps[i] = map[string]any{}
+		}
+		for _, m := range maps {
+			for i, other := range maps {
+				m[fmt.Sprintf("m%02d", i)] = other
+			}
+		}
+		made := Copy(&parser.Schema{Extra: maps[0]})
+		require.Len(t, made.Extra, count)
+		first := made.Extra["m01"].(map[string]any)
+		assert.Equal(t, reflect.ValueOf(made.Extra).UnsafePointer(), reflect.ValueOf(first["m00"]).UnsafePointer())
+		assert.NotEqual(t, reflect.ValueOf(maps[0]).UnsafePointer(), reflect.ValueOf(made.Extra).UnsafePointer())
+	})
+
+	t.Run("slices", func(t *testing.T) {
+		lists := make([][]any, count)
+		for i := range lists {
+			lists[i] = make([]any, count)
+		}
+		for _, list := range lists {
+			for i, other := range lists {
+				list[i] = other
+			}
+		}
+		made := Copy(&parser.Schema{Enum: lists[0]})
+		require.Len(t, made.Enum, count)
+		first := made.Enum[1].([]any)
+		assert.Equal(t, reflect.ValueOf(made.Enum).UnsafePointer(), reflect.ValueOf(first[0]).UnsafePointer())
+		assert.NotEqual(t, reflect.ValueOf(lists[0]).UnsafePointer(), reflect.ValueOf(made.Enum).UnsafePointer())
+	})
+}
+
 type foreign struct {
 	Names []string
 	Next  *foreign

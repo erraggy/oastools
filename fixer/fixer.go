@@ -197,8 +197,9 @@ type Fixer struct {
 	// The copy is a tree, as it is without MutableInput. So for a document
 	// built in Go that holds one object at several places, a dry run lists a
 	// fix at each, where a real run with MutableInput fixes the object once.
-	// A document built in Go that holds itself is copied too, and the copy
-	// holds itself as it does. A pass that keeps no memory of what it has
+	// A document built in Go that holds itself is copied as it is shaped: the
+	// copy holds itself as it does, and an object it holds at several places
+	// is one object in the copy. A pass that keeps no memory of what it has
 	// visited still follows such a document without end, on a copy or not.
 	// The CSV enum pass keeps none. The schema rename and the passes that
 	// collect references (stubs, the schema prune) keep it for a schema, and
