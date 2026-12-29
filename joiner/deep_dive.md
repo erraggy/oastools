@@ -161,7 +161,7 @@ paths: {/pets: ...}           paths: {/stores: ...}
 
 An `x-servers` inside a path item or an operation follows a `basePath` the join folds into the path key, or is left out with a `WarnPathServersDropped` warning; see [Where Paths Are Served](#where-paths-are-served).
 
-An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later OAS 3.2 document whose `$self` differs from the joined one adds a `WarnSelfDropped` warning, since relative references in that document were written against the `$self` the join drops. `$self` means nothing before OAS 3.2, so in a join declaring OAS 3.2 or later an earlier document's is dropped without one, and counts as none (below OAS 3.2 each one written is reported, as [Documents of Different Versions](#documents-of-different-versions) describes).
+An OAS 3.2 `$self` is taken from the first document when the joined document is OAS 3.2 or later, and otherwise the joined document has none. A later document whose `$self` differs from the joined one adds a `WarnSelfDropped` warning, since relative references in that document were written against the `$self` the join drops. In a join declaring OAS 3.2 or later that holds for a document before OAS 3.2 too (below OAS 3.2 each one written is reported, as [Documents of Different Versions](#documents-of-different-versions) describes).
 
 A later document with no `$self` of its own resolved its relative references against its own location, and in the joined document they resolve against the kept `$self`:
 
