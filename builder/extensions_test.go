@@ -56,6 +56,12 @@ func TestBuilderRejectsInvalidExtensionKeys(t *testing.T) {
 		{"uppercase prefix", "X-custom", ComponentOperation, func(b *Builder, key string) {
 			b.AddOperation(http.MethodPost, "/items", WithOperationExtension(key, true), WithResponse(http.StatusOK, struct{}{}))
 		}},
+		{"missing hyphen", "xfoo", ComponentOperation, func(b *Builder, key string) {
+			b.AddOperation(http.MethodPost, "/items", WithOperationExtension(key, true), WithResponse(http.StatusOK, struct{}{}))
+		}},
+		{"underscore prefix", "x_custom", ComponentOperation, func(b *Builder, key string) {
+			b.AddOperation(http.MethodPost, "/items", WithOperationExtension(key, true), WithResponse(http.StatusOK, struct{}{}))
+		}},
 	}
 	for _, version := range []parser.OASVersion{parser.OASVersion20, parser.OASVersion303, parser.OASVersion310, parser.OASVersion320} {
 		t.Run(version.String(), func(t *testing.T) {
@@ -82,6 +88,49 @@ func TestBuilderRejectsInvalidExtensionKeys(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestBuilderExtensionErrorsIdentifyParameterAndResponse(t *testing.T) {
+	b := New(parser.OASVersion310).SetTitle("Test").SetVersion("1.0.0").
+		AddOperation(http.MethodPost, "/items/{id}",
+			WithHeaderParam("h", "", WithParamExtension("foo", 1)),
+			WithCookieParam("c", "", WithParamExtension("foo", 1)),
+			WithPathParam("id", "", WithParamExtension("foo", 1)),
+			WithQueryParam("q", "", WithParamExtension("foo", 1)),
+			WithFormParam("name", "", WithParamExtension("foo", 1)),
+			WithFileParam("file", WithParamExtension("foo", 1)),
+			WithResponse(http.StatusBadRequest, struct{}{}, WithResponseExtension("foo", 1)),
+			WithResponse(http.StatusOK, struct{}{}, WithResponseExtension("foo", 1)),
+			WithDefaultResponse(struct{}{}, WithResponseExtension("foo", 1))).
+		AddParameter("Limit", parser.ParamInQuery, "limit", 1, WithParamExtension("foo", 1))
+	_, err := b.BuildResult()
+	var errs BuilderErrors
+	require.ErrorAs(t, err, &errs)
+	require.Len(t, errs, 10)
+
+	want := []string{
+		`header parameter "h"`,
+		`cookie parameter "c"`,
+		`path parameter "id"`,
+		`query parameter "q"`,
+		`form parameter "name"`,
+		`form parameter "file"`,
+		"response 200",
+		"response 400",
+		"response default",
+		`query parameter "limit"`,
+	}
+	for i, detail := range want {
+		assert.Equal(t, "foo", errs[i].Field)
+		assert.ErrorContains(t, errs[i], detail)
+		assert.ErrorContains(t, errs[i], `extension name "foo" must start with x-`)
+		if i < len(want)-1 {
+			assert.Equal(t, "/items/{id}", errs[i].Path)
+			assert.Equal(t, http.MethodPost, errs[i].Method)
+		} else {
+			assert.Equal(t, "Limit", errs[i].Path)
+		}
 	}
 }
 

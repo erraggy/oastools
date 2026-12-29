@@ -351,7 +351,9 @@ func (b *Builder) AddParameter(name string, in string, paramName string, paramTy
 		opt(pCfg)
 	}
 
-	b.checkExtensionKeys(pCfg.extensions, BuilderError{Component: ComponentParameter, Path: name})
+	b.checkExtensionKeys(pCfg.extensions, BuilderError{Component: ComponentParameter, Path: name}, func() string {
+		return fmt.Sprintf("%s parameter %q", in, paramName)
+	})
 
 	// Validate constraints
 	if err := validateParamConstraints(pCfg); err != nil {

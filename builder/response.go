@@ -82,7 +82,7 @@ func (b *Builder) AddResponse(name string, description string, responseType any,
 		opt(rCfg)
 	}
 
-	b.checkExtensionKeys(rCfg.extensions, BuilderError{Component: ComponentResponse, Path: name})
+	b.checkExtensionKeys(rCfg.extensions, BuilderError{Component: ComponentResponse, Path: name}, nil)
 
 	resp := &parser.Response{
 		Description:      rCfg.description,
