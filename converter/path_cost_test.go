@@ -427,6 +427,23 @@ paths:
 `,
 		},
 		{
+			name: "OAS 3.2 parameters under a callback expression", targets: []string{"3.0.3", "3.1.0"},
+			template: `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /p:
+    post:
+      responses: {"200": {description: ok}}
+      callbacks:
+        onEvent:
+          'https://a.example/LONG':
+            post:
+              parameters:
+                - {name: pEACH, in: query, schema: {type: string}}
+              responses: {"200": {description: ok}}
+`,
+		},
+		{
 			name: "callbacks under a path", targets: from30,
 			template: `openapi: 3.0.3
 info: {title: t, version: "1"}
