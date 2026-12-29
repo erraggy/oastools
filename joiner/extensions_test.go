@@ -1196,9 +1196,9 @@ func TestJoinCarriesEveryRootField(t *testing.T) {
 	})
 }
 
-// $self has a meaning from OAS 3.2 on, so only a later document of 3.2 or later
-// loses one by the join.
-func TestJoinSelfDroppedOnlyFromOAS32(t *testing.T) {
+// A later document's $self is reported when the join drops it, whatever the
+// document's version. One equal to the joined $self is not dropped.
+func TestJoinSelfDropped(t *testing.T) {
 	first := `openapi: 3.2.0
 $self: https://a.example.com/api
 info:
@@ -1215,6 +1215,18 @@ paths: {}
 			name: "3.1 later document",
 			second: `openapi: 3.1.0
 $self: https://b.example.com/api
+info:
+  title: Second
+  version: 1.0.0
+paths: {}
+`,
+			wantWarning: []string{"$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps " +
+				"'https://a.example.com/api' from first.yaml, and relative references in second.yaml were written against the one dropped"},
+		},
+		{
+			name: "3.1 later document with the joined $self",
+			second: `openapi: 3.1.0
+$self: https://a.example.com/api
 info:
   title: Second
   version: 1.0.0
