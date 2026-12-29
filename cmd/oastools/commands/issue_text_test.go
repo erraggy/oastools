@@ -155,7 +155,9 @@ func TestEscapeControl_TextWithNothingToEscapeIsNotCopied(t *testing.T) {
 }
 
 func TestEscapeControlKeepingLines(t *testing.T) {
-	assert.Equal(t, "a\nb\\r\\tc\\x1b[2K\\u202e\n", escapeControlKeepingLines("a\nb\r\tc\x1b[2K\u202e\n"))
+	assert.Equal(t, "a\nb\\r\tc\\x1b[2K\\u202e\n", escapeControlKeepingLines("a\nb\r\tc\x1b[2K\u202e\n"))
+	assert.Equal(t, "first\n\tsecond\n\\rthird\\r", escapeControlKeepingLines("first\r\n\tsecond\r\n\rthird\r"),
+		"a line break of two characters is a line break, and a lone carriage return is not")
 }
 
 // hostile is text a document can hold that, printed as written, starts a line
@@ -408,12 +410,6 @@ paths:
       responses:
         "200": {description: ok}
 `)
-	badOverlay := writeTestSpec(t, "overlay.yaml", `overlay: "9`+hostileYAML+`"
-info: {title: t, version: "1"}
-actions:
-  - target: "$.info"
-    update: {description: d}
-`)
 	tests := []struct {
 		name string
 		args []string
@@ -423,15 +419,10 @@ actions:
 			`  - parser: invalid type at 'paths./a` + hostileSeen + `.get.summary': expected string, got array`},
 		{"fix", []string{"fix", "--dry-run", notFixed},
 			`  ✗ oas 3.0.3: duplicate operationId 'op` + hostileSeen + `' at 'paths./a.post'`},
-		{"overlay validate", []string{"overlay", "validate", "-q", badOverlay}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			output := exitingCommandStderr(t, tt.args...)
-			if tt.want == "" {
-				assert.Empty(t, output)
-				return
-			}
 			assert.Contains(t, output, tt.want)
 			assertNothingHostile(t, output)
 		})

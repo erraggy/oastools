@@ -88,7 +88,7 @@ func runMain(t *testing.T, args ...string) (string, int) {
 func TestErrorLine_EscapesDocumentText(t *testing.T) {
 	dir := t.TempDir()
 	spec := filepath.Join(dir, "version.yaml")
-	require.NoError(t, os.WriteFile(spec, []byte(`openapi: "3.0.3\e[2K\rforged\u202E\u2028\u2029\t."
+	require.NoError(t, os.WriteFile(spec, []byte(`openapi: "3.0.3\e[2K\rforged\u202E\u2028\u2029."
 info: {title: t, version: "1"}
 paths: {}
 `), 0o600))
@@ -121,8 +121,8 @@ actions:
 
 			assert.Equal(t, 1, status)
 			assert.Contains(t, stderr, "Error: ")
-			assert.Contains(t, stderr, `invalid OAS version: 3.0.3\x1b[2K\rforged\u202e\u2028\u2029\t.`)
-			for _, written := range []string{"\x1b", "\r", "\u202e", "\u2028", "\u2029", "\t"} {
+			assert.Contains(t, stderr, `invalid OAS version: 3.0.3\x1b[2K\rforged\u202e\u2028\u2029.`)
+			for _, written := range []string{"\x1b", "\r", "\u202e", "\u2028", "\u2029"} {
 				assert.NotContains(t, stderr, written, "%q is printed as written", written)
 			}
 		})

@@ -25,7 +25,7 @@ components:
 }
 
 func TestReportHeaders_EscapeTheDeclaredVersion(t *testing.T) {
-	// The parser takes any text after the numbers of a version.
+	// The parser takes any text after a hyphen that follows the numbers of a version.
 	spec := writeTestSpec(t, "version.yaml", `openapi: "3.1.0-rc`+hostileYAML+`"
 info: {title: t, version: "1"}
 paths: {}

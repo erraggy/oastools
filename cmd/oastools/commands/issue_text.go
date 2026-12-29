@@ -62,17 +62,21 @@ func movesText(r rune) bool {
 }
 
 // escapeControlKeepingLines is escapeControl for text that is several lines by
-// design: a line break stays, and so text from a document can still start a
-// line there.
+// design: a line break stays, written as \n where the text has \r\n, and so
+// does a tab. So text from a document can still start a line there. A \r
+// with no line break after it is escaped, since it moves to the start of the line.
 func escapeControlKeepingLines(s string) string {
-	return escapeWhere(s, func(r rune) bool { return r != '\n' && movesText(r) })
+	if strings.Contains(s, "\r\n") {
+		s = strings.ReplaceAll(s, "\r\n", "\n")
+	}
+	return escapeWhere(s, func(r rune) bool { return r != '\n' && r != '\t' && movesText(r) })
 }
 
 // ErrorText returns the text of the error a command ended with, as the CLI
-// prints it after "Error: ". An error keeps the line breaks it is written
-// with, since several are a list (colliding names, the faults of a YAML
-// document), and every other character escapeControl escapes is escaped. So a
-// line break a document put into the text an error quotes still breaks the line.
+// prints it after "Error: ". An error keeps the line breaks and tabs it is
+// written with, since several are a list (colliding names, the faults of a
+// YAML document), and every other character escapeControl escapes is escaped.
+// So a line break a document put into the text an error quotes still breaks the line.
 func ErrorText(err error) string {
 	return escapeControlKeepingLines(err.Error())
 }
