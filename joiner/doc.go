@@ -132,18 +132,22 @@
 // is OAS 3.2 or later, and otherwise the joined document has none. A later
 // document whose $self differs from the joined one adds a WarnSelfDropped
 // warning, since relative references in that document were written against the
-// $self the join drops. In a join declaring OAS 3.2 or later that holds for a
-// document before OAS 3.2 too (below OAS 3.2 each one written is reported, as
-// "Documents of Different Versions" describes). A later document with no
-// $self of its own resolved its relative references against its own
-// location. When the joined document keeps a $self they resolve against that
-// one, so a document holding a $ref or operationRef that is neither "#..." nor
-// absolute gets a WarnRelativeRefsRebased warning, which names one and counts
-// them. A join that keeps no $self gives no such warning. A later document
-// stating the same relative $self as the first gets that warning too when it
-// holds such a reference, saying its references may resolve elsewhere, since a
-// relative $self names a base only with where each document was fetched from.
-// A document is given one of the two warnings at most.
+// $self the join drops. In a join declaring OAS 3.2 or later a document before
+// OAS 3.2 gets that warning for its $self too, worded to say that no reference
+// in it was written against a $self its version does not define (below OAS 3.2
+// each one written is reported, as "Documents of Different Versions"
+// describes). A later document with no $self of its own resolved its relative
+// references against its own location. When the joined document keeps a $self
+// they resolve against that one, so a document holding a $ref or operationRef
+// that is neither "#..." nor absolute gets a WarnRelativeRefsRebased warning,
+// which names one and counts them. A join that keeps no $self gives no such
+// warning. A later document stating the same relative $self as the first gets
+// that warning too when it holds such a reference, saying its references may
+// resolve elsewhere, since a relative $self names a base only with where each
+// document was fetched from. A document of OAS 3.2 or later is given one of
+// the two warnings at most. One before OAS 3.2 whose $self is dropped is given
+// both when it holds such a reference and the joined document keeps a $self,
+// since its references were written against its own location as well.
 //
 // A jsonSchemaDialect is taken from the first document the same way, from OAS
 // 3.1 on, and written only when the first document wrote one. Dialects are
@@ -867,8 +871,9 @@
 //   - WarnExtensionCollision: Documents gave an extension on the document root
 //     or on components different values
 //   - WarnSelfDropped: A later document's $self differs from the joined one
-//   - WarnRelativeRefsRebased: A later document with no $self of its own holds
-//     relative references, which now resolve against the joined $self
+//   - WarnRelativeRefsRebased: A later document with no $self of its own, or
+//     with one its version does not define, holds relative references, which
+//     now resolve against the joined $self
 //   - WarnUnrecognizedKeysDropped: A document's root or components held keys
 //     that are neither defined by the specification nor extensions, which the
 //     joined document does not carry

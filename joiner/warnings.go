@@ -59,8 +59,9 @@ const (
 	WarnSelfDropped WarningCategory = "self_dropped"
 	// WarnRelativeRefsRebased indicates a later document holds relative
 	// references that the $self the join keeps from the first document gives
-	// another base: the document has no OAS 3.2 $self of its own, or states the
-	// same relative one. A join that keeps no $self gives no such warning.
+	// another base: the document has no OAS 3.2 $self of its own (one written
+	// by a document before OAS 3.2 is none), or states the same relative one.
+	// A join that keeps no $self gives no such warning.
 	WarnRelativeRefsRebased WarningCategory = "relative_refs_rebased"
 	// WarnUnrecognizedKeysDropped indicates a document's root or components
 	// held keys that are neither defined by the specification nor extensions
@@ -275,6 +276,15 @@ func newServersExtensionDroppedWarning(documents []string) *JoinWarning {
 // differs from the one the joined document keeps, which is kept and is the
 // first document's (empty when it declares none).
 func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, col int) *JoinWarning {
+	return selfDroppedWarning("relative references in "+secondFile+" were written against the one dropped",
+		dropped, kept, firstFile, secondFile, line, col)
+}
+
+// selfDroppedWarning is a WarnSelfDropped warning for dropped, the $self of
+// secondFile, which differs from kept, the one the joined document keeps from
+// firstFile (empty when it declares none). consequence says what the drop
+// means for secondFile's relative references.
+func selfDroppedWarning(consequence, dropped, kept, firstFile, secondFile string, line, col int) *JoinWarning {
 	keptText := "no $self"
 	if kept != "" {
 		keptText = "'" + stringutil.QuotedPath(kept) + "'"
@@ -282,9 +292,8 @@ func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, co
 	return &JoinWarning{
 		Category: WarnSelfDropped,
 		Path:     "$self",
-		Message: fmt.Sprintf("$self '%s' of %s dropped: the joined document keeps %s from %s, "+
-			"and relative references in %s were written against the one dropped",
-			stringutil.QuotedPath(dropped), secondFile, keptText, firstFile, secondFile),
+		Message: fmt.Sprintf("$self '%s' of %s dropped: the joined document keeps %s from %s, and %s",
+			stringutil.QuotedPath(dropped), secondFile, keptText, firstFile, consequence),
 		SourceFile: secondFile,
 		Line:       line,
 		Column:     col,
@@ -296,6 +305,20 @@ func NewSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, co
 			contextSecondFile: secondFile,
 		},
 	}
+}
+
+// newMeaninglessSelfDroppedWarning reports that dropped, the $self of
+// secondFile, differs from kept, the one the joined document keeps from
+// firstFile (empty when it declares none), and is not kept. secondFile declares
+// a version before the one that introduced $self, so its relative references
+// were written against its own location, which the message says in place of
+// what NewSelfDroppedWarning says.
+func newMeaninglessSelfDroppedWarning(dropped, kept, firstFile, secondFile string, line, col int) *JoinWarning {
+	w := selfDroppedWarning(fmt.Sprintf("%s declares a version before OpenAPI %s, where $self has no meaning, so no "+
+		"relative reference in it was written against the one dropped", secondFile, selfIntroduced),
+		dropped, kept, firstFile, secondFile, line, col)
+	w.Context["introduced_in"] = selfIntroduced.String()
+	return w
 }
 
 // newSelfNotInVersionWarning reports that dropped, the $self of secondFile, a
@@ -375,6 +398,17 @@ func NewRelativeRefsRebasedWarning(example string, count int, kept, firstFile, s
 	refs, pronoun := relativeRefsPhrase(example, count, "now resolves", "now resolve")
 	return relativeRefsWarning(fmt.Sprintf("%s has no $self of its own, so its %s against the $self '%s' the joined "+
 		"document keeps from %s: resolve or rebase %s before joining", secondFile, refs, stringutil.QuotedPath(kept), firstFile, pronoun),
+		example, count, kept, firstFile, secondFile)
+}
+
+// newMeaninglessSelfRefsRebasedWarning is NewRelativeRefsRebasedWarning for a
+// later document that wrote a $self its version does not define: its relative
+// references were written against its own location all the same.
+func newMeaninglessSelfRefsRebasedWarning(example string, count int, kept, firstFile, secondFile string) *JoinWarning {
+	refs, pronoun := relativeRefsPhrase(example, count, "now resolves", "now resolve")
+	return relativeRefsWarning(fmt.Sprintf("the $self of %s has no meaning before OpenAPI %s, so its %s against the "+
+		"$self '%s' the joined document keeps from %s: resolve or rebase %s before joining",
+		secondFile, selfIntroduced, refs, stringutil.QuotedPath(kept), firstFile, pronoun),
 		example, count, kept, firstFile, secondFile)
 }
 

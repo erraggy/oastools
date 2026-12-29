@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/erraggy/oastools/internal/equalutil"
+	"github.com/erraggy/oastools/internal/severity"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1221,7 +1222,8 @@ info:
 paths: {}
 `,
 			wantWarning: []string{"$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps " +
-				"'https://a.example.com/api' from first.yaml, and relative references in second.yaml were written against the one dropped"},
+				"'https://a.example.com/api' from first.yaml, and second.yaml declares a version before OpenAPI 3.2.0, " +
+				"where $self has no meaning, so no relative reference in it was written against the one dropped"},
 		},
 		{
 			name: "3.1 later document with the joined $self",
@@ -1253,6 +1255,7 @@ paths: {}
 			joined := result.Document.(*parser.OAS3Document)
 			assert.Equal(t, "https://a.example.com/api", joined.Self)
 			assert.Nil(t, joined.Extra)
+			assert.Empty(t, result.StructuredWarnings.ByCategory(WarnRelativeRefsRebased), "no document holds a relative reference")
 			if tt.wantWarning == nil {
 				assert.Empty(t, result.StructuredWarnings.ByCategory(WarnSelfDropped))
 				return
@@ -1535,6 +1538,60 @@ paths:
 				"'https://a.example.com/api' from first.yaml, and relative references in second.yaml were written against the one dropped"},
 		},
 		{
+			name:  "a different $self of a version without one is reported as dropped, and the reference as rebased",
+			first: selfFirst,
+			second: `openapi: 3.1.0
+$self: https://b.example.com/api
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+			wantRebased: []string{"the $self of second.yaml has no meaning before OpenAPI 3.2.0, so its relative reference " +
+				"'./shared.yaml#/Pet' now resolves against the $self 'https://a.example.com/api' the joined document keeps " +
+				"from first.yaml: resolve or rebase it before joining"},
+			wantDropped: []string{"$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps " +
+				"'https://a.example.com/api' from first.yaml, and second.yaml declares a version before OpenAPI 3.2.0, " +
+				"where $self has no meaning, so no relative reference in it was written against the one dropped"},
+		},
+		{
+			name: "a $self of a version without one, where the joined document keeps none, moves no reference",
+			first: `openapi: 3.2.0
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`,
+			second: `openapi: 3.1.0
+$self: https://b.example.com/api
+info:
+  title: Second
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./shared.yaml#/Pet
+`,
+			wantDropped: []string{"$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps " +
+				"no $self from first.yaml, and second.yaml declares a version before OpenAPI 3.2.0, " +
+				"where $self has no meaning, so no relative reference in it was written against the one dropped"},
+		},
+		{
 			name: "a first document without $self",
 			first: `openapi: 3.2.0
 info:
@@ -1592,6 +1649,67 @@ paths:
 			assert.Equal(t, tt.wantDropped, nilIfEmpty(result.StructuredWarnings.ByCategory(WarnSelfDropped).Strings()))
 		})
 	}
+}
+
+// A later document before OAS 3.2 that writes a $self the join does not keep
+// gets both warnings, each with every field, and its references are counted as
+// those of a document with no $self are.
+func TestJoinSelfBelowItsVersionCarriesEveryWarningField(t *testing.T) {
+	first := parseNamed(t, "first.yaml", `openapi: 3.2.0
+$self: https://a.example.com/api
+info:
+  title: First
+  version: 1.0.0
+paths: {}
+`)
+	second := parseNamed(t, "second.yaml", `openapi: 3.1.0
+info:
+  title: Second
+  version: 1.0.0
+$self: https://b.example.com/api
+paths:
+  /pets:
+    $ref: ./pets.yaml#/item
+  /stores:
+    $ref: ./a.yaml#/item
+`)
+	result, err := joinWith(StrategyAcceptLeft, first, second)
+	require.NoError(t, err)
+
+	assert.Equal(t, JoinWarnings{{
+		Category: WarnSelfDropped,
+		Path:     "$self",
+		Message: "$self 'https://b.example.com/api' of second.yaml dropped: the joined document keeps " +
+			"'https://a.example.com/api' from first.yaml, and second.yaml declares a version before OpenAPI 3.2.0, " +
+			"where $self has no meaning, so no relative reference in it was written against the one dropped",
+		SourceFile: "second.yaml",
+		Line:       5,
+		Column:     8,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"dropped":         "https://b.example.com/api",
+			"kept":            "https://a.example.com/api",
+			"introduced_in":   "3.2.0",
+			contextFirstFile:  "first.yaml",
+			contextSecondFile: "second.yaml",
+		},
+	}}, result.StructuredWarnings.ByCategory(WarnSelfDropped))
+	assert.Equal(t, JoinWarnings{{
+		Category: WarnRelativeRefsRebased,
+		Path:     "$self",
+		Message: "the $self of second.yaml has no meaning before OpenAPI 3.2.0, so its 2 relative references (the " +
+			"first is './a.yaml#/item') now resolve against the $self 'https://a.example.com/api' the joined document " +
+			"keeps from first.yaml: resolve or rebase them before joining",
+		SourceFile: "second.yaml",
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			"example":         "./a.yaml#/item",
+			"count":           2,
+			"kept":            "https://a.example.com/api",
+			contextFirstFile:  "first.yaml",
+			contextSecondFile: "second.yaml",
+		},
+	}}, result.StructuredWarnings.ByCategory(WarnRelativeRefsRebased))
 }
 
 // The reference a rebase warning names is the first in sorted order, whatever

@@ -214,8 +214,10 @@ func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
 // joined document keeps. The later one is dropped, though relative references
 // in its document were written against it. $self has that meaning from OAS 3.2
 // on, so one of a document before OAS 3.2 that equals the kept one counts as
-// none, and one that differs is warned about in a join declaring OAS 3.2 or
-// later.
+// none. One that differs is warned about in a join declaring OAS 3.2 or
+// later, in words that say no reference was written against it, and that
+// document's relative references are warned about as those of a document
+// with no $self are, since they too were written against its own location.
 //
 // A later document with no $self of its own resolved its relative references
 // against its own location, and in the joined document they resolve against
@@ -223,7 +225,7 @@ func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
 // stating the same $self as the first is warned about the same way when that
 // $self is relative, since a relative $self names a base only together with
 // where each document was fetched from. The document is read for references
-// only in those two cases, so a join that keeps no $self, or one absolute
+// only in those cases, so a join that keeps no $self, or one absolute
 // $self, pays nothing.
 func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentContext, result *JoinResult) {
 	states := statesSelf(ctx.result)
@@ -252,7 +254,18 @@ func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentCont
 			result.AddWarning(newSelfNotInVersionWarning(own, result.Version, ctx.name(), line, col))
 			return
 		}
-		result.AddWarning(NewSelfDroppedWarning(own, joined.Self, sourceName(result.firstFilePath, 0), ctx.name(), line, col))
+		first := sourceName(result.firstFilePath, 0)
+		if states {
+			result.AddWarning(NewSelfDroppedWarning(own, joined.Self, first, ctx.name(), line, col))
+			return
+		}
+		result.AddWarning(newMeaninglessSelfDroppedWarning(own, joined.Self, first, ctx.name(), line, col))
+		if joined.Self == "" {
+			return
+		}
+		if example, count := relativeRefs(source); count > 0 {
+			result.AddWarning(newMeaninglessSelfRefsRebasedWarning(example, count, joined.Self, first, ctx.name()))
+		}
 		return
 	}
 	if example, count := relativeRefs(source); count > 0 {
