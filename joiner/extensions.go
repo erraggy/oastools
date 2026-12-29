@@ -215,11 +215,11 @@ func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
 // in its document were written against it. $self has that meaning from OAS 3.2
 // on, so one of a document before OAS 3.2 that equals the kept one counts as
 // none. One that differs is warned about in a join declaring OAS 3.2 or
-// later, in words that say no reference was written against it. Either way
-// that document's relative references are warned about as those of a
-// document with no $self are, since they too were written against its own
-// location, in words that say its $self has no meaning rather than that it
-// has none.
+// later, in words that say no reference was written against it. Either way,
+// when the joined document keeps a $self, that document's relative references
+// are warned about as those of a document with no $self are, since they too
+// were written against its own location, in words that say its $self has no
+// meaning rather than that it has none.
 //
 // A later document with no $self of its own resolved its relative references
 // against its own location, and in the joined document they resolve against
@@ -227,8 +227,8 @@ func joinedSelf(first *parser.OAS3Document, version parser.OASVersion) string {
 // of OAS 3.2 or later stating the same $self as the first is warned about the
 // same way when that $self is relative, since a relative $self names a base
 // only together with where each document was fetched from. The document is
-// read for references only in those cases, so a join that keeps no $self, or
-// one absolute $self, pays nothing.
+// read for references only in those cases, so a join that keeps no $self
+// pays nothing.
 func (j *Joiner) checkSelf(joined, source *parser.OAS3Document, ctx documentContext, result *JoinResult) {
 	states := statesSelf(ctx.result)
 	if source.Self != "" && result.OASVersion < selfIntroduced && !states {

@@ -145,12 +145,12 @@
 // $self as the first gets that warning too when it holds such a reference,
 // saying its references may resolve elsewhere, since a relative $self names a
 // base only with where each document was fetched from. A document of OAS 3.2
-// or later is given one of
-// the two warnings at most. One before OAS 3.2 whose $self is dropped is given
-// both when it holds such a reference and the joined document keeps a $self,
-// since its references were written against its own location as well. One
-// before OAS 3.2 that wrote the kept $self is given the WarnRelativeRefsRebased
-// warning alone, for the same reason.
+// or later is given one of the two warnings at most. One before OAS 3.2 whose
+// $self is dropped is given both when it holds such a reference and the joined
+// document keeps a $self, since its references were written against its own
+// location as well. One before OAS 3.2 that wrote the kept $self and holds
+// such a reference is given the WarnRelativeRefsRebased warning alone, for the
+// same reason.
 //
 // A jsonSchemaDialect is taken from the first document the same way, from OAS
 // 3.1 on, and written only when the first document wrote one. Dialects are
