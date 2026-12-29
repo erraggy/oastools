@@ -102,6 +102,10 @@ the values:
   keeps the key under the text written and refuses a key with no text (#922).
   Parse the document (`parser.ParseWithOptions`) when such a key may be
   present, or quote it.
+- The YAML library takes an unquoted `<<` as a merge key also where it is a
+  value, so `yaml.Unmarshal` into a parser type reads `enum: [<<, a]` as `[a]`
+  and leaves `default: <<` unset, and returns no error, where a parse reads
+  the text `<<`. Parse the document, or quote it (`"<<"`).
 - An anchor that holds itself is refused, as is a schema, an operation or an
   encoding nested deeper than 10,000 levels once its aliases are followed.
 
@@ -574,6 +578,17 @@ if n := len(result.Errors); n > 0 && errors.As(result.Errors[n-1], &omitted) {
 }
 ```
 
+A YAML syntax error in the returned `err` is the YAML library's own, and its position can be read from it:
+
+```go
+var syntax *yaml.LoadError // go.yaml.in/yaml/v4
+if errors.As(err, &syntax) {
+    fmt.Println(syntax.Message, syntax.Mark.Line, syntax.Mark.Column)
+}
+```
+
+`Mark.Line` is 0 when the library names no position. Before v1.78.0 these were the fields `Err`, `Line` and `Column`. The wording of a message is the library's and can change with its version, so do not compare it.
+
 The limit is fixed: no option changes it. An error that a value of the wrong type
 explains is neither listed nor counted.
 
@@ -584,7 +599,9 @@ says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
 last entry counts the rest. To tell a field that was written with the wrong type
 from a missing one, ask `result.InvalidTypePositions().Has(path)`, which knows of
 every such value, listed or not. Under a long path, `Has(path, "name")` asks about
-a field without building the field's path. A key may hold a dot, so two positions can have
+a field without building the field's path. A walk that holds its place as parts can
+ask with `HasAt` and `EntriesAt`, which take a `parser.PositionPath` (a type that adds
+its text to a hash and gives its length) and need no path text at all. A key may hold a dot, so two positions can have
 one path: a header named `A.content` is at the path of the `content` of a header
 named `A`.
 
@@ -870,6 +887,8 @@ jsonIndented, err := result.MarshalOrderedJSONIndent("", "  ")
 ```go
 yamlBytes, err := result.MarshalOrderedYAML()
 ```
+
+With order preserved, `MarshalOrderedYAML` writes a floating point number with no fraction as a whole number: `1.0` is written `1`, and `1000000.0` is written `1000000`, where the fallback below writes `1e+06`. A floating point number of 2^53 or more, or of -2^53 or less, is written with an exponent (`9.223372036854776e+18`), and an infinity or a NaN as `.inf`, `-.inf` or `.nan`. Releases before v1.78.0 wrote a tag before such numbers (`!!float 1`).
 
 ### Fallback Behavior
 

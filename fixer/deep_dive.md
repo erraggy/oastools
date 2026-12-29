@@ -316,7 +316,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `WithGenericNaming(strategy)` | Naming strategy for generic schemas |
 | `WithGenericNamingConfig(cfg)` | Custom naming configuration |
 | `WithDryRun(bool)` | Preview without applying |
-| `WithMutableInput(bool)` | Skip defensive copy when caller owns input |
+| `WithMutableInput(bool)` | Skip defensive copy when caller owns input (a dry run copies all the same) |
 | `WithUserAgent(userAgent string)` | Custom User-Agent for HTTP requests |
 | `WithSourceMap(sm *parser.SourceMap)` | Source map for line/column info in fixes |
 | `WithOperationIdNamingConfig(config OperationIdNamingConfig)` | Configuration for duplicate operationId renaming |
@@ -338,7 +338,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `OperationIdNamingConfig` | `OperationIdNamingConfig` | Configuration for duplicate operationId renaming |
 | `StubConfig` | `StubConfig` | Configuration for missing reference stub creation |
 | `DryRun` | `bool` | Preview mode |
-| `MutableInput` | `bool` | Skip defensive copy |
+| `MutableInput` | `bool` | Skip defensive copy (a dry run copies all the same) |
 | `MaxFixes` | `int` | The most fixes the result lists (0 = 100,000, negative = no limit) |
 | `MaxFixBytes` | `int` | About how much the listed fixes may hold (0 = 64 MiB, negative = no limit) |
 | `MaxOutputBytes` | `int` | About how large the fixed document may be (0 = at least 64 MiB, negative = no limit) |
@@ -347,7 +347,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `Document` | `any` | Fixed document |
+| `Document` | `any` | Fixed document; after a dry run, the document as given, unchanged and not a copy |
 | `Fixes` | `[]Fix` | Applied fixes with details, in the order they were made |
 | `FixCount` | `int` | Total fixes applied, listed or not |
 | `OmittedFixes` | `int` | Fixes applied and not listed in `Fixes` |

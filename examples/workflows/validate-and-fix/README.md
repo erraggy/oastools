@@ -33,8 +33,8 @@ Validate-and-Fix Workflow
 [2/5] Validating (before fix)...
       Valid: false
       Errors: 3
-        - Path template references parameter '{taskId}' but it is not declared in parameters
         - Path template references parameter '{projectId}' but it is not declared in parameters
+        - Path template references parameter '{taskId}' but it is not declared in parameters
         - Path template references parameter '{taskId}' but it is not declared in parameters
 
 [3/5] Previewing fixes (dry-run)...

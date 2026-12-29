@@ -71,7 +71,7 @@ components:
   schemas:
     Product:
       type: object
-      required: [id, name, price, sku]  # BREAKING: Added required field 'sku'
+      required: [id, name, price, sku]  # Non-breaking: Added required field 'sku' (Product is only in responses)
       properties:
         id:
           type: integer
@@ -82,11 +82,11 @@ components:
         price:
           type: number
           format: double
-        sku:                           # BREAKING: New required field
+        sku:                           # Non-breaking: New property
           type: string
         category:
           type: string
-        # BREAKING: Removed 'inStock' field
+        # WARNING: Removed optional 'inStock' field
     Review:                            # Non-breaking: New schema
       type: object
       properties:

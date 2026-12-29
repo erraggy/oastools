@@ -1087,3 +1087,68 @@ components:
 	// Output:
 	// Pass 1: 1 fix(es), Pass 2: 1 fix(es)
 }
+
+// ExampleWithDryRun_document demonstrates what a dry run leaves alone. It lists
+// the fixes a real run makes, missing reference stubs included, and the document
+// it was given stays as it was, with WithMutableInput as well.
+func ExampleWithDryRun_document() {
+	// The path parameter is not declared, and no schema is named Pet.
+	spec := `
+openapi: 3.0.3
+info:
+  title: Pet API
+  version: 1.0.0
+paths:
+  /pets/{petId}:
+    get:
+      operationId: getPet
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pet'
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	doc, ok := parsed.OAS3Document()
+	if !ok {
+		log.Fatal("expected OAS3 document")
+	}
+
+	for _, dryRun := range []bool{true, false} {
+		result, err := fixer.FixWithOptions(
+			fixer.WithParsed(*parsed),
+			fixer.WithEnabledFixes(
+				fixer.FixTypeStubMissingRef,
+				fixer.FixTypeMissingPathParameter,
+			),
+			fixer.WithMutableInput(true),
+			fixer.WithDryRun(dryRun),
+		)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("dry run %t: %d fixes\n", dryRun, result.FixCount)
+		for _, fix := range result.Fixes {
+			fmt.Printf("  %s\n", fix.Type)
+		}
+		fmt.Printf("  result holds the input: %t\n", result.Document == doc)
+		fmt.Printf("  parameters in the input: %d\n", len(doc.Paths["/pets/{petId}"].Get.Parameters))
+	}
+
+	// Output:
+	// dry run true: 2 fixes
+	//   stub-missing-ref
+	//   missing-path-parameter
+	//   result holds the input: true
+	//   parameters in the input: 0
+	// dry run false: 2 fixes
+	//   stub-missing-ref
+	//   missing-path-parameter
+	//   result holds the input: true
+	//   parameters in the input: 1
+}
