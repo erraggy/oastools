@@ -13,37 +13,52 @@ import (
 
 // escapeControl writes each character of s that moves what a terminal shows as
 // its Go escape (\n, \x1b, \u202e), so text from a document cannot start a line
-// of its own, drive the terminal, or reverse the text printed after it.
+// of its own, drive the terminal, or reverse the text printed after it. A byte
+// that is no UTF-8 is written as its escape too (\x9b).
 func escapeControl(s string) string {
 	return escapeWhere(s, movesText)
 }
 
-// escapeWhere writes each character of s that hidden names as its Go escape.
+// escapeWhere writes each character of s that hidden names, and each byte
+// that is no UTF-8, as its Go escape.
 func escapeWhere(s string, hidden func(rune) bool) string {
-	if strings.IndexFunc(s, hidden) < 0 {
+	if utf8.ValidString(s) && strings.IndexFunc(s, hidden) < 0 {
 		return s
 	}
 	var b strings.Builder
-	for _, r := range s {
-		if hidden(r) {
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == utf8.RuneError && size == 1:
+			// YAML's !!binary can put any byte into a string, and a terminal
+			// that reads 8-bit controls takes 0x9b alone for ESC [.
+			fmt.Fprintf(&b, `\x%02x`, s[i])
+		case hidden(r):
 			quoted := strconv.QuoteRune(r)
 			b.WriteString(quoted[1 : len(quoted)-1])
-		} else {
-			b.WriteRune(r)
+		default:
+			b.WriteString(s[i : i+size])
 		}
+		i += size
 	}
 	return b.String()
 }
 
 // movesText reports whether r is a control character, a line or paragraph
 // separator (U+2028, U+2029), which some terminals break a line at, or a
-// bidirectional control such as U+202E, which reorders the text around it.
-// None of the three is a control character to Unicode's category Cc alone.
+// bidirectional embedding, override or isolate (U+202A to U+202E, U+2066 to
+// U+2069), which reorders the text after it. Only the first is a control
+// character to Unicode's category Cc. The direction marks (U+200E, U+200F,
+// U+061C) are left: they open nothing, and ordinary right-to-left text is
+// written with them.
 func movesText(r rune) bool {
-	if r < utf8.RuneSelf {
+	switch {
+	case r < utf8.RuneSelf:
 		return r < ' ' || r == 0x7f
+	case r >= '\u2028' && r <= '\u202e', r >= '\u2066' && r <= '\u2069':
+		return true
 	}
-	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || unicode.Is(unicode.Bidi_Control, r)
+	return unicode.IsControl(r)
 }
 
 // escapeControlKeepingLines is escapeControl for text that is several lines by

@@ -119,8 +119,19 @@ func TestEscapeControl_CharactersThatMoveText(t *testing.T) {
 		{"pop directional formatting", "a\u202cb", `a\u202cb`},
 		{"right-to-left isolate", "a\u2067b", `a\u2067b`},
 		{"pop directional isolate", "a\u2069b", `a\u2069b`},
-		{"right-to-left mark", "a\u200fb", `a\u200fb`},
-		{"Arabic letter mark", "a\u061cb", `a\u061cb`},
+		{"left-to-right isolate", "a\u2066b", `a\u2066b`},
+		{"first strong isolate", "a\u2068b", `a\u2068b`},
+		{"right-to-left embedding", "a\u202bb", `a\u202bb`},
+		{"left-to-right override", "a\u202db", `a\u202db`},
+		// A mark opens nothing and ordinary right-to-left text is written with them.
+		{"direction marks stay", "\u200fשלום\u200e API \u061c", "\u200fשלום\u200e API \u061c"},
+		{"the characters beside each range stay", "\u2027\u202f\u2065\u206a", "\u2027\u202f\u2065\u206a"},
+		{"an emoji sequence stays", "👩\u200d💻", "👩\u200d💻"},
+		// YAML's !!binary can put any byte into a string, and 0x9b alone is the one byte form of ESC [.
+		{"a byte that is no UTF-8", "a\x9b2Kb\xff", `a\x9b2Kb\xff`},
+		{"a byte that is no UTF-8 beside a control character", "\x9b\n", `\x9b\n`},
+		{"the replacement character itself stays", "a\ufffdb", "a\ufffdb"},
+		{"the replacement character stays beside a control character", "a\ufffd\n", "a\ufffd\\n"},
 		{"right-to-left text itself stays", "שלום", "שלום"},
 		{"a space stays", "a b\u00a0c", "a b\u00a0c"},
 	}
@@ -263,13 +274,15 @@ paths:
         "200": {description: ok}
 `)
 	// A file name cannot hold a line break everywhere, so this one holds the rest.
-	located := writeTestSpec(t, "located\x1b[2K\u202e.yaml", `openapi: 3.0.3
+	// Not every file system takes an escape code in a name, and the case is skipped where one does not.
+	located := filepath.Join(t.TempDir(), "located\x1b[2K\u202e.yaml")
+	locatedErr := os.WriteFile(located, []byte(`openapi: 3.0.3
 info: {title: t, version: "1"}
 paths: {}
 components:
   schemas:
     "Page[Pet`+hostileYAML+`]": {type: string}
-`)
+`), 0o600)
 	typeFault := writeTestSpec(t, "fault.yaml", `openapi: 3.0.3
 info: {title: t, version: "1"}
 paths:
@@ -356,6 +369,9 @@ actions:
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.name == "fix with source map, report" && locatedErr != nil {
+				t.Skipf("no file with an escape code in its name here: %v", locatedErr)
+			}
 			output := commandStderr(t, tt.run)
 			for _, line := range tt.want {
 				assert.Contains(t, output, line)
