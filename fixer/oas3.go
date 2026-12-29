@@ -255,7 +255,7 @@ func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames map[string
 	if mt.ItemSchema != nil {
 		rewriteSchemaRefs(mt.ItemSchema, refRenames)
 	}
-	for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
+	for headers := range schemautil.EncodingHeaderMaps(mt) {
 		for _, header := range headers {
 			f.rewriteHeaderRefs(header, refRenames)
 		}

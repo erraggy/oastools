@@ -399,7 +399,7 @@ func (rt *refTracker) trackContentRefs(content map[string]*parser.MediaType, id 
 		}
 		rt.trackSchemaRefs(mt.Schema, operationReferrer(id))
 		rt.trackSchemaRefs(mt.ItemSchema, operationReferrer(id))
-		for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
+		for headers := range schemautil.EncodingHeaderMaps(mt) {
 			for _, header := range headers {
 				rt.trackHeaderRefs(header, id)
 			}

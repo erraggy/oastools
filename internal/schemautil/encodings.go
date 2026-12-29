@@ -3,7 +3,6 @@ package schemautil
 import (
 	"iter"
 	"slices"
-	"strconv"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
@@ -23,37 +22,15 @@ type EncodingPath[P any] interface {
 	Index(p P, field string, i int) P
 }
 
-// textPath writes places as text, a map key joined by member.
-type textPath struct {
-	member func(path, name string) string
-}
-
-func (t textPath) Field(p, name string) string { return p + "." + name }
-
-func (t textPath) Key(p, field, key string) string { return t.member(p+"."+field, key) }
-
-func (t textPath) Index(p, field string, i int) string {
-	return p + "." + field + "[" + strconv.Itoa(i) + "]"
-}
-
-// DottedMember joins a map key to a path in the dotted form most packages report.
-func DottedMember(path, name string) string {
-	return path + "." + name
-}
-
-// EncodingHeaders yields the headers of every Encoding Object mt holds, by name,
-// per item and by position, however deeply OAS 3.2 nests them. Each map comes
-// with its path under base, ending in ".headers". member joins a map key to a
-// path. Encodings held by name come in sorted order.
+// EncodingHeadersAt yields the headers of every Encoding Object mt holds, by
+// name, per item and by position, however deeply OAS 3.2 nests them. Each map
+// comes with its place under base, which ends in the field "headers". Encodings
+// held by name come in sorted order.
 //
 // An Encoding Object that holds others is read once, so a document built in Go
 // whose encodings form a loop still ends. A media type whose encodings have no
 // headers and hold no other encodings costs no allocation.
-func EncodingHeaders(mt *parser.MediaType, base string, member func(path, name string) string) iter.Seq2[string, map[string]*parser.Header] {
-	return EncodingHeadersAt(mt, base, textPath{member: member})
-}
-
-// EncodingHeadersAt is [EncodingHeaders] for a walk whose places are not text.
+//
 // A place is made only after everything under the place beside it has been
 // yielded, so a walk may keep them as a stack.
 func EncodingHeadersAt[P any](mt *parser.MediaType, base P, at EncodingPath[P]) iter.Seq2[P, map[string]*parser.Header] {
@@ -98,6 +75,28 @@ func EncodingHeadersAt[P any](mt *parser.MediaType, base P, at EncodingPath[P]) 
 			return true
 		}
 		held(mt.Encoding, mt.ItemEncoding, mt.PrefixEncoding, base, 0)
+	}
+}
+
+// noPlace is the place of a walk that asks of none.
+type noPlace struct{}
+
+func (noPlace) Field(noPlace, string) noPlace { return noPlace{} }
+
+func (noPlace) Key(noPlace, string, string) noPlace { return noPlace{} }
+
+func (noPlace) Index(noPlace, string, int) noPlace { return noPlace{} }
+
+// EncodingHeaderMaps is [EncodingHeadersAt] for a walk that asks of no map
+// where it is, in the same order. A name above the maps costs it nothing, where
+// a path would be written again for each of them.
+func EncodingHeaderMaps(mt *parser.MediaType) iter.Seq[map[string]*parser.Header] {
+	return func(yield func(map[string]*parser.Header) bool) {
+		for _, headers := range EncodingHeadersAt(mt, noPlace{}, noPlace{}) {
+			if !yield(headers) {
+				return
+			}
+		}
 	}
 }
 
