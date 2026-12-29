@@ -343,6 +343,34 @@ paths: {}
 			want: []WarningCategory{WarnRelativeRefsRebased},
 		},
 		{
+			name: "a $self of a later document before OAS 3.2, dropped beside a relative reference",
+			specs: []string{`openapi: 3.2.0
+info: {title: A, version: "1"}
+$self: https://a.example.com/openapi
+paths: {}
+`, `openapi: 3.1.0
+info: {title: B, version: "1"}
+$self: https://b.example.com/openapi
+paths:
+  /b: {$ref: 'b.yaml#/item'}
+`},
+			want: []WarningCategory{WarnSelfDropped, WarnRelativeRefsRebased, WarnVersionMismatch},
+		},
+		{
+			name: "the kept $self written by a later document before OAS 3.2, beside a relative reference",
+			specs: []string{`openapi: 3.2.0
+info: {title: A, version: "1"}
+$self: https://a.example.com/openapi
+paths: {}
+`, `openapi: 3.1.0
+info: {title: B, version: "1"}
+$self: https://a.example.com/openapi
+paths:
+  /b: {$ref: 'b.yaml#/item'}
+`},
+			want: []WarningCategory{WarnRelativeRefsRebased, WarnVersionMismatch},
+		},
+		{
 			name: "a shared relative $self",
 			specs: []string{`openapi: 3.2.0
 info: {title: A, version: "1"}
