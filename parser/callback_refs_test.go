@@ -483,6 +483,39 @@ func escapedCallbacksKeySpec(entry string) string {
 		escapedKey + `:{` + entry + `}}}}}`
 }
 
+// The key that identifies a Reference Object can itself be a YAML alias.
+// The anchor's name is unrelated to the key it stands for.
+func TestCallbackRefsWithAliasedYAMLKeys(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: API, version: "1"}
+x-key: &key $ref
+x-name: &name referenced
+paths:
+  /things:
+    post:
+      responses: {'200': {description: ok}}
+      callbacks:
+        inline: {}
+        *name :
+          *key : '#/components/callbacks/shared'
+          summary: the shared callback
+components:
+  callbacks:
+    shared: {}
+    alias: {*key : '#/components/callbacks/shared'}
+`
+	result, err := New().ParseBytes([]byte(spec))
+	require.NoError(t, err)
+	doc, ok := result.OAS3Document()
+	require.True(t, ok)
+	assertCallbackRefSplit(t, doc)
+
+	var direct OAS3Document
+	require.NoError(t, yaml.Unmarshal([]byte(spec), &direct))
+	assertCallbackRefSplit(t, &direct)
+}
+
 // TestCallbackRefsSurviveAnEscapedKey covers the member name a scan for the
 // literal `"callbacks"` cannot match. Both forms have to behave as they would
 // with the plain spelling.
