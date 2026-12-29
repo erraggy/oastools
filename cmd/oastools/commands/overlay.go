@@ -209,7 +209,7 @@ func handleOverlayApply(args []string) error {
 		if len(result.Warnings) > 0 {
 			Writef(os.Stderr, "\nWarnings:\n")
 			for _, warning := range result.Warnings {
-				Writef(os.Stderr, "  - %s\n", warning)
+				Writef(os.Stderr, "  - %s\n", escapeControl(warning))
 			}
 		}
 
@@ -218,7 +218,7 @@ func handleOverlayApply(args []string) error {
 			Writef(os.Stderr, "\nChanges:\n")
 			for _, change := range result.Changes {
 				Writef(os.Stderr, "  [%d] %s: %s (%d match(es))\n",
-					change.ActionIndex, change.Operation, change.Target, change.MatchCount)
+					change.ActionIndex, change.Operation, escapeControl(change.Target), change.MatchCount)
 			}
 		}
 
@@ -288,9 +288,9 @@ func handleOverlayDryRun(opts []overlay.Option, flags *OverlayApplyFlags, overla
 					desc = change.Target
 				}
 				Writef(os.Stderr, "  [%d] %s: %s (%d match(es))\n",
-					change.ActionIndex, change.Operation, desc, change.MatchCount)
+					change.ActionIndex, change.Operation, escapeControl(desc), change.MatchCount)
 				for _, path := range change.MatchedPaths {
-					Writef(os.Stderr, "       → %s\n", path)
+					Writef(os.Stderr, "       → %s\n", escapeControl(path))
 				}
 			}
 		}
@@ -298,7 +298,7 @@ func handleOverlayDryRun(opts []overlay.Option, flags *OverlayApplyFlags, overla
 		if len(dryResult.Warnings) > 0 {
 			Writef(os.Stderr, "\nWarnings:\n")
 			for _, warning := range dryResult.Warnings {
-				Writef(os.Stderr, "  - %s\n", warning)
+				Writef(os.Stderr, "  - %s\n", escapeControl(warning))
 			}
 		}
 
@@ -349,11 +349,11 @@ func handleOverlayValidate(args []string) error {
 		Writef(os.Stderr, "Parse Time: %v\n", parseTime)
 		Writef(os.Stderr, "Total Time: %v\n\n", totalTime)
 
-		Writef(os.Stderr, "Overlay Version: %s\n", o.Version)
-		Writef(os.Stderr, "Overlay Title: %s\n", o.Info.Title)
+		Writef(os.Stderr, "Overlay Version: %s\n", escapeControl(o.Version))
+		Writef(os.Stderr, "Overlay Title: %s\n", escapeControl(o.Info.Title))
 		Writef(os.Stderr, "Actions: %d\n", len(o.Actions))
 		if o.Extends != "" {
-			Writef(os.Stderr, "Extends: %s\n", o.Extends)
+			Writef(os.Stderr, "Extends: %s\n", escapeControl(o.Extends))
 		}
 		Writef(os.Stderr, "\n")
 	}
@@ -362,7 +362,7 @@ func handleOverlayValidate(args []string) error {
 		if !flags.Quiet {
 			Writef(os.Stderr, "Validation Errors (%d):\n", len(errs))
 			for _, ve := range errs {
-				Writef(os.Stderr, "  - %s\n", ve.Message)
+				Writef(os.Stderr, "  - %s\n", escapeControl(ve.Message))
 			}
 			Writef(os.Stderr, "\n✗ Overlay is invalid\n")
 		}

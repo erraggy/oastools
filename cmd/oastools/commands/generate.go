@@ -321,7 +321,7 @@ func HandleGenerate(args []string) error {
 	} else {
 		fmt.Printf("Specification: %s\n", specPath)
 	}
-	fmt.Printf("OAS Version: %s\n", result.SourceVersion)
+	fmt.Printf("OAS Version: %s\n", escapeControl(result.SourceVersion))
 	fmt.Printf("Source Size: %s\n", parser.FormatBytes(result.SourceSize))
 	fmt.Printf("Package: %s\n", result.PackageName)
 	fmt.Printf("Types: %d\n", result.GeneratedTypes)
@@ -332,12 +332,7 @@ func HandleGenerate(args []string) error {
 	if len(result.Issues) > 0 {
 		fmt.Printf("Generation Issues (%d):\n", len(result.Issues))
 		for _, issue := range result.Issues {
-			if flags.SourceMap && issue.HasLocation() {
-				// IDE-friendly format: file:line:column: path: message
-				fmt.Printf("  %s: %s: %s\n", issue.Location(), issue.Path, issue.Message)
-			} else {
-				fmt.Printf("  %s\n", issue.String())
-			}
+			fmt.Printf("  %s\n", issueText(issue, flags.SourceMap))
 		}
 		fmt.Println()
 	}

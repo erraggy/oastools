@@ -88,55 +88,45 @@ func main() {
 		printUsage()
 	case "validate":
 		if err := commands.HandleValidate(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "parse":
 		if err := commands.HandleParse(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "join":
 		if err := commands.HandleJoin(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "convert":
 		if err := commands.HandleConvert(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "diff":
 		if err := commands.HandleDiff(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "generate":
 		if err := commands.HandleGenerate(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "fix":
 		if err := commands.HandleFix(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "overlay":
 		if err := commands.HandleOverlay(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "walk":
 		if err := commands.HandleWalk(os.Args[2:]); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	case "mcp":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		if err := mcpserver.Run(ctx); err != nil {
-			commands.Writef(os.Stderr, "Error: %v\n", err)
-			os.Exit(1)
+			fail(err)
 		}
 	default:
 		commands.Writef(os.Stderr, "Unknown command: %s\n", command)
@@ -147,6 +137,13 @@ func main() {
 		printUsage()
 		os.Exit(1)
 	}
+}
+
+// fail prints the error a command ended with and ends the process. The error
+// can quote the document, so it is printed through commands.ErrorText.
+func fail(err error) {
+	commands.Writef(os.Stderr, "Error: %s\n", commands.ErrorText(err))
+	os.Exit(1)
 }
 
 func printUsage() {

@@ -178,14 +178,14 @@ func HandleDiff(args []string) error {
 	if useSingleColumn {
 		// Single column layout for long paths
 		fmt.Printf("Source: %s\n", sourcePath)
-		fmt.Printf("  OAS Version: %s\n", result.SourceVersion)
+		fmt.Printf("  OAS Version: %s\n", escapeControl(result.SourceVersion))
 		fmt.Printf("  Source Size: %s\n", parser.FormatBytes(result.SourceSize))
 		fmt.Printf("  Paths: %d\n", result.SourceStats.PathCount)
 		fmt.Printf("  Operations: %d\n", result.SourceStats.OperationCount)
 		fmt.Printf("  Schemas: %d\n\n", result.SourceStats.SchemaCount)
 
 		fmt.Printf("Target: %s\n", targetPath)
-		fmt.Printf("  OAS Version: %s\n", result.TargetVersion)
+		fmt.Printf("  OAS Version: %s\n", escapeControl(result.TargetVersion))
 		fmt.Printf("  Target Size: %s\n", parser.FormatBytes(result.TargetSize))
 		fmt.Printf("  Paths: %d\n", result.TargetStats.PathCount)
 		fmt.Printf("  Operations: %d\n", result.TargetStats.OperationCount)
@@ -193,7 +193,7 @@ func HandleDiff(args []string) error {
 	} else {
 		// 2-column layout for short paths (side-by-side comparison)
 		fmt.Printf("%-40s %s\n", "Source: "+sourcePath, "Target: "+targetPath)
-		fmt.Printf("%-40s %s\n", "  OAS Version: "+result.SourceVersion, "  OAS Version: "+result.TargetVersion)
+		fmt.Printf("%-40s %s\n", "  OAS Version: "+escapeControl(result.SourceVersion), "  OAS Version: "+escapeControl(result.TargetVersion))
 		fmt.Printf("%-40s %s\n",
 			"  Source Size: "+parser.FormatBytes(result.SourceSize),
 			"  Target Size: "+parser.FormatBytes(result.TargetSize))
@@ -244,12 +244,7 @@ func HandleDiff(args []string) error {
 
 			fmt.Printf("%s Changes (%d):\n", category, len(changes))
 			for _, change := range changes {
-				if flags.SourceMap && change.HasLocation() {
-					// IDE-friendly format: file:line:column: path: message
-					fmt.Printf("  %s: %s: %s\n", change.Location(), change.Path, change.Message)
-				} else {
-					fmt.Printf("  %s\n", change.String())
-				}
+				fmt.Printf("  %s\n", changeText(change, flags.SourceMap))
 			}
 			fmt.Println()
 		}
@@ -275,12 +270,7 @@ func HandleDiff(args []string) error {
 		// Simple mode - just print all changes
 		fmt.Printf("Changes (%d):\n", len(result.Changes))
 		for _, change := range result.Changes {
-			if flags.SourceMap && change.HasLocation() {
-				// IDE-friendly format: file:line:column: path: message
-				fmt.Printf("  %s: %s: %s\n", change.Location(), change.Path, change.Message)
-			} else {
-				fmt.Printf("  %s\n", change.String())
-			}
+			fmt.Printf("  %s\n", changeText(change, flags.SourceMap))
 		}
 	}
 

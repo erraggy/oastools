@@ -164,7 +164,7 @@ func HandleConvert(args []string) error {
 		Writef(os.Stderr, "===============================\n\n")
 		Writef(os.Stderr, "oastools version: %s\n", oastools.Version())
 		Writef(os.Stderr, "Specification: %s\n", FormatSpecPath(specPath))
-		Writef(os.Stderr, "Source Version: %s\n", result.SourceVersion)
+		Writef(os.Stderr, "Source Version: %s\n", escapeControl(result.SourceVersion))
 		Writef(os.Stderr, "Target Version: %s\n", result.TargetVersion)
 		OutputSpecStats(result.SourceSize, result.Stats, result.LoadTime)
 		Writef(os.Stderr, "Total Time: %v\n\n", totalTime)
@@ -173,12 +173,7 @@ func HandleConvert(args []string) error {
 		if len(result.Issues) > 0 || result.OmittedIssues > 0 {
 			Writef(os.Stderr, "Conversion Issues (%d):\n", len(result.Issues)+result.OmittedIssues)
 			for _, issue := range result.Issues {
-				if flags.SourceMap && issue.HasLocation() {
-					// IDE-friendly format: file:line:column: path: message
-					Writef(os.Stderr, "  %s: %s: %s\n", issue.Location(), issue.Path, issue.Message)
-				} else {
-					Writef(os.Stderr, "  %s\n", issue.String())
-				}
+				Writef(os.Stderr, "  %s\n", issueText(issue, flags.SourceMap))
 			}
 			if result.OmittedIssues > 0 {
 				Writef(os.Stderr, "  ... and %d more issues, which are not listed\n", result.OmittedIssues)
