@@ -1,6 +1,8 @@
 package schemautil
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -78,4 +80,91 @@ func TestEncodingWithoutHeadersAllocatesNothing(t *testing.T) {
 			require.Fail(t, "no headers to yield")
 		}
 	}))
+}
+
+// headerMapsTestMediaType holds headers at every kind of place, each map with a
+// header named after where it is.
+func headerMapsTestMediaType() *parser.MediaType {
+	named := func(name string) *parser.Encoding {
+		return &parser.Encoding{Headers: map[string]*parser.Header{name: {}}}
+	}
+	nested := named("a")
+	nested.ItemEncoding = named("a.item")
+	nested.Encoding = map[string]*parser.Encoding{"z": named("a.z"), "y": named("a.y")}
+	return &parser.MediaType{
+		Encoding:       map[string]*parser.Encoding{"b": named("b"), "a": nested, "none": {}, "empty": nil},
+		ItemEncoding:   named("item"),
+		PrefixEncoding: []*parser.Encoding{nil, named("prefix1")},
+	}
+}
+
+func TestEncodingHeaderMapsYieldsTheMapsOfEncodingHeadersInItsOrder(t *testing.T) {
+	names := func(headers map[string]*parser.Header) string {
+		require.Len(t, headers, 1)
+		for name := range headers {
+			return name
+		}
+		return ""
+	}
+	for name, mt := range map[string]*parser.MediaType{
+		"none":       nil,
+		"empty":      {},
+		"every kind": headerMapsTestMediaType(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var want, got []string
+			for _, headers := range EncodingHeaders(mt, "m", DottedMember) {
+				want = append(want, names(headers))
+			}
+			for headers := range EncodingHeaderMaps(mt) {
+				got = append(got, names(headers))
+			}
+			assert.Equal(t, want, got)
+		})
+	}
+	var got []string
+	for headers := range EncodingHeaderMaps(headerMapsTestMediaType()) {
+		got = append(got, names(headers))
+	}
+	assert.Equal(t, []string{"a", "a.y", "a.z", "a.item", "b", "item", "prefix1"}, got)
+}
+
+func TestEncodingHeaderMapsEndsOnALoop(t *testing.T) {
+	loop := withHeader()
+	loop.ItemEncoding = loop
+	count := 0
+	for range EncodingHeaderMaps(&parser.MediaType{ItemEncoding: loop}) {
+		count++
+	}
+	assert.Equal(t, 1, count)
+}
+
+func TestEncodingHeaderMapsStopsWhenAsked(t *testing.T) {
+	count := 0
+	for range EncodingHeaderMaps(headerMapsTestMediaType()) {
+		count++
+		if count == 2 {
+			break
+		}
+	}
+	assert.Equal(t, 2, count)
+}
+
+// A long name above nested encodings is written for none of them.
+func TestEncodingHeaderMapsAllocatesNothingPerEncoding(t *testing.T) {
+	inner := make(map[string]*parser.Encoding, 50)
+	for i := range 50 {
+		inner[strconv.Itoa(i)] = withHeader()
+	}
+	mt := &parser.MediaType{Encoding: map[string]*parser.Encoding{strings.Repeat("a", 1<<10): {Encoding: inner}}}
+	count := 0
+	allocs := testing.AllocsPerRun(100, func() {
+		for range EncodingHeaderMaps(mt) {
+			count++
+		}
+	})
+	assert.Positive(t, count)
+	// The sorted names of each map of encodings and the set of those that hold
+	// others, and no path.
+	assert.LessOrEqual(t, allocs, 8.0)
 }

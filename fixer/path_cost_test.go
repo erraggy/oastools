@@ -656,3 +656,46 @@ paths:
 	cost(short) // what a first run alone pays for
 	assert.Less(t, cost(long), cost(short)+pathcosttest.Copies*pathcosttest.NameLen)
 }
+
+// The rename of a schema follows each $ref to rewrite it and asks of no place
+// where it is, so an encoding under a long name costs none of the name for the
+// encodings it holds.
+func TestRewritingRefsCostsNoPathTextPerEncoding(t *testing.T) {
+	const template = `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /p:
+    post:
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Page[Pet]'}
+            encoding:
+              LONG:
+                encoding:
+                  eEACH: {headers: {X-H: {schema: {$ref: '#/components/schemas/Page[Pet]'}}}}
+      responses:
+        "200": {description: ok}
+components:
+  schemas:
+    Page[Pet]: {type: object}
+`
+	pathcosttest.Check(t, template, 0, func(doc []byte) func() {
+		parsed := parseText(t, string(doc))
+		return func() {
+			result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(FixTypeRenamedGenericSchema))
+			require.NoError(t, err)
+			require.Equal(t, 1, result.FixCount)
+			fixed, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			held := fixed.Paths["/p"].Post.RequestBody.Content["multipart/form-data"].Encoding
+			require.Len(t, held, 1)
+			for _, enc := range held {
+				require.Len(t, enc.Encoding, pathcosttest.Count)
+				for _, inner := range enc.Encoding {
+					assert.Equal(t, "#/components/schemas/Page_Pet_", inner.Headers["X-H"].Schema.Ref)
+				}
+			}
+		}
+	})
+}

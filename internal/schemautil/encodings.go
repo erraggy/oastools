@@ -101,6 +101,28 @@ func EncodingHeadersAt[P any](mt *parser.MediaType, base P, at EncodingPath[P]) 
 	}
 }
 
+// noPlace is the place of a walk that asks of none.
+type noPlace struct{}
+
+func (noPlace) Field(noPlace, string) noPlace { return noPlace{} }
+
+func (noPlace) Key(noPlace, string, string) noPlace { return noPlace{} }
+
+func (noPlace) Index(noPlace, string, int) noPlace { return noPlace{} }
+
+// EncodingHeaderMaps is [EncodingHeaders] for a walk that asks of no map where
+// it is, in the same order. A name above the maps costs it nothing, where a path
+// would be written again for each of them.
+func EncodingHeaderMaps(mt *parser.MediaType) iter.Seq[map[string]*parser.Header] {
+	return func(yield func(map[string]*parser.Header) bool) {
+		for _, headers := range EncodingHeadersAt(mt, noPlace{}, noPlace{}) {
+			if !yield(headers) {
+				return
+			}
+		}
+	}
+}
+
 // nests reports whether enc holds other Encoding Objects.
 func nests(enc *parser.Encoding) bool {
 	return len(enc.Encoding) > 0 || enc.ItemEncoding != nil || len(enc.PrefixEncoding) > 0
