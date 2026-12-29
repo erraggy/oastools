@@ -569,7 +569,7 @@ func TestValidateOAS3SecurityScheme_ValidSecuritySchemes(t *testing.T) {
 }
 
 func TestValidateOAS3SecurityScheme_NilScheme(t *testing.T) {
-	// Test: nil security scheme should be skipped
+	// Test: a security scheme written with no value should error, as in OAS 2.0
 	doc := &parser.OAS3Document{
 		OpenAPI:    "3.0.3",
 		OASVersion: parser.OASVersion303,
@@ -591,12 +591,9 @@ func TestValidateOAS3SecurityScheme_NilScheme(t *testing.T) {
 	result, err := v.ValidateParsed(parseResult)
 	require.NoError(t, err)
 
-	// Should not panic and should not error on nil scheme
-	for _, e := range result.Errors {
-		if strings.Contains(e.Path, "components.securitySchemes.nilScheme") {
-			t.Errorf("Unexpected error for nil security scheme: %s", e.Message)
-		}
-	}
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "components.securitySchemes.nilScheme", result.Errors[0].Path)
+	assert.Equal(t, "Security scheme must be an object", result.Errors[0].Message)
 }
 
 // =============================================================================
