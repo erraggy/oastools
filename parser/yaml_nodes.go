@@ -27,7 +27,7 @@ func childValueNode(node *yaml.Node, key string) *yaml.Node {
 		return nil
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
-		if node.Content[i].Value == key {
+		if keyText(node.Content[i]) == key {
 			return node.Content[i+1]
 		}
 	}
