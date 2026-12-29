@@ -3,8 +3,10 @@
 // value that holds itself holds itself in the copy.
 //
 // The generated DeepCopy methods of the parser types read a document as a
-// tree. A parsed document is one, but one built in Go need not be: a schema may
-// be given to two properties, and a schema may hold itself (s.Items = s). The
+// tree. One built in Go need not be: a schema may be given to two properties,
+// and a schema may hold itself (s.Items = s). A parse gives each use a schema
+// of its own and no document that holds itself, though with references
+// resolved two schemas can hold one example or enum. The
 // generated copy makes a schema once for each way to it, and never returns
 // from one that holds itself: it ends the process with a stack overflow, which
 // Go cannot recover from. Copy is for a caller that has to copy whatever
@@ -24,9 +26,10 @@ import (
 // It copies what the generated DeepCopy methods copy: every pointer, map and
 // slice, and every struct the parser package declares. A nil map or slice
 // stays nil and an empty one stays empty, and a map entry whose value is nil
-// keeps its key. Anything else a value of type any may hold (a struct or a
-// function of the caller's own, a channel) is kept as it is and shared with
-// the original, as DeepCopy shares it.
+// keeps its key. Anything else is kept as it is and shared with the original,
+// as DeepCopy shares it: a struct of another package and a pointer to one, a
+// function, a channel, and a struct or an array held by value in a field of
+// type any, with whatever it holds.
 //
 // Each pointer, map and slice of the original is copied once, so the copy
 // shares where the original shares and Copy returns for a document that holds
@@ -121,7 +124,7 @@ func (c *copier) value(v reflect.Value) reflect.Value {
 	case reflect.Interface:
 		// A string or a number held as any is returned in the interface that
 		// holds it: taken out, it would be boxed again where it is stored.
-		if v.IsNil() || !holdsReferences(v.Elem().Type()) {
+		if v.IsNil() || !followed(v.Elem()) {
 			return v
 		}
 		return c.value(v.Elem())
@@ -135,6 +138,19 @@ func (c *copier) value(v reflect.Value) reflect.Value {
 		return out
 	default:
 		return v
+	}
+}
+
+// followed reports whether held, the value in a field of type any, is copied.
+// A pointer, a map and a slice are, each once. A struct or an array held by
+// value is not remembered, so one that holds another by value at two places
+// would be copied twice for each level: it is kept, as DeepCopy keeps it.
+func followed(held reflect.Value) bool {
+	switch held.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -152,10 +168,12 @@ func (c *copier) pointer(v reflect.Value) reflect.Value {
 	if out, ok := c.made[key]; ok {
 		return out
 	}
-	out := reflect.New(v.Type().Elem())
+	made := reflect.New(v.Type().Elem())
+	// reflect.New gives the unnamed pointer type, and v may be of a named one.
+	out := made.Convert(v.Type())
 	c.made[key] = out
-	out.Elem().Set(v.Elem())
-	c.fill(out.Elem(), v.Elem())
+	made.Elem().Set(v.Elem())
+	c.fill(made.Elem(), v.Elem())
 	return out
 }
 
@@ -245,7 +263,7 @@ func (c *copier) fill(out, in reflect.Value) {
 		if in.IsNil() {
 			return
 		}
-		if held := in.Elem(); holdsReferences(held.Type()) {
+		if held := in.Elem(); followed(held) {
 			out.Set(c.value(held))
 		}
 	case reflect.Pointer, reflect.Map, reflect.Slice:

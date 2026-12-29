@@ -458,22 +458,42 @@ func TestCopyOfValuesHeldByValue(t *testing.T) {
 		"x-plain-array":  plain,
 		"x-inner":        inner,
 	}}
+	variable := parser.ServerVariable{Enum: []string{"a"}, Extra: map[string]any{"x-a": []any{"b"}}}
 	doc := &parser.OAS3Document{
-		Servers:    []*parser.Server{{Variables: map[string]parser.ServerVariable{"v": {Enum: []string{"a"}, Extra: map[string]any{"x-a": []any{"b"}}}}}},
+		Servers:    []*parser.Server{{Variables: map[string]parser.ServerVariable{"v": variable}}},
 		Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": schema}},
 	}
 
 	made := Copy(doc)
 	require.Equal(t, doc, made)
-	assert.Empty(t, sharedPlaces(doc, made, 5))
+
+	// A struct the parser declares, held by value where its type says so, is
+	// copied with what it holds.
+	assert.Empty(t, sharedPlaces(doc.Servers, made.Servers, 5))
+	made.Servers[0].Variables["v"].Enum[0] = "changed"
+	assert.Equal(t, "a", variable.Enum[0])
 
 	extra := made.Components.Schemas["S"].Extra
 	one := extra["x-inner"].(*parser.Schema)
 	assert.NotSame(t, inner, one)
-	assert.Same(t, one, extra["x-schema-value"].(parser.Schema).Not)
-	assert.Same(t, one, extra["x-array"].([2]any)[1])
-	assert.Same(t, one, extra["x-array-ptr"].(*[2]any)[1])
+	assert.Same(t, one, extra["x-array-ptr"].(*[2]any)[1], "an array behind a pointer is copied")
 	assert.Equal(t, plain, extra["x-plain-array"])
+
+	// A struct or an array held by value in a field of type any is kept with
+	// what it holds, as DeepCopy keeps it.
+	assert.Same(t, inner, extra["x-schema-value"].(parser.Schema).Not)
+	assert.Same(t, inner, extra["x-array"].([2]any)[1])
+
+	// One that holds another at two places, level upon level, is not copied
+	// once for each way to it.
+	var nested any = parser.Schema{Type: "string"}
+	var pairs any = [2]any{}
+	for range 64 {
+		nested = parser.Schema{Items: nested, AdditionalProperties: nested}
+		pairs = [2]any{pairs, pairs}
+	}
+	deep := &parser.Schema{Items: nested, Default: pairs}
+	assert.Equal(t, deep, Copy(deep))
 
 	// An array and its first element begin at one address, and are two values.
 	first := &parser.Schema{}
@@ -488,6 +508,21 @@ func TestCopyOfValuesHeldByValue(t *testing.T) {
 	assert.Len(t, got.Extra["x-slice"], 1)
 	assert.Len(t, got.Extra["x-whole"], 2)
 	assert.Same(t, gotPair[0], got.Extra["x-whole"].([]*parser.Schema)[1])
+}
+
+type namedPointer *parser.Schema
+
+func TestCopyKeepsANamedPointerType(t *testing.T) {
+	schema := &parser.Schema{Type: "string"}
+	holder := &parser.Schema{Extra: map[string]any{"x-named": namedPointer(schema), "x-plain": schema}}
+
+	made := Copy(holder)
+
+	assert.Equal(t, holder, made)
+	named, ok := made.Extra["x-named"].(namedPointer)
+	require.True(t, ok, "the copy holds a %T", made.Extra["x-named"])
+	assert.NotSame(t, schema, (*parser.Schema)(named))
+	assert.Equal(t, schema, (*parser.Schema)(named))
 }
 
 // TestCopyAllocatesAsTheGeneratedCopyDoes holds the cost of a copy to the

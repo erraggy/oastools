@@ -258,10 +258,12 @@ passed in is never changed, with `WithMutableInput(true)` either, and
 It is shaped as the document is, like the copy a run without
 `WithMutableInput(true)` makes: an object that a document built in Go holds at
 several places is one object in the copy and is fixed once, and a document that
-holds itself is copied. Some passes still follow such a document without end,
-on a copy or not: the CSV enum pass for a schema that holds itself, and it and
-the passes that collect references (stubs, the schema prune) for a path item
-reached again through its own callback. No parsed document is either.
+holds itself is copied. A pass that keeps no memory of what it has visited
+still follows such a document without end, on a copy or not: the CSV enum pass
+for a schema that holds itself, and it, the schema rename and the passes that
+collect references (stubs, the schema prune) for a path item reached again
+through its own callback, a header through its own content, or an OAS 2.0
+items object that is its own items. No parsed document holds itself.
 
 ### Generic Schema Renaming
 
