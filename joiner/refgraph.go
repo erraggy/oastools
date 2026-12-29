@@ -240,7 +240,7 @@ func (g *RefGraph) recordMediaTypeSchemaRefs(mt *parser.MediaType, baseRef Opera
 	if mt.ItemSchema != nil && (mt.Schema == nil || mt.Schema.Ref != mt.ItemSchema.Ref) {
 		g.recordOperationSchemaRef(mt.ItemSchema, baseRef, usage, statusCode, paramName, mediaType)
 	}
-	for _, headers := range schemautil.EncodingHeaders(mt, "", schemautil.DottedMember) {
+	for headers := range schemautil.EncodingHeaderMaps(mt) {
 		for _, name := range maputil.SortedKeys(headers) {
 			g.recordHeaderSchemaRefs(headers[name], baseRef, usage, statusCode, paramName, mediaType)
 		}
