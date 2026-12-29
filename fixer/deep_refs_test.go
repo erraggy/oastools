@@ -243,7 +243,7 @@ components:
         data: {type: string}
 `,
 			wantSchemas:   []string{"Page_User_"},
-			wantRefs:      []string{"#/components/schemas/Page_User_%2Fproperties%2Fdata"},
+			wantRefs:      []string{"#/components/schemas/Page_User_/properties/data"},
 			wantFixes:     1,
 			invalidBefore: true,
 		},
@@ -547,7 +547,7 @@ definitions:
           n: {type: string}
 `,
 			wantSchemas:   []string{"A_X_"},
-			wantRefs:      []string{"#/definitions/A_X_%2Fproperties%2Fid", "#/definitions/A_X_%2Fproperties%2Fid/properties/n", "#/definitions/A_X_%2Fproperties/id"},
+			wantRefs:      []string{"#/definitions/A_X_/properties/id", "#/definitions/A_X_/properties/id/properties/n"},
 			wantFixes:     1,
 			invalidBefore: false,
 		},
@@ -580,7 +580,7 @@ definitions:
           n: {type: string}
 `,
 			wantSchemas:   []string{"A_X_"},
-			wantRefs:      []string{"#/definitions/A_X_/properties/%69d", "#/definitions/A_X_/properties/id"},
+			wantRefs:      []string{"#/definitions/A_X_/properties/id"},
 			wantFixes:     1,
 			invalidBefore: false,
 		},
@@ -1330,9 +1330,9 @@ func TestAnAliasedRefIsReadOnce(t *testing.T) {
 func TestARememberedRewriteAnswersOnlyItsOwnRef(t *testing.T) {
 	want := map[string]string{
 		// The second begins with the first, and the third decodes to the fourth.
-		"#/definitions/A[x]%2Fproperties%2Fid":              "#/definitions/A_x_%2Fproperties%2Fid",
-		"#/definitions/A[x]%2Fproperties%2Fid/properties/n": "#/definitions/A_x_%2Fproperties%2Fid/properties/n",
-		"#/definitions/A%5Bx%5D/properties/%69d":            "#/definitions/A_x_/properties/%69d",
+		"#/definitions/A[x]%2Fproperties%2Fid":              "#/definitions/A_x_/properties/id",
+		"#/definitions/A[x]%2Fproperties%2Fid/properties/n": "#/definitions/A_x_/properties/id/properties/n",
+		"#/definitions/A%5Bx%5D/properties/%69d":            "#/definitions/A_x_/properties/id",
 		"#/definitions/A[x]/properties/id":                  "#/definitions/A_x_/properties/id",
 	}
 	refs := maputil.SortedKeys(want)
@@ -1412,7 +1412,7 @@ func TestARenameReadsACutNameAsTheValidatorDoes(t *testing.T) {
 			name:    "before an encoded slash the name is decoded",
 			renames: map[string]string{"A%41[": "Literal", "AA[": "Decoded"},
 			ref:     "#/definitions/A%41[%2Fproperties%2Fx",
-			want:    "#/definitions/Decoded%2Fproperties%2Fx",
+			want:    "#/definitions/Decoded/properties/x",
 		},
 		{
 			name:    "before a slash a name only the decoding finds is followed",
@@ -1446,7 +1446,7 @@ func TestARenameReadsACutNameAsTheValidatorDoes(t *testing.T) {
 			name:    "an encoded prefix before a name written as it is called",
 			renames: map[string]string{"A[": "Renamed"},
 			ref:     "#%2Fdefinitions%2FA[%2Fproperties%2Fx",
-			want:    "#/definitions/Renamed%2Fproperties%2Fx",
+			want:    "#/definitions/Renamed/properties/x",
 		},
 		{
 			name:    "an encoded prefix is never read as written",
@@ -1458,7 +1458,7 @@ func TestARenameReadsACutNameAsTheValidatorDoes(t *testing.T) {
 			name:    "an encoded prefix",
 			renames: map[string]string{"a/b[": "Slash", "a~1b[": "Literal"},
 			ref:     "#%2Fdefinitions%2Fa~1b[%2Fproperties%2Fx",
-			want:    "#/definitions/Slash%2Fproperties%2Fx",
+			want:    "#/definitions/Slash/properties/x",
 		},
 	}
 	for _, tt := range tests {
@@ -1506,4 +1506,57 @@ paths:
 		[]string{"P%65t%2Fproperties%2Fx", "Pet", "Pet%2Fproperties%2Fx"},
 		maputil.SortedKeys(doc.Definitions))
 	assert.Equal(t, 3, result.FixCount)
+}
+
+// TestARenamedDecodedRefKeepsItsTarget holds a reference whose schema is found
+// only by decoding to the property it led to. Read decoded, its "%69d" is "id";
+// behind a new name that is found as written, the same text would be the
+// property called "%69d".
+func TestARenamedDecodedRefKeepsItsTarget(t *testing.T) {
+	spec := `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /p:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Page%3CUser%3E/properties/%69d"}
+components:
+  schemas:
+    Page<User>:
+      type: object
+      properties:
+        id: {type: string, description: wanted}
+        "%69d": {type: integer, description: twin}
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	result, err := FixWithOptions(WithParsed(*parsed), WithEnabledFixes(FixTypeRenamedGenericSchema))
+	require.NoError(t, err)
+
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok)
+	ref := doc.Paths["/p"].Get.Responses.Codes["200"].Content["application/json"].Schema.Ref
+	assert.Equal(t, "#/components/schemas/Page_User_/properties/id", ref)
+
+	// A rest that cannot be decoded is kept as it was written.
+	renames := map[string]string{"#/definitions/A[x]": "#/definitions/A_x_"}
+	got, ok := lookupRenamedRef("#/definitions/A%5Bx%5D/properties/%zz", renames)
+	require.True(t, ok)
+	assert.Equal(t, "#/definitions/A_x_/properties/%zz", got)
+	// So is a rest that holds a percent sign once decoded: written decoded,
+	// "%2569d" would be "%69d", which is read as "id" where no property is
+	// called "%69d".
+	for _, rest := range []string{"/properties/%2569d", "/properties/50%25", "/properties/o%252Fproperties"} {
+		got, ok = lookupRenamedRef("#/definitions/A%5Bx%5D"+rest, renames)
+		require.True(t, ok, rest)
+		assert.Equal(t, "#/definitions/A_x_"+rest, got)
+	}
+	// A name found as written leaves the rest as written.
+	got, ok = lookupRenamedRef("#/definitions/A[x]/properties/%69d", renames)
+	require.True(t, ok)
+	assert.Equal(t, "#/definitions/A_x_/properties/%69d", got)
 }

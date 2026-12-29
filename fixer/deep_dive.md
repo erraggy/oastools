@@ -176,7 +176,13 @@ reports. What each pass does with them:
 - A rename follows the first reading that names a schema the document holds:
   the whole name, then the name as written (`a~1b` is the schema `a/b`, and
   `P%65t` is a schema called `P%65t`), then the decoded name (`P%65t` is `Pet`).
-  A reference to a schema that keeps its name is left alone.
+  A reference to a schema that keeps its name is left alone. The rest of the
+  pointer is kept as written, except behind a name found only by decoding,
+  where it is written decoded: `#/components/schemas/Page%3CUser%3E/properties/%69d`
+  becomes `#/components/schemas/Page_User_/properties/id`, since `%69d` behind
+  the new name would be read as a property called `%69d`. A rest that holds a
+  percent sign once decoded (`%2569d`) stays as written, since decoded it
+  could be decoded a second time.
 
 **Why are some fixes disabled by default?**
 

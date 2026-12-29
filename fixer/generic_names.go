@@ -7,6 +7,7 @@ package fixer
 
 import (
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode"
@@ -743,7 +744,8 @@ func canonicalSchemaRefKey(ref string) string {
 // name, which is the order [pathutil.ResolvePointer] reads a pointer in: the new
 // reference is the renamed schema followed by the rest of the pointer as it was
 // written, so "#/components/schemas/Page<User>/properties/data" keeps its
-// "/properties/data". The first reading that names a schema the document holds
+// "/properties/data", or by the rest decoded where the name was found by
+// decoding (see [rewrittenRef]). The first reading that names a schema the document holds
 // decides, and a schema that keeps its name leaves the reference as it is.
 //
 // The answer is remembered in renames under the reference, marked so that it is
@@ -817,7 +819,19 @@ func rewrittenRef(ref string, renames map[string]string) string {
 		return ""
 	}
 	newRef, _ := heldSchemaRef(ref, prefix, decoded, pathutil.DecodeRefToken(decoded), renames)
-	return intoSchema(newRef, deeper)
+	if newRef == "" {
+		return ""
+	}
+	// The name was found by decoding, so the rest was read decoded too, and
+	// the new name is found as written: behind it the rest is written decoded,
+	// or "%69d" would name a property called that and no longer "id". A rest
+	// that cannot be decoded led nowhere and is kept as it was. So is one that
+	// holds a percent sign once decoded ("%2569d" is "%69d"): written decoded
+	// it would be decoded a second time wherever nothing is called that.
+	if unescaped, err := url.PathUnescape(deeper); err == nil && !strings.Contains(unescaped, "%") {
+		deeper = unescaped
+	}
+	return newRef + deeper
 }
 
 // intoSchema returns the reference to what deeper leads to in the schema whose
