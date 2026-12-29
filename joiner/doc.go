@@ -129,12 +129,11 @@
 // one kept.
 //
 // An OAS 3.2 $self is taken from the first document when the joined document
-// is OAS 3.2 or later, and otherwise the joined document has none. A later OAS
-// 3.2 document whose $self differs from the joined one adds a WarnSelfDropped
+// is OAS 3.2 or later, and otherwise the joined document has none. A later
+// document whose $self differs from the joined one adds a WarnSelfDropped
 // warning, since relative references in that document were written against the
-// $self the join drops. $self means nothing before OAS 3.2, so in a join
-// declaring OAS 3.2 or later an earlier document's is dropped without one,
-// and counts as none (below OAS 3.2 each one written is reported, as
+// $self the join drops. In a join declaring OAS 3.2 or later that holds for a
+// document before OAS 3.2 too (below OAS 3.2 each one written is reported, as
 // "Documents of Different Versions" describes). A later document with no
 // $self of its own resolved its relative references against its own
 // location. When the joined document keeps a $self they resolve against that

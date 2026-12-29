@@ -54,8 +54,8 @@ const (
 	// WarnExtensionCollision indicates two documents gave a specification
 	// extension on the document root or on components different values.
 	WarnExtensionCollision WarningCategory = "extension_collision"
-	// WarnSelfDropped indicates a later document's OAS 3.2 $self differs from
-	// the joined document's and was dropped.
+	// WarnSelfDropped indicates a later document's $self differs from the
+	// joined document's and was dropped.
 	WarnSelfDropped WarningCategory = "self_dropped"
 	// WarnRelativeRefsRebased indicates a later document holds relative
 	// references that the $self the join keeps from the first document gives
