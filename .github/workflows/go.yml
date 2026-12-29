@@ -53,6 +53,25 @@ jobs:
     - name: Check outside verdicts
       run: make outside-check
 
+  # A program that uses oastools is built with the highest version of the YAML
+  # library that anything in it asks for, which can be newer than go.mod names;
+  # this builds and runs one beside the newest release of that library and of
+  # kin-openapi, and compares what it prints
+  newest-yaml:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+        cache: true
+
+    - name: Check a build beside the newest YAML library
+      run: make newest-yaml-check
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15  # Allow time for full check suite

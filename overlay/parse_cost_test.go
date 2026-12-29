@@ -82,14 +82,14 @@ func TestParseOverlayDecodesBinaryOnceForItsAliases(t *testing.T) {
 func TestParseOverlayNamesTheFirstTypeErrors(t *testing.T) {
 	const head = "overlay: 1.0.0\ninfo: {title: t, version: '1'}\nx-b: &b zzzzzzzzzz\nactions: ["
 	message := func(n int) string {
-		return "overlay: failed to parse: yaml: construct errors:" +
-			strings.Repeat("\n  line 3: cannot construct !!str `zzzzzzzzzz` into overlay.Action", n)
+		return "overlay: failed to parse: yaml: construct errors: " +
+			strings.TrimSuffix(strings.Repeat("line 3: cannot construct !!str `zzzzzzzzzz` into overlay.Action; ", n), "; ")
 	}
 	for aliases, want := range map[int]string{
 		1:      message(1),
 		10:     message(10),
-		11:     message(10) + "\n  and 1 more",
-		10_000: message(10) + "\n  and 9990 more",
+		11:     message(10) + "; and 1 more",
+		10_000: message(10) + "; and 9990 more",
 	} {
 		_, err := ParseOverlay([]byte(head + strings.Repeat("*b,", aliases) + "]\n"))
 		require.EqualError(t, err, want)

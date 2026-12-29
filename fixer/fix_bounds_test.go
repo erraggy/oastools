@@ -164,9 +164,10 @@ func TestALongPathIsNotKeptForEachFixUnderIt(t *testing.T) {
 }
 
 func TestADryRunDoesNotKeepEveryExpandedEnum(t *testing.T) {
-	// One text of 20,000 numbers used by 500 enums. A dry run leaves the
-	// expanded lists out of the document, so only the fixes hold them. The limit
-	// on the document is lifted: it refuses this one, in a dry run as well.
+	// One text of 20,000 numbers used by 500 enums. A dry run writes the
+	// expanded lists to a copy it lets go of, so afterwards only the fixes hold
+	// them. The limit on the document is lifted: it refuses this one, in a dry
+	// run as well.
 	var b strings.Builder
 	b.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\nx-v: &v '" + strings.Repeat("1,", 20_000) + "1'\ncomponents:\n  schemas:\n")
 	for i := range 500 {

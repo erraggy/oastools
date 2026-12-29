@@ -99,7 +99,7 @@ get: 2
 
 func TestUnmarshalRefusesADocumentThatIsNoObject(t *testing.T) {
 	var out map[string]any
-	assert.EqualError(t, Unmarshal([]byte(`text`), &out), "yaml: construct errors:\n  line 1: cannot construct !!str `text` into map[string]interface {}")
+	assert.EqualError(t, Unmarshal([]byte(`text`), &out), "yaml: construct errors: line 1: cannot construct !!str `text` into map[string]interface {}")
 }
 
 // Keys of different kinds are different keys even when neither has text, as an

@@ -102,6 +102,10 @@ the values:
   keeps the key under the text written and refuses a key with no text (#922).
   Parse the document (`parser.ParseWithOptions`) when such a key may be
   present, or quote it.
+- The YAML library takes an unquoted `<<` as a merge key also where it is a
+  value, so `yaml.Unmarshal` into a parser type reads `enum: [<<, a]` as `[a]`
+  and leaves `default: <<` unset, and returns no error, where a parse reads
+  the text `<<`. Parse the document, or quote it (`"<<"`).
 - An anchor that holds itself is refused, as is a schema, an operation or an
   encoding nested deeper than 10,000 levels once its aliases are followed.
 
@@ -574,6 +578,17 @@ if n := len(result.Errors); n > 0 && errors.As(result.Errors[n-1], &omitted) {
 }
 ```
 
+A YAML syntax error in the returned `err` is the YAML library's own, and its position can be read from it:
+
+```go
+var syntax *yaml.LoadError // go.yaml.in/yaml/v4
+if errors.As(err, &syntax) {
+    fmt.Println(syntax.Message, syntax.Mark.Line, syntax.Mark.Column)
+}
+```
+
+`Mark.Line` is 0 when the library names no position. Before v1.78.0 these were the fields `Err`, `Line` and `Column`. The wording of a message is the library's and can change with its version, so do not compare it.
+
 The limit is fixed: no option changes it. An error that a value of the wrong type
 explains is neither listed nor counted.
 
@@ -584,7 +599,9 @@ says; these errors match `parser.ErrInvalidType`. At most 1000 are listed, and a
 last entry counts the rest. To tell a field that was written with the wrong type
 from a missing one, ask `result.InvalidTypePositions().Has(path)`, which knows of
 every such value, listed or not. Under a long path, `Has(path, "name")` asks about
-a field without building the field's path. A key may hold a dot, so two positions can have
+a field without building the field's path. A walk that holds its place as parts can
+ask with `HasAt` and `EntriesAt`, which take a `parser.PositionPath` (a type that adds
+its text to a hash and gives its length) and need no path text at all. A key may hold a dot, so two positions can have
 one path: a header named `A.content` is at the path of the `content` of a header
 named `A`.
 
@@ -871,6 +888,8 @@ jsonIndented, err := result.MarshalOrderedJSONIndent("", "  ")
 yamlBytes, err := result.MarshalOrderedYAML()
 ```
 
+With order preserved, `MarshalOrderedYAML` writes a floating point number with no fraction as a whole number: `1.0` is written `1`, and `1000000.0` is written `1000000`, where the fallback below writes `1e+06`. A floating point number of 2^53 or more, or of -2^53 or less, is written with an exponent (`9.223372036854776e+18`), and an infinity or a NaN as `.inf`, `-.inf` or `.nan`. Releases before v1.78.0 wrote a tag before such numbers (`!!float 1`).
+
 ### Fallback Behavior
 
 When `PreserveOrder` is not enabled (or for programmatically constructed documents), the ordered marshal methods fall back to standard marshaling:
@@ -891,38 +910,38 @@ description: |4-
     and a second one
 ```
 
-A block written by hand needs the width too when its first line with text begins with a tab. Each value here is the same string, a tab and `text`:
+A block written by hand may leave the width out, also where its first line with text begins with a tab. Each value here is the same string, a tab and `text`:
 
 ```yaml
 info:
-  x-refused: |-
+  x-plain: |-
     	text
   x-stated: |2-
     	text
   x-quoted: "\ttext"
 ```
 
-The YAML reader refuses the first with `found a tab character where an indentation space is expected`, and reads the other two. A tab that begins a later line needs neither. oastools writes this string in quotes, since it holds no line break. With a line break at its end, `"\ttext\n"`, it is written as a block that states the width.
+Earlier releases of oastools refused the first with `found a tab character where an indentation space is expected`. oastools writes this string in quotes, since it holds no line break. With a line break at its end, `"\ttext\n"`, it is written as a block that states the width.
 
-`yaml.Marshal` writes such a string in quotes when it holds no line break, as `"\ttext"`, which is read back. On a document, or on any object of one, it can write a string that holds a line break without the width, or with a wrong one, so that the text is refused or read back without its indentation. It returns no error when it does, as for the string `"\t\nb"` here:
+`yaml.Marshal` of a document, or of any object of one, writes such a string the same way, as for the string `"\t\nb"` here:
 
 ```go
 op := &parser.Operation{
     Description: "\t\nb",
     Security:    []parser.SecurityRequirement{},
 }
-data, err := yaml.Marshal(op) // err is nil, and data cannot be read back
+data, err := yaml.Marshal(op) // description: |4-
 ```
 
-In earlier versions `yaml.Marshal` returned an error for this operation, because its `Security` is empty and not nil. It returns none now, for this operation or for the other objects it used to refuse with such a string in them:
+With the YAML library of earlier releases it wrote some of these strings without the width, or with a wrong one, so that the text was refused or read back without its indentation. Before that it returned an error for this operation, because its `Security` is empty and not nil. It returns none now, for this operation or for the other objects it used to refuse:
 
 - a `Responses`
 - an `Operation` whose `Security`, `Consumes` or `Produces` is empty and not nil
 - an `OAS3Document` whose `Webhooks`, or a `SecurityScheme` whose `Scopes`, is empty and not nil
 - an `Operation` or a `Components` with an entry in `CallbackRefs`
-- any object that holds one of these with such a string in it, up to the whole document
+- any object that holds one of these, up to the whole document
 
-Which call to use instead depends on what is to be written:
+Which call writes a document depends on what is to be written:
 
 | To write | Call |
 |---|---|
@@ -937,16 +956,6 @@ doc.Info.Title = "New"                              // not in the output
 doc.Info.Extra["x-a"] = "new"                       // not in the output
 doc.Info.Extra["x-b"].(map[string]any)["k"] = "new" // in the output
 ```
-
-One string is not kept by the calls in the table either: that of a `*yaml.Node` with `yaml.FoldedStyle` which you put into an `Extra` map yourself. It is written as the YAML library writes it, with no width added, and the reader refuses this one:
-
-```yaml
-x-note: >-
-    	text
-    more
-```
-
-A document that was parsed holds no such node, whatever style its source was written in.
 
 ### Memory Overhead
 

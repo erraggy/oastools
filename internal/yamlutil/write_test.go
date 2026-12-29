@@ -154,7 +154,7 @@ func TestWriteWork(t *testing.T) {
 // TestOnlyThePassNeedsAStepLimit calls what is outside the pass where no step is
 // allowed, as in a test that runs before any other has set a limit.
 func TestOnlyThePassNeedsAStepLimit(t *testing.T) {
-	refused := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "\xff"}
+	refused := &yaml.Node{Kind: yaml.AliasNode}
 	calls := []struct {
 		name string
 		call func() error
@@ -174,13 +174,59 @@ func TestOnlyThePassNeedsAStepLimit(t *testing.T) {
 	}
 }
 
+// TestStatingIndentsCorrectsWhatAnEarlierLibraryWrote holds the pass to texts
+// written out here, as v4.0.0-rc.4 of the library wrote them: with no width in
+// a header, or with a 4 where the text is indented by 2. The library in use
+// writes each of these as the pass leaves it.
+func TestStatingIndentsCorrectsWhatAnEarlierLibraryWrote(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   any
+		written string
+		want    string
+	}{
+		{"no width in an item", []any{"\t\nb"},
+			"- |-\n  \t\n  b\n",
+			"- |2-\n  \t\n  b\n"},
+		{"no width in a value", map[string]any{"a": "\n  a"},
+			"a: |-\n\n      a\n",
+			"a: |4-\n\n      a\n"},
+		{"a wrong width in an item", []any{"  a\nb"},
+			"- |4-\n    a\n  b\n",
+			"- |2-\n    a\n  b\n"},
+		{"a right width at the root", "  a\nb",
+			"|4-\n      a\n    b\n",
+			"|4-\n      a\n    b\n"},
+		{"both in the object of an item", map[string]any{"k": []any{map[string]any{"x": "  a\nb", "y": "\tc\nd"}}},
+			"k:\n    - x: |4-\n          a\n        b\n      \"y\": |-\n        \tc\n        d\n",
+			"k:\n    - x: |2-\n          a\n        b\n      \"y\": |2-\n        \tc\n        d\n"},
+		{"a wrong width in an item of an item", []any{[]any{" a\nb"}},
+			"- - |4-\n     a\n    b\n",
+			"- - |2-\n     a\n    b\n"},
+		{"a block that needs no width", map[string]any{"a": "plain", "b": "x\ny"},
+			"a: plain\nb: |-\n    x\n    y\n",
+			"a: plain\nb: |-\n    x\n    y\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, string(stateIndents([]byte(tt.written))))
+			got, err := read(t, []byte(tt.want))
+			require.NoError(t, err)
+			assert.Equal(t, tt.value, got)
+			library, err := yaml.Marshal(tt.value)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(library), "the library in use writes another text")
+		})
+	}
+}
+
 // TestStatingIndentsAllocatesByTheLengthOfTheText corrects many headers. The
 // count of steps does not see a statement that copies the whole output again
-// for each of them.
+// for each of them. The text is written out here, with the headers of a library
+// version that states no width: the one in use states it.
 func TestStatingIndentsAllocatesByTheLengthOfTheText(t *testing.T) {
 	for _, blocks := range []int{1000, 8000} {
-		out, err := yaml.Marshal(slices.Repeat([]string{"\t\nb"}, blocks))
-		require.NoError(t, err)
+		out := []byte(strings.Repeat("- |-\n  \t\n  b\n", blocks))
 		var before, after runtime.MemStats
 		runtime.ReadMemStats(&before)
 		fixed := stateIndents(out)
@@ -250,11 +296,11 @@ func read(t *testing.T, data []byte) (any, error) {
 }
 
 // TestMarshalWritesEveryStringReadably also holds Marshal to the library's own
-// text wherever that text is read back as it should be.
+// text wherever that text is read back as it should be, which with the library
+// version in use is everywhere: it states the width in each header itself.
 func TestMarshalWritesEveryStringReadably(t *testing.T) {
 	for _, position := range positions {
 		t.Run(position.name, func(t *testing.T) {
-			corrected := 0
 			eachString(3, func(s string) {
 				value := position.place(s)
 				want, err := yaml.Marshal(value)
@@ -266,13 +312,11 @@ func TestMarshalWritesEveryStringReadably(t *testing.T) {
 					require.Failf(t, "not read back", "%q is written as\n%s\nand read as %#v, %v", s, written, got, err)
 				}
 				if string(want) != string(written) {
-					corrected++
 					if got, err := read(t, want); err == nil && assert.ObjectsAreEqual(value, got) {
 						require.Failf(t, "changed for nothing", "%q is written as\n%s\nand by the library as\n%s", s, written, want)
 					}
 				}
 			})
-			assert.Positive(t, corrected, "the library reads every string here: the correction is no longer needed")
 		})
 	}
 }
@@ -449,11 +493,30 @@ func TestMarshalReadsPropertiesOfACollection(t *testing.T) {
 }
 
 func TestMarshalReportsWhatTheLibraryRefuses(t *testing.T) {
-	bad := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "\xff"}
+	bad := &yaml.Node{Kind: yaml.AliasNode}
 	_, err := Marshal(bad)
-	require.EqualError(t, err, "yaml: cannot marshal invalid UTF-8 data as !!str")
+	require.EqualError(t, err, "yaml: alias value must not be empty")
 	_, err = EncodeNode(bad)
-	require.EqualError(t, err, "yaml: cannot marshal invalid UTF-8 data as !!str")
+	require.EqualError(t, err, "yaml: alias value must not be empty")
+}
+
+// Text that is not UTF-8 is written as the bytes it holds, from a node that
+// calls it a string as from a Go string, and read back as the same text.
+func TestMarshalWritesTextThatIsNotUTF8AsItsBytes(t *testing.T) {
+	for _, value := range []any{"a\xffb", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "a\xffb"}} {
+		written, err := Marshal(value)
+		require.NoError(t, err)
+		assert.Equal(t, "!!binary Yf9i\n", string(written))
+		got, err := read(t, written)
+		require.NoError(t, err)
+		assert.Equal(t, "a\xffb", got)
+
+		node, err := EncodeNode(value)
+		require.NoError(t, err)
+		var text string
+		require.NoError(t, node.Decode(&text))
+		assert.Equal(t, "a\xffb", text)
+	}
 }
 
 func TestStatingIndentsAllocatesNothingForOrdinaryText(t *testing.T) {
@@ -545,7 +608,7 @@ func TestMarshalLeavesCommentsAndFlowCollectionsAlone(t *testing.T) {
 }
 
 // TestMarshalFindsTheEndOfAComment follows comments holding what opens a scalar
-// or a collection by a block that needs a correction.
+// or a collection by a block that needed a correction before the library stated the width itself.
 func TestMarshalFindsTheEndOfAComment(t *testing.T) {
 	for _, comment := range []string{`# a: "`, "# a: '", "# a: [", "#", "# a: |"} {
 		node := plainNode(map[string]any{"a": "b", "c": []any{"d", "\t\ne"}, "f": "\n g"})
@@ -562,7 +625,7 @@ func TestMarshalFindsTheEndOfAComment(t *testing.T) {
 }
 
 // TestMarshalFindsTheEndOfAFlowCollection follows a flow collection holding a
-// plain scalar with an indicator inside it by a block that needs a correction.
+// plain scalar with an indicator inside it by a block that needed a correction before the library stated the width itself.
 func TestMarshalFindsTheEndOfAFlowCollection(t *testing.T) {
 	for _, text := range []string{"a#b", "a&", "a!", "it's", `a"`, "a]", "a}", "a, 'b", "[", "", "a # b"} {
 		list := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{
@@ -614,7 +677,7 @@ func TestMarshalFindsTheNodeAfterABreak(t *testing.T) {
 }
 
 // TestMarshalReadsAQuoteInAPlainScalar follows a flow collection whose one quote
-// opens nothing by a block that needs a correction.
+// opens nothing by a block that needed a correction before the library stated the width itself.
 func TestMarshalReadsAQuoteInAPlainScalar(t *testing.T) {
 	list := &yaml.Node{Kind: yaml.SequenceNode, Style: yaml.FlowStyle, Content: []*yaml.Node{plainNode("it's")}}
 	written, err := Marshal(map[string]any{"a": list, "b": "\t\nc"})
@@ -738,7 +801,9 @@ func (r *randomTree) node(depth int) (*yaml.Node, any) {
 // TestMarshalOfStyledNodes holds Marshal to the library's own bytes wherever
 // those are read back as they should be, whatever the nodes ask for, and to a
 // text that is read back in every other case as well where no node is folded or
-// has a comment, which the library itself can write so that they are not.
+// has a comment. A comment the library itself can write so that the text is
+// not read back, and a folded node could be written so by the versions of the
+// library whose headers Marshal corrects.
 func TestMarshalOfStyledNodes(t *testing.T) {
 	const trees = 4000
 	quoted := []yaml.Style{0, 0, yaml.SingleQuotedStyle, yaml.DoubleQuotedStyle, yaml.LiteralStyle}
@@ -755,7 +820,6 @@ func TestMarshalOfStyledNodes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tree := &randomTree{Rand: rand.New(rand.NewPCG(791, 1)), styles: tt.styles, comments: tt.comments}
-			corrected := 0
 			for range trees {
 				node, value := tree.node(4)
 				library, err := yaml.Marshal(node)
@@ -767,14 +831,10 @@ func TestMarshalOfStyledNodes(t *testing.T) {
 					continue
 				}
 				if tt.always {
-					corrected++
 					got, err := read(t, written)
 					require.NoError(t, err, "%s", written)
 					require.Equal(t, value, got, "%s", written)
 				}
-			}
-			if tt.always {
-				assert.Positive(t, corrected)
 			}
 		})
 	}
@@ -848,6 +908,107 @@ func BenchmarkMarshal(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
+		})
+	}
+}
+
+// EncodeNode returns the value's own node, whatever kind of value it is: a null,
+// a scalar, a list or an object.
+func TestEncodeNodeReturnsTheNodeOfTheValue(t *testing.T) {
+	type object struct {
+		Name string `yaml:"name"`
+	}
+	tests := map[string]struct {
+		in    any
+		kind  yaml.Kind
+		tag   string
+		value string
+		want  any
+	}{
+		"nil":             {in: nil, kind: yaml.ScalarNode, tag: "!!null", value: "null"},
+		"a nil pointer":   {in: (*object)(nil), kind: yaml.ScalarNode, tag: "!!null", value: "null"},
+		"a string":        {in: "a", kind: yaml.ScalarNode, tag: "!!str", value: "a", want: "a"},
+		"an empty string": {in: "", kind: yaml.ScalarNode, tag: "!!str", want: ""},
+		"a number":        {in: 3, kind: yaml.ScalarNode, tag: "!!int", value: "3", want: 3},
+		"a boolean":       {in: true, kind: yaml.ScalarNode, tag: "!!bool", value: "true", want: true},
+		"a list":          {in: []int{1, 2}, kind: yaml.SequenceNode, tag: "!!seq", want: []any{1, 2}},
+		"an empty list":   {in: []int{}, kind: yaml.SequenceNode, tag: "!!seq", want: []any{}},
+		"an object":       {in: object{Name: "a"}, kind: yaml.MappingNode, tag: "!!map", want: map[string]any{"name": "a"}},
+		"an empty object": {in: map[string]any{}, kind: yaml.MappingNode, tag: "!!map", want: map[string]any{}},
+		"a list of nulls": {in: []any{nil}, kind: yaml.SequenceNode, tag: "!!seq", want: []any{nil}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			node, err := EncodeNode(tt.in)
+			require.NoError(t, err)
+			require.NotNil(t, node)
+			assert.Equal(t, tt.kind, node.Kind)
+			assert.Equal(t, tt.tag, node.Tag)
+			assert.Equal(t, tt.value, node.Value)
+			assert.Equal(t, 1, node.Line)
+			assert.Equal(t, 1, node.Column)
+
+			var got any
+			require.NoError(t, node.Decode(&got))
+			assert.Equal(t, tt.want, got)
+
+			want, err := Marshal(tt.in)
+			require.NoError(t, err)
+			written, err := Marshal(node)
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(written))
+		})
+	}
+}
+
+// The library hands a type's method the document, the value or, for a null,
+// nothing, and each is the one value written.
+func TestWrittenValueTakesWhatEachLibraryVersionHandsOver(t *testing.T) {
+	value := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map", Line: 1, Column: 1, Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "key", Line: 1, Column: 1},
+		{Kind: yaml.ScalarNode, Tag: "!!str", Value: "value", Line: 1, Column: 6},
+	}}
+	written := []byte("key: value\n")
+
+	got, err := writtenValue(&yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{value}}, written)
+	require.NoError(t, err)
+	assert.Same(t, value, got, "the document that holds the value")
+
+	got, err = writtenValue(value, written)
+	require.NoError(t, err)
+	assert.Same(t, value, got, "the value itself")
+
+	// No call for a null: it is read from the text, as it was written.
+	for text, want := range map[string]yaml.Node{
+		"null\n":          {Kind: yaml.ScalarNode, Tag: "!!null", Value: "null", Line: 1, Column: 1},
+		"~\n":             {Kind: yaml.ScalarNode, Tag: "!!null", Value: "~", Line: 1, Column: 1},
+		"&a null # why\n": {Kind: yaml.ScalarNode, Tag: "!!null", Value: "null", Anchor: "a", LineComment: "# why", Line: 1, Column: 1},
+		"!!null \"\"\n":   {Kind: yaml.ScalarNode, Tag: "!!null", Style: yaml.TaggedStyle | yaml.DoubleQuotedStyle, Line: 1, Column: 1},
+	} {
+		got, err = writtenValue(nil, []byte(text))
+		require.NoError(t, err, "%q", text)
+		assert.Equal(t, want, *got, "%q", text)
+	}
+
+	_, err = writtenValue(nil, []byte("{"))
+	assert.Error(t, err, "a text the library cannot read")
+}
+
+// A null node keeps how it was written.
+func TestEncodeNodeKeepsANullNodeAsWritten(t *testing.T) {
+	for name, in := range map[string]*yaml.Node{
+		"a tilde":   {Kind: yaml.ScalarNode, Tag: "!!null", Value: "~"},
+		"a comment": {Kind: yaml.ScalarNode, Tag: "!!null", Value: "null", LineComment: "# why"},
+		"an anchor": {Kind: yaml.ScalarNode, Tag: "!!null", Value: "null", Anchor: "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			node, err := EncodeNode(in)
+			require.NoError(t, err)
+			want, err := Marshal(in)
+			require.NoError(t, err)
+			written, err := Marshal(node)
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(written))
 		})
 	}
 }

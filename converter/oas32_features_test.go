@@ -268,6 +268,92 @@ paths:
 	}
 }
 
+// A 3.2 field in a parameter's schema, a header's schema or an encoding's
+// header is reported once, at the path the validator names. An OAS 2.0 output
+// holds none of the three.
+func TestDownconvertReportsParameterAndHeaderSchemas(t *testing.T) {
+	const spec = `openapi: 3.2.0
+info:
+  title: t
+  version: "1"
+paths:
+  /a:
+    post:
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            xml:
+              nodeType: attribute
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+            encoding:
+              file:
+                headers:
+                  X-Part:
+                    schema:
+                      type: string
+                      xml:
+                        nodeType: attribute
+                    examples:
+                      e:
+                        dataValue: 1
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Top:
+              schema:
+                type: string
+                xml:
+                  nodeType: attribute
+components:
+  parameters:
+    P:
+      name: p
+      in: query
+      schema:
+        properties:
+          a:
+            xml:
+              nodeType: element
+  headers:
+    H:
+      schema:
+        xml:
+          nodeType: text
+`
+	all := []string{
+		"components.headers.H.schema.xml",
+		"components.parameters.P.schema.properties.a.xml",
+		"paths./a.post.parameters[0].schema.xml",
+		"paths./a.post.requestBody.content.multipart/form-data.encoding.file.headers.X-Part.examples.e",
+		"paths./a.post.requestBody.content.multipart/form-data.encoding.file.headers.X-Part.schema.xml",
+		"paths./a.post.responses.200.headers.X-Top.schema.xml",
+	}
+	for target, want := range map[string][]string{"3.1.0": all, "3.0.3": all, "2.0": nil} {
+		t.Run(target, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+			require.NoError(t, err)
+			result, err := New().ConvertParsed(*parsed, target)
+			require.NoError(t, err)
+
+			var got []string
+			for _, issue := range result.Issues {
+				if strings.Contains(issue.Message, "OAS 3.2+ only") {
+					got = append(got, issue.Path)
+				}
+			}
+			slices.Sort(got)
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
 // cyclicEncoding returns an Encoding Object whose nested encodings all lead back
 // to it, so the graph is a cycle that branches `cycling` ways at every step.
 //
@@ -305,7 +391,7 @@ func TestDetectOAS32EncodingFeaturesTerminatesOnACycle(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			detectOAS32EncodingFeatures(cyclicEncoding(cycling), &at, report, nil, 0)
+			New().detectOAS32EncodingFeatures(cyclicEncoding(cycling), &at, parser.OASVersion310, report, nil, 0)
 		}()
 		select {
 		case <-done:
@@ -336,7 +422,7 @@ func TestDetectOAS32EncodingFeaturesStopsAtTheDepthBound(t *testing.T) {
 	report := func(*docpath.Path, string) { reported++ }
 	var at docpath.Path
 	at.Field("content.x")
-	detectOAS32EncodingFeatures(head, &at, report, nil, 0)
+	New().detectOAS32EncodingFeatures(head, &at, parser.OASVersion310, report, nil, 0)
 
 	// Every link but the last holds a nested encoding to report, and the head
 	// sits at depth 0, so the bound admits one more link than it names.
@@ -636,7 +722,7 @@ components:
 `
 	path := filepath.Join(t.TempDir(), "callbacks.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(spec), 0o600))
-	for _, target := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+	for _, target := range []string{"2.0", "3.0.3", "3.1.0", "3.2.0"} {
 		t.Run(target, func(t *testing.T) {
 			result, err := New().Convert(path, target)
 			require.NoError(t, err)
@@ -651,6 +737,10 @@ components:
 				assert.Empty(t, found)
 				return
 			}
+			if target == "2.0" {
+				assert.Equal(t, []string{"paths./a.post.responses.200: 'summary'"}, found)
+				return
+			}
 			assert.ElementsMatch(t, []string{
 				"paths./a.post.responses.200: 'summary'",
 				"paths./a.post.callbacks.done.{$request.body#/url}.post.requestBody.content.application/json.schema.xml: 'nodeType'",
@@ -660,6 +750,35 @@ components:
 			}, found)
 		})
 	}
+}
+
+// Unlike callback recursion, each top-level use of a shared Go path item
+// has its own location in the converted document.
+func TestDownconvertReportsSharedPathItemLocations(t *testing.T) {
+	item := &parser.PathItem{Get: &parser.Operation{Responses: &parser.Responses{
+		Codes: map[string]*parser.Response{"200": {Description: "ok", Summary: "S"}},
+	}}}
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0", OASVersion: parser.OASVersion320,
+		Info:  &parser.Info{Title: "t", Version: "1"},
+		Paths: parser.Paths{"/a": item, "/b": item},
+	}
+	result, err := New().ConvertParsed(parser.ParseResult{
+		Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320,
+	}, "2.0")
+	require.NoError(t, err)
+
+	var found []string
+	for _, issue := range result.Issues {
+		if strings.Contains(issue.Message, "'summary' is OAS 3.2+ only") {
+			found = append(found, issue.Path)
+		}
+	}
+	assert.Equal(t, []string{"paths./a.get.responses.200", "paths./b.get.responses.200"}, found)
+	converted, ok := result.Document.(*parser.OAS2Document)
+	require.True(t, ok)
+	assert.Contains(t, converted.Paths, "/a")
+	assert.Contains(t, converted.Paths, "/b")
 }
 
 // A hand-built callback graph can share path items or point back to itself.

@@ -279,9 +279,9 @@ Auto-fix common issues in an OAS document.
 | `include_document` | boolean | Include the fixed document in the response |
 | `output` | string | File path to write the fixed document |
 | `fix_duplicate_operationids` | boolean | Deduplicate operationId values |
-| `fix_schema_names` | boolean | Rename generic schema names |
+| `fix_schema_names` | boolean | Rename schemas whose names are illegal for the document's OAS version, such as `Response[User]`, and rewrite the `$ref`s to them |
 | `prune` | boolean | Remove empty paths and unused schemas |
-| `stub_missing_refs` | boolean | Create stub schemas for missing `$ref` targets |
+| `stub_missing_refs` | boolean | Create stub schemas and responses for missing `$ref` targets |
 | `offset` | number | Skip this many fixes (pagination) |
 | `limit` | number | Maximum fixes to return (default 100) |
 

@@ -61,7 +61,7 @@ func firstTypeErrors(err error) error {
 		return err
 	}
 	first := &yaml.LoadErrors{Errors: slices.Clone(all.Errors[:maxTypeErrors])}
-	return fmt.Errorf("%w\n  and %d more", first, len(all.Errors)-maxTypeErrors)
+	return fmt.Errorf("%w; and %d more", first, len(all.Errors)-maxTypeErrors)
 }
 
 // updateKeysAsText marks as a string each scalar key of each mapping under n,

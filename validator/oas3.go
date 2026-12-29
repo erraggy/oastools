@@ -364,10 +364,12 @@ func (v *Validator) validateOAS3Components(doc *parser.OAS3Document, result *Val
 
 	// Validate security schemes
 	for name, secScheme := range doc.Components.SecuritySchemes {
+		path := docpath.Route{}.Child("components.securitySchemes", name)
 		if secScheme == nil {
+			v.addError(result, path, "Security scheme must be an object")
 			continue
 		}
-		v.validateOAS3SecurityScheme(secScheme, docpath.Route{}.Child("components.securitySchemes", name), result, baseURL)
+		v.validateOAS3SecurityScheme(secScheme, path, result, baseURL)
 	}
 }
 

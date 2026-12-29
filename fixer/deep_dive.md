@@ -125,7 +125,7 @@ Within a schema the pass follows every keyword that can nest another schema:
 A path item's parameters are visited once, not once per operation it holds. Every
 map is walked in sorted key order, so the fixes one document produces are
 reported in the same sequence on every run. Under `DryRun` the pass still
-traverses and still records each fix; only the write is suppressed.
+traverses and still records each fix; it writes to a copy the run keeps to itself.
 
 **How a name that is taken gets a number**
 
@@ -250,6 +250,22 @@ fmt.Printf("Would apply %d fixes\n", result.FixCount)
 // result.Document is unchanged
 ```
 
+A dry run lists the fixes a real run makes, missing reference stubs included. The
+passes run in full on a copy the fixer keeps to itself, because a later pass
+reads what an earlier one wrote (a stub, a schema's new name), so the document
+passed in is never changed, with `WithMutableInput(true)` either, and
+`result.Document` is that document as given. The copy is the cost of a preview.
+It is a tree, like the copy a run without `WithMutableInput(true)` makes: for a
+document built in Go that holds one object at several places, a dry run lists a
+fix at each place. One that holds itself is copied as it is shaped: the copy
+holds itself as it does, and an object it holds at several places is one object
+in the copy. A pass that keeps no memory of what it has visited still
+follows such a document without end, on a copy or not. The CSV enum pass keeps
+none. The schema rename and the passes that collect references (stubs, the
+schema prune) keep it for a schema, and not for everything else that can hold
+itself, such as a path item reached again through its own callback. No parsed
+document holds itself.
+
 ### Generic Schema Renaming
 
 See also: [Generic naming example](https://pkg.go.dev/github.com/erraggy/oastools/fixer#example-FixWithOptions-GenericNaming) on pkg.go.dev
@@ -300,7 +316,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `WithGenericNaming(strategy)` | Naming strategy for generic schemas |
 | `WithGenericNamingConfig(cfg)` | Custom naming configuration |
 | `WithDryRun(bool)` | Preview without applying |
-| `WithMutableInput(bool)` | Skip defensive copy when caller owns input |
+| `WithMutableInput(bool)` | Skip defensive copy when caller owns input (a dry run copies all the same) |
 | `WithUserAgent(userAgent string)` | Custom User-Agent for HTTP requests |
 | `WithSourceMap(sm *parser.SourceMap)` | Source map for line/column info in fixes |
 | `WithOperationIdNamingConfig(config OperationIdNamingConfig)` | Configuration for duplicate operationId renaming |
@@ -322,7 +338,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `OperationIdNamingConfig` | `OperationIdNamingConfig` | Configuration for duplicate operationId renaming |
 | `StubConfig` | `StubConfig` | Configuration for missing reference stub creation |
 | `DryRun` | `bool` | Preview mode |
-| `MutableInput` | `bool` | Skip defensive copy |
+| `MutableInput` | `bool` | Skip defensive copy (a dry run copies all the same) |
 | `MaxFixes` | `int` | The most fixes the result lists (0 = 100,000, negative = no limit) |
 | `MaxFixBytes` | `int` | About how much the listed fixes may hold (0 = 64 MiB, negative = no limit) |
 | `MaxOutputBytes` | `int` | About how large the fixed document may be (0 = at least 64 MiB, negative = no limit) |
@@ -331,7 +347,7 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `Document` | `any` | Fixed document |
+| `Document` | `any` | Fixed document; after a dry run, the document as given, unchanged and not a copy |
 | `Fixes` | `[]Fix` | Applied fixes with details, in the order they were made |
 | `FixCount` | `int` | Total fixes applied, listed or not |
 | `OmittedFixes` | `int` | Fixes applied and not listed in `Fixes` |
@@ -402,7 +418,7 @@ lists take, which is mostly more than JSON takes (over 800 bytes on a 64-bit sys
 parameter's schema). A dry run counts as the real run does, so a preview is
 refused where the fix would be. A refused run returns no result; with
 `WithMutableInput(true)` the document has been changed up to where the run
-stopped, and should not be used.
+stopped, and should not be used (a dry run changes nothing).
 
 [Back to top](#top)
 

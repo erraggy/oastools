@@ -91,7 +91,7 @@ This spec intentionally contains common issues:
 [9/9] Apply ALL Fixes
 ------------------------
   Dry-run preview:
-    Would apply 9 fixes
+    Would apply 10 fixes
     - duplicate-operation-id: 1
     - enum-csv-expanded: 1
     - missing-path-parameter: 2
@@ -99,8 +99,7 @@ This spec intentionally contains common issues:
     - pruned-empty-path: 1
     - pruned-unused-schema: 2
     - renamed-generic-schema: 1
-    (stub-missing-ref is absent above: stubbing is skipped in
-     dry-run mode, so the applied count below is higher)
+    - stub-missing-ref: 1
 
   Applying all fixes:
   [OK] Applied 10 total fixes
@@ -191,9 +190,8 @@ preview, err := fixer.FixWithOptions(
 fmt.Printf("Would apply %d fixes\n", preview.FixCount)
 ```
 
-`FixTypeStubMissingRef` is the one exception: stubbing runs first in the pipeline
-because later passes traverse `$ref`s, and it is skipped under dry-run. A preview
-therefore undercounts by the number of stubs a real run would create.
+A preview lists the fixes a real run makes, stubs included, and leaves the
+parsed document as it was.
 
 ### Chaining with ToParseResult()
 

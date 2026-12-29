@@ -208,10 +208,12 @@ func (e *ValidationError) Is(target error) bool {
 }
 
 // ResourceLimitError represents a resource exhaustion condition.
-// This occurs when parsing or validation exceeds configured limits.
+// This occurs when a call reaches a limit on what it reads, keeps or writes.
 type ResourceLimitError struct {
 	// ResourceType identifies what limit was exceeded
-	// Common values: "ref_depth", "cached_documents", "file_size", "nesting_depth"
+	// Values in use include "ref_depth", "cached_documents", "resolved_nodes",
+	// "fixed_output", "converted_output", "generated_output", "mounted_paths"
+	// and "collected_path_bytes"
 	ResourceType string
 	// Limit is the configured maximum value
 	Limit int64

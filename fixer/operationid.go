@@ -7,11 +7,14 @@ package fixer
 import (
 	"cmp"
 	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -21,6 +24,76 @@ import (
 type operationLocation struct {
 	path   string
 	method string
+}
+
+// occurrences remembers the path items and operations the pass has met. A
+// document built in Go can hold one of either at several places, and a rename
+// written into it there would give every one of those places the new name: the
+// fix would be listed and the duplicate would still be there. So a place whose
+// operation is also an earlier place's gets one of its own, under the name the
+// operation had when the pass first met it, and is renamed from that name as a
+// separate operation would be, so the places the pass reads end with the names
+// a copy of the document that gives each place its own operation ends with. An
+// operation that a place the pass does not read holds too, such as a callback,
+// is still renamed there with its first place. No parsed document holds one at
+// two places.
+type occurrences struct {
+	items map[*parser.PathItem]bool
+	// operations holds, for each operation met, the operationId it had then.
+	operations map[*parser.Operation]string
+}
+
+func newOccurrences() *occurrences {
+	return &occurrences{items: make(map[*parser.PathItem]bool), operations: make(map[*parser.Operation]string)}
+}
+
+// meet records a path item and reports whether an earlier place holds it too.
+func (o *occurrences) meet(item *parser.PathItem) bool {
+	met := o.items[item]
+	o.items[item] = true
+	return met
+}
+
+// ownPathItem returns a path item that only one place holds, in place of one
+// an earlier place holds too. Its operations and everything else below it are
+// those of the original.
+func ownPathItem(item *parser.PathItem) *parser.PathItem {
+	own := *item
+	return &own
+}
+
+// ownOperation puts an operation of its own at one method of a path item, in
+// place of op, which an earlier place holds too, and returns it. Everything
+// below it is what op holds. The method is a key parser.GetOperations
+// returned, which names a custom method only where no fixed field has the
+// name. The list of custom methods is made anew for one, since another path
+// item can hold the same list.
+func ownOperation(item *parser.PathItem, method string, op *parser.Operation) *parser.Operation {
+	own := *op
+	switch method {
+	case httputil.MethodGet:
+		item.Get = &own
+	case httputil.MethodPut:
+		item.Put = &own
+	case httputil.MethodPost:
+		item.Post = &own
+	case httputil.MethodDelete:
+		item.Delete = &own
+	case httputil.MethodOptions:
+		item.Options = &own
+	case httputil.MethodHead:
+		item.Head = &own
+	case httputil.MethodPatch:
+		item.Patch = &own
+	case httputil.MethodTrace:
+		item.Trace = &own
+	case httputil.MethodQuery:
+		item.Query = &own
+	default:
+		item.AdditionalOperations = maps.Clone(item.AdditionalOperations)
+		item.AdditionalOperations[method] = &own
+	}
+	return &own
 }
 
 // fixDuplicateOperationIdsOAS2 fixes duplicate operationIds in an OAS 2.0 document.
@@ -66,8 +139,24 @@ func (f *Fixer) fixDuplicateOperationIdsOAS3(doc *parser.OAS3Document, result *F
 		return
 	}
 
+	// A place given a path item of its own has it in the document as well. A
+	// document built in Go can use one map for its paths and its webhooks, and
+	// the webhooks are given a map of their own before one of the two is
+	// written to.
+	oneMap := reflect.ValueOf(doc.Paths).UnsafePointer() == reflect.ValueOf(doc.Webhooks).UnsafePointer()
+	put := func(key string, item *parser.PathItem) {
+		if oneMap {
+			doc.Webhooks, oneMap = maps.Clone(doc.Webhooks), false
+		}
+		if name, isWebhook := strings.CutPrefix(key, "webhooks:"); isWebhook {
+			doc.Webhooks[name] = item
+		} else {
+			doc.Paths[strings.TrimPrefix(key, "paths:")] = item
+		}
+	}
+
 	// Fix duplicates across the unified namespace
-	f.fixDuplicateOperationIdsUnified(allPathItems, pathTypes, doc.OASVersion, result)
+	f.fixDuplicateOperationIdsUnified(allPathItems, pathTypes, put, doc.OASVersion, result)
 }
 
 // fixDuplicateOperationIds is the shared implementation for fixing duplicates in paths (OAS 2.0).
@@ -80,6 +169,7 @@ func (f *Fixer) fixDuplicateOperationIds(paths parser.Paths, version parser.OASV
 func (f *Fixer) fixDuplicateOperationIdsUnified(
 	allPathItems map[string]*parser.PathItem,
 	pathTypes map[string]string,
+	put func(key string, item *parser.PathItem),
 	version parser.OASVersion,
 	result *FixResult,
 ) {
@@ -109,6 +199,7 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 	}
 
 	names := f.newOperationIdNamer(assigned)
+	met := newOccurrences()
 
 	// Second pass: find and fix duplicates
 	for _, key := range sortedKeys {
@@ -116,6 +207,7 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 		if pathItem == nil {
 			continue
 		}
+		shared := met.meet(pathItem)
 
 		// Extract the actual path/webhook name from the prefixed key
 		pathType := pathTypes[key]
@@ -130,19 +222,29 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 				continue
 			}
 
+			if first, again := met.operations[op]; again {
+				if shared {
+					pathItem, shared = ownPathItem(pathItem), false
+					put(key, pathItem)
+				}
+				op = ownOperation(pathItem, method, op)
+				op.OperationID = first
+				// A path item a later place holds too now holds this one.
+				met.operations[op] = first
+			} else {
+				met.operations[op] = op.OperationID
+			}
 			opId := op.OperationID
 
+			at := operationLocation{path: actualPath, method: method}
 			if loc, exists := seen[opId]; exists {
-				if !f.renameDuplicate(op, names, operationLocation{path: actualPath, method: method}, loc,
+				if !f.renameDuplicate(op, names, at, loc,
 					docpath.OperationAt(docpath.Route{}.Child(pathType, actualPath), pathItem.AdditionalOperations, method, op).Field("operationId"), result) {
 					return
 				}
 			} else {
 				// First occurrence - record it
-				seen[opId] = operationLocation{
-					path:   actualPath,
-					method: method,
-				}
+				seen[opId] = at
 			}
 		}
 	}
@@ -165,6 +267,7 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 	seen, assigned, sortedKeys := initOperationIdTracking(pathItems, version)
 
 	names := f.newOperationIdNamer(assigned)
+	met := newOccurrences()
 
 	// Find and fix duplicates
 	for _, key := range sortedKeys {
@@ -172,6 +275,7 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 		if pathItem == nil {
 			continue
 		}
+		shared := met.meet(pathItem)
 
 		operations := parser.GetOperations(pathItem, version)
 		methods := getSortedMethods(operations)
@@ -182,19 +286,29 @@ func (f *Fixer) fixDuplicateOperationIdsInPathItems(
 				continue
 			}
 
+			if first, again := met.operations[op]; again {
+				if shared {
+					pathItem, shared = ownPathItem(pathItem), false
+					pathItems[key] = pathItem
+				}
+				op = ownOperation(pathItem, method, op)
+				op.OperationID = first
+				// A path item a later place holds too now holds this one.
+				met.operations[op] = first
+			} else {
+				met.operations[op] = op.OperationID
+			}
 			opId := op.OperationID
 
+			at := operationLocation{path: key, method: method}
 			if loc, exists := seen[opId]; exists {
-				if !f.renameDuplicate(op, names, operationLocation{path: key, method: method}, loc,
+				if !f.renameDuplicate(op, names, at, loc,
 					docpath.OperationAt(docpath.Route{}.Child(pathType, key), pathItem.AdditionalOperations, method, op).Field("operationId"), result) {
 					return
 				}
 			} else {
 				// First occurrence - record it
-				seen[opId] = operationLocation{
-					path:   key,
-					method: method,
-				}
+				seen[opId] = at
 			}
 		}
 	}
@@ -222,9 +336,7 @@ func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, a
 		return false
 	}
 
-	if !f.DryRun {
-		op.OperationID = newName
-	}
+	op.OperationID = newName
 
 	f.addFix(result, func() Fix {
 		return Fix{

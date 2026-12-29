@@ -862,8 +862,7 @@ func TestYAMLRefusalsAreRewordedOnce(t *testing.T) {
 	var list *yaml.LoadErrors
 	require.ErrorAs(t, err, &list)
 	require.Len(t, list.Errors, 1)
-	assert.Equal(t, "cannot construct !!seq into map[string]*parser.Schema", list.Errors[0].Err.Error())
-	assert.EqualError(t, errors.Unwrap(list.Errors[0].Err), "cannot construct !!seq into map[string]*parser.Schema")
+	assert.Equal(t, "cannot construct !!seq into map[string]*parser.Schema", list.Errors[0].Message)
 }
 
 // A schema's maps and lists are handed over under the type Schema declares
@@ -1046,7 +1045,7 @@ func TestYAMLResponsesStayInTheCallersDecoder(t *testing.T) {
 	// A refusal names the line the document has it on.
 	err = yaml.Unmarshal([]byte("\"200\":\n  description: a\n\"404\":\n  headers: 1\n"), &responses)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to unmarshal response for status code 404: yaml: construct errors:\n  line 4: ")
+	assert.Contains(t, err.Error(), "failed to unmarshal response for status code 404: yaml: construct errors: line 4: ")
 
 	// An extension is not a response, whatever it holds, and a value that is
 	// not a response under a code is refused.
@@ -1340,9 +1339,9 @@ paths:
 			input: "\"200\": {description: own}\nx-a: own\n<<: {\"200\": {description: merged}, x-a: merged}\n",
 			want:  Responses{Codes: map[string]*Response{"200": {Description: "own"}}, Extra: map[string]any{"x-a": "own"}},
 		},
-		"a null merged over a number key": {
+		"a null merged in beside a number key": {
 			input: "200: {description: own}\n<<: {\"200\": ~}\n",
-			want:  Responses{Codes: map[string]*Response{"200": {}}},
+			want:  Responses{Codes: map[string]*Response{"200": {Description: "own"}}},
 		},
 	} {
 		var responses Responses

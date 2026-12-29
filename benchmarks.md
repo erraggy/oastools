@@ -98,9 +98,9 @@ Parse cost of real documents (Apple M4, Go 1.26, `BenchmarkCorpus_ParseBytes`, w
 
 | Document | Format | Time | Allocations |
 |----------|--------|------|-------------|
-| GitHub | JSON | 133 ms | 0.91M |
-| Stripe | YAML | 174 ms | 1.94M |
-| Microsoft Graph | YAML | 1.21 s | 14.7M |
+| GitHub | JSON | 133 ms | 0.90M |
+| Stripe | YAML | 174 ms | 2.09M |
+| Microsoft Graph | YAML | 1.21 s | 15.8M |
 
 The times depend on the machine; the allocation counts do not.
 

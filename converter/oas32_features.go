@@ -106,7 +106,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		// The section is 3.2-only, but so is anything 3.2 added inside it, and
 		// reporting only the container would understate what the target loses.
 		at.Child("mediaTypes", name)
-		c.detectOAS32MediaTypeFeatures(mt, at, report)
+		c.detectOAS32MediaTypeFeatures(mt, at, result.TargetOASVersion, report)
 		at.Pop()
 	}
 	for _, name := range maputil.SortedKeys(comp.PathItems) {
@@ -135,7 +135,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 	for name, rb := range comp.RequestBodies {
 		if rb != nil {
 			at.Child("requestBodies", name)
-			c.detectOAS32ContentFeatures(rb.Content, at, report)
+			c.detectOAS32ContentFeatures(rb.Content, at, result.TargetOASVersion, report)
 			at.Pop()
 		}
 	}
@@ -180,10 +180,17 @@ func (c *Converter) detectOAS32PathItemFeatures(
 	visited map[*parser.PathItem]bool,
 	depth int,
 ) {
-	if item == nil || depth > maxOAS32PathItemNestingDepth || visited[item] {
+	if item == nil || depth > maxOAS32PathItemNestingDepth {
 		return
 	}
-	visited[item] = true
+	// Only callback traversal needs deduplication. A shared top-level path item
+	// may appear at multiple locations, each of which must be reported.
+	if depth > 0 {
+		if visited[item] {
+			return
+		}
+		visited[item] = true
+	}
 
 	for i, param := range item.Parameters {
 		at.At("parameters", i)
@@ -254,10 +261,10 @@ func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpa
 	}
 	if op.RequestBody != nil {
 		at.Field("requestBody")
-		c.detectOAS32ContentFeatures(op.RequestBody.Content, at, report)
+		c.detectOAS32ContentFeatures(op.RequestBody.Content, at, target, report)
 		at.Pop()
 	}
-	c.detectOAS32CallbackFeatures(op.Callbacks, at, target, report, visited, depth+1)
+	c.detectOAS32CallbackFeatures(op.Callbacks, at, target, report, visited, depth)
 	if op.Responses == nil {
 		return
 	}
@@ -270,7 +277,11 @@ func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpa
 
 // detectOAS32CallbackFeatures walks inline Callback Objects. Named references
 // are not followed here: their definitions are visited under components.
+// The OAS 2.0 conversion drops callbacks, so their fields are not preserved.
 func (c *Converter) detectOAS32CallbackFeatures(callbacks map[string]*parser.Callback, at *docpath.Path, target parser.OASVersion, report oas32Reporter, visited map[*parser.PathItem]bool, depth int) {
+	if target == parser.OASVersion20 {
+		return
+	}
 	for _, name := range maputil.SortedKeys(callbacks) {
 		cb := callbacks[name]
 		if cb == nil {
@@ -279,7 +290,7 @@ func (c *Converter) detectOAS32CallbackFeatures(callbacks map[string]*parser.Cal
 		at.Child("callbacks", name)
 		for _, expr := range maputil.SortedKeys(*cb) {
 			at.Key(expr)
-			c.detectOAS32PathItemFeatures((*cb)[expr], at, target, report, visited, depth)
+			c.detectOAS32PathItemFeatures((*cb)[expr], at, target, report, visited, depth+1)
 			at.Pop()
 		}
 		at.Pop()
@@ -291,8 +302,8 @@ func (c *Converter) detectOAS32CallbackFeatures(callbacks map[string]*parser.Cal
 //
 // An OAS 2.0 output holds no examples map of a parameter: examplesToExtension
 // writes one as x-example or reports it dropped, and a parameter it is not
-// called for is not in the output. So a field of an example is reported only
-// for a later target.
+// called for is not in the output. Nor does one hold a parameter's schema. So a
+// field of an example or of the schema is reported only for a later target.
 func (c *Converter) detectOAS32ParameterFeatures(param *parser.Parameter, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
 	if param == nil || param.Ref != "" {
 		return
@@ -302,20 +313,22 @@ func (c *Converter) detectOAS32ParameterFeatures(param *parser.Parameter, at *do
 	}
 	if target != parser.OASVersion20 {
 		detectOAS32ExamplesFeatures(param.Examples, at, report)
+		c.detectOAS32SchemaField(param.Schema, "schema", at, report)
 	}
-	c.detectOAS32ContentFeatures(param.Content, at, report)
+	c.detectOAS32ContentFeatures(param.Content, at, target, report)
 }
 
-// detectOAS32HeaderFeatures reports the fields of a header's examples, for the
-// targets detectOAS32ParameterFeatures does, and of its content.
+// detectOAS32HeaderFeatures reports the fields of a header's examples and schema,
+// for the targets detectOAS32ParameterFeatures does, and of its content.
 func (c *Converter) detectOAS32HeaderFeatures(header *parser.Header, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
 	if header == nil || header.Ref != "" {
 		return
 	}
 	if target != parser.OASVersion20 {
 		detectOAS32ExamplesFeatures(header.Examples, at, report)
+		c.detectOAS32SchemaField(header.Schema, "schema", at, report)
 	}
-	c.detectOAS32ContentFeatures(header.Content, at, report)
+	c.detectOAS32ContentFeatures(header.Content, at, target, report)
 }
 
 // detectOAS32ExamplesFeatures reports the 3.2 fields of each example in an
@@ -337,7 +350,7 @@ func (c *Converter) detectOAS32ResponseFeatures(resp *parser.Response, at *docpa
 	if resp.Summary != "" {
 		report(at, "summary")
 	}
-	c.detectOAS32ContentFeatures(resp.Content, at, report)
+	c.detectOAS32ContentFeatures(resp.Content, at, target, report)
 	for name, header := range resp.Headers {
 		at.Child("headers", name)
 		c.detectOAS32HeaderFeatures(header, at, target, report)
@@ -365,17 +378,17 @@ func detectOAS32LinkFeatures(link *parser.Link, at *docpath.Path, report oas32Re
 }
 
 // detectOAS32ContentFeatures walks the content map of the object at locates.
-func (c *Converter) detectOAS32ContentFeatures(content map[string]*parser.MediaType, at *docpath.Path, report oas32Reporter) {
+func (c *Converter) detectOAS32ContentFeatures(content map[string]*parser.MediaType, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
 	for mediaType, mt := range content {
 		at.Child("content", mediaType)
-		c.detectOAS32MediaTypeFeatures(mt, at, report)
+		c.detectOAS32MediaTypeFeatures(mt, at, target, report)
 		at.Pop()
 	}
 }
 
 // detectOAS32MediaTypeFeatures reports the sequential-media-type fields.
 // https://spec.openapis.org/oas/v3.2.0.html#media-type-object
-func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, at *docpath.Path, report oas32Reporter) {
+func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
 	if mt == nil {
 		return
 	}
@@ -395,29 +408,21 @@ func (c *Converter) detectOAS32MediaTypeFeatures(mt *parser.MediaType, at *docpa
 	// The ordinary schema as well as the 3.2 itemSchema beside it: only itemSchema
 	// was walked, so a 3.2 field in the schema every 3.0 document already has went
 	// unreported. Issue #423.
-	if mt.Schema != nil {
-		at.Field("schema")
-		c.detectOAS32SchemaFeatures(mt.Schema, at, report, make(map[*parser.Schema]bool))
-		at.Pop()
-	}
-	if mt.ItemSchema != nil {
-		at.Field("itemSchema")
-		c.detectOAS32SchemaFeatures(mt.ItemSchema, at, report, make(map[*parser.Schema]bool))
-		at.Pop()
-	}
+	c.detectOAS32SchemaField(mt.Schema, "schema", at, report)
+	c.detectOAS32SchemaField(mt.ItemSchema, "itemSchema", at, report)
 	for name, enc := range mt.Encoding {
 		at.Child("encoding", name)
-		detectOAS32EncodingFeatures(enc, at, report, nil, 0)
+		c.detectOAS32EncodingFeatures(enc, at, target, report, nil, 0)
 		at.Pop()
 	}
 	if mt.ItemEncoding != nil {
 		at.Field("itemEncoding")
-		detectOAS32EncodingFeatures(mt.ItemEncoding, at, report, nil, 0)
+		c.detectOAS32EncodingFeatures(mt.ItemEncoding, at, target, report, nil, 0)
 		at.Pop()
 	}
 	for i, enc := range mt.PrefixEncoding {
 		at.At("prefixEncoding", i)
-		detectOAS32EncodingFeatures(enc, at, report, nil, 0)
+		c.detectOAS32EncodingFeatures(enc, at, target, report, nil, 0)
 		at.Pop()
 	}
 }
@@ -445,7 +450,8 @@ func holdsReportedOnceField(mt *parser.MediaType) bool {
 // long, but Convert takes the caller's document.
 const maxEncodingNestingDepth = 100
 
-// detectOAS32EncodingFeatures reports the nesting fields 3.2 added to Encoding.
+// detectOAS32EncodingFeatures reports the nesting fields 3.2 added to Encoding,
+// and the fields of the headers an encoding holds.
 // https://spec.openapis.org/oas/v3.2.0.html#encoding-object
 //
 // visited holds the encodings already walked, so a nested encoding is reported
@@ -455,7 +461,7 @@ const maxEncodingNestingDepth = 100
 // an encoding shared at every level is reached at grows exponentially with
 // depth. visited stays nil until an encoding actually nests, so a document
 // without nesting allocates nothing.
-func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report oas32Reporter, visited map[*parser.Encoding]bool, depth int) {
+func (c *Converter) detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, target parser.OASVersion, report oas32Reporter, visited map[*parser.Encoding]bool, depth int) {
 	if enc == nil || depth > maxEncodingNestingDepth || visited[enc] {
 		return
 	}
@@ -467,6 +473,15 @@ func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report 
 	}
 	if len(enc.PrefixEncoding) > 0 {
 		report(at, "prefixEncoding")
+	}
+
+	// An OAS 2.0 output has no Encoding Object to hold a header.
+	if target != parser.OASVersion20 {
+		for name, header := range enc.Headers {
+			at.Child("headers", name)
+			c.detectOAS32HeaderFeatures(header, at, target, report)
+			at.Pop()
+		}
 	}
 
 	// Nothing below to reach, so nothing can repeat: an encoding that does not
@@ -482,17 +497,17 @@ func detectOAS32EncodingFeatures(enc *parser.Encoding, at *docpath.Path, report 
 
 	for _, name := range maputil.SortedKeys(enc.Encoding) {
 		at.Child("encoding", name)
-		detectOAS32EncodingFeatures(enc.Encoding[name], at, report, visited, depth+1)
+		c.detectOAS32EncodingFeatures(enc.Encoding[name], at, target, report, visited, depth+1)
 		at.Pop()
 	}
 	if enc.ItemEncoding != nil {
 		at.Field("itemEncoding")
-		detectOAS32EncodingFeatures(enc.ItemEncoding, at, report, visited, depth+1)
+		c.detectOAS32EncodingFeatures(enc.ItemEncoding, at, target, report, visited, depth+1)
 		at.Pop()
 	}
 	for i, nested := range enc.PrefixEncoding {
 		at.At("prefixEncoding", i)
-		detectOAS32EncodingFeatures(nested, at, report, visited, depth+1)
+		c.detectOAS32EncodingFeatures(nested, at, target, report, visited, depth+1)
 		at.Pop()
 	}
 }
@@ -548,6 +563,17 @@ func detectOAS32SecuritySchemeFeatures(scheme *parser.SecurityScheme, at *docpat
 			at.Pop()
 		}
 	}
+}
+
+// detectOAS32SchemaField walks schema, held in field of the object at locates,
+// when there is one.
+func (c *Converter) detectOAS32SchemaField(schema *parser.Schema, field string, at *docpath.Path, report oas32Reporter) {
+	if schema == nil {
+		return
+	}
+	at.Field(field)
+	c.detectOAS32SchemaFeatures(schema, at, report, make(map[*parser.Schema]bool))
+	at.Pop()
 }
 
 // detectOAS32SchemaFeatures reports `discriminator.defaultMapping` and

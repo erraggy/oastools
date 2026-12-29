@@ -77,8 +77,10 @@
 //     The default template "{operationId}{n}" produces names like getUser, getUser2,
 //     getUser3. Supports placeholders ({operationId}, {method}, {path}, {tag}, {tags},
 //     {n}) and modifiers (:pascal, :camel, :snake, :kebab, :upper, :lower). Every
-//     duplicate gets a name of its own, however many there are. This fix is opt-in
-//     and must be explicitly enabled.
+//     duplicate gets a name of its own, however many there are. A document built
+//     in Go may hold one operation or path item at several places: each place
+//     after the first is given one of its own, which shares everything below it,
+//     and is renamed. This fix is opt-in and must be explicitly enabled.
 //
 //   - Stub missing references (FixTypeStubMissingRef): Creates stub definitions for
 //     unresolved local $ref pointers to schemas and responses. When a specification references a schema or
@@ -199,7 +201,9 @@
 // does not need it afterward, use [WithMutableInput](true) to skip the defensive
 // copy and fix in place. This is especially useful when chaining multiple fixer
 // passes, since each intermediate [FixResult.ToParseResult] produces a fresh
-// document the caller already owns.
+// document the caller already owns. A dry run ([WithDryRun]) never changes the
+// input, with or without this option, and its result holds the input itself,
+// not a fresh document.
 //
 //	result, err := fixer.FixWithOptions(
 //	    fixer.WithParsed(*parseResult),

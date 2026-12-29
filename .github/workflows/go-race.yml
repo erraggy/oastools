@@ -23,7 +23,7 @@ jobs:
 
   race-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30  # Race detector is slower (2-20x), allow more time
+    timeout-minutes: 45  # Race detector is slower (2-20x), allow more time
     steps:
     - uses: actions/checkout@v7
 
@@ -41,7 +41,9 @@ jobs:
         GORACE: "halt_on_error=1"  # Exit immediately on first race for faster feedback
 
     - name: Test other packages with Race Detector
-      timeout-minutes: 15
+      # One package at a time on one CPU: the packages took 12.5 to over 15
+      # minutes together on the same commit, depending on the runner.
+      timeout-minutes: 30
       run: go test -v -race -short -timeout=10m -p=1 -parallel=1 -skip='^Fuzz' $(go list ./... | grep -v '/parser$')
       env:
         GOMAXPROCS: 1  # Limit to 1 CPU to prevent resource exhaustion on GitHub Actions runners

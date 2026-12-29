@@ -973,8 +973,8 @@ keyword, so whoever wrote it may expect null to be accepted, and 2.0 does not.
 
 ### OAS 3.2 -> OAS 3.0 / 3.1
 
-Whenever the target is below 3.2, every OAS 3.2 fixed field the source uses is
-reported:
+Whenever the target is below 3.2, the OAS 3.2 fixed fields the source uses are
+reported, except in the places named below the table:
 
 ```text
 '<field>' is OAS 3.2+ only and has no equivalent in OAS <target>
@@ -998,7 +998,9 @@ reported:
 | XML Object (under a Schema) | `nodeType` |
 | Discriminator Object (under a Schema) | `defaultMapping` |
 
-Every one is preserved in the output and reported. `converter/oas32_features.go`
+Each is preserved in the output. The name of a server on a path item or
+an operation is preserved without a report, so
+validate the output. `converter/oas32_features.go`
 is what defines this set, so check there if this table and the tool disagree.
 
 **The field is preserved rather than dropped**, so the output is not a valid
@@ -1640,7 +1642,7 @@ Note: Conversion issues are converted to string warnings in the resulting ParseR
 
 4. **Use overlays for fixes** - Pre/post conversion overlays can address gaps that the converter cannot handle automatically.
 
-5. **Preserve format** - Use `result.ToParseResult()` to chain with other packages, and write YAML with `result.ToParseResult().MarshalOrderedYAML()`. `yaml.Marshal(result.Document)` can write a string whose text begins with a space or a tab so that it is refused or read back as another string, with no error.
+5. **Preserve format** - Use `result.ToParseResult()` to chain with other packages, and write YAML with `result.ToParseResult().MarshalOrderedYAML()`.
 
 6. **Test round-trip conversions** - If you need bidirectional compatibility, test converting A->B->A and verify the result.
 

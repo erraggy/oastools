@@ -370,8 +370,8 @@ func FuzzTagDirectivesAreThoseTheLibraryReads(f *testing.F) {
 				require.Error(t, ReadNode(data, &root), "%q", data)
 				continue
 			}
-			costly := len(stream.TagDirectives) > maxTagDirectives
-			for _, directive := range stream.TagDirectives {
+			costly := len(stream.Stream.TagDirectives) > maxTagDirectives
+			for _, directive := range stream.Stream.TagDirectives {
 				costly = costly || len(directive.Prefix) > maxTagLength
 			}
 			require.Equal(t, costly, err != nil, "%v for %q", err, data)
@@ -548,6 +548,7 @@ func TestReadNodeAllocatesNothingOfItsOwn(t *testing.T) {
 	for name, doc := range map[string]string{
 		"small": "a: {b: [1, 2], c: !!str 3}\n",
 		"large": manyKeys(1000, -1) + "percent: 100%\n",
+		"marks": "o: {&m <<: {x: 1}}\nv: [" + strings.Repeat("<<, *m , ", 500) + "a]\nk: {*m : 1}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			data := []byte(doc)
@@ -565,4 +566,237 @@ func TestReadNodeAllocatesNothingOfItsOwn(t *testing.T) {
 			assert.InDelta(t, library, ours, 5)
 		})
 	}
+}
+
+// mergeTagged counts the scalars under n that hold the tag of a merge key, apart
+// for those that are a key of a mapping and those that are not.
+func mergeTagged(n *yaml.Node, key bool) (keys, values int) {
+	if n.Kind == yaml.ScalarNode && n.Tag == mergeTag {
+		if key {
+			keys++
+		} else {
+			values++
+		}
+	}
+	for i, c := range n.Content {
+		k, v := mergeTagged(c, n.Kind == yaml.MappingNode && i%2 == 0)
+		keys, values = keys+k, values+v
+	}
+	return keys, values
+}
+
+// A `<<` is a merge key only as a key. Anywhere else it is the text written, and
+// the tree says so, since the library decides by a node's tag what it is.
+func TestReadNodeReadsAMergeMarkThatIsNoKeyAsText(t *testing.T) {
+	tests := map[string]struct {
+		doc    string
+		want   any
+		merges int // the keys that merge
+	}{
+		"a value": {
+			doc: `
+default: <<
+`,
+			want: map[string]any{"default": "<<"},
+		},
+		"an entry of a list": {
+			doc: `
+enum:
+  - <<
+  - a
+`,
+			want: map[string]any{"enum": []any{"<<", "a"}},
+		},
+		"an entry of a list in brackets": {
+			doc: `
+enum: [<<, a]
+`,
+			want: map[string]any{"enum": []any{"<<", "a"}},
+		},
+		"inside an example": {
+			doc: `
+example: {text: <<, lists: [[<<]], deep: {a: {b: <<}}}
+`,
+			want: map[string]any{"example": map[string]any{
+				"text":  "<<",
+				"lists": []any{[]any{"<<"}},
+				"deep":  map[string]any{"a": map[string]any{"b": "<<"}},
+			}},
+		},
+		"the whole document": {
+			doc: `
+<<
+`,
+			want: "<<",
+		},
+		"the entries of a document that is a list": {
+			doc: `
+- <<
+- [<<]
+`,
+			want: []any{"<<", []any{"<<"}},
+		},
+		"a tag written out": {
+			doc: `
+a: !!merge <<
+b: !!merge x
+c: !<tag:yaml.org,2002:merge> y
+`,
+			want: map[string]any{"a": "<<", "b": "x", "c": "y"},
+		},
+		"beside a key that merges": {
+			doc: `
+base: &base {x: 1}
+other: &other {z: 2}
+one:
+  <<: *base
+  y: <<
+two: {<<: [*base, *other], y: [<<]}
+`,
+			want: map[string]any{
+				"base":  map[string]any{"x": 1},
+				"other": map[string]any{"z": 2},
+				"one":   map[string]any{"x": 1, "y": "<<"},
+				"two":   map[string]any{"x": 1, "z": 2, "y": []any{"<<"}},
+			},
+			merges: 2,
+		},
+		"an alias of a key that merges": {
+			doc: `
+one:
+  &mark <<: {x: 1}
+value: *mark
+list: [*mark]
+`,
+			want: map[string]any{
+				"one":   map[string]any{"x": 1},
+				"value": "<<",
+				"list":  []any{"<<"},
+			},
+			merges: 1,
+		},
+		"an alias of a key that merges, used as a key": {
+			doc: `
+one:
+  &mark <<: {x: 1}
+text: {*mark : kept}
+mixed: {200: ok, *mark : kept}
+`,
+			want: map[string]any{
+				"one":   map[string]any{"x": 1},
+				"text":  map[string]any{"<<": "kept"},
+				"mixed": map[any]any{200: "ok", "<<": "kept"},
+			},
+			merges: 1,
+		},
+		"an alias of a key that merges by its tag alone": {
+			doc: `
+one:
+  &mark !!merge x: {y: 1}
+value: *mark
+`,
+			want: map[string]any{
+				"one":   map[string]any{"y": 1},
+				"value": "x",
+			},
+			merges: 1,
+		},
+		"a value with an anchor that a value and a key name": {
+			doc: `
+value: &mark <<
+again: *mark
+object: {*mark : 1}
+`,
+			want: map[string]any{
+				"value":  "<<",
+				"again":  "<<",
+				"object": map[string]any{"<<": 1},
+			},
+		},
+		"text in quotes or with the tag of a string": {
+			doc: `
+a: "<<"
+b: '<<'
+c: !!str <<
+d: |-
+  <<
+`,
+			want: map[string]any{"a": "<<", "b": "<<", "c": "<<", "d": "<<"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var root yaml.Node
+			require.NoError(t, ReadNode([]byte(tt.doc), &root))
+			keys, values := mergeTagged(&root, false)
+			assert.Equal(t, tt.merges, keys, "keys that merge")
+			assert.Zero(t, values, "scalars that are no key and hold the tag of a merge key")
+
+			var got any
+			require.NoError(t, root.Decode(&got))
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// An alias of a merge key becomes a scalar where the alias stood, as a value and
+// as a key, and the key it named still merges.
+func TestReadNodeGivesAnAliasOfAMergeKeyItsOwnScalar(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, ReadNode([]byte(`one:
+  &mark <<: {x: 1}
+value: *mark # kept
+object:
+  *mark : 1
+`), &root))
+	object := root.Content[0]
+	key, value, aliasKey := object.Content[1].Content[0], object.Content[3], object.Content[5].Content[0]
+	assert.Equal(t, yaml.Node{
+		Kind: yaml.ScalarNode, Tag: mergeTag, Value: "<<", Anchor: "mark", Line: 2, Column: 3,
+	}, *key)
+	assert.Equal(t, yaml.Node{
+		Kind: yaml.ScalarNode, Tag: strTag, Value: "<<", Line: 3, Column: 8, LineComment: "# kept",
+	}, *value)
+	assert.Equal(t, yaml.Node{
+		Kind: yaml.ScalarNode, Tag: strTag, Value: "<<", Line: 5, Column: 3,
+	}, *aliasKey)
+}
+
+// The library reads a list or an object as what it is whatever its tag, so one
+// tagged as a merge key keeps the tag, and so does an alias of one.
+func TestReadNodeLeavesAListOrAnObjectTaggedAsAMergeKey(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, ReadNode([]byte(`
+object: &object !!merge {x: 1}
+list: &list !!merge [x]
+again: [*object, *list]
+`), &root))
+	entries := root.Content[0].Content
+	assert.Equal(t, yaml.MappingNode, entries[1].Kind)
+	assert.Equal(t, mergeTag, entries[1].Tag)
+	assert.Equal(t, yaml.SequenceNode, entries[3].Kind)
+	assert.Equal(t, mergeTag, entries[3].Tag)
+	for _, alias := range entries[5].Content {
+		assert.Equal(t, yaml.AliasNode, alias.Kind)
+		assert.Empty(t, alias.Tag)
+	}
+
+	var got any
+	require.NoError(t, root.Decode(&got))
+	object, list := map[string]any{"x": 1}, []any{"x"}
+	assert.Equal(t, map[string]any{"object": object, "list": list, "again": []any{object, list}}, got)
+}
+
+// The library keeps the directives with what it read of the stream, and a node
+// that holds nothing of a stream has none.
+func TestTagDirectivesOfANodeWithNoStream(t *testing.T) {
+	assert.Empty(t, tagDirectives(nil))
+	assert.Empty(t, tagDirectives(&yaml.Node{Kind: yaml.DocumentNode}))
+
+	stream := streamNode(strings.NewReader("%TAG !e! tag:example.com,2026:\n--- !e!a 1\n"))
+	require.NotNil(t, stream)
+	directives := tagDirectives(stream)
+	require.Len(t, directives, 1)
+	assert.Equal(t, "!e!", directives[0].Handle)
+	assert.Equal(t, "tag:example.com,2026:", directives[0].Prefix)
 }
