@@ -340,6 +340,8 @@ func (b *Builder) AddWebhook(name, method string, opts ...OperationOption) *Buil
 		opt(cfg)
 	}
 
+	b.checkOperationExtensions(cfg, method, name, ComponentWebhook)
+
 	// Unwrap and process request body
 	var requestBody *parser.RequestBody
 	if cfg.requestBody != nil {
