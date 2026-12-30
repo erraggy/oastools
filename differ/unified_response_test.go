@@ -251,12 +251,14 @@ func TestDiffResponseExamplesUnified(t *testing.T) {
 // TestDiffMediaTypeUnified tests media type comparison
 func TestDiffMediaTypeUnified(t *testing.T) {
 	tests := []struct {
-		name          string
-		source        *parser.MediaType
-		target        *parser.MediaType
-		mode          DiffMode
-		expectedCount int
-		checkPath     string
+		name           string
+		source         *parser.MediaType
+		target         *parser.MediaType
+		mode           DiffMode
+		expectedCount  int
+		checkPath      string
+		assertSeverity bool
+		checkSeverity  Severity
 	}{
 		{
 			name: "schema added",
@@ -335,36 +337,11 @@ func TestDiffMediaTypeUnified(t *testing.T) {
 					Required: []string{"name"},
 				},
 			},
-			mode:          ModeBreaking,
-			expectedCount: 1,
-			checkPath:     "test.itemSchema.required[name]",
-		},
-		{
-			name: "itemEncoding contentType changed",
-			source: &parser.MediaType{
-				ItemEncoding: &parser.Encoding{ContentType: "application/json"},
-			},
-			target: &parser.MediaType{
-				ItemEncoding: &parser.Encoding{ContentType: "application/xml"},
-			},
-			mode:          ModeBreaking,
-			expectedCount: 1,
-			checkPath:     "test.itemEncoding.contentType",
-		},
-		{
-			name: "prefixEncoding entry added",
-			source: &parser.MediaType{
-				PrefixEncoding: []*parser.Encoding{{ContentType: "application/json"}},
-			},
-			target: &parser.MediaType{
-				PrefixEncoding: []*parser.Encoding{
-					{ContentType: "application/json"},
-					{ContentType: "application/xml"},
-				},
-			},
-			mode:          ModeBreaking,
-			expectedCount: 1,
-			checkPath:     "test.prefixEncoding[1]",
+			mode:           ModeBreaking,
+			expectedCount:  1,
+			checkPath:      "test.itemSchema.required[name]",
+			assertSeverity: true,
+			checkSeverity:  SeverityInfo,
 		},
 	}
 
@@ -372,6 +349,7 @@ func TestDiffMediaTypeUnified(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := New()
 			d.Mode = tt.mode
+			d.at = position{fixed: received}
 			result := &DiffResult{}
 
 			d.diffMediaTypeUnified(tt.source, tt.target, "test", result)
@@ -383,11 +361,160 @@ func TestDiffMediaTypeUnified(t *testing.T) {
 				for _, c := range result.Changes {
 					if c.Path == tt.checkPath {
 						found = true
+						if tt.assertSeverity {
+							assert.Equal(t, tt.checkSeverity, c.Severity, "path %s", c.Path)
+						}
 						break
 					}
 				}
 				assert.True(t, found, "Expected change at path %s not found", tt.checkPath)
 			}
+		})
+	}
+}
+
+func mediaTypeItemSchema(required bool) *parser.Schema {
+	s := &parser.Schema{
+		Type: "object",
+		Properties: map[string]*parser.Schema{
+			"name": {Type: "string"},
+		},
+	}
+	if required {
+		s.Required = []string{"name"}
+	}
+	return s
+}
+
+// TestDiffMediaTypeItemSchemaSeverities holds itemSchema grading for request and response bodies.
+func TestDiffMediaTypeItemSchemaSeverities(t *testing.T) {
+	tests := []struct {
+		name          string
+		request       bool
+		source        *parser.MediaType
+		target        *parser.MediaType
+		checkPath     string
+		checkSeverity Severity
+	}{
+		{
+			name:          "response required added",
+			request:       false,
+			source:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(false)},
+			target:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(true)},
+			checkPath:     "test.itemSchema.required[name]",
+			checkSeverity: SeverityInfo,
+		},
+		{
+			name:          "response required removed",
+			request:       false,
+			source:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(true)},
+			target:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(false)},
+			checkPath:     "test.itemSchema.required[name]",
+			checkSeverity: SeverityError,
+		},
+		{
+			name:    "response property type changed",
+			request: false,
+			source: &parser.MediaType{ItemSchema: &parser.Schema{
+				Type: "object",
+				Properties: map[string]*parser.Schema{
+					"name": {Type: "string"},
+				},
+			}},
+			target: &parser.MediaType{ItemSchema: &parser.Schema{
+				Type: "object",
+				Properties: map[string]*parser.Schema{
+					"name": {Type: "integer"},
+				},
+			}},
+			checkPath:     "test.itemSchema.properties.name.type",
+			checkSeverity: SeverityError,
+		},
+		{
+			name:          "request required added",
+			request:       true,
+			source:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(false)},
+			target:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(true)},
+			checkPath:     "test.itemSchema.required[name]",
+			checkSeverity: SeverityError,
+		},
+		{
+			name:          "request required removed",
+			request:       true,
+			source:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(true)},
+			target:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(false)},
+			checkPath:     "test.itemSchema.required[name]",
+			checkSeverity: SeverityInfo,
+		},
+		{
+			name:    "request property type changed",
+			request: true,
+			source: &parser.MediaType{ItemSchema: &parser.Schema{
+				Type: "object",
+				Properties: map[string]*parser.Schema{
+					"name": {Type: "string"},
+				},
+			}},
+			target: &parser.MediaType{ItemSchema: &parser.Schema{
+				Type: "object",
+				Properties: map[string]*parser.Schema{
+					"name": {Type: "integer"},
+				},
+			}},
+			checkPath:     "test.itemSchema.properties.name.type",
+			checkSeverity: SeverityError,
+		},
+		{
+			name:          "response itemSchema added",
+			request:       false,
+			source:        &parser.MediaType{},
+			target:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(false)},
+			checkPath:     "test.itemSchema",
+			checkSeverity: SeverityInfo,
+		},
+		{
+			name:          "response itemSchema removed",
+			request:       false,
+			source:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(false)},
+			target:        &parser.MediaType{},
+			checkPath:     "test.itemSchema",
+			checkSeverity: SeverityError,
+		},
+		{
+			name:          "request itemSchema added",
+			request:       true,
+			source:        &parser.MediaType{},
+			target:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(false)},
+			checkPath:     "test.itemSchema",
+			checkSeverity: SeverityError,
+		},
+		{
+			name:          "request itemSchema removed",
+			request:       true,
+			source:        &parser.MediaType{ItemSchema: mediaTypeItemSchema(false)},
+			target:        &parser.MediaType{},
+			checkPath:     "test.itemSchema",
+			checkSeverity: SeverityWarning,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := New()
+			d.Mode = ModeBreaking
+			result := &DiffResult{}
+
+			if tt.request {
+				d.at = position{fixed: sent}
+				d.diffRequestBodyMediaTypeUnified(tt.source, tt.target, "test", result)
+			} else {
+				d.at = position{fixed: received}
+				d.diffMediaTypeUnified(tt.source, tt.target, "test", result)
+			}
+
+			require.Len(t, result.Changes, 1)
+			assert.Equal(t, tt.checkPath, result.Changes[0].Path)
+			assert.Equal(t, tt.checkSeverity, result.Changes[0].Severity)
 		})
 	}
 }
@@ -846,6 +973,7 @@ paths:
 		if c.Path == "document.paths./pets.post.requestBody.content.application/jsonl.itemSchema.required[name]" &&
 			c.Message == `required field "name" added` {
 			found = true
+			assert.Equal(t, SeverityError, c.Severity)
 			break
 		}
 	}

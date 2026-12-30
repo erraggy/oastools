@@ -337,12 +337,14 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 // TestDiffRequestBodyMediaTypeUnified tests request body media type comparison
 func TestDiffRequestBodyMediaTypeUnified(t *testing.T) {
 	tests := []struct {
-		name          string
-		source        *parser.MediaType
-		target        *parser.MediaType
-		mode          DiffMode
-		expectedCount int
-		checkPath     string
+		name           string
+		source         *parser.MediaType
+		target         *parser.MediaType
+		mode           DiffMode
+		expectedCount  int
+		checkPath      string
+		assertSeverity bool
+		checkSeverity  Severity
 	}{
 		{
 			name: "schema added",
@@ -410,8 +412,11 @@ func TestDiffRequestBodyMediaTypeUnified(t *testing.T) {
 					Required: []string{"name"},
 				},
 			},
-			mode:          ModeBreaking,
-			expectedCount: 1,
+			mode:           ModeBreaking,
+			expectedCount:  1,
+			checkPath:      "test.itemSchema.required[name]",
+			assertSeverity: true,
+			checkSeverity:  SeverityError,
 		},
 	}
 
@@ -424,7 +429,21 @@ func TestDiffRequestBodyMediaTypeUnified(t *testing.T) {
 
 			d.diffRequestBodyMediaTypeUnified(tt.source, tt.target, "test", result)
 
-			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
+			require.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
+
+			if tt.expectedCount > 0 && tt.checkPath != "" {
+				found := false
+				for _, c := range result.Changes {
+					if c.Path == tt.checkPath {
+						found = true
+						if tt.assertSeverity {
+							assert.Equal(t, tt.checkSeverity, c.Severity, "path %s", c.Path)
+						}
+						break
+					}
+				}
+				assert.True(t, found, "Expected change at path %s not found", tt.checkPath)
+			}
 		})
 	}
 }
