@@ -313,7 +313,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
     Generated Files (4):
       - ./gen/types.go (649 bytes)
-      - ./gen/client.go (5701 bytes)
+      - ./gen/client.go (7480 bytes)
       - ./gen/server.go (1726 bytes)
       - ./gen/README.md (929 bytes)
 
