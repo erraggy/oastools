@@ -641,11 +641,13 @@ func (b *Builder) prepareBuild() error {
 }
 
 // checkErrors checks for accumulated errors during building.
-// The builder does not perform full OAS specification validation; it checks
-// only the info object, through infoErrors, that each operationId under paths
-// and webhooks is used once, through duplicateOperationIDErrors, and that no
-// webhook is added below OAS 3.1, through webhookVersionErrors. Use the
-// validator package to validate the rest of a built document.
+// The builder does not perform full OAS specification validation; besides
+// the errors recorded as methods and options were applied (methods, parameter
+// constraints, tag values, extension names), it checks only the info object,
+// through infoErrors, that each operationId under paths and webhooks is used
+// once, through duplicateOperationIDErrors, and that no webhook is added below
+// OAS 3.1, through webhookVersionErrors. Use the validator package to validate
+// the rest of a built document.
 //
 // Returns a BuilderErrors collection if there are errors, which provides
 // detailed locality information for each error including component type,
