@@ -179,6 +179,7 @@ func WithProduces(mimeTypes ...string) OperationOption {
 
 // WithOperationExtension adds a vendor extension (x-* field) to the operation.
 // The key must start with "x-" as per the OpenAPI specification.
+// An invalid key produces an error when the document is built.
 // Extensions are preserved in both OAS 2.0 and OAS 3.x output.
 //
 // Example:
@@ -230,6 +231,7 @@ func WithRequestExample(example any) RequestBodyOption {
 
 // WithRequestBodyExtension adds a vendor extension (x-* field) to the request body.
 // The key must start with "x-" as per the OpenAPI specification.
+// An invalid key produces an error when the document is built.
 // Extensions are preserved in OAS 3.x output. For OAS 2.0, request bodies are converted
 // to body parameters, and extensions will be applied to the body parameter.
 //
@@ -727,6 +729,8 @@ func (b *Builder) AddOperation(method, path string, opts ...OperationOption) *Bu
 	for _, opt := range opts {
 		opt(cfg)
 	}
+
+	b.checkOperationExtensions(cfg, method, path, ComponentOperation)
 
 	// Unwrap and process request body
 	var requestBody *parser.RequestBody
