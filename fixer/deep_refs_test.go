@@ -1,12 +1,14 @@
 package fixer
 
 import (
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/validator"
 	"github.com/stretchr/testify/assert"
@@ -1204,7 +1206,7 @@ func TestMissingRefName(t *testing.T) {
 // every $ref of a document, to reading a reference that is not renamed without
 // allocating.
 func TestLookingUpADeepRefBuildsNoString(t *testing.T) {
-	renames := map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"}
+	renames := refRenameMap{refs: map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"}}
 	for _, ref := range []string{
 		"#/components/schemas/User",
 		"#/components/schemas/User/properties/age",
@@ -1220,7 +1222,10 @@ func TestLookingUpADeepRefBuildsNoString(t *testing.T) {
 // TestARewrittenDeepRefIsOneString holds the rename to writing one string for
 // every use of one reference, as a YAML alias gives one text to many places.
 func TestARewrittenDeepRefIsOneString(t *testing.T) {
-	renames := map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"}
+	renames := refRenameMap{
+		refs:    map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"},
+		schemas: map[string]*parser.Schema{"Page<User>": {Properties: map[string]*parser.Schema{"data": {}}}},
+	}
 	ref := "#/components/schemas/Page<User>/properties/data"
 
 	first, ok := lookupRenamedRef(ref, renames)
@@ -1337,7 +1342,12 @@ func TestARememberedRewriteAnswersOnlyItsOwnRef(t *testing.T) {
 	}
 	refs := maputil.SortedKeys(want)
 	for _, order := range [][]string{refs, {refs[3], refs[2], refs[1], refs[0]}} {
-		renames := map[string]string{"#/definitions/A[x]": "#/definitions/A_x_"}
+		renames := refRenameMap{
+			refs: map[string]string{"#/definitions/A[x]": "#/definitions/A_x_"},
+			schemas: map[string]*parser.Schema{"A[x]": {Properties: map[string]*parser.Schema{
+				"id": {Properties: map[string]*parser.Schema{"n": {}}},
+			}}},
+		}
 		// Twice, so that every reference is read with every other remembered.
 		for range 2 {
 			for _, ref := range order {
@@ -1463,7 +1473,16 @@ func TestARenameReadsACutNameAsTheValidatorDoes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			refRenames := buildRefRenameMap(tt.renames, tt.kept, &parser.OAS2Document{})
+			// Every schema holds the member the references go on to, so the
+			// names alone decide.
+			doc := &parser.OAS2Document{Definitions: map[string]*parser.Schema{}}
+			for _, name := range tt.kept {
+				doc.Definitions[name] = &parser.Schema{Properties: map[string]*parser.Schema{"x": {}}}
+			}
+			for _, newName := range tt.renames {
+				doc.Definitions[newName] = &parser.Schema{Properties: map[string]*parser.Schema{"x": {}}}
+			}
+			refRenames := buildRefRenameMap(tt.renames, tt.kept, doc)
 			// Twice: the second answer is the remembered one.
 			for range 2 {
 				got, ok := lookupRenamedRef(tt.ref, refRenames)
@@ -1542,21 +1561,402 @@ components:
 	ref := doc.Paths["/p"].Get.Responses.Codes["200"].Content["application/json"].Schema.Ref
 	assert.Equal(t, "#/components/schemas/Page_User_/properties/id", ref)
 
-	// A rest that cannot be decoded is kept as it was written.
-	renames := map[string]string{"#/definitions/A[x]": "#/definitions/A_x_"}
-	got, ok := lookupRenamedRef("#/definitions/A%5Bx%5D/properties/%zz", renames)
-	require.True(t, ok)
-	assert.Equal(t, "#/definitions/A_x_/properties/%zz", got)
-	// So is a rest that holds a percent sign once decoded: written decoded,
-	// "%2569d" would be "%69d", which is read as "id" where no property is
-	// called "%69d".
-	for _, rest := range []string{"/properties/%2569d", "/properties/50%25", "/properties/o%252Fproperties"} {
-		got, ok = lookupRenamedRef("#/definitions/A%5Bx%5D"+rest, renames)
-		require.True(t, ok, rest)
-		assert.Equal(t, "#/definitions/A_x_"+rest, got)
+	target, found := resolvedRef(t, result.Document, ref)
+	require.True(t, found)
+	assert.Equal(t, "wanted", target["description"])
+}
+
+// resolvedRef returns what ref leads to in doc as it is written, read as
+// [pathutil.ResolvePointer] reads it, which is how validate reads it.
+func resolvedRef(t *testing.T, doc any, ref string) (map[string]any, bool) {
+	t.Helper()
+	written, err := json.Marshal(doc)
+	require.NoError(t, err)
+	var root map[string]any
+	require.NoError(t, json.Unmarshal(written, &root))
+	target, found := pathutil.ResolvePointer(root, ref)
+	if !found {
+		return nil, false
 	}
-	// A name found as written leaves the rest as written.
-	got, ok = lookupRenamedRef("#/definitions/A[x]/properties/%69d", renames)
-	require.True(t, ok)
-	assert.Equal(t, "#/definitions/A_x_/properties/%69d", got)
+	object, isObject := target.(map[string]any)
+	if !isObject {
+		// Found, and no object to tell from another by its description.
+		return map[string]any{}, true
+	}
+	return object, true
+}
+
+// TestARenameKeepsADeepRefOnItsTarget holds a reference that goes on past a
+// schema's name to what it led to before the rename: the same value where it
+// led somewhere, and nothing where it led nowhere. Each case is checked by
+// resolving the reference in the document given and in the document returned,
+// never by the text of the reference.
+func TestARenameKeepsADeepRefOnItsTarget(t *testing.T) {
+	tests := []struct {
+		name    string
+		ref     string
+		schemas string
+		want    string // the description of the target, or empty for none
+		wantRef string // the reference written, where the target does not say
+	}{
+		{
+			name: "a field the schema as written leaves out gives way to the decoded name",
+			ref:  "#/components/schemas/Pet%41/items",
+			schemas: `
+    "Pet%41": {type: array}
+    PetA: {type: array, items: {description: wanted}}`,
+			want: "wanted",
+		},
+		{
+			name: "a field written though it is empty comes first",
+			ref:  "#/components/schemas/Pet%41/discriminator/propertyName",
+			schemas: `
+    "Pet%41": {type: object, discriminator: {mapping: {a: b}}}
+    PetA: {type: object, discriminator: {propertyName: kind}}`,
+			want:    "a string, which has no description",
+			wantRef: "#/components/schemas/Pet_41/discriminator/propertyName",
+		},
+		{
+			name: "below a date, which is written as a string",
+			ref:  "#/components/schemas/Page<User>/default/x",
+			schemas: `
+    "Page<User>": {type: string, default: 2020-01-01}`,
+		},
+		{
+			name: "a name with a tilde that escapes nothing is no pointer",
+			ref:  "#/components/schemas/a~b/properties/id",
+			schemas: `
+    a~b: {type: object, properties: {id: {description: other}}}`,
+		},
+		{
+			name: "nor is one that decodes to such a name",
+			ref:  "#/components/schemas/a%7Eb/properties/%69d",
+			schemas: `
+    a~b: {type: object, properties: {id: {description: other}}}`,
+		},
+		{
+			name: "a name that cannot be decoded has no decoded reading",
+			ref:  "#/components/schemas/Bad%zz/properties/%69d",
+			schemas: `
+    "Bad%zz": {type: object, properties: {id: {description: other}}}`,
+		},
+		{
+			name: "a missing member under a name that decodes to no schema follows the rename",
+			ref:  "#/components/schemas/Pet%41/properties/missing",
+			schemas: `
+    "Pet%41": {type: object, properties: {id: {description: other}}}`,
+			wantRef: "#/components/schemas/Pet_41/properties/missing",
+		},
+		{
+			name: "a missing member under a decoded name follows the rename",
+			ref:  "#/components/schemas/Page%3CUser%3E/properties/%6Dissing",
+			schemas: `
+    "Page<User>": {type: object, properties: {id: {description: other}}}`,
+			wantRef: "#/components/schemas/Page_User_/properties/missing",
+		},
+		{
+			name: "a name as written whose schema lacks the member gives way to the decoded name",
+			ref:  "#/components/schemas/Pet%41/properties/id",
+			schemas: `
+    "Pet%41": {type: object, properties: {name: {description: other}}}
+    PetA: {type: object, properties: {id: {description: wanted}}}`,
+			want: "wanted",
+		},
+		{
+			name: "a name as written whose schema has the member comes first",
+			ref:  "#/components/schemas/Pet%41/properties/id",
+			schemas: `
+    "Pet%41": {type: object, properties: {id: {description: wanted}}}
+    PetA: {type: object, properties: {id: {description: other}}}`,
+			want: "wanted",
+		},
+		{
+			name: "neither name's schema has the member",
+			ref:  "#/components/schemas/Pet%41/properties/id",
+			schemas: `
+    "Pet%41": {type: object, properties: {name: {description: other}}}
+    PetA: {type: object, properties: {name: {description: other}}}`,
+		},
+		{
+			name: "a decoded rest that holds a percent sign, beside a member spelled as the rest is written",
+			ref:  "#/components/schemas/Page%3CUser%3E/properties/50%25",
+			schemas: `
+    "Page<User>": {type: object, properties: {"50%": {description: wanted}, "50%25": {description: other}}}`,
+			want: "wanted",
+		},
+		{
+			name: "a rest that decodes to a member spelled with a percent sign",
+			ref:  "#/components/schemas/Page%3CUser%3E/properties/%2569d",
+			schemas: `
+    "Page<User>": {type: object, properties: {"%69d": {description: wanted}, id: {description: other}}}`,
+			want: "wanted",
+			// As written, so that a reader that decodes before it looks, and
+			// only then, finds the same member.
+			wantRef: "#/components/schemas/Page_User_/properties/%2569d",
+		},
+		{
+			name: "the same behind an encoded slash, which becomes a slash",
+			ref:  "#/components/schemas/Page%3CUser%3E%2Fproperties%2F%2569d",
+			schemas: `
+    "Page<User>": {type: object, properties: {"%69d": {description: wanted}, id: {description: other}}}`,
+			want:    "wanted",
+			wantRef: "#/components/schemas/Page_User_/properties%2F%2569d",
+		},
+		{
+			name: "a rest that leads nowhere decoded once, beside members it names as written and decoded twice",
+			ref:  "#/components/schemas/Page%3CUser%3E/properties/%2569d",
+			schemas: `
+    "Page<User>": {type: object, properties: {"%2569d": {description: other}, id: {description: other}}}`,
+		},
+		{
+			name: "a rest that would lead somewhere only decoded twice",
+			ref:  "#/components/schemas/Page%3CUser%3E/properties/%2569d",
+			schemas: `
+    "Page<User>": {type: object, properties: {id: {description: other}}}`,
+		},
+		{
+			name: "a rest that cannot be decoded, beside a member spelled as it is written",
+			ref:  "#/components/schemas/Page%3CUser%3E/properties/%zz",
+			schemas: `
+    "Page<User>": {type: object, properties: {"%zz": {description: other}}}`,
+		},
+		{
+			name: "a name as written before a rest only decoding finds",
+			ref:  "#/components/schemas/Page<User>/properties/%69d",
+			schemas: `
+    "Page<User>": {type: object, properties: {id: {description: wanted}}}`,
+			want: "wanted",
+		},
+		{
+			name: "a rest found as written comes before the same rest decoded",
+			ref:  "#/components/schemas/Page<User>/properties/%69d",
+			schemas: `
+    "Page<User>": {type: object, properties: {"%69d": {description: wanted}, id: {description: other}}}`,
+			want: "wanted",
+		},
+		{
+			name: "a rest only the renamed schema would hold decoded, under a name that decodes to another",
+			ref:  "#/components/schemas/Pet%41/properties/%69d",
+			schemas: `
+    "Pet%41": {type: object, properties: {id: {description: other}}}
+    PetA: {type: object, properties: {name: {description: other}}}`,
+		},
+		{
+			name: "a member that is missing",
+			ref:  "#/components/schemas/Page<User>/properties/missing",
+			schemas: `
+    "Page<User>": {type: object, properties: {id: {description: other}}}`,
+		},
+		{
+			name: "through a list, a tuple and an extension",
+			ref:  "#/components/schemas/Page<User>/allOf/1/items/x-kept/0/deep",
+			schemas: `
+    "Page<User>":
+      allOf:
+        - {type: object}
+        - type: array
+          items:
+            x-kept: [{deep: {description: wanted}}]`,
+			want: "wanted",
+		},
+		{
+			name: "past the end of a list",
+			ref:  "#/components/schemas/Page<User>/allOf/2",
+			schemas: `
+    "Page<User>": {allOf: [{description: other}, {description: other}]}`,
+		},
+		{
+			name: "into a schema written as a boolean",
+			ref:  "#/components/schemas/Page<User>/additionalProperties/properties",
+			schemas: `
+    "Page<User>": {type: object, additionalProperties: false}`,
+		},
+		{
+			name: "a member whose name holds an escaped slash",
+			ref:  "#/components/schemas/Page<User>/properties/a~1b",
+			schemas: `
+    "Page<User>": {type: object, properties: {a/b: {description: wanted}}}`,
+			want: "wanted",
+		},
+		{
+			name: "a tilde that escapes nothing",
+			ref:  "#/components/schemas/Page<User>/properties/a~b",
+			schemas: `
+    "Page<User>": {type: object, properties: {a~b: {description: other}}}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			spec := `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /p:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: "` + tt.ref + `"}
+components:
+  schemas:` + tt.schemas + "\n"
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+			require.NoError(t, err)
+			before, found := resolvedRef(t, parsed.Document, tt.ref)
+			require.Equal(t, tt.want != "", found, "the document given")
+			if len(before) > 0 {
+				require.Equal(t, tt.want, before["description"])
+			}
+
+			result, err := FixWithOptions(WithParsed(*parsed), WithEnabledFixes(FixTypeRenamedGenericSchema))
+			require.NoError(t, err)
+			require.Positive(t, result.FixCount)
+
+			doc, ok := result.Document.(*parser.OAS3Document)
+			require.True(t, ok)
+			ref := doc.Paths["/p"].Get.Responses.Codes["200"].Content["application/json"].Schema.Ref
+			after, found := resolvedRef(t, doc, ref)
+			assert.Equal(t, tt.want != "", found, ref)
+			assert.Equal(t, before, after, ref)
+			if tt.wantRef != "" {
+				assert.Equal(t, tt.wantRef, ref)
+			}
+		})
+	}
+}
+
+// TestLeadsInsideFindsEveryWrittenMember holds the walk the rename makes inside
+// a schema to the document as it is written: every pointer that leads somewhere
+// in a schema's JSON leads somewhere in the schema as it is held, and nothing
+// is found below a value written as a scalar, for each schema of four committed
+// documents and for one that holds the shapes they lack: values of every kind
+// in fields that take any, extensions, and fields written though empty.
+func TestLeadsInsideFindsEveryWrittenMember(t *testing.T) {
+	inline := `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Every:
+      $id: https://example.com/every
+      $defs: {inner: {type: string, x-inner: {a: [1, {b: null}]}}}
+      type: [object, "null"]
+      enum: [{a: 1}, [2, 3], null, 2020-01-01]
+      const: {deep: {deeper: [true]}}
+      default: {a: {b: 1}}
+      examples: [{a: 1}]
+      required: [a]
+      dependentRequired: {a: [b, c]}
+      dependentSchemas: {a: {type: object}}
+      patternProperties: {"^x": {type: string}}
+      properties:
+        "": {description: the empty name}
+        a/b: {description: a slash}
+        a~b: {description: a tilde}
+        tuple: {type: array, prefixItems: [{type: string}, false], items: true, contains: {type: string}}
+      additionalProperties: {type: string}
+      unevaluatedProperties: false
+      propertyNames: {pattern: "^[a-z]"}
+      if: {type: object}
+      then: {type: object}
+      else: {not: {type: string}}
+      allOf: [{type: object}]
+      anyOf: [true, {type: object}]
+      oneOf:
+        - {type: object, discriminator: {propertyName: kind, mapping: {a: "#/components/schemas/Every"}, x-d: {k: 1}}}
+        - {type: object, discriminator: {mapping: {a: "#/components/schemas/Every"}}}
+        - {type: object, externalDocs: {description: no url}}
+      xml: {name: every, x-xml: [1]}
+      externalDocs: {url: https://example.com, x-docs: {k: 1}}
+      contentSchema: {type: string}
+      x-extension: {list: [{k: v}], text: t, when: 2020-01-01}
+      unknownKeyword: {k: [1, 2]}
+`
+	sources := []parser.Option{
+		parser.WithBytes([]byte(inline)),
+		parser.WithFilePath("../testdata/discriminator-2.0.yaml"),
+		parser.WithFilePath("../testdata/circular-schema.yaml"),
+		parser.WithFilePath("../testdata/corpus/vendored/petstore-swagger.json"),
+		parser.WithFilePath("../testdata/bench/large-oas3.yaml"),
+	}
+	checked := 0
+	for _, source := range sources {
+		parsed, err := parser.ParseWithOptions(source)
+		require.NoError(t, err)
+		accessor := parsed.AsAccessor()
+		require.NotNil(t, accessor)
+		for _, name := range maputil.SortedKeys(accessor.GetSchemas()) {
+			schema := accessor.GetSchemas()[name]
+			written, err := json.Marshal(schema)
+			require.NoError(t, err)
+			var root any
+			require.NoError(t, json.Unmarshal(written, &root))
+			renames := refRenameMap{schemas: map[string]*parser.Schema{name: schema}}
+			var walk func(at any, pointer string)
+			walk = func(at any, pointer string) {
+				if pointer != "" {
+					checked++
+					if !renames.leads(name, pointer) {
+						assert.Fail(t, "a written member is not found", "%s: %s", name, pointer)
+					}
+				}
+				switch node := at.(type) {
+				case map[string]any:
+					for _, key := range maputil.SortedKeys(node) {
+						walk(node[key], pointer+"/"+pathutil.EscapeRefToken(key))
+					}
+				case []any:
+					for i, item := range node {
+						walk(item, fmt.Sprintf("%s/%d", pointer, i))
+					}
+					assert.False(t, renames.leads(name, fmt.Sprintf("%s/%d", pointer, len(node))), "%s: past the end of %s", name, pointer)
+				default:
+					// Nothing is below a value written as a scalar, whatever holds it.
+					for _, below := range []string{"/x", "/0", "/propertyName", "/-", "/"} {
+						assert.False(t, renames.leads(name, pointer+below), "%s: %s", name, pointer+below)
+					}
+				}
+				assert.False(t, renames.leads(name, pointer+"/x-no-such-member"), "%s: %s", name, pointer)
+				assert.False(t, renames.leads(name, pointer+"/-"), "%s: %s/-", name, pointer)
+			}
+			walk(root, "")
+			assert.False(t, renames.leads(name, "/x-no-such-member"), name)
+		}
+	}
+	assert.Greater(t, checked, 1000)
+
+	// A value built in Go can point at itself, which no document does. The
+	// walk gives up on it and returns.
+	var loop any
+	loop = &loop
+	renames := refRenameMap{schemas: map[string]*parser.Schema{"Loop": {Extra: map[string]any{"x-loop": loop}}}}
+	assert.True(t, renames.leads("Loop", "/x-loop"))
+	assert.False(t, renames.leads("Loop", "/x-loop/a"))
+
+	// Nor does a parsed document hold these: a key of Extra that a field has
+	// too, which the writer lets replace the field, a schema written as a
+	// boolean that has keywords set, and a map keyed by anything but text,
+	// which is not looked into.
+	no := false
+	renames = refRenameMap{schemas: map[string]*parser.Schema{
+		"Shadow": {Extra: map[string]any{"title": map[string]any{"a": 1}, "x-ints": map[int]any{1: 1}}},
+		"Bool":   {BoolForm: &no, Properties: map[string]*parser.Schema{"id": {}}},
+	}}
+	assert.True(t, renames.leads("Shadow", "/title/a"))
+	assert.NotPanics(t, func() { renames.leads("Shadow", "/x-ints/1") })
+
+	// A struct from elsewhere is read by its tags alone: fields called as the
+	// parser calls its own are fields like any other.
+	type foreign struct {
+		Extra      map[string]any `json:"more"`
+		StringForm bool           `json:"form"`
+		Inner      map[string]any `json:"inner"`
+	}
+	renames = refRenameMap{schemas: map[string]*parser.Schema{"Foreign": {Extra: map[string]any{
+		"x-f": foreign{Extra: map[string]any{"in": 1}, StringForm: true, Inner: map[string]any{"a": 1}},
+	}}}}
+	assert.True(t, renames.leads("Foreign", "/x-f/more/in"))
+	assert.False(t, renames.leads("Foreign", "/x-f/in"))
+	assert.True(t, renames.leads("Foreign", "/x-f/inner/a"))
+	assert.False(t, renames.leads("Bool", "/properties"))
 }

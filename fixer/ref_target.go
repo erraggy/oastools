@@ -19,10 +19,12 @@ import (
 //     ("#/definitions/pkg/store.Pet").
 //
 // Where a cut leaves a rest of the pointer, the reference leads into the
-// component the name before it denotes, which is a use of that component. What
-// the component holds below is not followed, and the rest of the pointer is not
-// read, so a pointer [pathutil.ResolvePointer] refuses for what comes after
-// the name still counts as leading into the component.
+// component the name before it denotes, which is a use of that component. For
+// stubbing and pruning, what the component holds below is not followed and the
+// rest of the pointer is not read, so a pointer [pathutil.ResolvePointer]
+// refuses for what comes after the name still counts as leading into the
+// component. A rename has to write the reference again, so it follows the rest
+// of the pointer inside the schema (see [rewrittenRef]).
 //
 // Only these readings are tried, so reading a reference stays linear in its
 // length, which the document's author chooses.

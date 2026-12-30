@@ -22,7 +22,10 @@ func schemaPathPrefix(version parser.OASVersion) string {
 	return "components.schemas"
 }
 
-// buildRefRenameMap creates a map of old refs to new refs for schema renames.
+// buildRefRenameMap creates what the rename looks a $ref up in: a map of old
+// refs to new refs, and each schema under the name it had. It is called once
+// the document holds every renamed schema under its new name, which is where
+// it finds them.
 //
 // Each rename registers two keys, matching the two-step lookup in
 // [lookupRenamedRef]: the name exactly as the document spells it, and the name
@@ -55,28 +58,32 @@ func schemaPathPrefix(version parser.OASVersion) string {
 // be taken for another schema's decoded spelling ("PetA" beside a renamed
 // "Pet%41"), or for a pointer into a renamed schema an earlier part of its name
 // denotes. They are registered first, so no decoded spelling takes their place.
-func buildRefRenameMap(renames map[string]string, kept []string, accessor parser.DocumentAccessor) map[string]string {
+func buildRefRenameMap(renames map[string]string, kept []string, accessor parser.DocumentAccessor) refRenameMap {
 	prefix := accessor.SchemaRefPrefix()
-	refRenames := make(map[string]string, len(renames)*2+len(kept))
+	refs := make(map[string]string, len(renames)*2+len(kept))
+	held := accessor.GetSchemas()
+	schemas := make(map[string]*parser.Schema, len(renames)+len(kept))
 	for _, name := range kept {
-		refRenames[prefix+name] = ""
+		refs[prefix+name] = ""
+		schemas[name] = held[name]
 	}
 
 	oldNames := make([]string, 0, len(renames))
 	for oldName, newName := range renames {
-		refRenames[prefix+oldName] = prefix + pathutil.EscapeRefToken(newName)
+		refs[prefix+oldName] = prefix + pathutil.EscapeRefToken(newName)
 		oldNames = append(oldNames, oldName)
+		schemas[oldName] = held[newName]
 	}
 	sort.Strings(oldNames)
 
 	for _, oldName := range oldNames {
 		decoded := prefix + pathutil.DecodeRefToken(oldName)
-		if _, taken := refRenames[decoded]; !taken {
-			refRenames[decoded] = decodedMark + prefix + pathutil.EscapeRefToken(renames[oldName])
+		if _, taken := refs[decoded]; !taken {
+			refs[decoded] = decodedMark + prefix + pathutil.EscapeRefToken(renames[oldName])
 		}
 	}
 
-	return refRenames
+	return refRenameMap{refs: refs, schemas: schemas}
 }
 
 // quotedName returns a name out of the document as a description quotes it. A
@@ -219,9 +226,9 @@ func (f *Fixer) renameInvalidSchemas(
 	schemas map[string]*parser.Schema,
 	accessor parser.DocumentAccessor,
 	result *FixResult,
-) map[string]string {
+) refRenameMap {
 	if len(schemas) == 0 {
-		return nil
+		return refRenameMap{}
 	}
 
 	// Sort the candidates before assigning new names. Two names can transform to
@@ -254,7 +261,7 @@ func (f *Fixer) renameInvalidSchemas(
 	renames := namer.renames
 
 	if len(renames) == 0 {
-		return nil
+		return refRenameMap{}
 	}
 
 	// Already sorted, so the fixes are recorded in a deterministic order.

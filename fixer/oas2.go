@@ -132,7 +132,7 @@ func (f *Fixer) fixInvalidSchemaNamesOAS2(doc *parser.OAS2Document, result *FixR
 
 	// Rename invalid schemas and get the ref rename map
 	refRenames := f.renameInvalidSchemas(doc.Definitions, doc, result)
-	if len(refRenames) == 0 {
+	if len(refRenames.refs) == 0 {
 		return
 	}
 

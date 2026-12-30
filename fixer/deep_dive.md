@@ -150,10 +150,10 @@ percent-decoded, where `%2F` ends the name too and `P%65t` is `Pet`. The third
 is the fixer's own: the whole of what follows the prefix is one name, because
 some generators write a name that holds a `/` without escaping it
 (`#/definitions/pkg/store.Pet` for a definition named `pkg/store.Pet`). The
-fixer does not look inside a schema or read the rest of the pointer, so it
-cannot tell which reading resolves, and it tries every reading for every
-reference. It can therefore count as found a reference `validate` still
-reports. What each pass does with them:
+stub and prune passes do not look inside a schema or read the rest of the
+pointer, so they cannot tell which reading resolves, and they try every reading
+for every reference. They can therefore count as found a reference `validate`
+still reports. What each pass does with them:
 
 - Stubbing adds nothing when any reading finds a schema, whether or not the
   rest of the pointer leads anywhere. `validate` still reports a pointer that
@@ -173,16 +173,35 @@ reports. What each pass does with them:
   stub is added, so the stub for `#/definitions/Pet` does not stand in for the
   one `#/definitions/Pet/properties/id` gets.
 - Pruning keeps every schema any reading finds.
-- A rename follows the first reading that names a schema the document holds:
-  the whole name, then the name as written (`a~1b` is the schema `a/b`, and
-  `P%65t` is a schema called `P%65t`), then the decoded name (`P%65t` is `Pet`).
-  A reference to a schema that keeps its name is left alone. The rest of the
-  pointer is kept as written, except behind a name found only by decoding,
-  where it is written decoded: `#/components/schemas/Page%3CUser%3E/properties/%69d`
-  becomes `#/components/schemas/Page_User_/properties/id`, since `%69d` behind
-  the new name would be read as a property called `%69d`. A rest that holds a
-  percent sign once decoded (`%2569d`) stays as written, since decoded it
-  could be decoded a second time.
+- A rename keeps a reference on what it led to. The whole name is tried first.
+  Then the name as written (`a~1b` is the schema `a/b`, and `P%65t` is a schema
+  called `P%65t`) and the decoded name (`P%65t` is `Pet`) are tried in that
+  order, which is the order `validate` reads a pointer in, and the first whose
+  pointer leads somewhere inside the schema it names decides. So
+  `#/components/schemas/Pet%41/properties/id` beside a schema called `PetA`
+  stays a pointer into `PetA`, unless the schema called `Pet%41` has an `id`
+  property. A reference to a schema that keeps its name is left alone. The rest
+  of the pointer is kept as written, except where the reference was read
+  decoded, where it is written decoded:
+  `#/components/schemas/Page%3CUser%3E/properties/%69d` becomes
+  `#/components/schemas/Page_User_/properties/id`, since `%69d` behind the new
+  name would be read as a property called `%69d`. A rest that holds a percent
+  sign once decoded (`%2569d`, for a property called `%69d`) stays as written,
+  behind a `/`, so that a reader that decodes once before it looks finds the
+  same property.
+  Where the schema also has a property spelled as the rest is written, the
+  rest is written decoded, which `validate` reads as the input was read and a
+  reader that decodes first does not; the fixer does not look for a spelling
+  that suits both.
+- A reference that led nowhere before a rename is written so that it still
+  leads nowhere. It follows the rename of the schema it names where its rest,
+  as that reading takes it, holds no percent sign, and is otherwise left as
+  written, under the old name. One exception is not looked for: a reference
+  that leads nowhere and spells a name the rename is about to give to a schema
+  (`Page_User_` beside `Page<User>`) leads into that schema afterwards.
+- The rename reads a schema as the fixer holds it, not as it is written. The
+  two can differ for a list or an object that is written empty, which counts
+  as there.
 
 **Why are some fixes disabled by default?**
 
