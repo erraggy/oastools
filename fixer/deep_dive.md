@@ -46,7 +46,7 @@ The fixer analyzes OAS documents and applies fixes for issues that would cause v
 | `FixTypePrunedEmptyPath` | ❌ Disabled | Removes paths with no HTTP operations |
 | `FixTypeEnumCSVExpanded` | ❌ Disabled | Expands CSV enum strings to typed arrays (e.g., "1,2,3" → [1, 2, 3]) |
 | `FixTypeDuplicateOperationId` | ❌ Disabled | Renames duplicate operationId values to ensure uniqueness |
-| `FixTypeStubMissingRef` | ❌ Disabled | Creates empty stubs for unresolved `$ref` targets |
+| `FixTypeStubMissingRef` | ❌ Disabled | Creates empty stubs for schemas and responses a local `$ref` names and the document does not define |
 
 **How `FixTypeMissingPathParameter` decides what is missing**
 
