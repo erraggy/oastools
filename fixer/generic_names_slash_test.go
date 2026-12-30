@@ -1061,7 +1061,7 @@ paths:
 }
 
 // TestPruneKeepsEncodedPointerRefSchema pins the pruning half of #408. It passed
-// before the fix — appendSchemaNames already decoded the prefix — and must keep
+// before the fix, since the prune pass already decoded the prefix, and must keep
 // passing now that it shares pathutil.CutRefPrefix with the rewrite, since a
 // prune that stops recognizing the ref would delete a referenced schema.
 func TestPruneKeepsEncodedPointerRefSchema(t *testing.T) {

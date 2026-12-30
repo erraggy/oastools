@@ -22,7 +22,10 @@ func schemaPathPrefix(version parser.OASVersion) string {
 	return "components.schemas"
 }
 
-// buildRefRenameMap creates a map of old refs to new refs for schema renames.
+// buildRefRenameMap creates what the rename looks a $ref up in: a map of old
+// refs to new refs, and each schema under the name it had. It is called once
+// the document holds every renamed schema under its new name, which is where
+// it finds them.
 //
 // Each rename registers two keys, matching the two-step lookup in
 // [lookupRenamedRef]: the name exactly as the document spells it, and the name
@@ -35,6 +38,10 @@ func schemaPathPrefix(version parser.OASVersion) string {
 // Exact keys are registered first and never overwritten, so a decoded key that
 // would collide with another rename's exact spelling loses to it.
 //
+// A decoded key is not the name of a schema, so its value begins with
+// [decodedMark]: a reference that is such a key as a whole is rewritten, and a
+// pointer that goes on past one is not taken to lead into the schema.
+//
 // The decoded pass runs in sorted order because two names can share a decoded
 // form without either being it — "A%2FB[Pet]" and "A~1B[Pet]" both reduce to
 // "A/B[Pet]" — and only one of them can claim that key. Ranging over the map
@@ -44,25 +51,39 @@ func schemaPathPrefix(version parser.OASVersion) string {
 // Values are ready to write into a $ref, so the new name is escaped per RFC
 // 6901: a name containing "/" or "~" must build the pointer that reaches the
 // renamed component.
-func buildRefRenameMap(renames map[string]string, accessor parser.DocumentAccessor) map[string]string {
+//
+// kept lists the schemas that keep their names. Each is registered too, exactly
+// as spelled and with an empty value, which means the schema is held and a
+// reference to it stands. Without that, a reference to one, or into one, could
+// be taken for another schema's decoded spelling ("PetA" beside a renamed
+// "Pet%41"), or for a pointer into a renamed schema an earlier part of its name
+// denotes. They are registered first, so no decoded spelling takes their place.
+func buildRefRenameMap(renames map[string]string, kept []string, accessor parser.DocumentAccessor) refRenameMap {
 	prefix := accessor.SchemaRefPrefix()
-	refRenames := make(map[string]string, len(renames)*2)
+	refs := make(map[string]string, len(renames)*2+len(kept))
+	held := accessor.GetSchemas()
+	schemas := make(map[string]*parser.Schema, len(renames)+len(kept))
+	for _, name := range kept {
+		refs[prefix+name] = ""
+		schemas[name] = held[name]
+	}
 
 	oldNames := make([]string, 0, len(renames))
 	for oldName, newName := range renames {
-		refRenames[prefix+oldName] = prefix + pathutil.EscapeRefToken(newName)
+		refs[prefix+oldName] = prefix + pathutil.EscapeRefToken(newName)
 		oldNames = append(oldNames, oldName)
+		schemas[oldName] = held[newName]
 	}
 	sort.Strings(oldNames)
 
 	for _, oldName := range oldNames {
 		decoded := prefix + pathutil.DecodeRefToken(oldName)
-		if _, taken := refRenames[decoded]; !taken {
-			refRenames[decoded] = prefix + pathutil.EscapeRefToken(renames[oldName])
+		if _, taken := refs[decoded]; !taken {
+			refs[decoded] = decodedMark + prefix + pathutil.EscapeRefToken(renames[oldName])
 		}
 	}
 
-	return refRenames
+	return refRenameMap{refs: refs, schemas: schemas}
 }
 
 // quotedName returns a name out of the document as a description quotes it. A
@@ -205,9 +226,9 @@ func (f *Fixer) renameInvalidSchemas(
 	schemas map[string]*parser.Schema,
 	accessor parser.DocumentAccessor,
 	result *FixResult,
-) map[string]string {
+) refRenameMap {
 	if len(schemas) == 0 {
-		return nil
+		return refRenameMap{}
 	}
 
 	// Sort the candidates before assigning new names. Two names can transform to
@@ -218,9 +239,12 @@ func (f *Fixer) renameInvalidSchemas(
 	charset := charsetForVersion(accessor.GetVersion())
 
 	candidates := make([]string, 0, len(schemas))
+	var kept []string
 	for name := range schemas {
 		if hasInvalidSchemaNameChars(name, charset) {
 			candidates = append(candidates, name)
+		} else {
+			kept = append(kept, name)
 		}
 	}
 	sort.Strings(candidates)
@@ -237,7 +261,7 @@ func (f *Fixer) renameInvalidSchemas(
 	renames := namer.renames
 
 	if len(renames) == 0 {
-		return nil
+		return refRenameMap{}
 	}
 
 	// Already sorted, so the fixes are recorded in a deterministic order.
@@ -263,5 +287,5 @@ func (f *Fixer) renameInvalidSchemas(
 	}
 
 	// Build and return ref renames map
-	return buildRefRenameMap(renames, accessor)
+	return buildRefRenameMap(renames, kept, accessor)
 }

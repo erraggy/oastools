@@ -136,6 +136,74 @@ earlier releases the search for an operationId stopped after 9,999 names, and
 every further duplicate got the original operationId followed by `10000`, so the
 fixed document still held duplicates.
 
+**How a `$ref` that goes on past a schema is read**
+
+A `$ref` may point inside a component, as `#/components/schemas/User/properties/age`
+does. `FixTypeStubMissingRef`, `FixTypePrunedUnusedSchema` and
+`FixTypeRenamedGenericSchema` read it as a use of `User`: nothing is stubbed for
+it, `User` is kept, and when `User` is renamed the rest of the pointer stays as
+written. The stub pass reads a response reference the same way.
+
+A reference is read three ways. Two find the schema's name the way `validate`
+does: as written, where `/` ends the name and `~1` and `~0` are undone, and
+percent-decoded, where `%2F` ends the name too and `P%65t` is `Pet`. The third
+is the fixer's own: the whole of what follows the prefix is one name, because
+some generators write a name that holds a `/` without escaping it
+(`#/definitions/pkg/store.Pet` for a definition named `pkg/store.Pet`). The
+stub and prune passes do not look inside a schema or read the rest of the
+pointer, so they cannot tell which reading resolves, and they try every reading
+for every reference. They can therefore count as found a reference `validate`
+still reports. What each pass does with them:
+
+- Stubbing adds nothing when any reading finds a schema, whether or not the
+  rest of the pointer leads anywhere. `validate` still reports a pointer that
+  leads nowhere:
+
+  ```yaml
+  schema: {$ref: "#/components/schemas/User/properties/nope"} # no stub
+  ```
+
+- A reference no reading finds is stubbed under the whole name, so
+  `#/definitions/gone/store.Pet` adds a definition named `gone/store.Pet`.
+  `validate` reads that reference as a pointer into `gone` and still reports it.
+  A reference that percent-encodes its prefix and goes on past a name
+  (`#%2Fdefinitions%2Fgone%2Fstore.Pet`) gets no stub, since `validate` reads
+  it only as a pointer into `gone` and no stub is reached by it.
+- What is missing is decided against the document as it was given, before any
+  stub is added, so the stub for `#/definitions/Pet` does not stand in for the
+  one `#/definitions/Pet/properties/id` gets.
+- Pruning keeps every schema any reading finds.
+- A rename keeps a reference on what it led to. The whole name is tried first.
+  Then the name as written (`a~1b` is the schema `a/b`, and `P%65t` is a schema
+  called `P%65t`) and the decoded name (`P%65t` is `Pet`) are tried in that
+  order, which is the order `validate` reads a pointer in, and the first whose
+  pointer leads somewhere inside the schema it names decides. So
+  `#/components/schemas/Pet%41/properties/id` beside a schema called `PetA`
+  stays a pointer into `PetA`, unless the schema called `Pet%41` has an `id`
+  property. A reference to a schema that keeps its name is left alone. The rest
+  of the pointer is kept as written, except where the reference was read
+  decoded, where it is written decoded:
+  `#/components/schemas/Page%3CUser%3E/properties/%69d` becomes
+  `#/components/schemas/Page_User_/properties/id`, since `%69d` behind the new
+  name would be read as a property called `%69d`. A rest that holds a percent
+  sign once decoded (`%2569d`, for a property called `%69d`) stays as written,
+  behind a `/`, so that a reader that decodes once before it looks finds the
+  same property.
+  Where the schema also has a property spelled as the rest is written, the
+  rest is written decoded, which `validate` reads as the input was read and a
+  reader that decodes first does not; the fixer does not look for a spelling
+  that suits both.
+- A reference that led nowhere before a rename is written so that it still
+  leads nowhere. It follows the rename of the schema it names where its rest,
+  as that reading takes it, holds no percent sign, and is otherwise left as
+  written, under the old name. One exception is not looked for: a reference
+  that leads nowhere and spells a name the rename is about to give to a schema
+  (`Page_User_` beside `Page<User>`) leads into that schema afterwards.
+- The rename reads a schema as the fixer holds it, not as it is written, and
+  takes an empty list or object for absent where writing the schema leaves it
+  out. One case is read otherwise than it is written: an empty `examples` list
+  in a schema that has an extension counts as there.
+
 **Why are some fixes disabled by default?**
 
 Disabled fixes fall into two categories:

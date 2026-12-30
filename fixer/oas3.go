@@ -65,7 +65,7 @@ func (f *Fixer) fixInvalidSchemaNamesOAS3(doc *parser.OAS3Document, result *FixR
 
 	// Rename invalid schemas and get the ref rename map
 	refRenames := f.renameInvalidSchemas(doc.Components.Schemas, doc, result)
-	if len(refRenames) == 0 {
+	if len(refRenames.refs) == 0 {
 		return
 	}
 
@@ -74,8 +74,8 @@ func (f *Fixer) fixInvalidSchemaNamesOAS3(doc *parser.OAS3Document, result *FixR
 }
 
 // rewriteAllRefsOAS3 rewrites all $refs in an OAS 3.x document using the rename map.
-func (f *Fixer) rewriteAllRefsOAS3(doc *parser.OAS3Document, refRenames map[string]string) {
-	if len(refRenames) == 0 {
+func (f *Fixer) rewriteAllRefsOAS3(doc *parser.OAS3Document, refRenames refRenameMap) {
+	if len(refRenames.refs) == 0 {
 		return
 	}
 
@@ -138,7 +138,7 @@ func (f *Fixer) rewriteAllRefsOAS3(doc *parser.OAS3Document, refRenames map[stri
 }
 
 // rewritePathItemRefs rewrites $refs in a path item and all its operations.
-func (f *Fixer) rewritePathItemRefs(pathItem *parser.PathItem, refRenames map[string]string) {
+func (f *Fixer) rewritePathItemRefs(pathItem *parser.PathItem, refRenames refRenameMap) {
 	if pathItem == nil {
 		return
 	}
@@ -163,7 +163,7 @@ func (f *Fixer) rewritePathItemRefs(pathItem *parser.PathItem, refRenames map[st
 }
 
 // rewriteOperationRefs rewrites $refs in an operation.
-func (f *Fixer) rewriteOperationRefs(op *parser.Operation, refRenames map[string]string) {
+func (f *Fixer) rewriteOperationRefs(op *parser.Operation, refRenames refRenameMap) {
 	if op == nil {
 		return
 	}
@@ -197,7 +197,7 @@ func (f *Fixer) rewriteOperationRefs(op *parser.Operation, refRenames map[string
 }
 
 // rewriteRequestBodyRefs rewrites $refs in a request body.
-func (f *Fixer) rewriteRequestBodyRefs(reqBody *parser.RequestBody, refRenames map[string]string) {
+func (f *Fixer) rewriteRequestBodyRefs(reqBody *parser.RequestBody, refRenames refRenameMap) {
 	if reqBody == nil {
 		return
 	}
@@ -205,7 +205,7 @@ func (f *Fixer) rewriteRequestBodyRefs(reqBody *parser.RequestBody, refRenames m
 }
 
 // rewriteResponseRefs rewrites $refs in a response.
-func (f *Fixer) rewriteResponseRefs(resp *parser.Response, refRenames map[string]string) {
+func (f *Fixer) rewriteResponseRefs(resp *parser.Response, refRenames refRenameMap) {
 	if resp == nil {
 		return
 	}
@@ -216,7 +216,7 @@ func (f *Fixer) rewriteResponseRefs(resp *parser.Response, refRenames map[string
 }
 
 // rewriteParameterRefs rewrites $refs in a parameter.
-func (f *Fixer) rewriteParameterRefs(param *parser.Parameter, refRenames map[string]string) {
+func (f *Fixer) rewriteParameterRefs(param *parser.Parameter, refRenames refRenameMap) {
 	if param == nil {
 		return
 	}
@@ -227,7 +227,7 @@ func (f *Fixer) rewriteParameterRefs(param *parser.Parameter, refRenames map[str
 }
 
 // rewriteHeaderRefs rewrites $refs in a header.
-func (f *Fixer) rewriteHeaderRefs(header *parser.Header, refRenames map[string]string) {
+func (f *Fixer) rewriteHeaderRefs(header *parser.Header, refRenames refRenameMap) {
 	if header == nil {
 		return
 	}
@@ -238,14 +238,14 @@ func (f *Fixer) rewriteHeaderRefs(header *parser.Header, refRenames map[string]s
 }
 
 // rewriteContentRefs rewrites $refs in each media type of a content map.
-func (f *Fixer) rewriteContentRefs(content map[string]*parser.MediaType, refRenames map[string]string) {
+func (f *Fixer) rewriteContentRefs(content map[string]*parser.MediaType, refRenames refRenameMap) {
 	for _, mt := range content {
 		f.rewriteMediaTypeRefs(mt, refRenames)
 	}
 }
 
 // rewriteMediaTypeRefs rewrites $refs in a media type, its encoding headers included.
-func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames map[string]string) {
+func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames refRenameMap) {
 	if mt == nil {
 		return
 	}

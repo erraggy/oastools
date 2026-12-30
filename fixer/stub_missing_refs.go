@@ -28,26 +28,48 @@ func DefaultStubConfig() StubConfig {
 	}
 }
 
-// isLocalRef returns true if the reference is a local JSON pointer (starts with "#/").
-// External references (file paths or URLs) are not stubbed.
-func isLocalRef(ref string) bool {
-	return strings.HasPrefix(ref, "#/")
+// missingRefName returns the name to add a stub under for a reference of the
+// kind prefix starts, or "" when the reference is not of that kind, names no
+// component (nothing follows the prefix, so the name is empty), leads to or
+// into an entry the document holds, or percent-encodes its prefix and goes on
+// past a name. [pathutil.ResolvePointer] reads that last kind only decoded as a
+// whole, where it leads into the entry of that name, so an entry under all of
+// its text is one it never reaches.
+func missingRefName[V any](entries map[string]*V, ref, prefix string) string {
+	rest, ok := pathutil.CutRefPrefix(ref, prefix)
+	if !ok || holdsRefTarget(entries, rest) {
+		return ""
+	}
+	if !strings.HasPrefix(ref, prefix) {
+		if _, deeper := cutDecoded(rest); deeper != "" {
+			return ""
+		}
+	}
+	return stubName(ref, prefix, rest)
 }
 
-// extractResponseNameFromRef extracts the response name from a reference path.
-// Returns empty string if the reference is not a response reference.
-func extractResponseNameFromRef(ref string, version parser.OASVersion) string {
-	var prefix string
-	if version == parser.OASVersion20 {
-		prefix = pathutil.RefPrefixResponses
-	} else {
-		prefix = pathutil.RefPrefixResponses3
+// missingRefNames returns the names to add stubs under for refs, each once, in
+// the order of the first reference to it. Every name is decided against the
+// entries the document was given, before any stub is added, so which stubs are
+// added does not depend on the order the references sort in.
+func missingRefNames[V any](entries map[string]*V, refs []string, prefix string) []string {
+	var names []string
+	var seen map[string]struct{}
+	for _, ref := range refs {
+		name := missingRefName(entries, ref, prefix)
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		if seen == nil {
+			seen = make(map[string]struct{})
+		}
+		seen[name] = struct{}{}
+		names = append(names, name)
 	}
-
-	if name, found := strings.CutPrefix(ref, prefix); found {
-		return pathutil.UnescapeRefToken(name)
-	}
-	return ""
+	return names
 }
 
 // stubMissingRefsOAS2 creates stub definitions for unresolved local references
@@ -65,35 +87,15 @@ func (f *Fixer) stubMissingRefsOAS2(doc *parser.OAS2Document, result *FixResult)
 	// Check schema refs and stub missing ones
 	// Sort refs for deterministic output order
 	schemaRefs := maputil.SortedKeys(collector.RefsByType[RefTypeSchema])
-	for _, ref := range schemaRefs {
-		if !isLocalRef(ref) {
-			continue
-		}
-		name := ExtractSchemaNameFromRef(ref, parser.OASVersion20)
-		if name == "" {
-			continue
-		}
-		// Check if schema exists
-		if doc.Definitions == nil || doc.Definitions[name] == nil {
-			f.stubSchemaOAS2(doc, name, result)
-		}
+	for _, name := range missingRefNames(doc.Definitions, schemaRefs, pathutil.RefPrefixDefinitions) {
+		f.stubSchemaOAS2(doc, name, result)
 	}
 
 	// Check response refs and stub missing ones
 	// Sort refs for deterministic output order
 	responseRefs := maputil.SortedKeys(collector.RefsByType[RefTypeResponse])
-	for _, ref := range responseRefs {
-		if !isLocalRef(ref) {
-			continue
-		}
-		name := extractResponseNameFromRef(ref, parser.OASVersion20)
-		if name == "" {
-			continue
-		}
-		// Check if response exists
-		if doc.Responses == nil || doc.Responses[name] == nil {
-			f.stubResponseOAS2(doc, name, result)
-		}
+	for _, name := range missingRefNames(doc.Responses, responseRefs, pathutil.RefPrefixResponses) {
+		f.stubResponseOAS2(doc, name, result)
 	}
 }
 
@@ -170,35 +172,20 @@ func (f *Fixer) stubMissingRefsOAS3(doc *parser.OAS3Document, result *FixResult)
 	// Check schema refs and stub missing ones
 	// Sort refs for deterministic output order
 	schemaRefs := maputil.SortedKeys(collector.RefsByType[RefTypeSchema])
-	for _, ref := range schemaRefs {
-		if !isLocalRef(ref) {
-			continue
-		}
-		name := ExtractSchemaNameFromRef(ref, doc.OASVersion)
-		if name == "" {
-			continue
-		}
-		// Check if schema exists
-		if doc.Components == nil || doc.Components.Schemas == nil || doc.Components.Schemas[name] == nil {
-			f.stubSchemaOAS3(doc, name, result)
-		}
+	var schemas map[string]*parser.Schema
+	var responses map[string]*parser.Response
+	if doc.Components != nil {
+		schemas, responses = doc.Components.Schemas, doc.Components.Responses
+	}
+	for _, name := range missingRefNames(schemas, schemaRefs, pathutil.RefPrefixSchemas) {
+		f.stubSchemaOAS3(doc, name, result)
 	}
 
 	// Check response refs and stub missing ones
 	// Sort refs for deterministic output order
 	responseRefs := maputil.SortedKeys(collector.RefsByType[RefTypeResponse])
-	for _, ref := range responseRefs {
-		if !isLocalRef(ref) {
-			continue
-		}
-		name := extractResponseNameFromRef(ref, doc.OASVersion)
-		if name == "" {
-			continue
-		}
-		// Check if response exists
-		if doc.Components == nil || doc.Components.Responses == nil || doc.Components.Responses[name] == nil {
-			f.stubResponseOAS3(doc, name, result)
-		}
+	for _, name := range missingRefNames(responses, responseRefs, pathutil.RefPrefixResponses3) {
+		f.stubResponseOAS3(doc, name, result)
 	}
 }
 

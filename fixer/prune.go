@@ -20,15 +20,15 @@ import (
 
 // collectPolymorphicSchemaRefs collects refs from a schema-or-bool field, plus the
 // raw map form that [schemautil.SchemaOrBoolSchemas] does not cover.
-func collectPolymorphicSchemaRefs(refs *[]string, field any, prefix string, visited map[*parser.Schema]bool) {
+func collectPolymorphicSchemaRefs(refs *[]string, field any, names *refNames, visited map[*parser.Schema]bool) {
 	if field == nil {
 		return
 	}
 	for _, s := range schemautil.SchemaOrBoolSchemas(field) {
-		collectSchemaRefsRecursive(refs, s, prefix, visited)
+		collectSchemaRefsRecursive(refs, s, names, visited)
 	}
 	if mapField, ok := field.(map[string]any); ok {
-		collectRefsFromMap(refs, mapField, prefix)
+		collectRefsFromMap(refs, mapField, names)
 	}
 }
 
@@ -43,7 +43,7 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 	referenced := make(map[string]bool)
 	queue := make([]string, 0)
 
-	prefix := accessor.SchemaRefPrefix()
+	reader := newRefNames(accessor.SchemaRefPrefix())
 
 	// 1. Get directly referenced schemas from collector. names is reused across
 	// refs so the candidate spellings cost no allocation after the first ref.
@@ -54,7 +54,7 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 		if !collector.outsidePool[ref] {
 			continue
 		}
-		names = appendSchemaNames(names[:0], ref, prefix)
+		names = reader.append(names[:0], ref)
 		for _, name := range names {
 			if _, exists := schemas[name]; exists && !referenced[name] {
 				referenced[name] = true
@@ -74,7 +74,7 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 		}
 
 		// Find refs in this schema
-		schemaRefs := collectSchemaRefs(schema, prefix)
+		schemaRefs := reader.collect(schema)
 		for _, refName := range schemaRefs {
 			if _, exists := schemas[refName]; exists && !referenced[refName] {
 				referenced[refName] = true
@@ -86,9 +86,8 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 	return referenced
 }
 
-// appendSchemaNames appends to dst every schema name a reference path could
-// denote, most-faithful spelling first. It appends nothing for a ref that does
-// not name a local schema.
+// appendNameSpellings appends to dst every schema name a reference token could
+// denote, most-faithful spelling first.
 //
 // More than one candidate is needed because generators disagree about how to
 // escape a name, and a wrong guess makes pruning delete a schema that is in
@@ -109,16 +108,7 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 // Appending to dst rather than returning a fresh slice keeps the common case
 // allocation-free: this runs for every $ref in the document, and almost all of
 // them are unencoded and yield a single name.
-func appendSchemaNames(dst []string, ref, prefix string) []string {
-	// Shares [pathutil.CutRefPrefix] with splitSchemaRef so a ref whose pointer
-	// separators are percent-encoded is recognized identically by pruning and by
-	// rewriting. Recognizing it in only one of the two is what made a rename leave
-	// such a ref dangling while its target survived the prune.
-	name, found := pathutil.CutRefPrefix(ref, prefix)
-	if !found {
-		return dst
-	}
-
+func appendNameSpellings(dst []string, name string) []string {
 	start := len(dst)
 	dst = append(dst, name)
 
@@ -135,97 +125,174 @@ func appendSchemaNames(dst []string, ref, prefix string) []string {
 	return dst
 }
 
+// refNames reads the schema names references denote, for one pruning pass.
+type refNames struct {
+	// prefix is "#/definitions/" for OAS 2.0 or "#/components/schemas/" for
+	// OAS 3.x.
+	prefix string
+
+	// decoded holds the names of each reference whose names had to be made by
+	// undoing an escape. One reference can be written at many places for the
+	// cost of one, as a YAML alias does, so its names are made once.
+	decoded map[string][]string
+}
+
+func newRefNames(prefix string) *refNames {
+	return &refNames{prefix: prefix}
+}
+
+// append appends to dst every schema name a reference could denote. It appends
+// nothing for a ref that does not name a local schema.
+//
+// A reference whose pointer goes on past a name is a use of the schema it leads
+// into, so the name before each cut [cutWritten] and [cutDecoded] make is
+// appended after the whole of what follows the prefix, each in the spellings
+// [appendNameSpellings] gives. Every reading is kept: a name too many costs
+// the callers a lookup, and a name too few deletes a schema that is in use.
+func (r *refNames) append(dst []string, ref string) []string {
+	// Shares [pathutil.CutRefPrefix] with splitSchemaRef so a ref whose pointer
+	// separators are percent-encoded is recognized identically by pruning and by
+	// rewriting. Recognizing it in only one of the two is what made a rename leave
+	// such a ref dangling while its target survived the prune.
+	rest, found := pathutil.CutRefPrefix(ref, r.prefix)
+	if !found {
+		return dst
+	}
+	// With no escape every name is a part of the reference itself: all of
+	// rest, and what stands before its first "/".
+	if strings.IndexByte(rest, '%') < 0 && strings.IndexByte(rest, '~') < 0 {
+		dst = append(dst, rest)
+		if written, deeper := cutWritten(rest); deeper != "" {
+			dst = append(dst, written)
+		}
+		return dst
+	}
+	names, known := r.decoded[ref]
+	if !known {
+		names = appendRefNames(nil, rest)
+		if r.decoded == nil {
+			r.decoded = make(map[string][]string)
+		}
+		r.decoded[ref] = names
+	}
+	return append(dst, names...)
+}
+
+// appendRefNames appends the names of every reading of rest, which is what a
+// reference holds after its prefix.
+func appendRefNames(dst []string, rest string) []string {
+	dst = appendNameSpellings(dst, rest)
+	written, deeper := cutWritten(rest)
+	if deeper == "" {
+		// With no "/" the decoded cut is the only one there can be.
+		if decoded, deeper := cutDecoded(rest); deeper != "" {
+			dst = appendNameSpellings(dst, decoded)
+		}
+		return dst
+	}
+	dst = appendNameSpellings(dst, written)
+	if decoded, _ := cutDecoded(written); len(decoded) != len(written) {
+		dst = appendNameSpellings(dst, decoded)
+	}
+	return dst
+}
+
 // collectSchemaRefs extracts all schema reference names from a schema.
 // This is used to find transitive references (schemas referencing other schemas).
 // prefix should be "#/definitions/" for OAS 2.0 or "#/components/schemas/" for OAS 3.x
 func collectSchemaRefs(schema *parser.Schema, prefix string) []string {
+	return newRefNames(prefix).collect(schema)
+}
+
+// collect is [collectSchemaRefs] for a reader that is used for a whole pass.
+func (r *refNames) collect(schema *parser.Schema) []string {
 	visited := make(map[*parser.Schema]bool)
 	refs := make([]string, 0, 32)
-	collectSchemaRefsRecursive(&refs, schema, prefix, visited)
+	collectSchemaRefsRecursive(&refs, schema, r, visited)
 	return refs
 }
 
 // appendOptionalSchemaRefs appends refs from an optional schema field if non-nil.
 // This helper reduces duplication in collectSchemaRefsRecursive.
-func appendOptionalSchemaRefs(refs *[]string, s *parser.Schema, prefix string, visited map[*parser.Schema]bool) {
+func appendOptionalSchemaRefs(refs *[]string, s *parser.Schema, names *refNames, visited map[*parser.Schema]bool) {
 	if s != nil {
-		collectSchemaRefsRecursive(refs, s, prefix, visited)
+		collectSchemaRefsRecursive(refs, s, names, visited)
 	}
 }
 
 // collectSchemaRefsRecursive is the internal implementation with circular reference protection.
 // It appends found refs to the pre-allocated slice pointed to by refs.
-func collectSchemaRefsRecursive(refs *[]string, schema *parser.Schema, prefix string, visited map[*parser.Schema]bool) {
+func collectSchemaRefsRecursive(refs *[]string, schema *parser.Schema, names *refNames, visited map[*parser.Schema]bool) {
 	if schema == nil || visited[schema] {
 		return
 	}
 	visited[schema] = true
 
 	// Direct schema ref
-	*refs = appendSchemaNames(*refs, schema.Ref, prefix)
+	*refs = names.append(*refs, schema.Ref)
 
 	// Properties
 	for _, propSchema := range schema.Properties {
-		collectSchemaRefsRecursive(refs, propSchema, prefix, visited)
+		collectSchemaRefsRecursive(refs, propSchema, names, visited)
 	}
 
 	// Schema-or-bool fields
-	collectPolymorphicSchemaRefs(refs, schema.AdditionalProperties, prefix, visited)
-	collectPolymorphicSchemaRefs(refs, schema.Items, prefix, visited)
-	collectPolymorphicSchemaRefs(refs, schema.AdditionalItems, prefix, visited)
+	collectPolymorphicSchemaRefs(refs, schema.AdditionalProperties, names, visited)
+	collectPolymorphicSchemaRefs(refs, schema.Items, names, visited)
+	collectPolymorphicSchemaRefs(refs, schema.AdditionalItems, names, visited)
 
 	// Schema composition
 	for _, s := range schema.AllOf {
-		collectSchemaRefsRecursive(refs, s, prefix, visited)
+		collectSchemaRefsRecursive(refs, s, names, visited)
 	}
 	for _, s := range schema.AnyOf {
-		collectSchemaRefsRecursive(refs, s, prefix, visited)
+		collectSchemaRefsRecursive(refs, s, names, visited)
 	}
 	for _, s := range schema.OneOf {
-		collectSchemaRefsRecursive(refs, s, prefix, visited)
+		collectSchemaRefsRecursive(refs, s, names, visited)
 	}
-	appendOptionalSchemaRefs(refs, schema.Not, prefix, visited)
+	appendOptionalSchemaRefs(refs, schema.Not, names, visited)
 
 	// OAS 3.1+ / JSON Schema Draft 2020-12 fields
 	for _, s := range schema.PrefixItems {
-		collectSchemaRefsRecursive(refs, s, prefix, visited)
+		collectSchemaRefsRecursive(refs, s, names, visited)
 	}
-	appendOptionalSchemaRefs(refs, schema.Contains, prefix, visited)
-	appendOptionalSchemaRefs(refs, schema.PropertyNames, prefix, visited)
+	appendOptionalSchemaRefs(refs, schema.Contains, names, visited)
+	appendOptionalSchemaRefs(refs, schema.PropertyNames, names, visited)
 	for _, depSchema := range schema.DependentSchemas {
-		collectSchemaRefsRecursive(refs, depSchema, prefix, visited)
+		collectSchemaRefsRecursive(refs, depSchema, names, visited)
 	}
 
 	// JSON Schema 2020-12 unevaluated keywords, also schema-or-bool
-	collectPolymorphicSchemaRefs(refs, schema.UnevaluatedProperties, prefix, visited)
-	collectPolymorphicSchemaRefs(refs, schema.UnevaluatedItems, prefix, visited)
+	collectPolymorphicSchemaRefs(refs, schema.UnevaluatedProperties, names, visited)
+	collectPolymorphicSchemaRefs(refs, schema.UnevaluatedItems, names, visited)
 
 	// JSON Schema 2020-12 content keywords
-	appendOptionalSchemaRefs(refs, schema.ContentSchema, prefix, visited)
+	appendOptionalSchemaRefs(refs, schema.ContentSchema, names, visited)
 
 	// Conditional schemas (OAS 3.1+)
-	appendOptionalSchemaRefs(refs, schema.If, prefix, visited)
-	appendOptionalSchemaRefs(refs, schema.Then, prefix, visited)
-	appendOptionalSchemaRefs(refs, schema.Else, prefix, visited)
+	appendOptionalSchemaRefs(refs, schema.If, names, visited)
+	appendOptionalSchemaRefs(refs, schema.Then, names, visited)
+	appendOptionalSchemaRefs(refs, schema.Else, names, visited)
 
 	// $defs (OAS 3.1+)
 	for _, defSchema := range schema.Defs {
-		collectSchemaRefsRecursive(refs, defSchema, prefix, visited)
+		collectSchemaRefsRecursive(refs, defSchema, names, visited)
 	}
 
 	// Pattern properties
 	for _, propSchema := range schema.PatternProperties {
-		collectSchemaRefsRecursive(refs, propSchema, prefix, visited)
+		collectSchemaRefsRecursive(refs, propSchema, names, visited)
 	}
 
 	// Discriminator mapping values are references
 	if schema.Discriminator != nil {
 		for _, mappingRef := range schema.Discriminator.Mapping {
-			*refs = appendDiscriminatorTargetNames(*refs, mappingRef, prefix)
+			*refs = appendDiscriminatorTargetNames(*refs, mappingRef, names)
 		}
 		// defaultMapping (OAS 3.2+) keeps its target alive exactly as a mapping
 		// value does; omitting it would let pruning delete the fallback schema.
-		*refs = appendDiscriminatorTargetNames(*refs, schema.Discriminator.DefaultMapping, prefix)
+		*refs = appendDiscriminatorTargetNames(*refs, schema.Discriminator.DefaultMapping, names)
 	}
 }
 
@@ -239,18 +306,18 @@ func collectSchemaRefsRecursive(refs *[]string, schema *parser.Schema, prefix st
 // reference is implementation-defined, but it is RECOMMENDED that it be treated as
 // a schema name."
 //
-// [appendSchemaNames] alone only recognizes the pointer spelling, because it also
+// [refNames.append] alone only recognizes the pointer spelling, because it also
 // serves real $ref values where a bare name must not match. Used on its own here
 // it made pruning delete a schema referenced only by a bare mapping value, which
 // is a legal document losing content. The bare value is appended as one more
 // candidate rather than resolved: every caller looks each name up in the schemas
 // map before acting, so a value that names no schema costs a lookup and no more —
-// the same contract appendSchemaNames documents for its own candidates.
-func appendDiscriminatorTargetNames(dst []string, value, prefix string) []string {
+// the same contract [refNames.append] documents for its own candidates.
+func appendDiscriminatorTargetNames(dst []string, value string, names *refNames) []string {
 	if value == "" {
 		return dst
 	}
-	dst = appendSchemaNames(dst, value, prefix)
+	dst = names.append(dst, value)
 
 	// A pointer spelling was already expanded above, so only a bare name is left
 	// to add. "#" is the only reliable marker of a pointer: a bare schema name may
@@ -521,29 +588,29 @@ func isComponentsEmpty(comp *parser.Components) bool {
 // This handles polymorphic schema fields (Items, AdditionalProperties, etc.) that may
 // remain as untyped maps after YAML/JSON unmarshaling. These fields are declared as
 // `any` in parser.Schema to support both *Schema and bool values per the OAS spec.
-func collectRefsFromMap(refs *[]string, m map[string]any, prefix string) {
+func collectRefsFromMap(refs *[]string, m map[string]any, names *refNames) {
 	// Check for direct $ref
 	if refStr, ok := m["$ref"].(string); ok {
-		*refs = appendSchemaNames(*refs, refStr, prefix)
+		*refs = names.append(*refs, refStr)
 	}
 
 	// Check nested properties
 	if props, ok := m["properties"].(map[string]any); ok {
 		for _, propVal := range props {
 			if propMap, ok := propVal.(map[string]any); ok {
-				collectRefsFromMap(refs, propMap, prefix)
+				collectRefsFromMap(refs, propMap, names)
 			}
 		}
 	}
 
 	// Check items
 	if items, ok := m["items"].(map[string]any); ok {
-		collectRefsFromMap(refs, items, prefix)
+		collectRefsFromMap(refs, items, names)
 	}
 
 	// Check additionalProperties
 	if addProps, ok := m["additionalProperties"].(map[string]any); ok {
-		collectRefsFromMap(refs, addProps, prefix)
+		collectRefsFromMap(refs, addProps, names)
 	}
 
 	// Check allOf, anyOf, oneOf
@@ -551,7 +618,7 @@ func collectRefsFromMap(refs *[]string, m map[string]any, prefix string) {
 		if arr, ok := m[key].([]any); ok {
 			for _, item := range arr {
 				if itemMap, ok := item.(map[string]any); ok {
-					collectRefsFromMap(refs, itemMap, prefix)
+					collectRefsFromMap(refs, itemMap, names)
 				}
 			}
 		}
