@@ -752,6 +752,81 @@ components:
 	}
 }
 
+// A servers list sits on a Path Item and on an Operation as well as on the root.
+func TestDownconvertReportsServerNames(t *testing.T) {
+	spec := `openapi: 3.2.0
+info: {title: T, version: "1"}
+servers:
+  - {url: "https://a.example.com", name: root}
+paths:
+  /p:
+    servers:
+      - {url: "https://b.example.com"}
+      - {url: "https://c.example.com", name: item}
+    get:
+      servers:
+        - {url: "https://d.example.com", name: op}
+      callbacks:
+        done:
+          '{$request.body#/url}':
+            servers:
+              - {url: "https://e.example.com", name: callback}
+            post:
+              servers:
+                - {url: "https://f.example.com", name: callback op}
+              responses: {"200": {description: ok}}
+      responses: {"200": {description: ok}}
+webhooks:
+  w:
+    servers:
+      - {url: "https://g.example.com", name: hook}
+    post:
+      responses: {"200": {description: ok}}
+components:
+  pathItems:
+    I:
+      servers:
+        - {url: "https://h.example.com", name: shared}
+      get:
+        responses: {"200": {description: ok}}
+`
+	path := filepath.Join(t.TempDir(), "servers.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(spec), 0o600))
+
+	reported := func(t *testing.T, target string) []string {
+		t.Helper()
+		result, err := New().Convert(path, target)
+		require.NoError(t, err)
+		var paths []string
+		for _, issue := range result.Issues {
+			if strings.HasPrefix(issue.Message, "'name' is OAS 3.2+ only") {
+				assert.Equal(t, SeverityWarning, issue.Severity)
+				paths = append(paths, issue.Path)
+			}
+		}
+		return paths
+	}
+
+	for _, target := range []string{"3.0.3", "3.1.0"} {
+		t.Run(target, func(t *testing.T) {
+			assert.ElementsMatch(t, []string{
+				"servers[0]",
+				"paths./p.servers[1]",
+				"paths./p.get.servers[0]",
+				"paths./p.get.callbacks.done.{$request.body#/url}.servers[0]",
+				"paths./p.get.callbacks.done.{$request.body#/url}.post.servers[0]",
+				"webhooks.w.servers[0]",
+				"components.pathItems.I.servers[0]",
+			}, reported(t, target))
+		})
+	}
+	for _, target := range []string{"2.0", "3.2.0"} {
+		t.Run(target, func(t *testing.T) {
+			assert.Empty(t, reported(t, target))
+		})
+	}
+}
+
 // Unlike callback recursion, each top-level use of a shared Go path item
 // has its own location in the converted document.
 func TestDownconvertReportsSharedPathItemLocations(t *testing.T) {
