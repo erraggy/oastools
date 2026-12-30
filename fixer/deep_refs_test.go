@@ -1709,6 +1709,20 @@ func TestARenameKeepsADeepRefOnItsTarget(t *testing.T) {
     "Page<User>": {type: object, properties: {"%2569d": {description: other}, id: {description: other}}}`,
 		},
 		{
+			name: "an empty list, which is not written, gives way to the decoded name",
+			ref:  "#/components/schemas/Pet%41/enum",
+			schemas: `
+    "Pet%41": {type: object, enum: []}
+    PetA: {type: object, enum: [other]}`,
+			want: "a list, which has no description",
+		},
+		{
+			name: "an empty list below a member the rest names decoded, beside one it names as written",
+			ref:  "#/components/schemas/Page%3CUser%3E/properties/%2569d/enum",
+			schemas: `
+    "Page<User>": {type: object, properties: {"%69d": {enum: []}, "%2569d": {enum: []}, id: {enum: [other]}}}`,
+		},
+		{
 			name: "a rest that would lead somewhere only decoded twice",
 			ref:  "#/components/schemas/Page%3CUser%3E/properties/%2569d",
 			schemas: `
@@ -1944,6 +1958,22 @@ components:
 	}}
 	assert.True(t, renames.leads("Shadow", "/title/a"))
 	assert.NotPanics(t, func() { renames.leads("Shadow", "/x-ints/1") })
+	assert.False(t, renames.leads("Bool", "/properties"))
+
+	// A list or a map that is empty is left out by the writer, unless the
+	// schema has an extension, which makes the writer keep it.
+	renames = refRenameMap{schemas: map[string]*parser.Schema{
+		"Bare":  {Enum: []any{}, Properties: map[string]*parser.Schema{}},
+		"Extra": {Enum: []any{}, Properties: map[string]*parser.Schema{}, Extra: map[string]any{"x-a": 1}},
+	}}
+	for name, written := range map[string]bool{"Bare": false, "Extra": true} {
+		for _, field := range []string{"enum", "properties"} {
+			held, err := json.Marshal(renames.schemas[name])
+			require.NoError(t, err)
+			assert.Equal(t, written, strings.Contains(string(held), `"`+field+`"`), "%s as written: %s", name, field)
+			assert.Equal(t, written, renames.leads(name, "/"+field), "%s: %s", name, field)
+		}
+	}
 
 	// A struct from elsewhere is read by its tags alone: fields called as the
 	// parser calls its own are fields like any other.
@@ -1951,12 +1981,27 @@ components:
 		Extra      map[string]any `json:"more"`
 		StringForm bool           `json:"form"`
 		Inner      map[string]any `json:"inner"`
+		Bare       map[string]any
+		Unnamed    map[string]any `json:",omitempty"`
+		Hidden     map[string]any `json:"-"`
+		Empty      map[string]any `json:"empty,omitempty"`
 	}
+	type marked struct {
+		StringForm bool           `json:"-"`
+		BoolForm   bool           `json:"-"`
+		ID         map[string]any `json:"id"`
+	}
+	one := map[string]any{"a": 1}
 	renames = refRenameMap{schemas: map[string]*parser.Schema{"Foreign": {Extra: map[string]any{
-		"x-f": foreign{Extra: map[string]any{"in": 1}, StringForm: true, Inner: map[string]any{"a": 1}},
+		"x-f": foreign{Extra: map[string]any{"in": 1}, StringForm: true, Inner: one, Bare: one, Unnamed: one, Hidden: one, Empty: map[string]any{}},
+		"x-m": marked{StringForm: true, BoolForm: true, ID: one},
 	}}}}
 	assert.True(t, renames.leads("Foreign", "/x-f/more/in"))
 	assert.False(t, renames.leads("Foreign", "/x-f/in"))
-	assert.True(t, renames.leads("Foreign", "/x-f/inner/a"))
-	assert.False(t, renames.leads("Bool", "/properties"))
+	for _, written := range []string{"/x-f/inner/a", "/x-f/Bare/a", "/x-f/Unnamed/a", "/x-m/id/a"} {
+		assert.True(t, renames.leads("Foreign", written), written)
+	}
+	for _, unwritten := range []string{"/x-f/Hidden", "/x-f/empty", "/x-m/StringForm"} {
+		assert.False(t, renames.leads("Foreign", unwritten), unwritten)
+	}
 }

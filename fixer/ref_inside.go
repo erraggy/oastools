@@ -35,13 +35,14 @@ func (r refRenameMap) leads(name, deeper string) bool {
 //
 // A struct of the parser is read by the names its fields are written under,
 // with the keys of its Extra, which the writer lets replace a field. A field
-// written only when it is set, and holding its zero value, is one the document
-// does not write. That is close to the written form and not equal to it: a list
-// or a map that is empty and not nil counts as written here. A struct from
-// elsewhere is read the same way, so one that names no field, as the date an
-// unquoted YAML date is held as, has nothing below it. A value only Go code
-// can put in a document (a type that writes itself, a map keyed by a number)
-// may be read otherwise than it is written.
+// written only when it is set is one the document does not write where the
+// writer leaves it out (see [leftOut]). That is close to the written form and
+// not equal to it: an empty "examples" list beside an extension counts as
+// written here and is not. A struct from elsewhere is read by its json tags
+// too, so one that names no field, as the date an unquoted YAML date is held
+// as, has nothing below it. A value only Go code can put in a document (a type
+// that writes itself, a map keyed by a number, a struct that embeds another or
+// tags a field omitzero) may be read otherwise than it is written.
 func leadsInside(at reflect.Value, path string) bool {
 	for {
 		token, rest, more := strings.Cut(path, "/")
@@ -92,7 +93,7 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 			return reflect.Value{}, false
 		}
 		value := at.Field(field.index)
-		return value, !field.omitted || !value.IsZero()
+		return value, !field.omitted || !leftOut(value, fields.extra < 0 || at.Field(fields.extra).Len() == 0)
 	case reflect.Map:
 		if at.Type().Key().Kind() != reflect.String {
 			return reflect.Value{}, false
@@ -113,15 +114,26 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 	return reflect.Value{}, false
 }
 
-// writtenField is one field of a struct: where it is, and whether it is left
-// out of the document when it holds its zero value.
+// leftOut reports whether the writer leaves out a field that is written only
+// when it is set and holds value. bare says the struct has no Extra entry: the
+// writer then leaves out a list or a map that is empty, and with an entry it
+// keeps one that is not nil.
+func leftOut(value reflect.Value, bare bool) bool {
+	if value.IsZero() {
+		return true
+	}
+	return bare && (value.Kind() == reflect.Slice || value.Kind() == reflect.Map) && value.Len() == 0
+}
+
+// writtenField is one field of a struct: where it is, and whether it is
+// written only when it is set (see [leftOut]).
 type writtenField struct {
 	index   int
 	omitted bool
 }
 
 // structFields is how a struct type is written: each field under the name its
-// json tag gives it, the index of its Extra field or -1, and the index of the
+// json tag gives it, or its own where the tag gives none, the index of its Extra field or -1, and the index of the
 // field that, when set, says the value is written as a scalar (a schema given
 // as a boolean, a discriminator given as a string in OAS 2.0) or -1.
 type structFields struct {
@@ -138,16 +150,33 @@ func writtenFields(t reflect.Type) structFields {
 		return known.(structFields)
 	}
 	fields := structFields{byName: make(map[string]writtenField), extra: -1, scalar: -1}
+	// The two fields that say a value is written as a scalar are the parser's
+	// own, and mean nothing on another type.
+	marker := ""
+	switch t {
+	case reflect.TypeFor[parser.Schema]():
+		marker = "BoolForm"
+	case reflect.TypeFor[parser.Discriminator]():
+		marker = "StringForm"
+	}
 	for i := range t.NumField() {
 		field := t.Field(i)
-		name, options, _ := strings.Cut(field.Tag.Get("json"), ",")
+		tag := field.Tag.Get("json")
+		name, options, _ := strings.Cut(tag, ",")
 		switch {
 		case !field.IsExported():
-		case name == "-" && field.Name == "Extra" && field.Type.Kind() == reflect.Map:
+		case tag == "-" && field.Name == "Extra" && field.Type.Kind() == reflect.Map:
 			fields.extra = i
-		case name == "-" && (field.Name == "StringForm" || field.Name == "BoolForm"):
+		case tag == "-" && field.Name == marker:
 			fields.scalar = i
-		case name != "" && name != "-":
+		case tag == "-":
+		case name == "" && field.Anonymous:
+			// The writer gives an embedded struct's fields to the struct that
+			// holds it, which is not followed here.
+		case name == "":
+			// A field with no name of its own is written under its Go name.
+			fields.byName[field.Name] = writtenField{index: i, omitted: strings.Contains(options, "omit")}
+		default:
 			fields.byName[name] = writtenField{index: i, omitted: strings.Contains(options, "omit")}
 		}
 	}

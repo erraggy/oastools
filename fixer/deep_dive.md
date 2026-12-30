@@ -199,9 +199,10 @@ still reports. What each pass does with them:
   written, under the old name. One exception is not looked for: a reference
   that leads nowhere and spells a name the rename is about to give to a schema
   (`Page_User_` beside `Page<User>`) leads into that schema afterwards.
-- The rename reads a schema as the fixer holds it, not as it is written. The
-  two can differ for a list or an object that is written empty, which counts
-  as there.
+- The rename reads a schema as the fixer holds it, not as it is written, and
+  takes an empty list or object for absent where writing the schema leaves it
+  out. One case is read otherwise than it is written: an empty `examples` list
+  in a schema that has an extension counts as there.
 
 **Why are some fixes disabled by default?**
 
