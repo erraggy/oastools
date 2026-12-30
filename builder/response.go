@@ -52,6 +52,7 @@ func WithResponseHeader(name string, header *parser.Header) ResponseOption {
 
 // WithResponseExtension adds a vendor extension (x-* field) to the response.
 // The key must start with "x-" as per the OpenAPI specification.
+// An invalid key produces an error when the document is built.
 // Extensions are preserved in both OAS 2.0 and OAS 3.x output.
 //
 // Example:
@@ -80,6 +81,8 @@ func (b *Builder) AddResponse(name string, description string, responseType any,
 	for _, opt := range opts {
 		opt(rCfg)
 	}
+
+	b.checkExtensionKeys(rCfg.extensions, BuilderError{Component: ComponentResponse, Path: name}, nil)
 
 	resp := &parser.Response{
 		Description:      rCfg.description,

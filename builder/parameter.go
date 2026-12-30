@@ -323,6 +323,7 @@ func WithParamCollectionFormat(format string) ParamOption {
 
 // WithParamExtension adds a vendor extension (x-* field) to the parameter.
 // The key must start with "x-" as per the OpenAPI specification.
+// An invalid key produces an error when the document is built.
 // Extensions are preserved in both OAS 2.0 and OAS 3.x output.
 //
 // Example:
@@ -349,6 +350,10 @@ func (b *Builder) AddParameter(name string, in string, paramName string, paramTy
 	for _, opt := range opts {
 		opt(pCfg)
 	}
+
+	b.checkExtensionKeys(pCfg.extensions, BuilderError{Component: ComponentParameter, Path: name}, func() string {
+		return fmt.Sprintf("%s parameter %q", in, paramName)
+	})
 
 	// Validate constraints
 	if err := validateParamConstraints(pCfg); err != nil {
