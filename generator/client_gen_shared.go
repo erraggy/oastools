@@ -103,7 +103,10 @@ func pathTemplate(path string, params []pathParam) (template string, args []path
 		if isURLText(path, i) {
 			b.WriteByte(path[i])
 		} else {
-			fmt.Fprintf(&b, "%%%02X", path[i])
+			// Not fmt: a path the spec controls can hold millions of these.
+			b.WriteByte('%')
+			b.WriteByte(upperHex[path[i]>>4])
+			b.WriteByte(upperHex[path[i]&15])
 		}
 		i++
 	}
@@ -114,6 +117,9 @@ func pathTemplate(path string, params []pathParam) (template string, args []path
 	}
 	return b.String(), args
 }
+
+// upperHex holds the digits of a percent-encoded byte.
+const upperHex = "0123456789ABCDEF"
 
 // isURLText reports whether a URL's path, query or fragment can hold the byte
 // of s at i as written: one of RFC 3986's unreserved and reserved characters, or
