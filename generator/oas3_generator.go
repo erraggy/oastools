@@ -364,7 +364,7 @@ func (cg *oas3CodeGenerator) generateSingleClient() error {
 	}
 
 	// Write helper functions
-	buf.WriteString(clientHelpers)
+	writeClientHelpers(&buf, cg.operations)
 
 	// Format and append the file
 	appendFormattedFile(cg.result, fileNameClient, &buf, cg.addIssue)
@@ -398,7 +398,7 @@ func (cg *oas3CodeGenerator) generateSplitClient() error {
 
 // generateBaseClient generates the base client.go with struct, constructor, and options (no operations)
 func (cg *oas3CodeGenerator) generateBaseClient() error {
-	return generateBaseClientShared(cg.result.PackageName, cg.doc.Info, cg.result, cg.addIssue)
+	return generateBaseClientShared(cg.result.PackageName, cg.doc.Info, cg.operations, cg.result, cg.addIssue)
 }
 
 // generateClientGroupFile generates a client_{group}.go file with operations for a specific group
@@ -814,6 +814,56 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	return fmt.Sprintf("API error: status %d: %s", e.StatusCode, string(e.Body))
+}
+`
+
+// requestPathHelpers are the declarations that fill the path of a request.
+const requestPathHelpers = `
+// requestPath fills each {name} of template from params, which holds the name
+// and the value of each parameter in turn. A value is percent-encoded, so it
+// stays within its place in the path. It is an error when a value is empty or
+// values make a "." or ".." segment, since neither can be encoded.
+func (c *Client) requestPath(template string, params ...any) (string, error) {
+	var replacements []string
+	for i := 0; i+1 < len(params); i += 2 {
+		value := fmt.Sprint(params[i+1])
+		if value == "" {
+			return "", fmt.Errorf("path parameter %q is empty", params[i])
+		}
+		encoded := strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+		replacements = append(replacements, fmt.Sprintf("{%v}", params[i]), encoded)
+	}
+	path := strings.NewReplacer(replacements...).Replace(template)
+	if countDotSegments(path) > countDotSegments(template) {
+		return "", fmt.Errorf("path parameters make a dot segment: %q", path)
+	}
+	return path, nil
+}
+
+// countDotSegments counts the "." and ".." segments of path, up to its query or
+// fragment.
+func countDotSegments(path string) int {
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	n := 0
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "." || segment == ".." {
+			n++
+		}
+	}
+	return n
+}
+
+// encodedBaseURL returns the base URL with its path percent-encoded. When a part
+// of a path is not, net/url writes all of it anew from its decoded form, without
+// the encoding of the values.
+func (c *Client) encodedBaseURL() string {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return c.BaseURL // the request reports the error
+	}
+	return u.String()
 }
 `
 

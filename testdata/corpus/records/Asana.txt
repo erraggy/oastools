@@ -94,7 +94,7 @@ issues: critical 0  warning 0  info 4
   info components.schemas.MembershipResponse: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.PortfolioItemCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.RateOrPlaceholderCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 177  sha256 fb2f86945692f4408b578b8c63212ee3c8eedbac045dd5aaac8e7de2028cc4b5
+go files 177  sha256 9d4c94a7fe1cd535a6f92dd80951c6632e7ff7222224081854a91a532a170ede
 other files (not hashed): README.md
 
 == diff with itself

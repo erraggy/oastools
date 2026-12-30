@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // Client is the API client.
@@ -35,7 +36,7 @@ type ClientOption func(*Client) error
 func NewClient(baseURL string, opts ...ClientOption) (*Client, error) {
 	c := &Client{
 		BaseURL:    strings.TrimSuffix(baseURL, "/"),
-		HTTPClient: http.DefaultClient,
+		HTTPClient: &http.Client{Timeout: 30 * time.Second},
 		UserAgent:  "oastools/dev/generated/Swagger Petstore",
 	}
 	for _, opt := range opts {
@@ -97,7 +98,8 @@ func (c *Client) UpdatePet(ctx context.Context, body Pet) (*http.Response, error
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -130,7 +132,8 @@ func (c *Client) AddPet(ctx context.Context, body Pet) (*http.Response, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -165,7 +168,8 @@ func (c *Client) FindPetsByStatus(ctx context.Context, params *FindPetsByStatusP
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result []Pet
@@ -211,7 +215,8 @@ func (c *Client) FindPetsByTags(ctx context.Context, params *FindPetsByTagsParam
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result []Pet
@@ -229,8 +234,11 @@ type FindPetsByTagsParams struct {
 
 // GetPetById Find pet by ID
 func (c *Client) GetPetById(ctx context.Context, petId int64) (*Pet, error) {
-	path := fmt.Sprintf("/pet/%v", petId)
-	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+path, nil)
+	path, err := c.requestPath("/pet/{petId}", "petId", petId)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", c.encodedBaseURL()+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -249,7 +257,8 @@ func (c *Client) GetPetById(ctx context.Context, petId int64) (*Pet, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result Pet
@@ -261,8 +270,11 @@ func (c *Client) GetPetById(ctx context.Context, petId int64) (*Pet, error) {
 
 // UpdatePetWithForm Updates a pet in the store with form data
 func (c *Client) UpdatePetWithForm(ctx context.Context, petId int64) (*http.Response, error) {
-	path := fmt.Sprintf("/pet/%v", petId)
-	req, err := http.NewRequestWithContext(ctx, "POST", c.BaseURL+path, nil)
+	path, err := c.requestPath("/pet/{petId}", "petId", petId)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", c.encodedBaseURL()+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -281,7 +293,8 @@ func (c *Client) UpdatePetWithForm(ctx context.Context, petId int64) (*http.Resp
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -289,8 +302,11 @@ func (c *Client) UpdatePetWithForm(ctx context.Context, petId int64) (*http.Resp
 
 // DeletePet Deletes a pet
 func (c *Client) DeletePet(ctx context.Context, petId int64) (*http.Response, error) {
-	path := fmt.Sprintf("/pet/%v", petId)
-	req, err := http.NewRequestWithContext(ctx, "DELETE", c.BaseURL+path, nil)
+	path, err := c.requestPath("/pet/{petId}", "petId", petId)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "DELETE", c.encodedBaseURL()+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -309,7 +325,8 @@ func (c *Client) DeletePet(ctx context.Context, petId int64) (*http.Response, er
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -317,8 +334,11 @@ func (c *Client) DeletePet(ctx context.Context, petId int64) (*http.Response, er
 
 // UploadFile uploads an image
 func (c *Client) UploadFile(ctx context.Context, petId int64) (*ApiResponse, error) {
-	path := fmt.Sprintf("/pet/%v/uploadImage", petId)
-	req, err := http.NewRequestWithContext(ctx, "POST", c.BaseURL+path, nil)
+	path, err := c.requestPath("/pet/{petId}/uploadImage", "petId", petId)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", c.encodedBaseURL()+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -337,7 +357,8 @@ func (c *Client) UploadFile(ctx context.Context, petId int64) (*ApiResponse, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result ApiResponse
@@ -369,7 +390,8 @@ func (c *Client) GetInventory(ctx context.Context) (map[string]int32, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result map[string]int32
@@ -406,7 +428,8 @@ func (c *Client) PlaceOrder(ctx context.Context, body Order) (*Order, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result Order
@@ -418,8 +441,11 @@ func (c *Client) PlaceOrder(ctx context.Context, body Order) (*Order, error) {
 
 // GetOrderById Find purchase order by ID
 func (c *Client) GetOrderById(ctx context.Context, orderId int64) (*Order, error) {
-	path := fmt.Sprintf("/store/order/%v", orderId)
-	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+path, nil)
+	path, err := c.requestPath("/store/order/{orderId}", "orderId", orderId)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", c.encodedBaseURL()+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -438,7 +464,8 @@ func (c *Client) GetOrderById(ctx context.Context, orderId int64) (*Order, error
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result Order
@@ -450,8 +477,11 @@ func (c *Client) GetOrderById(ctx context.Context, orderId int64) (*Order, error
 
 // DeleteOrder Delete purchase order by ID
 func (c *Client) DeleteOrder(ctx context.Context, orderId int64) (*http.Response, error) {
-	path := fmt.Sprintf("/store/order/%v", orderId)
-	req, err := http.NewRequestWithContext(ctx, "DELETE", c.BaseURL+path, nil)
+	path, err := c.requestPath("/store/order/{orderId}", "orderId", orderId)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "DELETE", c.encodedBaseURL()+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -470,7 +500,8 @@ func (c *Client) DeleteOrder(ctx context.Context, orderId int64) (*http.Response
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -503,7 +534,8 @@ func (c *Client) CreateUser(ctx context.Context, body User) (*http.Response, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -536,7 +568,8 @@ func (c *Client) CreateUsersWithArrayInput(ctx context.Context, body []User) (*h
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -569,7 +602,8 @@ func (c *Client) CreateUsersWithListInput(ctx context.Context, body []User) (*ht
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -605,7 +639,8 @@ func (c *Client) LoginUser(ctx context.Context, params *LoginUserParams) (*strin
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result string
@@ -645,7 +680,8 @@ func (c *Client) LogoutUser(ctx context.Context) (*http.Response, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -653,8 +689,11 @@ func (c *Client) LogoutUser(ctx context.Context) (*http.Response, error) {
 
 // GetUserByName Get user by user name
 func (c *Client) GetUserByName(ctx context.Context, username string) (*User, error) {
-	path := fmt.Sprintf("/user/%v", username)
-	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+path, nil)
+	path, err := c.requestPath("/user/{username}", "username", username)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", c.encodedBaseURL()+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -673,7 +712,8 @@ func (c *Client) GetUserByName(ctx context.Context, username string) (*User, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	var result User
@@ -685,12 +725,15 @@ func (c *Client) GetUserByName(ctx context.Context, username string) (*User, err
 
 // UpdateUser Updated user
 func (c *Client) UpdateUser(ctx context.Context, username string, body User) (*http.Response, error) {
-	path := fmt.Sprintf("/user/%v", username)
+	path, err := c.requestPath("/user/{username}", "username", username)
+	if err != nil {
+		return nil, err
+	}
 	bodyData, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal request body: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, "PUT", c.BaseURL+path, bytes.NewReader(bodyData))
+	req, err := http.NewRequestWithContext(ctx, "PUT", c.encodedBaseURL()+path, bytes.NewReader(bodyData))
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -710,7 +753,8 @@ func (c *Client) UpdateUser(ctx context.Context, username string, body User) (*h
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -718,8 +762,11 @@ func (c *Client) UpdateUser(ctx context.Context, username string, body User) (*h
 
 // DeleteUser Delete user
 func (c *Client) DeleteUser(ctx context.Context, username string) (*http.Response, error) {
-	path := fmt.Sprintf("/user/%v", username)
-	req, err := http.NewRequestWithContext(ctx, "DELETE", c.BaseURL+path, nil)
+	path, err := c.requestPath("/user/{username}", "username", username)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, "DELETE", c.encodedBaseURL()+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
 	}
@@ -738,7 +785,8 @@ func (c *Client) DeleteUser(ctx context.Context, username string) (*http.Respons
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		body, _ := io.ReadAll(resp.Body)
+		// Keep at most 1 MiB of the error body: a hostile server can send far more.
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
 	}
 	return resp, nil
@@ -752,4 +800,51 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	return fmt.Sprintf("API error: status %d: %s", e.StatusCode, string(e.Body))
+}
+
+// requestPath fills each {name} of template from params, which holds the name
+// and the value of each parameter in turn. A value is percent-encoded, so it
+// stays within its place in the path. It is an error when a value is empty or
+// values make a "." or ".." segment, since neither can be encoded.
+func (c *Client) requestPath(template string, params ...any) (string, error) {
+	var replacements []string
+	for i := 0; i+1 < len(params); i += 2 {
+		value := fmt.Sprint(params[i+1])
+		if value == "" {
+			return "", fmt.Errorf("path parameter %q is empty", params[i])
+		}
+		encoded := strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+		replacements = append(replacements, fmt.Sprintf("{%v}", params[i]), encoded)
+	}
+	path := strings.NewReplacer(replacements...).Replace(template)
+	if countDotSegments(path) > countDotSegments(template) {
+		return "", fmt.Errorf("path parameters make a dot segment: %q", path)
+	}
+	return path, nil
+}
+
+// countDotSegments counts the "." and ".." segments of path, up to its query or
+// fragment.
+func countDotSegments(path string) int {
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	n := 0
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "." || segment == ".." {
+			n++
+		}
+	}
+	return n
+}
+
+// encodedBaseURL returns the base URL with its path percent-encoded. When a part
+// of a path is not, net/url writes all of it anew from its decoded form, without
+// the encoding of the values.
+func (c *Client) encodedBaseURL() string {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return c.BaseURL // the request reports the error
+	}
+	return u.String()
 }

@@ -14,6 +14,7 @@ oastools is a Go library and CLI that parses, validates, fixes, converts, joins,
 - Crashes, hangs, or unbounded memory/CPU on crafted documents (deeply nested or cyclic schemas, YAML anchors/aliases, huge inputs).
 - `$ref` handling that reads files outside the intended base path or makes unintended network requests (path traversal, SSRF).
 - Code generator output that allows injection from spec strings (names, descriptions, enums, paths) into generated Go code.
+- Generated clients that let a path parameter value change the request beyond that parameter (its path, query or fragment).
 - Incorrect results that make validation or breaking-change detection pass for invalid or incompatible documents.
 
 ## Out of scope
