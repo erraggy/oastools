@@ -94,7 +94,7 @@ output validate (not strict): errors 0  warnings 0
 files 5  types 15  operations 10
 issues: critical 0  warning 0  info 1
   info components.schemas.CelestialBody: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 4  sha256 01a24452059730595ab14fd976d8af4dc52ad339760a3af1d7992e6713b242a4
+go files 4  sha256 0987036f3b629752cc93ac8160e84bc2db70e481264f363f82647cc2cfca230a
 other files (not hashed): README.md
 
 == diff with itself

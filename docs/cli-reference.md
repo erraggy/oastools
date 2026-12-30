@@ -1421,7 +1421,7 @@ Total Time: 12ms
 
 Generated Files (4):
   - ./client/types.go (614 bytes)
-  - ./client/client.go (5723 bytes)
+  - ./client/client.go (7430 bytes)
   - ./client/security_helpers.go (561 bytes)
   - ./client/README.md (1250 bytes)
 
