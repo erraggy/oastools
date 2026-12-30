@@ -3,7 +3,6 @@ package generator
 import (
 	"bytes"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/parser"
@@ -38,27 +37,43 @@ func writeMethodSignature(buf *bytes.Buffer, methodName string, params []string,
 	fmt.Fprintf(buf, "func (c *Client) %s(%s) (%s, error) {\n", methodName, strings.Join(params, ", "), responseType)
 }
 
-// writeURLBuilding writes the URL path construction code. The path comes from
-// the spec, so it is written as a quoted Go literal, and a literal percent sign
-// is doubled so fmt.Sprintf does not read it as a verb.
-func writeURLBuilding(buf *bytes.Buffer, path string, pathParams []pathParam) {
-	buf.WriteString("\tpath := ")
-	template, args := pathFormat(path, pathParams)
+// writeURLBuilding writes the URL path construction code. The path and the
+// parameter names come from the spec, so each is written as a quoted Go literal.
+// It returns the expression for the base URL that goes before the path.
+func writeURLBuilding(buf *bytes.Buffer, path string, pathParams []pathParam, responseType string) string {
+	template, args := pathTemplate(path, pathParams)
 	if len(args) == 0 {
-		fmt.Fprintf(buf, "%q\n", path)
-		return
+		fmt.Fprintf(buf, "\tpath := %q\n", path)
+		return "c.BaseURL"
 	}
-	buf.WriteString("fmt.Sprintf(" + strconv.Quote(template))
-	for _, a := range args {
-		buf.WriteString(", " + a)
+	fmt.Fprintf(buf, "\tpath, err := c.requestPath(%q", template)
+	for _, arg := range args {
+		fmt.Fprintf(buf, ", %q, %s", arg.name, arg.varName)
 	}
 	buf.WriteString(")\n")
+	buf.WriteString("\tif err != nil {\n")
+	fmt.Fprintf(buf, "\t\treturn %s, err\n", zeroValue(responseType))
+	buf.WriteString("\t}\n")
+	return "c.encodedBaseURL()"
 }
 
-// pathFormat turns an OpenAPI path into a fmt format string and the variables
-// that fill it, in the order the parameters occur in the path. Each {name} that
-// is a declared path parameter becomes %v; every other character is literal.
-func pathFormat(path string, params []pathParam) (format string, args []string) {
+// writeClientHelpers writes the declarations the client methods use beside the
+// client itself. Those for a path with parameters are left out when no method
+// has one.
+func writeClientHelpers(buf *bytes.Buffer, operations operationList) {
+	buf.WriteString(clientHelpers)
+	if operations.fillPaths() {
+		buf.WriteString(requestPathHelpers)
+	}
+}
+
+// pathTemplate returns an OpenAPI path as the generated requestPath takes it,
+// and the declared path parameters whose {name} it holds, each once and in the
+// order declared, which decides between two names that match at one place. The
+// text around them is percent-encoded where a URL cannot hold it as written:
+// net/url would otherwise write the whole path anew from its decoded form,
+// without the encoding of the values.
+func pathTemplate(path string, params []pathParam) (template string, args []pathParam) {
 	// Match each placeholder as a declared "{name}" token at the current
 	// position. Searching ahead for a closing brace instead would rescan the
 	// rest of the path at every "{", which is quadratic in a path the spec
@@ -67,15 +82,16 @@ func pathFormat(path string, params []pathParam) (format string, args []string) 
 	for i, pp := range params {
 		tokens[i] = "{" + pp.name + "}"
 	}
+	used := make([]bool, len(params))
 	var b strings.Builder
 	for i := 0; i < len(path); {
 		if path[i] == '{' {
 			matched := false
-			for k, tok := range tokens {
-				if strings.HasPrefix(path[i:], tok) {
-					b.WriteString("%v")
-					args = append(args, params[k].varName)
-					i += len(tok)
+			for k, token := range tokens {
+				if strings.HasPrefix(path[i:], token) {
+					b.WriteString(token)
+					i += len(token)
+					used[k] = true
 					matched = true
 					break
 				}
@@ -84,14 +100,42 @@ func pathFormat(path string, params []pathParam) (format string, args []string) 
 				continue
 			}
 		}
-		if path[i] == '%' {
-			b.WriteString("%%")
-		} else {
+		if isURLText(path, i) {
 			b.WriteByte(path[i])
+		} else {
+			// Not fmt: a path the spec controls can hold millions of these.
+			b.WriteByte('%')
+			b.WriteByte(upperHex[path[i]>>4])
+			b.WriteByte(upperHex[path[i]&15])
 		}
 		i++
 	}
+	for k, pp := range params {
+		if used[k] {
+			args = append(args, pp)
+		}
+	}
 	return b.String(), args
+}
+
+// upperHex holds the digits of a percent-encoded byte.
+const upperHex = "0123456789ABCDEF"
+
+// isURLText reports whether a URL's path, query or fragment can hold the byte
+// of s at i as written: one of RFC 3986's unreserved and reserved characters, or
+// a percent sign that begins an escape. A percent sign alone would make one of
+// the value after it.
+func isURLText(s string, i int) bool {
+	c := s[i]
+	if c == '%' {
+		return i+2 < len(s) && isHexDigit(s[i+1]) && isHexDigit(s[i+2])
+	}
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' ||
+		strings.IndexByte("-._~:/?#[]@!$&'()*+,;=", c) >= 0
+}
+
+func isHexDigit(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
 }
 
 // queryFieldType is the type of a query parameter's field in the params struct:
@@ -134,15 +178,16 @@ func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter
 }
 
 // writeRequestCreation writes the HTTP request creation code.
-func writeRequestCreation(buf *bytes.Buffer, hasBody bool, method, responseType string) {
+// baseURL is the expression the path follows.
+func writeRequestCreation(buf *bytes.Buffer, hasBody bool, method, baseURL, responseType string) {
 	if hasBody {
 		buf.WriteString("\tbodyData, err := json.Marshal(body)\n")
 		buf.WriteString("\tif err != nil {\n")
 		fmt.Fprintf(buf, "\t\treturn %s, fmt.Errorf(\"marshal request body: %%w\", err)\n", zeroValue(responseType))
 		buf.WriteString("\t}\n")
-		fmt.Fprintf(buf, "\treq, err := http.NewRequestWithContext(ctx, %q, c.BaseURL+path, bytes.NewReader(bodyData))\n", strings.ToUpper(method))
+		fmt.Fprintf(buf, "\treq, err := http.NewRequestWithContext(ctx, %q, %s+path, bytes.NewReader(bodyData))\n", strings.ToUpper(method), baseURL)
 	} else {
-		fmt.Fprintf(buf, "\treq, err := http.NewRequestWithContext(ctx, %q, c.BaseURL+path, nil)\n", strings.ToUpper(method))
+		fmt.Fprintf(buf, "\treq, err := http.NewRequestWithContext(ctx, %q, %s+path, nil)\n", strings.ToUpper(method), baseURL)
 	}
 	buf.WriteString("\tif err != nil {\n")
 	fmt.Fprintf(buf, "\t\treturn %s, fmt.Errorf(\"create request: %%w\", err)\n", zeroValue(responseType))
@@ -239,10 +284,10 @@ func writeClientMethod(buf *bytes.Buffer, op *parser.Operation, methodName, meth
 	hasBody bool, contentType, responseType string, paramToGoType func(*parser.Parameter) string, limit *outputLimit) {
 	writeMethodDoc(buf, op, methodName, method, path)
 	writeMethodSignature(buf, methodName, params, responseType)
-	writeURLBuilding(buf, path, pathParams)
+	baseURL := writeURLBuilding(buf, path, pathParams, responseType)
 	fields := paramFieldNames(queryParams, map[string]bool{})
 	writeQueryStringBuilding(buf, queryParams, fields, paramToGoType, limit)
-	writeRequestCreation(buf, hasBody, method, responseType)
+	writeRequestCreation(buf, hasBody, method, baseURL, responseType)
 	writeRequestHeaders(buf, hasBody, contentType)
 	writeRequestEditors(buf, responseType)
 	writeRequestExecution(buf, responseType)

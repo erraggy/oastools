@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.78.0<br>
+**Current as of:** v1.78.1<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -467,7 +467,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Schema renames follow the version's rule.** OAS 3.x restricts `components` keys to `^[a-zA-Z0-9._-]+$`, so any other character leads to a rename. OAS 2.0 sets no charset on `definitions` keys, so a name such as `pkg/Pet` is valid there and is left alone; under 2.0 only characters that break tooling (brackets, angle brackets, braces, a comma, a space, `|`, `\`, `^`, a backtick) lead to a rename. `charsetForVersion` makes that choice. The replacement is built by one of five strategies (`GenericNamingOf` turns `Response[User]` into `ResponseOfUser`; the others are listed in the deep dive).
 
-**Every `$ref` spelling is followed.** Generators mix escaping conventions, for example percent-encoding brackets while leaving `/` raw. A reference is looked up exactly as written first and percent-decoded second, so a schema genuinely named `Foo%20Bar` still matches itself while `#/definitions/Paged%5BPet%5D` reaches `Paged[Pet]`. Pruning reads references the same way, so it does not delete a schema a differently escaped reference uses.
+**Every `$ref` spelling is followed.** Generators mix escaping conventions, for example percent-encoding brackets while leaving `/` raw. A rename looks the whole name up as written first, so a schema genuinely named `Foo%20Bar` still matches itself, and then reads the reference as a JSON Pointer, as written and percent-decoded, so `#/definitions/Paged%5BPet%5D` reaches `Paged[Pet]`. A reference that goes on past a schema, such as `#/components/schemas/User/properties/age`, is a use of `User`: a rename of `User` follows it, pruning keeps `User`, and no stub is made for it. Pruning keeps a schema that any reading of a reference finds.
 
 **The input is not changed.** The fixer deep-copies the parsed document before working on it. `WithMutableInput(true)` skips that copy when the caller hands over a document it will not use again, for example when chaining fix passes. `Fixer.Fix`, which parses the file itself, works in place, except in a dry run.
 
@@ -581,7 +581,7 @@ What the target cannot express is reported: `tsv`, a delimiter on a path paramet
 
 **Keywords beside a `$ref`.** OAS 2.0 and 3.0 ignore every keyword beside a `$ref`, and OAS 3.1 applies them. A keyword that can refuse a value, and `readOnly`, `writeOnly` and `deprecated`, is dropped, with a Warning at its own path, wherever the output would apply it, so the converted document accepts what the source did; annotations such as `description` are kept. From OAS 3.1 or later to 3.0 or 2.0, the `$ref` moves into an `allOf` with Info, so such a keyword keeps applying, as do `readOnly`, `writeOnly` and `deprecated`.
 
-**Between OAS 3.x versions.** Every schema is converted for the target: `exclusiveMinimum` and `exclusiveMaximum` between the 3.0 boolean form and the 3.1 number form, and tuples between `items` arrays and `prefixItems`. When the target is below 3.2, the OAS 3.2 fields the source uses are left in the output and reported as Warnings, except under a callback and the name of a server on a path item or an operation, so a 3.2 to 3.0 conversion can return a document its declared version does not define:
+**Between OAS 3.x versions.** Every schema is converted for the target: `exclusiveMinimum` and `exclusiveMaximum` between the 3.0 boolean form and the 3.1 number form, and tuples between `items` arrays and `prefixItems`. When the target is below 3.2, the OAS 3.2 fields the source uses are left in the output and reported as Warnings, so a 3.2 to 3.0 conversion can return a document its declared version does not define:
 
 ```text
 '<field>' is OAS 3.2+ only and has no equivalent in OAS 3.0.3
@@ -661,7 +661,7 @@ When a strategy refuses paths, every refused path in every document is reported 
 
 **Root and components extensions** are merged key by key. Equal values are not a collision; differing values follow `ExtensionStrategy` (`accept-left`, `accept-right` or `fail`). An OAS 3.2 `$self` is taken from the first document, and a later document whose `$self` differs, or whose relative references would resolve against the joined `$self` instead of its own location, gets a warning. A key on the root or on `components` that the specification does not define and that does not begin with `x-` is not carried, and a warning names it (`WarnUnrecognizedKeysDropped`).
 
-**Version and presence.** The joined document declares the first document's version and leaves out what that version does not define (`webhooks` and `jsonSchemaDialect` below 3.1, `$self` below 3.2), with a `WarnFieldNotInVersion` warning per document and field. `components.pathItems` and `components.mediaTypes` are kept whatever the version, so a `$ref` to them still resolves, and reported (`WarnFieldBeyondVersion`). `components` is written only when a document wrote one.
+**Version and presence.** The joined document declares the first document's version and leaves out what that version does not define (`webhooks` and `jsonSchemaDialect` below 3.1, `$self` below 3.2), with a `WarnFieldNotInVersion` warning per document and field. The `$self` of a later OAS 3.2 document is reported by a `WarnSelfDropped` warning instead. `components.pathItems` and `components.mediaTypes` are kept whatever the version, so a `$ref` to them still resolves, and reported (`WarnFieldBeyondVersion`). `components` is written only when a document wrote one.
 
 **Arrays.** With `MergeArrays`, root `security` (and OAS 2.0 `consumes` and `produces`) are merged. Root `servers` are not: a list at the root applies to every path, so documents served at different places keep their servers on their own path items. Tags are deduplicated by name.
 
@@ -1033,7 +1033,7 @@ A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, a
 
 ### 12.3 Guarantees
 
-- **Info rules are the validator's.** Info, Contact and License are checked by `internal/inforules.Check`, the same function the [validator](#5-validator-package) calls, so the two cannot disagree about an Info object. The builder checks nothing else, so a built document can still fail validation elsewhere.
+- **Info rules are the validator's.** Info, Contact and License are checked by `internal/inforules.Check`, the same function the [validator](#5-validator-package) calls, so the two cannot disagree about an Info object. Beyond Info, the builder checks what its own methods and options are given (methods, operationIds, parameter constraints, `oas` tag values, and extension names, which must begin with `x-`) and not the document as a whole, so a built document can still fail validation elsewhere.
 - **Methods by version.** A fixed method is given in lowercase or uppercase. `TRACE` needs OAS 3.0, and `QUERY` and any other token need 3.2; a custom one is stored under `additionalOperations` as spelled. A method the version lacks, or a duplicate `operationId`, fails the build.
 - **Semantic deduplication** (`WithSemanticDeduplication(true)`) merges structurally identical schemas at build time with the code the [joiner](#8-joiner-package) uses (`internal/schemautil`), the surviving name chosen alphabetically. Names one schema tree references are held apart, so `OriginAddress` and `DestinationAddress` both survive under a `Shipment` that holds both.
 
@@ -1378,7 +1378,7 @@ Before a walk, the walker computes which kinds of node its registered handlers c
 Two rules apply when reading results:
 
 - **Prefer the benchmarks that do no file I/O.** A benchmark that reads a file on every iteration (`BenchmarkParse`, `BenchmarkJoin`) varies with filesystem state; the `*Core`, `*Bytes` and `*Parsed` benchmarks do not.
-- **Trust allocations per operation over time per operation.** The benchmark files committed under `benchmarks/` are produced in CI, which runs each package in its own job, and the jobs land on machines with different CPUs: the file for the release this paper describes was measured on four CPU models. Time is not comparable across those files; allocations are. To compare two revisions for time, run both on one machine, alternating which runs first over several rounds, and compare with `benchstat`.
+- **Trust allocations per operation over time per operation.** The benchmark files committed under `benchmarks/` are produced in CI, which runs each package in its own job, and the jobs land on machines with different CPUs, so one file can hold times from several CPU models. Time is not comparable across those files; allocations are. To compare two revisions for time, run both on one machine, alternating which runs first over several rounds, and compare with `benchstat`.
 
 The published results are on the [benchmarks page](benchmarks.md).
 

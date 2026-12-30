@@ -410,6 +410,21 @@ When two names would collide in Go, one gets a suffix and the name on the wire d
 
 A path parameter is never a pointer, even when its schema is `nullable`, since a path segment cannot be absent. A client sends a pointer query field as the value it points to, and leaves it out when it is nil.
 
+A client percent-encodes each path value, so that whatever it holds is sent as the value of that one parameter and cannot change the rest of the request. Every character except ASCII letters, digits, `-`, `.`, `_` and `~` is encoded, as the default `simple` style requires (RFC 6570). Pass the value itself: one that is already encoded is encoded again.
+
+```go
+client.GetFile(ctx, "a/b?c")   // GET /files/a%2Fb%3Fc
+client.GetFile(ctx, "a%2Fb")   // GET /files/a%252Fb
+client.GetFile(ctx, "")        // error, nothing is sent
+client.GetFile(ctx, "..")      // error, nothing is sent
+```
+
+The method returns an error for an empty value, and for one that leaves `.` or `..` as a whole segment of the path (`..` in `/files/{name}`, not in `/files/{name}.txt`), because percent-encoding cannot express either.
+
+A server receives a value that holds a `/` only if it matches the path before decoding it. The routers oastools generates, `ServerBuilder` and `httpvalidator` match the decoded path: they read `/files/a%2Fb` as `/files/a/b`, which `/files/{name}` does not match.
+
+The value is written as text the way `fmt.Sprint` writes it, before it is encoded. For a type that is no plain text or number, that is not the format the specification defines: an array is `[a b]` and not in the parameter's `style`, a `date-time` is `2024-01-02 03:04:05 +0000 UTC` and not RFC 3339, and a `byte` value is a list of numbers and not base64.
+
 ### Schemas with one Go type name
 
 Two schemas whose names become one Go type name share one type. The first name in sorted order (uppercase letters come before lowercase ones) has it, whatever order the document writes them in, and each other one is skipped with a warning. A `$ref` to a skipped schema is typed as the one that was generated:
@@ -464,7 +479,7 @@ A property name, a query parameter name (when a client is generated) or a discri
 
 The generator also refuses a parameter list that repeats a parameter, which the specification forbids. A parameter is identified by `name` and `in`, with a header name compared ignoring case (`X-Id` and `x-id` are one header). Each list stands alone, so an operation parameter overriding a path item one is allowed. A repeat would become two struct fields of one name. The error lists up to five repeats: `generator: a parameter may appear once in a list, and a header name is compared ignoring case: duplicate parameter "x-id" in header at paths./a.get.parameters[1] (first at parameters[0])`.
 
-Other text from the spec (descriptions, enum values, paths, header names) is escaped wherever it reaches generated source, so it cannot change the meaning of the generated code.
+Other text from the spec (descriptions, enum values, paths, header names) is escaped wherever it reaches generated source, so it cannot change the meaning of the generated code. That is about the text of the document. For the values a program passes to a generated client, see [Parameters and their Go names](#parameters-and-their-go-names).
 
 ### How much code a document may come to
 

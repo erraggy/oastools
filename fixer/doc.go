@@ -88,7 +88,8 @@
 //     fix creates an empty stub definition to make the document structurally valid.
 //     Schemas are stubbed with {} (any value allowed), responses are stubbed with
 //     {"description": "<configurable>"}. Only processes local refs (#/...), not
-//     external file refs. This fix is opt-in and must be explicitly enabled.
+//     external file refs. A pointer that leads nowhere inside a schema or response the
+//     document defines gets no stub. This fix is opt-in and must be explicitly enabled.
 //
 // # Default Behavior
 //
@@ -135,7 +136,7 @@
 // # Stub Missing References
 //
 // When FixTypeStubMissingRef is enabled, the fixer creates empty definitions for
-// unresolved local $ref pointers. This is useful when working with incomplete
+// local $ref pointers to a schema or response the document does not define. This is useful when working with incomplete
 // specifications or when references point to definitions that haven't been
 // created yet.
 //

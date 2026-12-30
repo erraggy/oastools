@@ -89,7 +89,7 @@ paths:
 	files := goFiles(generateFromSpec(t, spec, WithClient(true), WithServer(true), WithServerRouter("stdlib")))
 	client := files["client.go"]
 	assert.Contains(t, client, "userId string, userIdParam string")
-	assert.Contains(t, client, `fmt.Sprintf("/a/%v/b/%v", userId, userIdParam)`)
+	assert.Contains(t, client, `c.requestPath("/a/{user_id}/b/{userId}", "user_id", userId, "userId", userIdParam)`)
 	assert.Contains(t, client, `query.Set("sort_by", fmt.Sprintf("%v", *params.SortBy))`)
 	assert.Contains(t, client, `query.Set("sortBy", fmt.Sprintf("%v", *params.SortByQuery))`)
 	assert.Contains(t, client, `query.Set("sort-by", fmt.Sprintf("%v", *params.SortByQuery2))`)

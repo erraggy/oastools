@@ -961,7 +961,7 @@ func main() {
 
 ### Integration with Validator
 
-Build methods already refuse a document whose info object breaks a spec rule (missing title or version, a license without a name, a malformed URL or email, or a 3.1 field such as `summary` on an earlier version), and an OAS 2.0 non-body parameter whose schema has no inline form. Validate built documents for everything else before using them:
+Build methods already refuse a document whose info object breaks a spec rule (missing title or version, a license without a name, a malformed URL or email, or a 3.1 field such as `summary` on an earlier version), an OAS 2.0 non-body parameter whose schema has no inline form, a duplicate `operationId`, a method the version does not define, parameter constraints that contradict each other, and an extension name that does not begin with `x-`. Validate built documents for everything else before using them:
 
 ```go
 package main

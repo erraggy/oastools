@@ -446,7 +446,7 @@ func (cg *oas2CodeGenerator) generateSingleClient() error {
 	}
 
 	// Write helper functions
-	buf.WriteString(clientHelpers)
+	writeClientHelpers(&buf, cg.operations)
 
 	// Format and append the file
 	appendFormattedFile(cg.result, fileNameClient, &buf, cg.addIssue)
@@ -480,7 +480,7 @@ func (cg *oas2CodeGenerator) generateSplitClient() error {
 
 // generateOAS2BaseClient generates the base client.go with struct, constructor, and options (no operations)
 func (cg *oas2CodeGenerator) generateOAS2BaseClient() error {
-	return generateBaseClientShared(cg.result.PackageName, cg.doc.Info, cg.result, cg.addIssue)
+	return generateBaseClientShared(cg.result.PackageName, cg.doc.Info, cg.operations, cg.result, cg.addIssue)
 }
 
 // generateOAS2ClientGroupFile generates a client_{group}.go file with operations for a specific group

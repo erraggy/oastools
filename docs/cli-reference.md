@@ -128,7 +128,7 @@ curl -s https://example.com/openapi.yaml | oastools validate -q -
 OpenAPI Specification Validator
 ================================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 996 B
@@ -191,7 +191,7 @@ The fix command automatically corrects common validation errors in OpenAPI speci
 - **Missing path parameters**: Adds missing path parameters (e.g., `{userId}`) that are referenced in the path but not declared in the parameters list
 - **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it, the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters; parameters that are a `$ref` are fixed in the definition they name
 - **Invalid schema names** (`--fix-schema-names`): Renames schemas whose names are illegal for the document's OAS version (OAS 3.x allows only `^[a-zA-Z0-9._-]+$` in Components keys, OAS 2.0 has no charset constraint but still gets bracket/special-character names cleaned up) using configurable naming strategies, then rewrites every `$ref` and discriminator mapping value that pointed to the old name
-- **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for unresolved local `$ref` pointers. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions
+- **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for local `$ref` pointers to a schema or response the document does not define. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions. A pointer that leads nowhere inside a schema or response that is defined gets no stub, and `validate` still reports it
 - **Prune unused schemas** (`--prune-schemas`): Removes schema definitions that are not referenced anywhere in the document
 - **Prune empty paths** (`--prune-paths`): Removes path items that have no HTTP operations defined
 - **Duplicate operationIds** (`--fix-duplicate-operationids`): Renames duplicate operationId values using a configurable template
@@ -350,7 +350,7 @@ The report is written to stderr and the fixed document to stdout or the `-o` fil
 OpenAPI Specification Fixer
 ===========================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Paths: 3
@@ -487,7 +487,7 @@ The document is written to stdout as JSON, whatever the format of the input, wit
 OpenAPI Specification Parser
 ============================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Specification: petstore.yaml
 OAS Version: 3.0.3
 Source Size: 3.2 KiB
@@ -571,7 +571,7 @@ oastools convert [flags] <file|url|->
 | OAS 3.x | OAS 2.0 | Some features cannot be converted. A `oneOf` of null and a schema known to refuse null becomes an `allOf` with `x-nullable: true`, as an `anyOf` of a schema and null does, reported as info. What else the schema says can stop that: the `oneOf` is then left as written, in most cases with a warning, so `--strict` fails on it, or, where a `const` beside it refuses null, may be written as an `allOf` without `x-nullable`, reported as info. The [converter deep dive](packages/converter.md#keywords-oas-20-lacks) names the cases |
 | OAS 3.x | OAS 3.y (higher) | Version updates supported. From a 3.0 source to 3.1 or later, `nullable: true` beside a `type` adds `"null"` to that type and is otherwise dropped; each rewrite is reported as info. To 3.2.1 or later, a cookie parameter with `explode: false` is reported and preserved |
 | OAS 3.1.x or 3.2.x | OAS 3.0.x | `type: [T, "null"]` becomes `type: T` with `nullable: true`, an `anyOf` or `oneOf` with a null member and a list of several types are rewritten to accept the same values to a reader that applies the `const` the output keeps, an array written this way with no `items` gets `items: {}`, and `type: "null"` becomes `enum: [null]`; each is reported as info. An `unevaluatedItems` beside a written `items: {}` refuses nothing more, which is a warning, so `--strict` fails on it (`{type: [array, "null"], unevaluatedItems: false}`); it is not reported where the array is behind a `$ref`. A `nullable` in the source, where it says nothing, is dropped with a warning unless the schema's own `type`, or an `anyOf` with a null member, admits null without it, so `--strict` fails on it: OAS 3.0 has the keyword, and whoever wrote it may expect null to be accepted (going to 2.0, which has no such keyword, it is dropped with info). A list that is empty or holds anything but strings is left as written with a warning, so `--strict` fails on it |
-| OAS 3.2.x | OAS 3.0.x / 3.1.x | Lossy: each 3.2 field in use is preserved, and reported except under a callback and for the name of a server on a path item or an operation, so the result is not valid for the target until you act on it |
+| OAS 3.2.x | OAS 3.0.x / 3.1.x | Lossy: each 3.2 field in use is preserved and reported, so the result is not valid for the target until you act on it |
 
 ### Examples
 
@@ -629,7 +629,7 @@ curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - > open
 OpenAPI Specification Converter
 ===============================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Specification: swagger.yaml
 Source Version: 2.0
 Target Version: 3.0.3
@@ -942,7 +942,7 @@ oastools join --schema-strategy rename-right --operation-context \
 OpenAPI Specification Joiner
 ============================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Successfully joined 3 specification files
 Output: merged.yaml
 OAS Version: 3.0.3
@@ -1069,7 +1069,7 @@ The diff output includes document statistics showing paths, operations, and sche
 OpenAPI Specification Diff
 ==========================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1096,7 +1096,7 @@ Simple mode assigns no severity, so every change shows the `✗` marker. The rep
 OpenAPI Specification Diff
 ==========================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1410,7 +1410,7 @@ The report is written to stdout:
 OpenAPI Code Generator
 =====================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 3.2 KiB
@@ -1421,7 +1421,7 @@ Total Time: 12ms
 
 Generated Files (4):
   - ./client/types.go (614 bytes)
-  - ./client/client.go (5723 bytes)
+  - ./client/client.go (7430 bytes)
   - ./client/security_helpers.go (561 bytes)
   - ./client/README.md (1250 bytes)
 
@@ -1528,7 +1528,7 @@ oastools overlay apply -q -s openapi.yaml changes.yaml > result.yaml
 OpenAPI Overlay Application
 ============================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.2ms
@@ -1580,7 +1580,7 @@ The output shows what *would* happen, naming each action by its `description`, o
 OpenAPI Overlay Dry Run
 =======================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.1ms
@@ -1684,7 +1684,7 @@ oastools overlay validate -q overlay.yaml
 OpenAPI Overlay Validation
 ===========================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Overlay: overlay.yaml
 Parse Time: 140µs
 Total Time: 150µs
@@ -1704,7 +1704,7 @@ Actions: 5
 OpenAPI Overlay Validation
 ===========================
 
-oastools version: 1.78.0
+oastools version: 1.78.1
 Overlay: invalid-overlay.yaml
 Parse Time: 100µs
 Total Time: 105µs

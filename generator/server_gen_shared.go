@@ -409,7 +409,7 @@ func generateServerGroupFileShared(ctx *serverGroupContext) (requestTypes int) {
 
 // generateBaseClientShared generates the base client.go with struct, constructor, and options.
 // This is 100% identical between OAS 2.0 and OAS 3.x.
-func generateBaseClientShared(packageName string, info *parser.Info, result *GenerateResult, addIssue issueAdder) error {
+func generateBaseClientShared(packageName string, info *parser.Info, operations operationList, result *GenerateResult, addIssue issueAdder) error {
 	var buf bytes.Buffer
 
 	// Write header
@@ -432,7 +432,7 @@ func generateBaseClientShared(packageName string, info *parser.Info, result *Gen
 	writeClientBoilerplate(&buf, info)
 
 	// Write helper functions
-	buf.WriteString(clientHelpers)
+	writeClientHelpers(&buf, operations)
 
 	// Format and append the file
 	appendFormattedFile(result, fileNameClient, &buf, addIssue)

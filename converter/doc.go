@@ -310,8 +310,7 @@
 //
 // A conversion within OAS 3.x can lose information too, which is easy to miss
 // because both ends are "OAS 3". Whenever the target is below 3.2, the converter
-// reports the OAS 3.2 fixed fields the source uses, except under a callback and
-// the name of a server on a path item or an operation:
+// reports the OAS 3.2 fixed fields the source uses:
 //
 //	'<field>' is OAS 3.2+ only and has no equivalent in OAS <target>
 //

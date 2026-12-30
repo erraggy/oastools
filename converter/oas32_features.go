@@ -48,17 +48,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		at.Pop()
 	}
 
-	// An OAS 2.0 document holds its source's servers under x-servers alone, where
-	// a name is as valid as any other extension value.
-	if result.TargetOASVersion != parser.OASVersion20 {
-		for i, server := range doc.Servers {
-			if server != nil && server.Name != "" {
-				at.At("servers", i)
-				report(at, "name")
-				at.Pop()
-			}
-		}
-	}
+	detectOAS32ServerFeatures(doc.Servers, at, result.TargetOASVersion, report)
 
 	for i, tag := range doc.Tags {
 		if tag == nil {
@@ -77,14 +67,17 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		at.Pop()
 	}
 
-	for name, item := range doc.Paths {
+	visited := make(map[*parser.PathItem]bool)
+	for _, name := range maputil.SortedKeys(doc.Paths) {
+		item := doc.Paths[name]
 		at.Child("paths", name)
-		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report)
+		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report, visited, 0)
 		at.Pop()
 	}
-	for name, item := range doc.Webhooks {
+	for _, name := range maputil.SortedKeys(doc.Webhooks) {
+		item := doc.Webhooks[name]
 		at.Child("webhooks", name)
-		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report)
+		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report, visited, 0)
 		at.Pop()
 	}
 
@@ -106,9 +99,10 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		c.detectOAS32MediaTypeFeatures(mt, at, result.TargetOASVersion, report)
 		at.Pop()
 	}
-	for name, item := range comp.PathItems {
+	for _, name := range maputil.SortedKeys(comp.PathItems) {
+		item := comp.PathItems[name]
 		at.Child("pathItems", name)
-		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report)
+		c.detectOAS32PathItemFeatures(item, at, result.TargetOASVersion, report, visited, 0)
 		at.Pop()
 	}
 	for name, schema := range comp.Schemas {
@@ -116,6 +110,7 @@ func (c *Converter) detectOAS32Features(doc *parser.OAS3Document, result *Conver
 		c.detectOAS32SchemaFeatures(schema, at, report, make(map[*parser.Schema]bool))
 		at.Pop()
 	}
+	c.detectOAS32CallbackFeatures(comp.Callbacks, at, result.TargetOASVersion, report, visited, 0)
 	detectOAS32ExamplesFeatures(comp.Examples, at, report)
 	for name, param := range comp.Parameters {
 		at.Child("parameters", name)
@@ -160,17 +155,52 @@ const oas32PathDepth = 16
 // holds that location only while the call runs.
 type oas32Reporter func(at *docpath.Path, field string)
 
-// detectOAS32PathItemFeatures walks the Path Item at locates.
+// maxOAS32PathItemNestingDepth bounds the callback graph walk, matching the
+// validator's guard. The visited set also prevents repeated work on shared
+// path items and cycles in caller-built documents.
+const maxOAS32PathItemNestingDepth = 100
+
+// detectOAS32ServerFeatures reports the `name` of each server in the servers list
+// of the object at locates.
+//
+// An OAS 2.0 document holds its source's servers under x-servers alone, where a
+// name is as valid as any other extension value.
+func detectOAS32ServerFeatures(servers []*parser.Server, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
+	if target == parser.OASVersion20 {
+		return
+	}
+	for i, server := range servers {
+		if server != nil && server.Name != "" {
+			at.At("servers", i)
+			report(at, "name")
+			at.Pop()
+		}
+	}
+}
+
+// detectOAS32PathItemFeatures walks the Path Item at locates. The caller visits
+// path item maps in key order so a shared item reports at a deterministic site.
 func (c *Converter) detectOAS32PathItemFeatures(
 	item *parser.PathItem,
 	at *docpath.Path,
 	target parser.OASVersion,
 	report oas32Reporter,
+	visited map[*parser.PathItem]bool,
+	depth int,
 ) {
-	if item == nil {
+	if item == nil || depth > maxOAS32PathItemNestingDepth {
 		return
 	}
+	// Only callback traversal needs deduplication. A shared top-level path item
+	// may appear at multiple locations, each of which must be reported.
+	if depth > 0 {
+		if visited[item] {
+			return
+		}
+		visited[item] = true
+	}
 
+	detectOAS32ServerFeatures(item.Servers, at, target, report)
 	for i, param := range item.Parameters {
 		at.At("parameters", i)
 		c.detectOAS32ParameterFeatures(param, at, target, report)
@@ -198,13 +228,14 @@ func (c *Converter) detectOAS32PathItemFeatures(
 	for _, entry := range oas32PathItemOperations {
 		if op := entry.get(item); op != nil {
 			at.Field(entry.method)
-			c.detectOAS32OperationFeatures(op, at, target, report)
+			c.detectOAS32OperationFeatures(op, at, target, report, visited, depth)
 			at.Pop()
 		}
 	}
-	for method, op := range item.AdditionalOperations {
+	for _, method := range maputil.SortedKeys(item.AdditionalOperations) {
+		op := item.AdditionalOperations[method]
 		at.Child("additionalOperations", method)
-		c.detectOAS32OperationFeatures(op, at, target, report)
+		c.detectOAS32OperationFeatures(op, at, target, report, visited, depth)
 		at.Pop()
 	}
 }
@@ -226,12 +257,13 @@ var oas32PathItemOperations = []struct {
 	{httputil.MethodQuery, func(p *parser.PathItem) *parser.Operation { return p.Query }},
 }
 
-// detectOAS32OperationFeatures walks one operation's parameters, request body and
-// responses.
-func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpath.Path, target parser.OASVersion, report oas32Reporter) {
+// detectOAS32OperationFeatures walks one operation's servers, parameters, request
+// body and responses and nested callback path items.
+func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpath.Path, target parser.OASVersion, report oas32Reporter, visited map[*parser.PathItem]bool, depth int) {
 	if op == nil {
 		return
 	}
+	detectOAS32ServerFeatures(op.Servers, at, target, report)
 	for i, param := range op.Parameters {
 		at.At("parameters", i)
 		c.detectOAS32ParameterFeatures(param, at, target, report)
@@ -242,12 +274,35 @@ func (c *Converter) detectOAS32OperationFeatures(op *parser.Operation, at *docpa
 		c.detectOAS32ContentFeatures(op.RequestBody.Content, at, target, report)
 		at.Pop()
 	}
+	c.detectOAS32CallbackFeatures(op.Callbacks, at, target, report, visited, depth)
 	if op.Responses == nil {
 		return
 	}
 	for code, resp := range op.Responses.Codes {
 		at.Child("responses", code)
 		c.detectOAS32ResponseFeatures(resp, at, target, report)
+		at.Pop()
+	}
+}
+
+// detectOAS32CallbackFeatures walks inline Callback Objects. Named references
+// are not followed here: their definitions are visited under components.
+// The OAS 2.0 conversion drops callbacks, so their fields are not preserved.
+func (c *Converter) detectOAS32CallbackFeatures(callbacks map[string]*parser.Callback, at *docpath.Path, target parser.OASVersion, report oas32Reporter, visited map[*parser.PathItem]bool, depth int) {
+	if target == parser.OASVersion20 {
+		return
+	}
+	for _, name := range maputil.SortedKeys(callbacks) {
+		cb := callbacks[name]
+		if cb == nil {
+			continue
+		}
+		at.Child("callbacks", name)
+		for _, expr := range maputil.SortedKeys(*cb) {
+			at.Key(expr)
+			c.detectOAS32PathItemFeatures((*cb)[expr], at, target, report, visited, depth+1)
+			at.Pop()
+		}
 		at.Pop()
 	}
 }
