@@ -643,17 +643,19 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 
 // detectVersion determines the OAS semver from the raw data
 func (p *Parser) detectVersion(data map[string]any) (string, error) {
-	// Check for OAS 2.0 (Swagger)
-	if swagger, ok := data["swagger"].(string); ok {
-		return swagger, nil
+	swagger, hasSwagger := data["swagger"]
+	openapi, hasOpenAPI := data["openapi"]
+	if hasSwagger && hasOpenAPI {
+		return "", fmt.Errorf("document must not contain both 'swagger' and 'openapi' at the root level")
 	}
 
-	// Check for OAS 3.x
-	if openapi, ok := data["openapi"].(string); ok {
-		return openapi, nil
+	if v, ok := swagger.(string); ok {
+		return v, nil
+	}
+	if v, ok := openapi.(string); ok {
+		return v, nil
 	}
 
-	// Neither field was found - provide helpful error message
 	return "", fmt.Errorf("parser: unable to detect OpenAPI version: document must contain either 'swagger: \"2.0\"' (for OAS 2.0) or 'openapi: \"3.x.x\"' (for OAS 3.x) at the root level")
 }
 
