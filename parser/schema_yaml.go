@@ -251,52 +251,13 @@ func (s *Schema) MarshalYAML() (any, error) {
 		return b, nil
 	}
 	type Alias Schema
-	// The JSON writer uses omitzero for these collections. YAML has no
-	// equivalent tag; put back only explicit empties in declaration order.
-	// Ordinary schemas still take the alias fast path.
-	empty := []struct {
-		key     string
-		present bool
-		mapping bool
-	}{
-		{jsonKeyEnum, s.Enum != nil && len(s.Enum) == 0, false},
-		{"prefixItems", s.PrefixItems != nil && len(s.PrefixItems) == 0, false},
-		{"properties", s.Properties != nil && len(s.Properties) == 0, true},
-		{"patternProperties", s.PatternProperties != nil && len(s.PatternProperties) == 0, true},
-		{"required", s.Required != nil && len(s.Required) == 0, false},
-		{"dependentRequired", s.DependentRequired != nil && len(s.DependentRequired) == 0, true},
-		{"dependentSchemas", s.DependentSchemas != nil && len(s.DependentSchemas) == 0, true},
-		{"allOf", s.AllOf != nil && len(s.AllOf) == 0, false},
-		{"anyOf", s.AnyOf != nil && len(s.AnyOf) == 0, false},
-		{"oneOf", s.OneOf != nil && len(s.OneOf) == 0, false},
-		{"$vocabulary", s.Vocabulary != nil && len(s.Vocabulary) == 0, true},
-		{"$defs", s.Defs != nil && len(s.Defs) == 0, true},
+	if view, needed := schemaYAMLView(s); needed {
+		return view, nil
 	}
-	var node *yaml.Node
-	for _, field := range empty {
-		if !field.present {
-			continue
-		}
-		if node == nil {
-			var err error
-			node, err = yamlEncodedMapping((*Alias)(s))
-			if err != nil {
-				return nil, err
-			}
-		}
-		value := emptyYAMLSequence()
-		if field.mapping {
-			value = emptyYAMLMapping()
-		}
-		insertYAMLKey(node, schemaYAMLOrder(), field.key, value)
-	}
-	if node == nil {
-		return (*Alias)(s), nil
-	}
-	return node, nil
+	return (*Alias)(s), nil
 }
 
-var schemaYAMLOrder = yamlFieldOrder[Schema]()
+var schemaYAMLView = yamlOmitZeroView[Schema]()
 
 // MarshalYAML implements custom YAML marshaling for Discriminator.
 //
