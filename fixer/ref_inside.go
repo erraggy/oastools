@@ -42,7 +42,7 @@ func (r refRenameMap) leads(name, deeper string) bool {
 // too, so one that names no field, as the date an unquoted YAML date is held
 // as, has nothing below it. A value only Go code can put in a document (a type
 // that writes itself, a map keyed by a number, a struct that embeds another or
-// tags a field omitzero) may be read otherwise than it is written.
+// has a custom IsZero method) may be read otherwise than it is written.
 func leadsInside(at reflect.Value, path string) bool {
 	for {
 		token, rest, more := strings.Cut(path, "/")
@@ -93,7 +93,8 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 			return reflect.Value{}, false
 		}
 		value := at.Field(field.index)
-		return value, !field.omitted || !leftOut(value, fields.extra < 0 || at.Field(fields.extra).Len() == 0)
+		bare := fields.extra < 0 || at.Field(fields.extra).Len() == 0
+		return value, !field.omitted || !leftOut(value, bare && !field.zeroOnly)
 	case reflect.Map:
 		if at.Type().Key().Kind() != reflect.String {
 			return reflect.Value{}, false
@@ -115,21 +116,22 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 }
 
 // leftOut reports whether the writer leaves out a field that is written only
-// when it is set and holds value. bare says the struct has no Extra entry: the
-// writer then leaves out a list or a map that is empty, and with an entry it
-// keeps one that is not nil.
-func leftOut(value reflect.Value, bare bool) bool {
+// when it is set and holds value. omitEmptyCollections is true for an
+// omitempty field in a struct with no Extra entry. A non-nil omitzero
+// collection is kept even when empty.
+func leftOut(value reflect.Value, omitEmptyCollections bool) bool {
 	if value.IsZero() {
 		return true
 	}
-	return bare && (value.Kind() == reflect.Slice || value.Kind() == reflect.Map) && value.Len() == 0
+	return omitEmptyCollections && (value.Kind() == reflect.Slice || value.Kind() == reflect.Map) && value.Len() == 0
 }
 
 // writtenField is one field of a struct: where it is, and whether it is
 // written only when it is set (see [leftOut]).
 type writtenField struct {
-	index   int
-	omitted bool
+	index    int
+	omitted  bool
+	zeroOnly bool
 }
 
 // structFields is how a struct type is written: each field under the name its
@@ -175,9 +177,9 @@ func writtenFields(t reflect.Type) structFields {
 			// holds it, which is not followed here.
 		case name == "":
 			// A field with no name of its own is written under its Go name.
-			fields.byName[field.Name] = writtenField{index: i, omitted: strings.Contains(options, "omit")}
+			fields.byName[field.Name] = writtenField{index: i, omitted: strings.Contains(options, "omit"), zeroOnly: strings.Contains(options, "omitzero") && !strings.Contains(options, "omitempty")}
 		default:
-			fields.byName[name] = writtenField{index: i, omitted: strings.Contains(options, "omit")}
+			fields.byName[name] = writtenField{index: i, omitted: strings.Contains(options, "omit"), zeroOnly: strings.Contains(options, "omitzero") && !strings.Contains(options, "omitempty")}
 		}
 	}
 	fieldsOf.Store(t, fields)

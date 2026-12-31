@@ -265,7 +265,7 @@ func (sv ServerVariable) MarshalJSON() ([]byte, error) {
 	if sv.HasDefault() {
 		m[jsonKeyDefault] = sv.Default
 	}
-	jsonhelpers.SetIfNotNil(m, "enum", sv.Enum)
+	jsonhelpers.SetIfNotNil(m, jsonKeyEnum, sv.Enum)
 	jsonhelpers.SetIfNotEmpty(m, jsonKeyDescription, sv.Description)
 
 	// Merge in Extra fields and marshal
