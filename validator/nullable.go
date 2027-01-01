@@ -1,8 +1,6 @@
 package validator
 
 import (
-	"fmt"
-
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -25,7 +23,7 @@ func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.
 		advice = `"type" already names "null", so remove "nullable"`
 	case len(types) == 1:
 		widensType = true
-		advice = fmt.Sprintf(`to admit null, write "type" as [%s, "null"]`, describeValue(types[0]))
+		advice = `to admit null, make "type" a list and add "null" to it`
 	case len(types) > 1:
 		widensType = true
 		advice = `to admit null, add "null" to the "type" list`
@@ -45,7 +43,7 @@ func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.
 		advice += `; if a oneOf, not or if around it accepts null already, remove "nullable" instead`
 	}
 	v.addWarning(result, path,
-		fmt.Sprintf(`"nullable" has no meaning from OAS 3.1 on, so it does not admit null; %s`, advice),
+		`"nullable" has no meaning from OAS 3.1 on, so it does not admit null; `+advice,
 		withSpecRef(v.specRef("#schema-object")),
 		withField("nullable"),
 		withValue(true),
