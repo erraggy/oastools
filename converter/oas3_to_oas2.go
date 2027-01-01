@@ -519,8 +519,7 @@ func (c *Converter) convertSecuritySchemes(src *parser.OAS3Document, dst *parser
 		scheme := src.Components.SecuritySchemes[name]
 		path := docpath.Route{}.Child("components.securitySchemes", name)
 		if scheme == nil {
-			dst.SecurityDefinitions[name] = nil
-			c.addIssue(result, path, "Blank security definition is preserved, but OAS 2.0 requires a security scheme object", SeverityWarning)
+			c.addIssue(result, path, "Security scheme is written with no value, so no security definition is written", SeverityWarning)
 			continue
 		}
 		alias := scheme.Ref != ""

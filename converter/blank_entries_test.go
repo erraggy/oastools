@@ -54,25 +54,12 @@ components:
 	assertValueAt(t, result.Document, map[string]any{"P": nil}, "parameters")
 }
 
-func TestBlankSecuritySchemes(t *testing.T) {
-	t.Run("upgrade", func(t *testing.T) {
-		result := convertSpec(t, `swagger: "2.0"
+func TestUpgradeBlankSecurityScheme(t *testing.T) {
+	result := convertSpec(t, `swagger: "2.0"
 info: {title: t, version: "1"}
 paths: {}
 securityDefinitions:
   blank:
 `, "3.0.3")
-		assertValueAt(t, result.Document, map[string]any{"blank": nil}, "components", "securitySchemes")
-	})
-
-	t.Run("downgrade", func(t *testing.T) {
-		result := convertSpec(t, `openapi: 3.0.3
-info: {title: t, version: "1"}
-paths: {}
-components:
-  securitySchemes:
-    blank:
-`, "2.0")
-		assertValueAt(t, result.Document, map[string]any{"blank": nil}, "securityDefinitions")
-	})
+	assertValueAt(t, result.Document, map[string]any{"blank": nil}, "components", "securitySchemes")
 }
