@@ -3,6 +3,7 @@
 package validator
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"reflect"
@@ -92,12 +93,8 @@ func (v *Validator) reportNonFinite(val any, path docpath.Route, held heldValues
 		}
 	case map[any]any:
 		if held.enter(val) {
-			named := make(map[string]any, len(val))
-			for key, value := range val {
-				named[fmt.Sprint(key)] = value
-			}
-			for _, key := range slices.Sorted(maps.Keys(named)) {
-				v.reportNonFinite(named[key], path.Key(key), held, result)
+			for _, entry := range sortedEntries(val) {
+				v.reportNonFinite(entry.value, path.Key(entry.name), held, result)
 			}
 		}
 	case []any:
@@ -111,8 +108,29 @@ func (v *Validator) reportNonFinite(val any, path docpath.Route, held heldValues
 			v.addError(result, path,
 				fmt.Sprintf("The number %s has no JSON form, so a document cannot hold it", nonFiniteText(val)),
 				withSpecRef(numbersSpecRef),
-				withValue(val),
+				// As text: a result holding the number itself could not be
+				// written as JSON either.
+				withValue(nonFiniteText(val)),
 			)
 		}
 	}
+}
+
+// keyedEntry is an entry of a map whose keys are not all strings.
+type keyedEntry struct {
+	name  string // the key as text, which another key can share: 1 and "1"
+	kind  string // the Go type of the key, which tells those apart
+	value any
+}
+
+// sortedEntries returns every entry of m, in an order that does not change.
+func sortedEntries(m map[any]any) []keyedEntry {
+	entries := make([]keyedEntry, 0, len(m))
+	for key, value := range m {
+		entries = append(entries, keyedEntry{fmt.Sprint(key), fmt.Sprintf("%T", key), value})
+	}
+	slices.SortFunc(entries, func(a, b keyedEntry) int {
+		return cmp.Or(cmp.Compare(a.name, b.name), cmp.Compare(a.kind, b.kind))
+	})
+	return entries
 }

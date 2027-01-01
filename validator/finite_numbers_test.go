@@ -1,7 +1,10 @@
 package validator
 
 import (
+	"encoding/json"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -62,6 +65,50 @@ components:
 				"x-limits[2].low: The number -.inf" + noForm,
 			}, append(found[:2:2], found[3:]...))
 		})
+	}
+}
+
+// A file reached by $ref can hold keys that read the same, and neither entry may
+// hide the other.
+func TestNumberUnderKeysThatReadTheSame(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.yaml"), []byte(`
+type: object
+example: {0x1: .inf, "1": 0}
+`), 0o600))
+	file := filepath.Join(dir, "api.yaml")
+	require.NoError(t, os.WriteFile(file, []byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {$ref: './a.yaml'}
+`), 0o600))
+
+	for range 32 {
+		parsed, err := parser.ParseWithOptions(parser.WithFilePath(file), parser.WithResolveRefs(true))
+		require.NoError(t, err)
+		result, err := ValidateWithOptions(WithParsed(*parsed))
+		require.NoError(t, err)
+		require.Len(t, result.Errors, 1)
+		assert.Equal(t, "components.schemas.A.example.1", result.Errors[0].Path)
+	}
+}
+
+// The result of validating a document with such a number has a JSON form.
+func TestNumberErrorCanBeWrittenAsJSON(t *testing.T) {
+	for _, number := range []string{".inf", "-.inf", ".nan"} {
+		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(
+			"openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths: {}\nx-limit: " + number + "\n")))
+		require.NoError(t, err)
+		result, err := ValidateWithOptions(WithParsed(*parsed))
+		require.NoError(t, err)
+		require.Len(t, result.Errors, 1)
+		assert.Equal(t, number, result.Errors[0].Value)
+
+		_, err = json.Marshal(result.Errors)
+		assert.NoError(t, err, number)
 	}
 }
 
