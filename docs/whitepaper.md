@@ -1458,7 +1458,7 @@ oastools fix -q api.yaml | oastools convert -q -t 3.1.0 - | oastools validate -q
 
 ### 19.3 Exit Codes
 
-Every command exits 0 on success and 1 on failure. `validate`, `parse` and `overlay validate` exit 1 when the document or overlay has errors. Three more exit 1 for a result a script should notice: `diff --breaking` when it finds a breaking change, `fix` when the document still has errors no fix covers (the fixed document is still written), and `convert` when it reports a critical issue (with `--strict`, any warning too).
+Every command exits 0 on success and 1 on failure. `validate`, `parse` and `overlay validate` exit 1 when the document or overlay has errors. Three more exit 1 for a result a script should notice: `diff --breaking` when it finds a breaking change, `fix` when the fixed document still has validation errors (it is still written), and `convert` when it reports a critical issue (with `--strict`, any warning too).
 
 Every flag, output format and example is in the [CLI reference](cli-reference.md).
 

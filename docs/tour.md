@@ -112,7 +112,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
     - **Go package:** `fixer`
     - **Reads:** a file, a URL, or stdin
-    - **Exit code 1:** errors remain that no fix covers
+    - **Exit code 1:** the fixed document still has validation errors (it is written all the same)
     - **Key flags:** `--dry-run`, `-o`, `--operationid-template`
 
     ```bash
@@ -126,7 +126,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
       - [duplicate-operation-id] paths./payments/{paymentId}/refunds.post.operationId: renamed duplicate operationId "getPayment" to "getPayment2" (first occurrence at GET /payments/{paymentId})
     ```
 
-    In this run the command also listed the duplicate operation ID under "Errors Not Fixed" and returned exit code 1, because that error was recorded when the file was first read, before the rename. The written file is what counts, so validate it afterwards.
+    The command validates what it wrote, and this file is valid now, so it returns exit code 0. Errors still in the file are listed under "Errors Not Fixed".
 
 === "parse"
 

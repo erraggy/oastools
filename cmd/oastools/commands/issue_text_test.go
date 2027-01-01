@@ -418,7 +418,7 @@ paths:
 		{"parse", []string{"parse", typeFault},
 			`  - parser: invalid type at 'paths./a` + hostileSeen + `.get.summary': expected string, got array`},
 		{"fix", []string{"fix", "--dry-run", notFixed},
-			`  ✗ oas 3.0.3: duplicate operationId 'op` + hostileSeen + `' at 'paths./a.post'`},
+			`  ✗ document: oas 3.0.3: duplicate operationId 'op` + hostileSeen + `' at 'paths./a.post'`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -370,33 +370,38 @@ With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` t
 
 A document whose fixes would bring it to far more than its source is refused and nothing is written: the limit is the larger of 64 MiB and 32 times the size of the source, and `--dry-run` is refused where the fix would be. The limit has no flag; a Go program can change it with `fixer.WithMaxOutputBytes`.
 
-When the document has problems no fix covers, they are listed on their own and
-the command exits 1, having still written the fixed document:
+`fix` validates the document it writes. Errors that are still in it, as
+`oastools validate` reports them, are listed on their own and the command exits
+1, having still written the document:
 
 ```text
 Fixes Applied (1):
   - [missing-path-parameter] paths./a/{id}.get.parameters: Added missing path parameter 'id' (type: string)
 
 Errors Not Fixed (1):
-  ✗ oas 3.0.3: missing required field 'paths./b.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  ✗ document: oas 3.0.3: missing required field 'paths./b.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
 
 ✓ Applied 1 fix(es)
-
-Run 'oastools validate' for detail on the errors above.
 ```
+
+The list holds errors that an option which was not given would fix, such as a
+duplicate operationId without `--fix-duplicate-operationids`. With `--dry-run`
+the list and the exit code are those of the document the fixes would give.
+Warnings are not listed and do not change the exit code.
 
 ### Exit Codes
 
 | Code | Meaning |
 |------|---------|
-| 0 | Fix completed successfully, and the document has no errors left |
-| 1 | Fix failed (parse error or invalid input), or the document still has errors no fix covers |
+| 0 | Fix completed successfully, and the fixed document is valid |
+| 1 | Fix failed (parse error or invalid input), or the fixed document still has errors |
 
 `fix` applies what it can to a document with other problems, since that is
 usually why the document is being fixed at all. It lists those problems under
 "Errors Not Fixed", still writes the fixed document, and exits 1 so the result
-is not read as a clean bill of health. `validate` rejects and `convert` refuses
-the same documents.
+is not read as a clean bill of health. `validate` rejects the same documents. In
+a pipeline such as `oastools fix -q api.yaml | oastools convert -q -t 3.1.0 -`
+the exit code of `fix` counts only when the shell is told so (`set -o pipefail`).
 
 The exception is a value of the wrong type for its field, such as
 `required: name` where a list belongs. The document read from such a file does
