@@ -109,6 +109,69 @@ func TestYAMLCallbackAliasOfAReference(t *testing.T) {
 	assert.Equal(t, map[string]*Callback{}, components.Callbacks)
 }
 
+// A callback entry can get its $ref through a merge key (#957). Reading the
+// document directly must split the callbacks the same way a parse does.
+func TestYAMLCallbackMergedReference(t *testing.T) {
+	const text = `openapi: 3.1.0
+info: {title: API, version: "1"}
+x-m: &m {$ref: '#/components/callbacks/shared'}
+paths:
+  /things:
+    post:
+      responses: {'200': {description: ok}}
+      callbacks:
+        referenced: {<<: *m}
+components:
+  callbacks:
+    shared: {}
+`
+	result, err := New().ParseBytes([]byte(text))
+	require.NoError(t, err)
+	parsed, ok := result.OAS3Document()
+	require.True(t, ok)
+	want := parsed.Paths["/things"].Post
+	require.Equal(t, map[string]*Reference{"referenced": {Ref: "#/components/callbacks/shared"}}, want.CallbackRefs)
+
+	var doc OAS3Document
+	require.NoError(t, yaml.Unmarshal([]byte(text), &doc))
+	got := doc.Paths["/things"].Post
+	assert.Equal(t, want.CallbackRefs, got.CallbackRefs)
+	assert.Equal(t, want.Callbacks, got.Callbacks)
+}
+
+func TestYAMLCallbackMergePrecedence(t *testing.T) {
+	var components Components
+	require.NoError(t, yaml.Unmarshal([]byte(`
+callbacks:
+  first: &ref {$ref: '#/first'}
+  alias: *ref
+  own: {<<: *ref, $ref: '#/own'}
+  sequence: {<<: [{summary: merged}, *ref, {$ref: '#/last'}]}
+  inline: &inline {'{$request.query.url}': {summary: notify}}
+  merged: {<<: *inline}
+`), &components))
+	assert.Equal(t, map[string]*Reference{
+		"first":    {Ref: "#/first"},
+		"alias":    {Ref: "#/first"},
+		"own":      {Ref: "#/own"},
+		"sequence": {Ref: "#/first", Summary: "merged"},
+	}, components.CallbackRefs)
+	inline := &Callback{"{$request.query.url}": {Summary: "notify"}}
+	assert.Equal(t, map[string]*Callback{"inline": inline, "merged": inline}, components.Callbacks)
+}
+
+// A merge key whose value is not a mapping (or a list of mappings) is refused
+// while the merged keys are read, rather than being taken for a callback.
+func TestYAMLCallbackMergeRejectsInvalidValue(t *testing.T) {
+	var components Components
+	err := yaml.Unmarshal([]byte(`
+callbacks:
+  bad: {<<: 123}
+`), &components)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "map merge requires map or sequence of maps as the value")
+}
+
 // A callback's path items and their operations are read as types of this
 // package's own, and come out as the ones Callback declares.
 func TestYAMLCallbackDecodesAsDeclared(t *testing.T) {
