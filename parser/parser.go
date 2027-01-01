@@ -224,6 +224,21 @@ func (pr *ParseResult) IsOAS3() bool {
 	}
 }
 
+// StructureErrors runs the parser's structure check on Document as it is now and
+// returns what it finds: the errors a parse of that document adds to Errors, in
+// the same order and within the same limits (see [OmittedStructureErrors]). It
+// reads nothing but the document, its version and the values of the wrong type
+// Errors names, and changes nothing.
+//
+// Errors describes the document a parse read. Use this after changing Document,
+// to tell which of those errors are still true. A value of the wrong type is known
+// by its path in the document the parse read, so for a document that has one
+// (see InvalidTypeError) and whose lists or map keys have changed since, an
+// error at that path can be left out.
+func (pr *ParseResult) StructureErrors() []error {
+	return New().validateStructure(pr, pr.InvalidTypePositions())
+}
+
 // Copy creates a deep copy of the ParseResult, including all nested documents and data.
 // This is useful when you need to modify a parsed document without affecting the original.
 //
@@ -643,17 +658,19 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 
 // detectVersion determines the OAS semver from the raw data
 func (p *Parser) detectVersion(data map[string]any) (string, error) {
-	// Check for OAS 2.0 (Swagger)
-	if swagger, ok := data["swagger"].(string); ok {
-		return swagger, nil
+	swagger, hasSwagger := data["swagger"]
+	openapi, hasOpenAPI := data["openapi"]
+	if hasSwagger && hasOpenAPI {
+		return "", fmt.Errorf("document must not contain both 'swagger' and 'openapi' at the root level")
 	}
 
-	// Check for OAS 3.x
-	if openapi, ok := data["openapi"].(string); ok {
-		return openapi, nil
+	if v, ok := swagger.(string); ok {
+		return v, nil
+	}
+	if v, ok := openapi.(string); ok {
+		return v, nil
 	}
 
-	// Neither field was found - provide helpful error message
 	return "", fmt.Errorf("parser: unable to detect OpenAPI version: document must contain either 'swagger: \"2.0\"' (for OAS 2.0) or 'openapi: \"3.x.x\"' (for OAS 3.x) at the root level")
 }
 

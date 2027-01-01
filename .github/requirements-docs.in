@@ -1,0 +1,4 @@
+# The docs site is built with these. After a change, write requirements-docs.txt again:
+#   uv pip compile --universal --python-version 3.13 --generate-hashes -o .github/requirements-docs.txt .github/requirements-docs.in
+mkdocs==1.6.1
+mkdocs-material==9.8.3

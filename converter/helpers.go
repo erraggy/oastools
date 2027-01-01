@@ -208,6 +208,13 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 		Extra:            parser.DeepCopyExtensions(response.Extra),
 	}
 
+	if response.Ref == "" {
+		c.reportForeignFields(result, path, "Response",
+			foreignField{"content", response.Content != nil},
+			foreignField{"links", response.Links != nil},
+			foreignField{"summary", response.Summary != ""})
+	}
+
 	// Convert schema to content
 	if response.Schema != nil {
 		// Use produces array or default to application/json
@@ -247,6 +254,12 @@ func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result 
 
 	if len(response.Headers) > 0 {
 		converted.Headers = c.convertHeadersToOAS2(response.Headers, result, path)
+	}
+
+	if response.Ref == "" {
+		c.reportForeignFields(result, path, "Response",
+			foreignField{"schema", response.Schema != nil},
+			foreignField{"examples", response.Examples != nil})
 	}
 
 	var produces []string

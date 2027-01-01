@@ -4,7 +4,7 @@ document Box  oas 3.0.2  json  sha256 5d1d5814a2ea6dbd73ca93e6042f1b72e16dacd0fe
 version 3.0.2  format json
 errors 0  warnings 0
 paths 187  operations 297  schemas 325
-written back sha256 d7754a23aa0b5dbab82015dcf9bca0b4cdfb2708203d35ac054666791f1289ea
+written back sha256 13a52d06e569f482e0bf6567bc6d1944043ef10a1917c26aa84e69d3a4b687df
 
 == validate (strict)
 errors 19  warnings 0
@@ -31,7 +31,7 @@ order sha256 c3d755b2852d9722c05460dd48d426525e14f83f63b38dd65ed1a6016d1cd099
 
 == fix (default fix types)
 fixes 0
-output sha256 d7754a23aa0b5dbab82015dcf9bca0b4cdfb2708203d35ac054666791f1289ea
+output sha256 13a52d06e569f482e0bf6567bc6d1944043ef10a1917c26aa84e69d3a4b687df
 output parse: version 3.0.2  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0
   error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
@@ -57,7 +57,7 @@ order sha256 c3d755b2852d9722c05460dd48d426525e14f83f63b38dd65ed1a6016d1cd099
 
 == fix (all fix types)
 fixes 0
-output sha256 d7754a23aa0b5dbab82015dcf9bca0b4cdfb2708203d35ac054666791f1289ea
+output sha256 13a52d06e569f482e0bf6567bc6d1944043ef10a1917c26aa84e69d3a4b687df
 output parse: version 3.0.2  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0
   error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.0.2.html#paths-object]
@@ -96,7 +96,7 @@ issues: critical 0  warning 19  info 874
   1 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
   sha256 of all 893 lines 002aa9b80a989f9593196ccc159f02ea3ee44365b95553898fe8066802ced756
-output sha256 f0aba36715303d731285b8f19b34fb67bf10a5bc8b721bd8733f2f54eae99752
+output sha256 349c89c0c3359838c3300baa594109f05941d3a9891c74a37da142bbec6fed18
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0
   error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
@@ -130,7 +130,7 @@ issues: critical 0  warning 0  info 305
   2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   1 x info openapi: Updated version from 3.0.2 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 305 lines 00f8f8faf7cd33dbbd00c4df964f9cb9fc4c02c9d26addb15f2de3cbed71a7df
-output sha256 66718326d372172447c8d09877a3bcbd815eebf7979e8f97ba51e4df88a84d75
+output sha256 d2cdd790d17e4a546b8b0989b9b6543d5106c387b171de0808c5bd4e04e967d9
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0
   error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
@@ -164,7 +164,7 @@ issues: critical 0  warning 0  info 305
   2 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   1 x info openapi: Updated version from 3.0.2 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 305 lines e637a049be9f8fe67c6e6cc519b8417e19551b1b028ad9713b7154f7998c6edf
-output sha256 2d8f718bb12c45c33cfaab25cf28538d37f09dd3425b0753516d3bc4e91d1684
+output sha256 c25a52b2a4b06a03f7cbac2a0cd139ec5521148dd3dfc95a59305e9fff5de914
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0
   error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
@@ -214,5 +214,5 @@ warnings 512
   187 x warning path_collision paths: path '_' kept existing value: <corpus>/box-openapi.json -> <corpus>/box-openapi.json
   sha256 of all 512 lines fadc925a9ce6a14548f7c305b0c7e3074f1d38ee5ed80b113f3a328b2907b124
 paths 187  operations 297  schemas 325
-output sha256 3eb4a599dbe02a08e335ddac2271c637e5665d4d6f6fbc73e0365932a93f1624
+output sha256 56e3d25c0a3e22f581ebf041e776985626fefbdca9fb2308b8ee504eeed8e4b7
 changes from source 0

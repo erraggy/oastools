@@ -105,7 +105,7 @@ This spec intentionally contains common issues:
   [OK] Applied 10 total fixes
 
   Validation after fixes:
-  [X] Still have 1 errors (may need manual fixes)
+  [OK] Spec is now VALID!
   -> Final schema count: 3
   -> Schemas: Order, Pet, Response_Pet_
 
@@ -120,10 +120,6 @@ Available Fix Types:
   fixer.FixTypePrunedUnusedSchema         - Remove unreferenced schemas
   fixer.FixTypeStubMissingRef             - Stub out unresolved $refs
 ```
-
-> The error left at the end is the duplicate `operationId` the parser found in the
-> original document, which the fix result still carries. The fixed document has no
-> duplicate.
 
 ## Files
 

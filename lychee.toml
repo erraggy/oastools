@@ -4,6 +4,11 @@
 cache = true
 max_cache_age = "1d"
 
+# A site that answers 429 is limiting how often it is asked, which says nothing
+# about the link, so it must not stop the docs from publishing. A missing page
+# (404) still does.
+accept = ["100..=103", "200..=299", "429"]
+
 # Rate-limited or self-referential sites that cause flaky results.
 exclude = [
   "localhost",

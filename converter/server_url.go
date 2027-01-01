@@ -471,7 +471,13 @@ func (c *Converter) convertServers(src *parser.OAS2Document, extra map[string]an
 				"An OAS 3.x server URL names a scheme only together with a host")
 		}
 		c.addIssue(result, docpath.RouteOf("servers"), "No host specified in OAS 2.0 document, using default server", SeverityInfo)
-		url := cmp.Or(src.BasePath, "/")
+		if src.BasePath == "" {
+			// The root of where the document is, which is what a document with no
+			// servers says too. A server written here would come back as a basePath
+			// and an x-servers list the source never had (#833).
+			return nil
+		}
+		url := src.BasePath
 		if strings.HasPrefix(url, "//") {
 			// A reference that begins with two slashes names a host, so the path
 			// follows a dot segment, which resolving the reference removes.

@@ -67,6 +67,11 @@ func (d *Differ) addChange(result *DiffResult, path string, changeType ChangeTyp
 // The subType provides additional context (e.g., "operationId", "required") for
 // fine-grained rule matching.
 func (d *Differ) addChangeWithKey(result *DiffResult, path string, changeType ChangeType, category ChangeCategory, breakingSeverity Severity, oldValue, newValue any, message string, subType string) {
+	// Before the rule, which has the last word on the severity.
+	if d.besideRef.notes(path, category) {
+		breakingSeverity = SeverityInfo
+		message += ignoredBesideRef
+	}
 	key := RuleKey{Category: category, ChangeType: changeType, SubType: subType}
 	sev, ignore := d.severityWithRule(breakingSeverity, key)
 	if ignore {

@@ -24,6 +24,8 @@ The [`parser`](https://pkg.go.dev/github.com/erraggy/oastools/parser) package pr
 
 The parser can load specifications from local files or remote URLs, resolve external references (`$ref`), validate structure, and preserve unknown fields for forward compatibility. It automatically detects the file format (JSON/YAML) and OAS version.
 
+The root must declare exactly one version field, `swagger` for OAS 2.0 or `openapi` for OAS 3.x. If both are present, parsing returns an error because choosing either version could silently discard fields from the other.
+
 **Key capabilities:**
 
 - Parse files, URLs, readers, or byte slices
@@ -103,9 +105,19 @@ the values:
   Parse the document (`parser.ParseWithOptions`) when such a key may be
   present, or quote it.
 - The YAML library takes an unquoted `<<` as a merge key also where it is a
-  value, so `yaml.Unmarshal` into a parser type reads `enum: [<<, a]` as `[a]`
-  and leaves `default: <<` unset, and returns no error, where a parse reads
-  the text `<<`. Parse the document, or quote it (`"<<"`).
+  value, and builds nothing for one that goes into a field of type `any` or into
+  `Extra`. The types with an `UnmarshalYAML` method of their own (`Schema`,
+  `Operation`, `Components`, `Response`, `Responses`, `Server`,
+  `ServerVariable`, `Encoding` and `Discriminator`) put the text back, so
+  `enum: [<<, a]` and `default: <<` in a schema are read as written. They leave
+  an object as the library built it where its keys do not say what each value is,
+  such as one key spelled two ways (`{0x1: a, 1: <<}`) or two merge keys in one
+  object, and a field or an extension unset where a merge has a null for it.
+  Otherwise they go by the library's default rules for merges: with
+  `mergekey.WithConflicts("last")`, a list or an object that holds a `<<` and is
+  replaced by a merged one can put its `<<` into that one. The fields of the
+  other types lose it with no error: a `Parameter` reads `example: <<` as unset.
+  Parse the document, or quote it (`"<<"`).
 - An anchor that holds itself is refused, as is a schema, an operation or an
   encoding nested deeper than 10,000 levels once its aliases are followed.
 

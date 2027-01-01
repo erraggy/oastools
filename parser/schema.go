@@ -15,7 +15,7 @@ type Schema struct {
 
 	// Type validation
 	Type  any   `yaml:"type,omitempty" json:"type,omitempty"` // string or []string (OAS 3.1+)
-	Enum  []any `yaml:"enum,omitempty" json:"enum,omitempty"`
+	Enum  []any `yaml:"enum,omitempty" json:"enum,omitzero"`
 	Const any   `yaml:"const,omitempty" json:"const,omitempty"` // JSON Schema Draft 2020-12
 
 	// Numeric validation
@@ -32,7 +32,7 @@ type Schema struct {
 
 	// Array validation
 	Items            any       `yaml:"items,omitempty" json:"items,omitempty"`                       // *Schema, []*Schema (OAS 2.0 tuple form), or bool (OAS 3.1+)
-	PrefixItems      []*Schema `yaml:"prefixItems,omitempty" json:"prefixItems,omitempty"`           // JSON Schema Draft 2020-12
+	PrefixItems      []*Schema `yaml:"prefixItems,omitempty" json:"prefixItems,omitzero"`            // JSON Schema Draft 2020-12
 	AdditionalItems  any       `yaml:"additionalItems,omitempty" json:"additionalItems,omitempty"`   // *Schema, []*Schema (OAS 2.0 tuple form), or bool
 	UnevaluatedItems any       `yaml:"unevaluatedItems,omitempty" json:"unevaluatedItems,omitempty"` // JSON Schema Draft 2020-12: *Schema, []*Schema (OAS 2.0 tuple form), or bool
 	MaxItems         *int      `yaml:"maxItems,omitempty" json:"maxItems,omitempty"`
@@ -43,16 +43,16 @@ type Schema struct {
 	MinContains      *int      `yaml:"minContains,omitempty" json:"minContains,omitempty"` // JSON Schema Draft 2020-12
 
 	// Object validation
-	Properties            map[string]*Schema  `yaml:"properties,omitempty" json:"properties,omitempty"`
-	PatternProperties     map[string]*Schema  `yaml:"patternProperties,omitempty" json:"patternProperties,omitempty"`
+	Properties            map[string]*Schema  `yaml:"properties,omitempty" json:"properties,omitzero"`
+	PatternProperties     map[string]*Schema  `yaml:"patternProperties,omitempty" json:"patternProperties,omitzero"`
 	AdditionalProperties  any                 `yaml:"additionalProperties,omitempty" json:"additionalProperties,omitempty"`   // *Schema, []*Schema (OAS 2.0 tuple form), or bool
 	UnevaluatedProperties any                 `yaml:"unevaluatedProperties,omitempty" json:"unevaluatedProperties,omitempty"` // JSON Schema Draft 2020-12: *Schema, []*Schema (OAS 2.0 tuple form), or bool
-	Required              []string            `yaml:"required,omitempty" json:"required,omitempty"`
+	Required              []string            `yaml:"required,omitempty" json:"required,omitzero"`
 	PropertyNames         *Schema             `yaml:"propertyNames,omitempty" json:"propertyNames,omitempty"` // JSON Schema Draft 2020-12
 	MaxProperties         *int                `yaml:"maxProperties,omitempty" json:"maxProperties,omitempty"`
 	MinProperties         *int                `yaml:"minProperties,omitempty" json:"minProperties,omitempty"`
-	DependentRequired     map[string][]string `yaml:"dependentRequired,omitempty" json:"dependentRequired,omitempty"` // JSON Schema Draft 2020-12
-	DependentSchemas      map[string]*Schema  `yaml:"dependentSchemas,omitempty" json:"dependentSchemas,omitempty"`   // JSON Schema Draft 2020-12
+	DependentRequired     map[string][]string `yaml:"dependentRequired,omitempty" json:"dependentRequired,omitzero"` // JSON Schema Draft 2020-12
+	DependentSchemas      map[string]*Schema  `yaml:"dependentSchemas,omitempty" json:"dependentSchemas,omitzero"`   // JSON Schema Draft 2020-12
 
 	// Conditional schemas
 	If   *Schema `yaml:"if,omitempty" json:"if,omitempty"`     // JSON Schema Draft 2020-12, OAS 3.1+
@@ -60,9 +60,9 @@ type Schema struct {
 	Else *Schema `yaml:"else,omitempty" json:"else,omitempty"` // JSON Schema Draft 2020-12, OAS 3.1+
 
 	// Schema composition
-	AllOf []*Schema `yaml:"allOf,omitempty" json:"allOf,omitempty"`
-	AnyOf []*Schema `yaml:"anyOf,omitempty" json:"anyOf,omitempty"`
-	OneOf []*Schema `yaml:"oneOf,omitempty" json:"oneOf,omitempty"`
+	AllOf []*Schema `yaml:"allOf,omitempty" json:"allOf,omitzero"`
+	AnyOf []*Schema `yaml:"anyOf,omitempty" json:"anyOf,omitzero"`
+	OneOf []*Schema `yaml:"oneOf,omitempty" json:"oneOf,omitzero"`
 	Not   *Schema   `yaml:"not,omitempty" json:"not,omitempty"`
 
 	// OAS specific extensions
@@ -91,9 +91,9 @@ type Schema struct {
 	Anchor        string             `yaml:"$anchor,omitempty" json:"$anchor,omitempty"`
 	DynamicRef    string             `yaml:"$dynamicRef,omitempty" json:"$dynamicRef,omitempty"`
 	DynamicAnchor string             `yaml:"$dynamicAnchor,omitempty" json:"$dynamicAnchor,omitempty"`
-	Vocabulary    map[string]bool    `yaml:"$vocabulary,omitempty" json:"$vocabulary,omitempty"`
+	Vocabulary    map[string]bool    `yaml:"$vocabulary,omitempty" json:"$vocabulary,omitzero"`
 	Comment       string             `yaml:"$comment,omitempty" json:"$comment,omitempty"`
-	Defs          map[string]*Schema `yaml:"$defs,omitempty" json:"$defs,omitempty"`
+	Defs          map[string]*Schema `yaml:"$defs,omitempty" json:"$defs,omitzero"`
 
 	// Extension fields
 	// Extra holds each key of the object that has no field here: the specification

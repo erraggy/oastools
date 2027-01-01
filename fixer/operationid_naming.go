@@ -21,7 +21,9 @@ type OperationIdNamingConfig struct {
 	// Supported placeholders:
 	//   {operationId} - Original operationId value
 	//   {method}      - HTTP method (lowercase: get, post, etc.)
-	//   {path}        - Sanitized path (e.g., /users/{id} -> users_id)
+	//   {path}        - Sanitized path (e.g., /users/{id} -> users_id), or the
+	//                   sanitized name of a webhook or a reusable path item, or the
+	//                   expression of a callback
 	//   {tag}         - First tag (empty string if no tags)
 	//   {tags}        - All tags joined with TagSeparator
 	//   {n}           - Numeric suffix (2, 3, 4, ...) for collision resolution
@@ -64,7 +66,9 @@ type OperationContext struct {
 	OperationId string
 	// Method is the HTTP method in lowercase (get, post, put, etc.)
 	Method string
-	// Path is the API path (e.g., /users/{id}/posts)
+	// Path is the API path (e.g., /users/{id}/posts), or the key that holds the
+	// operation's path item elsewhere: the name of a webhook or of a reusable path
+	// item, or the expression of a callback
 	Path string
 	// Tags is the list of tags from the operation
 	Tags []string

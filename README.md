@@ -89,6 +89,23 @@ go install github.com/erraggy/oastools/cmd/oastools@latest  # Go install
 
 Pre-built binaries for macOS, Linux, and Windows on the [Releases](https://github.com/erraggy/oastools/releases/latest) page.
 
+#### Verifying a download
+
+With the [GitHub CLI](https://cli.github.com/), check that a file is the one published with a release. Replace `v1.78.1` with the version you downloaded:
+
+```bash
+gh release verify-asset v1.78.1 oastools_Linux_x86_64.tar.gz --repo erraggy/oastools
+```
+
+Releases after v1.78.1 also carry a signed record of how they were built. This checks that our release workflow built the file:
+
+```bash
+gh attestation verify oastools_Linux_x86_64.tar.gz --repo erraggy/oastools \
+  --signer-workflow erraggy/oastools/.github/workflows/release.yml
+```
+
+Homebrew checks each download against the checksum in the formula, and `go install` checks modules against the Go checksum database.
+
 ### Library
 
 ```bash

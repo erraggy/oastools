@@ -104,8 +104,11 @@ func (o *Operation) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) error
 	}
 	callbacks := yamlShapeValue[yamlCheckedCallbacks](shape, "Callbacks")
 	o.Callbacks, o.CallbackRefs = callbacks.callbacks, callbacks.refs
+	operationYAMLAnyFields().restoreMergeText(node, o)
 	return nil
 }
+
+var operationYAMLAnyFields = yamlAnyFieldsOf[Operation]()
 
 var operationYAMLShape = newYAMLShape[Operation](
 	readAs[yamlCheckedCallbacks]("Callbacks"),
@@ -202,8 +205,11 @@ func (c *Components) UnmarshalYAML(unmarshal func(any) error) error {
 	}
 	callbacks := yamlShapeValue[yamlCallbacks](shape, "Callbacks")
 	c.Callbacks, c.CallbackRefs = callbacks.callbacks, callbacks.refs
+	componentsYAMLAnyFields().restoreMergeText(node, c)
 	return nil
 }
+
+var componentsYAMLAnyFields = yamlAnyFieldsOf[Components]()
 
 var componentsYAMLShape = newYAMLShape[Components](
 	readAs[yamlCallbacks]("Callbacks"),
@@ -293,8 +299,8 @@ func (c *yamlCallbacks) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) e
 }
 
 // yamlCallbackEntry is one entry of a `callbacks` mapping: a Reference when it
-// is a mapping that has a `$ref` key of its own (childValueNode finds none in
-// anything else), and a Callback otherwise.
+// has a `$ref` key, whether written directly or merged in, and a Callback
+// otherwise.
 type yamlCallbackEntry struct {
 	callback *Callback
 	ref      *Reference
@@ -306,7 +312,17 @@ func (e *yamlCallbackEntry) UnmarshalYAML(unmarshal func(any) error) error {
 	if err != nil {
 		return err
 	}
-	if childValueNode(node, jsonKeyRef) != nil {
+	hasRef := childValueNode(node, jsonKeyRef) != nil
+	if !hasRef && node.Kind == yaml.MappingNode && yamlHasMergeKey(node) {
+		// Let the caller's decoder apply the merges. Reading the values as
+		// nodes gives us the keys without building any path items.
+		var fields map[string]yaml.Node
+		if err := unmarshal(&fields); err != nil {
+			return err
+		}
+		_, hasRef = fields[jsonKeyRef]
+	}
+	if hasRef {
 		e.ref = new(Reference)
 		return unmarshal(e.ref)
 	}

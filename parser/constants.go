@@ -32,6 +32,7 @@ const (
 	jsonKeyRef         = "$ref"
 	jsonKeyType        = "type"
 	jsonKeyDescription = "description"
+	jsonKeyEnum        = "enum"
 )
 
 // Reference type constants (used in Ref.RefType field).
@@ -63,3 +64,6 @@ const yamlTagNull = "!!null"
 
 // yamlTagMerge is the short tag of a merge key.
 const yamlTagMerge = "!!merge"
+
+// yamlTagBinary is the YAML short tag for text written in base64.
+const yamlTagBinary = "!!binary"

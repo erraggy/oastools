@@ -318,7 +318,8 @@ reported is the difference between what stands at a place in each document.
     operation. Within one version, a parameter declared under one name in both
     documents is compared only where it is declared.
   - Where both sides are references, what is written beside each is compared as
-    written, apart from the targets.
+    written, apart from the targets. Beside a schema's $ref in OAS 2.0 and 3.0 a
+    change breaks nothing and is SeverityInfo, since it is ignored there.
   - From OAS 3.1 a constraint beside a schema's $ref applies along with its
     target. Against a schema written in place that cannot be compared, so the
     change says so and is graded ERROR, even when the two mean the same. The same
@@ -505,7 +506,8 @@ adding it, and lowering the version as removing it:
 	properties:
 	  note: {$ref: "#/components/schemas/Text", maxLength: 3} # ERROR in a request
 
-Where Text says maxLength: 3 itself, that is no change.
+Where Text says maxLength: 3 itself, that is no change. Between two documents that both
+ignore it, adding, changing or removing it is INFO.
 
 The readOnly can stand in any schema applied to the same object, and one that a $ref
 not followed may hold counts too. So can a writeOnly, which takes the required entry of a

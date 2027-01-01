@@ -49,8 +49,9 @@ Ready to publish release **<version>**?
 This will:
 1. Create and push git tag <version>
 2. Trigger goreleaser workflow
-3. Wait for draft release with binaries
-4. Publish the release (irreversible)
+3. Wait for you to approve the release environment on GitHub
+4. Wait for draft release with binaries
+5. Publish the release (irreversible)
 
 Proceed? [Yes / Cancel]
 ```
@@ -63,10 +64,14 @@ From the repository root, run:
 .claude/scripts/publish-release.sh <version>
 ```
 
+The workflow waits for the user to approve the `release` environment, which can take longer than a command may run. So run the script in the background, and as soon as it prints the run's page, give the user that link and say that the release waits for their approval there.
+
+If the script is stopped after it pushed the tag, run it again with the same version: it finds the tag on origin and goes on from there.
+
 The script handles:
 
 1. Verifies on main branch
-2. Creates and pushes annotated tag
+2. Creates and pushes annotated tag, or resumes when it is already on origin
 3. Waits for goreleaser workflow
 4. Verifies draft has 8 assets (binaries + checksums)
 5. Reads prepared notes from `.release/notes-<version>.md` (fails if missing)

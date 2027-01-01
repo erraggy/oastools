@@ -18,17 +18,17 @@ import (
 // on path items and operations.
 func (f *Fixer) fixPathParamsRequiredOAS2(doc *parser.OAS2Document, result *FixResult) {
 	f.fixPathParamsRequiredInDefinitions(doc.Parameters, "parameters", result)
-	f.fixPathParamsRequiredInPaths(doc.Paths, parser.OASVersion20, result)
+	f.fixPathParamsRequiredInPathItems(pathItemsOAS2(doc), result)
 }
 
 // fixPathParamsRequiredOAS3 sets required: true on OAS 3.x path parameters that
 // omit it, covering both components.parameters and those declared on path items
-// and operations.
+// and operations, wherever the document holds one (see pathItemsOAS3).
 func (f *Fixer) fixPathParamsRequiredOAS3(doc *parser.OAS3Document, result *FixResult) {
 	if doc.Components != nil {
 		f.fixPathParamsRequiredInDefinitions(doc.Components.Parameters, "components.parameters", result)
 	}
-	f.fixPathParamsRequiredInPaths(doc.Paths, doc.OASVersion, result)
+	f.fixPathParamsRequiredInPathItems(pathItemsOAS3(doc), result)
 }
 
 // fixPathParamsRequiredInDefinitions repairs a document's reusable parameter
@@ -52,36 +52,31 @@ func (f *Fixer) fixPathParamsRequiredInDefinitions(defs map[string]*parser.Param
 	}
 }
 
-// fixPathParamsRequiredInPaths repairs the parameters declared on path items and
-// their operations, in path then method order for deterministic output.
-func (f *Fixer) fixPathParamsRequiredInPaths(paths parser.Paths, version parser.OASVersion, result *FixResult) {
-	if len(paths) == 0 {
-		return
-	}
+// fixPathParamsRequiredInPathItems repairs the parameters declared on every path
+// item of a document and on its operations.
+func (f *Fixer) fixPathParamsRequiredInPathItems(walk pathItemWalk, result *FixResult) {
+	walk.each(func(place pathItemPlace) bool {
+		f.fixPathParamsRequiredInPathItem(place, walk.version, result)
+		return true
+	})
+}
 
-	pathPatterns := maputil.SortedKeys(paths)
+// fixPathParamsRequiredInPathItem repairs the parameters of one path item, in
+// method order for deterministic output. It is a method and not the body of the
+// function above, where the compiler puts each route and map of operations on the
+// heap.
+func (f *Fixer) fixPathParamsRequiredInPathItem(place pathItemPlace, version parser.OASVersion, result *FixResult) {
+	route := place.route()
 
-	for _, pathPattern := range pathPatterns {
-		pathItem := paths[pathPattern]
-		if pathItem == nil {
-			continue
-		}
-		prefix := docpath.Route{}.Child("paths", pathPattern)
+	// A path item's parameters apply to every operation it holds, so they are
+	// visited once here rather than inside the operation loop below, which would
+	// otherwise record the same fix once per operation.
+	f.setPathParamsRequired(place.item.Parameters, route, result)
 
-		// A path item's parameters apply to every operation it holds, so they are
-		// visited once here rather than inside the operation loop below — which
-		// would otherwise record the same fix once per operation.
-		f.setPathParamsRequired(pathItem.Parameters, prefix, result)
-
-		operations := parser.GetOperations(pathItem, version)
-		methods := maputil.SortedKeys(operations)
-
-		for _, method := range methods {
-			op := operations[method]
-			if op == nil {
-				continue
-			}
-			f.setPathParamsRequired(op.Parameters, docpath.OperationAt(prefix, pathItem.AdditionalOperations, method, op), result)
+	operations := parser.GetOperations(place.item, version)
+	for _, method := range maputil.SortedKeys(operations) {
+		if op := operations[method]; op != nil {
+			f.setPathParamsRequired(op.Parameters, docpath.OperationAt(route, place.item.AdditionalOperations, method, op), result)
 		}
 	}
 }

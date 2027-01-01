@@ -1568,13 +1568,18 @@ components:
 
 // resolvedRef returns what ref leads to in doc as it is written, read as
 // [pathutil.ResolvePointer] reads it, which is how validate reads it.
-func resolvedRef(t *testing.T, doc any, ref string) (map[string]any, bool) {
+func resolvedRefValue(t *testing.T, doc any, ref string) (any, bool) {
 	t.Helper()
 	written, err := json.Marshal(doc)
 	require.NoError(t, err)
 	var root map[string]any
 	require.NoError(t, json.Unmarshal(written, &root))
-	target, found := pathutil.ResolvePointer(root, ref)
+	return pathutil.ResolvePointer(root, ref)
+}
+
+func resolvedRef(t *testing.T, doc any, ref string) (map[string]any, bool) {
+	t.Helper()
+	target, found := resolvedRefValue(t, doc, ref)
 	if !found {
 		return nil, false
 	}
@@ -1593,11 +1598,12 @@ func resolvedRef(t *testing.T, doc any, ref string) (map[string]any, bool) {
 // never by the text of the reference.
 func TestARenameKeepsADeepRefOnItsTarget(t *testing.T) {
 	tests := []struct {
-		name    string
-		ref     string
-		schemas string
-		want    string // the description of the target, or empty for none
-		wantRef string // the reference written, where the target does not say
+		name          string
+		ref           string
+		schemas       string
+		want          string // the description of the target, or empty for none
+		wantRef       string // the reference written, where the target does not say
+		wantEmptyEnum bool   // resolve the actual empty array, not just a non-object target
 	}{
 		{
 			name: "a field the schema as written leaves out gives way to the decoded name",
@@ -1709,18 +1715,23 @@ func TestARenameKeepsADeepRefOnItsTarget(t *testing.T) {
     "Page<User>": {type: object, properties: {"%2569d": {description: other}, id: {description: other}}}`,
 		},
 		{
-			name: "an empty list, which is not written, gives way to the decoded name",
+			name: "an empty list, which is written, keeps the as-written name",
 			ref:  "#/components/schemas/Pet%41/enum",
 			schemas: `
     "Pet%41": {type: object, enum: []}
     PetA: {type: object, enum: [other]}`,
-			want: "a list, which has no description",
+			want:          "a list, which has no description",
+			wantRef:       "#/components/schemas/Pet_41/enum",
+			wantEmptyEnum: true,
 		},
 		{
 			name: "an empty list below a member the rest names decoded, beside one it names as written",
 			ref:  "#/components/schemas/Page%3CUser%3E/properties/%2569d/enum",
 			schemas: `
-    "Page<User>": {type: object, properties: {"%69d": {enum: []}, "%2569d": {enum: []}, id: {enum: [other]}}}`,
+    "Page<User>": {type: object, properties: {"%69d": {enum: []}, "%2569d": {enum: [alternative]}, id: {enum: [other]}}}`,
+			want:          "a list, which has no description",
+			wantRef:       "#/components/schemas/Page_User_/properties/%69d/enum",
+			wantEmptyEnum: true,
 		},
 		{
 			name: "a rest that would lead somewhere only decoded twice",
@@ -1821,6 +1832,11 @@ components:
 			if len(before) > 0 {
 				require.Equal(t, tt.want, before["description"])
 			}
+			if tt.wantEmptyEnum {
+				value, found := resolvedRefValue(t, parsed.Document, tt.ref)
+				require.True(t, found)
+				require.Equal(t, []any{}, value)
+			}
 
 			result, err := FixWithOptions(WithParsed(*parsed), WithEnabledFixes(FixTypeRenamedGenericSchema))
 			require.NoError(t, err)
@@ -1832,6 +1848,11 @@ components:
 			after, found := resolvedRef(t, doc, ref)
 			assert.Equal(t, tt.want != "", found, ref)
 			assert.Equal(t, before, after, ref)
+			if tt.wantEmptyEnum {
+				value, found := resolvedRefValue(t, doc, ref)
+				require.True(t, found)
+				assert.Equal(t, []any{}, value)
+			}
 			if tt.wantRef != "" {
 				assert.Equal(t, tt.wantRef, ref)
 			}
@@ -1960,19 +1981,23 @@ components:
 	assert.NotPanics(t, func() { renames.leads("Shadow", "/x-ints/1") })
 	assert.False(t, renames.leads("Bool", "/properties"))
 
-	// A list or a map that is empty is left out by the writer, unless the
-	// schema has an extension, which makes the writer keep it.
+	// Explicitly empty collections are written and reachable regardless of
+	// extensions, but omitted collections or members past their end are not.
 	renames = refRenameMap{schemas: map[string]*parser.Schema{
-		"Bare":  {Enum: []any{}, Properties: map[string]*parser.Schema{}},
-		"Extra": {Enum: []any{}, Properties: map[string]*parser.Schema{}, Extra: map[string]any{"x-a": 1}},
+		"Bare":        {Enum: []any{}, Properties: map[string]*parser.Schema{}},
+		"Extra":       {Enum: []any{}, Properties: map[string]*parser.Schema{}, Extra: map[string]any{"x-a": 1}},
+		"Absent":      {},
+		"AbsentExtra": {Extra: map[string]any{"x-a": 1}},
 	}}
-	for name, written := range map[string]bool{"Bare": false, "Extra": true} {
+	for name, written := range map[string]bool{"Bare": true, "Extra": true, "Absent": false, "AbsentExtra": false} {
 		for _, field := range []string{"enum", "properties"} {
 			held, err := json.Marshal(renames.schemas[name])
 			require.NoError(t, err)
 			assert.Equal(t, written, strings.Contains(string(held), `"`+field+`"`), "%s as written: %s", name, field)
 			assert.Equal(t, written, renames.leads(name, "/"+field), "%s: %s", name, field)
 		}
+		assert.False(t, renames.leads(name, "/enum/0"))
+		assert.False(t, renames.leads(name, "/properties/missing"))
 	}
 
 	// A struct from elsewhere is read by its tags alone: fields called as the

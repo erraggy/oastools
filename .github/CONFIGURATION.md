@@ -53,6 +53,20 @@ If needed, additional instruction files can be added:
 - **Path-specific instructions** (`.github/instructions/NAME.instructions.md`): For specialized rules in specific directories
 - **Agent personas** (`.github/agents/AGENT_NAME.md`): For specialized tasks like documentation generation or test writing
 
+### `CODEOWNERS`
+
+The files whose changes need the maintainer's review: whatever runs in CI, in a release, in the docs build or on a contributor's machine, and the dependency files. A new file of that kind outside the listed directories gets a line here.
+
+### `dependabot.yml`
+
+Weekly update pull requests, one for Go modules and one for GitHub Actions. They change owned files, so the maintainer reviews each one.
+
+An update of a module the examples need too, such as `go.yaml.in/yaml/v4` or `golang.org/x/text`, fails `make build-examples` until their `go.mod` and `go.sum` files follow. Check out the pull request's branch, run this, and commit both files to it:
+
+```bash
+find examples -name go.mod -execdir go mod tidy \;
+```
+
 ### `workflows/`
 
 GitHub Actions workflow definitions:
@@ -60,7 +74,8 @@ GitHub Actions workflow definitions:
 - `go.yml` - Main CI workflow (build, test, coverage)
 - `go-race.yml` - Race condition detection tests
 - `golangci-lint.yml` - Code quality linting
-- `claude.yml` - Claude Code integration
+- `docs.yml` - Documentation site build and deployment
+- `benchmark.yml` - Benchmarks for a release, started by hand
 - `release.yml` - Release automation with GoReleaser
 
 See individual workflow files for details.
