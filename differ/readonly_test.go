@@ -532,6 +532,71 @@ func TestDiffKeywordsBesideRefThatBothIgnore(t *testing.T) {
 	}
 }
 
+// A $ref inside what another one makes both documents ignore adds no second note.
+func TestDiffRefInsideWhatAnotherRefIgnores(t *testing.T) {
+	const more = "X: {type: object}\nY: {$ref: \"REF/X\"}\nZ: {type: string}"
+	const note = "; before OAS 3.1 what is written beside a $ref is ignored"
+	nested := func(inner string, depth int) string {
+		for range depth {
+			inner = `{$ref: "REF/X", properties: {a: ` + inner + `}}`
+		}
+		return inner
+	}
+	for _, depth := range []int{1, 2, 40} {
+		at := "document.components.schemas.S" + strings.Repeat(".properties.a", depth)
+		for _, tt := range []struct{ name, source, target, want string }{
+			{"a keyword", `{$ref: "REF/X", maxLength: 3}`, `{$ref: "REF/X", maxLength: 2}`, "info modified " + at + ".maxLength"},
+			{"another $ref", `{$ref: "REF/X"}`, `{$ref: "REF/Z"}`, "info modified " + at + ".$ref"},
+			{"a title", `{$ref: "REF/X"}`, `{$ref: "REF/X", title: t}`, "info modified " + at + ".title"},
+			{"a $ref to the same component", `{$ref: "REF/X"}`, `{$ref: "REF/Y"}`, ""},
+		} {
+			name := fmt.Sprintf("%s, %d deep", tt.name, depth)
+			result := diffCaseSpecs(t, versionDoc("3.0.3", nested(tt.source, depth), more, "sent"), versionDoc("3.0.3", nested(tt.target, depth), more, "sent"))
+			if tt.want == "" {
+				assert.Empty(t, result.Changes, name)
+				continue
+			}
+			if assert.Equal(t, []string{tt.want}, gradedSummaries(result), name) {
+				assert.Equal(t, 1, strings.Count(result.Changes[0].Message, note), name)
+			}
+		}
+	}
+
+	// What comes after such a place is graded as anywhere else.
+	result := diffCaseSpecs(t,
+		versionDoc("3.0.3", `{properties: {a: {$ref: "REF/X", maxLength: 3}, b: {type: string, maxLength: 3}}}`, more, "sent"),
+		versionDoc("3.0.3", `{properties: {a: {$ref: "REF/X", maxLength: 2}, b: {type: string, maxLength: 2}}}`, more, "sent"))
+	assert.ElementsMatch(t, []string{
+		"info modified document.components.schemas.S.properties.a.maxLength",
+		"error modified document.components.schemas.S.properties.b.maxLength",
+	}, gradedSummaries(result))
+}
+
+// A rule of the caller has the last word on what is ignored too.
+func TestDiffRuleForAKeywordBesideARefThatBothIgnore(t *testing.T) {
+	const more = "X: {type: string}"
+	source := versionDoc("3.0.3", `{$ref: "REF/X", enum: [a, b]}`, more, "sent")
+	target := versionDoc("3.0.3", `{$ref: "REF/X", enum: [a]}`, more, "sent")
+	diff := func(rule *BreakingChangeRule) []string {
+		t.Helper()
+		before, err := parser.New().ParseBytes([]byte(source))
+		require.NoError(t, err)
+		after, err := parser.New().ParseBytes([]byte(target))
+		require.NoError(t, err)
+		d := New()
+		d.Mode = ModeBreaking
+		d.BreakingRules = &BreakingRulesConfig{Schema: &SchemaRules{Removed: rule}}
+		result, err := d.DiffParsed(*before, *after)
+		require.NoError(t, err)
+		return gradedSummaries(result)
+	}
+	const change = "removed document.components.schemas.S.enum"
+	critical := SeverityCritical
+	assert.Equal(t, []string{"info " + change}, diff(nil))
+	assert.Equal(t, []string{"critical " + change}, diff(&BreakingChangeRule{Severity: &critical}))
+	assert.Empty(t, diff(&BreakingChangeRule{Ignore: true}))
+}
+
 // OAS 2.0 and 3.0 ignore what is written beside a $ref, and from OAS 3.1 it applies. So
 // raising the version does what adding it does within one version, and lowering the version
 // what removing it does.

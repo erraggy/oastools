@@ -54,26 +54,25 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 // ignoredBesideRef ends the message of a change to a keyword that a document ignores.
 const ignoredBesideRef = "; before OAS 3.1 what is written beside a $ref is ignored"
 
-// gradeIgnored makes every change to what the schemas at path write beside their $refs
-// INFO, where both documents ignore it. changes and refs count what was found before those
-// were compared. A $ref inside such a keyword is reported without reading what it names.
-func (d *Differ) gradeIgnored(path string, changes, refs int, result *DiffResult) {
-	for _, site := range d.refChanges[refs:] {
-		d.addChange(result, site.path+".$ref", refChangeType(site.from, site.to), site.category, SeverityInfo,
-			orNil(site.from), orNil(site.to), refChangeMessage(site.label, site.from, site.to))
+// ignoredPlace is the outermost schema being compared whose $ref makes both documents
+// ignore what is written beside it. Every change found while it is set is to something
+// no client is held to.
+type ignoredPlace struct {
+	set  bool
+	path string
+}
+
+// notes reports whether a change at path is to say that it is ignored. The title,
+// description, deprecated and extensions beside a $ref still tell a reader something.
+func (p ignoredPlace) notes(path string, category ChangeCategory) bool {
+	if !p.set || category == CategoryExtension {
+		return false
 	}
-	d.refChanges = d.refChanges[:refs]
-	for i := range result.Changes[changes:] {
-		change := &result.Changes[changes+i]
-		switch strings.TrimPrefix(change.Path, path) {
-		case ".title", ".description", ".deprecated":
-			continue
-		}
-		if change.Category != CategoryExtension {
-			change.Severity = SeverityInfo
-			change.Message += ignoredBesideRef
-		}
+	switch strings.TrimPrefix(path, p.path) {
+	case ".title", ".description", ".deprecated":
+		return false
 	}
+	return true
 }
 
 // diffSchemaInPlaceUnified performs recursive schema comparison with cycle
@@ -120,8 +119,9 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	if source.Ref != target.Ref && !diffRefs(d, d.schemaRefs(), source, target, path, result, d.diffSchemaUnified) {
 		return
 	}
-	if d.Mode == ModeBreaking && d.sourceRefs.onlyRef(source) && d.targetRefs.onlyRef(target) {
-		defer d.gradeIgnored(path, len(result.Changes), len(d.refChanges), result)
+	if d.Mode == ModeBreaking && !d.besideRef.set && d.sourceRefs.onlyRef(source) && d.targetRefs.onlyRef(target) {
+		d.besideRef = ignoredPlace{set: true, path: path}
+		defer func() { d.besideRef = ignoredPlace{} }()
 	}
 
 	if d.diffBoolSchemaUnified(source, target, path, result) {
