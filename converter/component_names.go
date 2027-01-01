@@ -3,6 +3,7 @@ package converter
 import (
 	"fmt"
 	"maps"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -43,6 +44,10 @@ var (
 // result, so the conversion renames it and rewrites every reference to it.
 type componentRenames struct {
 	schemas, params, responses, security map[string]string
+
+	// nameLengths holds, for each kind by its $ref prefix, the lengths of the
+	// names it renames. nameLengthsOf fills it on the first $ref of the kind.
+	nameLengths map[string]map[int]bool
 }
 
 // planComponentRenames chooses a replacement for each name in src that fails
@@ -135,12 +140,33 @@ func (r *componentRenames) rewriteRef(ref string) string {
 		if !ok {
 			continue
 		}
-		if n, suffix, found := r.lookupToken(k.renames, rest); found {
+		lookup := func(name string) (string, bool) {
+			n, ok := k.renames[name]
+			return n, ok
+		}
+		if n, suffix, found := lookupToken(rest, r.nameLengthsOf(k.kind, k.renames), lookup); found {
 			return k.kind.refPrefix + n + suffix
 		}
 		return ref
 	}
 	return ref
+}
+
+// nameLengthsOf returns the lengths of the names renames gives a new name, which
+// are the names of one kind.
+func (r *componentRenames) nameLengthsOf(kind componentKind, renames map[string]string) map[int]bool {
+	if lengths, ok := r.nameLengths[kind.refPrefix]; ok {
+		return lengths
+	}
+	lengths := make(map[int]bool)
+	for name := range renames {
+		lengths[len(name)] = true
+	}
+	if r.nameLengths == nil {
+		r.nameLengths = make(map[string]map[int]bool)
+	}
+	r.nameLengths[kind.refPrefix] = lengths
+	return lengths
 }
 
 // securityRequirements returns reqs with each scheme name renamed. A requirement
@@ -209,25 +235,69 @@ func (c *Converter) oas3RefRewriter() refRewriter {
 
 // lookupToken finds the renamed component a reference's remainder starts with
 // and returns its new name with the rest of the pointer, so
-// "*Pet/properties/id" keeps its "/properties/id".
+// "*Pet/properties/id" keeps its "/properties/id". lengths holds the length of
+// each renamed name, and lookup returns the new name of one.
 //
 // A component name is one pointer token, so a name that contains "/" arrives
 // escaped. Generators do not always escape it, though, so the longest prefix
-// that names a renamed component wins, trying each spelling as written before
-// its decoded form.
-func (r *componentRenames) lookupToken(renames map[string]string, rest string) (newName, suffix string, found bool) {
-	end := len(rest)
-	for {
-		for _, name := range pathutil.TokenSpellings(rest[:end]) {
-			if n, ok := renames[name]; ok {
-				return n, rest[end:], true
+// that names a renamed component wins, trying each of [pathutil.TokenSpellings]
+// in its order.
+//
+// The author of a document chooses how long a reference is, so its prefixes are
+// not spelled one by one. Neither escaping joins what stands on two sides of a
+// "/", so a spelling of a prefix is a prefix of that spelling of the whole, and
+// only one as long as a renamed name is looked up.
+func lookupToken(rest string, lengths map[int]bool, lookup func(name string) (string, bool)) (newName, suffix string, found bool) {
+	// An invalid percent sequence leaves the whole token undecoded, so the
+	// decoded spelling ends before the first segment that holds one. The prefixes
+	// past it have no spelling of their own there.
+	decodable := rest[:decodableLen(rest)]
+	unescaped, decoded := pathutil.UnescapeRefToken(rest), pathutil.DecodeRefToken(decodable)
+
+	var unescapedEnd, decodedEnd int
+	for start := 0; start <= len(rest); {
+		end := len(rest)
+		if i := strings.IndexByte(rest[start:], '/'); i >= 0 {
+			end = start + i
+		}
+		segment := rest[start:end]
+		unescapedEnd += len(pathutil.UnescapeRefToken(segment))
+		spellings := [3]string{unescaped[:unescapedEnd], rest[:end]}
+		count := 2
+		if end <= len(decodable) {
+			decodedEnd += len(pathutil.DecodeRefToken(segment))
+			spellings[2] = decoded[:decodedEnd]
+			count = 3
+		}
+		for _, name := range spellings[:count] {
+			if !lengths[len(name)] {
+				continue
+			}
+			if n, ok := lookup(name); ok {
+				newName, suffix, found = n, rest[end:], true
+				break
 			}
 		}
-		end = strings.LastIndexByte(rest[:end], '/')
-		if end < 0 {
-			return "", "", false
-		}
+		// Each spelling keeps the "/" the next segment follows.
+		start, unescapedEnd, decodedEnd = end+1, unescapedEnd+1, decodedEnd+1
 	}
+	return newName, suffix, found
+}
+
+// decodableLen returns the length of the longest run of whole segments at the
+// start of rest that holds no invalid percent sequence, with the "/" after it.
+func decodableLen(rest string) int {
+	if _, err := url.PathUnescape(rest); err == nil {
+		return len(rest)
+	}
+	end := 0
+	for segment := range strings.SplitSeq(rest, "/") {
+		if _, err := url.PathUnescape(segment); err != nil {
+			break
+		}
+		end += len(segment) + 1
+	}
+	return end
 }
 
 // addDiscriminatorMappings keeps a renamed schema selectable by the value its
