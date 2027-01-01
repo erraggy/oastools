@@ -20,8 +20,16 @@ type RouterOption func(chi.Router)
 
 // NewChiRouter creates a chi.Router that dispatches requests to the server.
 // Unlike the stdlib router, chi handles path parameter extraction natively.
+{{- if .HasPathParams}}
+// Path-rewriting middleware, including on a parent router, must preserve
+// escaped routing text while URL.RawPath is set.
+{{- end}}
 func NewChiRouter(server ServerInterface, opts ...RouterOption) chi.Router {
 	r := chi.NewRouter()
+{{- if .HasPathParams}}
+
+	r.Use(preserveChiRawPath)
+{{- end}}
 
 	// Apply router options (middleware, etc.)
 	for _, opt := range opts {
@@ -83,6 +91,18 @@ func getErrorHandler(req *http.Request) ErrorHandler {
 }
 
 {{if .HasPathParams}}
+// Seed Chi's encoded routing path before caller middleware (e.g. StripSlashes)
+// can derive RoutePath from the decoded URL.Path. Keep any routing path already
+// set by a parent router, which may be relative to its mount point.
+func preserveChiRawPath(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c := chi.RouteContext(r.Context()); c != nil && c.RoutePath == "" && r.URL.RawPath != "" {
+			c.RoutePath = r.URL.RawPath
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // Chi matches URL.RawPath when it is set and URL.Path otherwise. Only
 // unescape parameters from RawPath; those from Path are already decoded.
 func bindChiPathParam(dst any, req *http.Request, name string, bind func(any, string) error) error {

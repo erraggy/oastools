@@ -57,6 +57,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -109,6 +111,53 @@ func TestRoundTrip(t *testing.T) {
 				assert.Equal(t, tc.raw, got.HTTPRequest.URL.RawPath != "")
 			default:
 				t.Fatal("server was not called")
+			}
+		})
+	}
+}
+
+func TestStripSlashesPathValues(t *testing.T) {
+	for _, mounted := range []bool{false, true} {
+		name := "direct"
+		if mounted {
+			name = "mounted"
+		}
+		t.Run(name, func(t *testing.T) {
+			server := &capture{received: make(chan *GetFileRequest, 1)}
+			var router http.Handler = NewChiRouter(server, WithMiddleware(middleware.StripSlashes))
+			prefix := ""
+			if mounted {
+				parent := chi.NewRouter()
+				parent.Mount("/api", router)
+				router = parent
+				prefix = "/api"
+			}
+			for _, tc := range []struct {
+				path string
+				want string
+				raw  bool
+			}{
+				{"/files/%2541/%37/", "%41", true},
+				{"/files/50%25/%37/", "50%", true},
+				{"/files/a%2Fb/%37/", "a/b", true},
+				{"/files/%2541/7/", "%41", false},
+				{"/files/ordinary/7/", "ordinary", false},
+				{"/files/%2541/%37", "%41", true},
+			} {
+				t.Run(tc.path, func(t *testing.T) {
+					r := httptest.NewRequest(http.MethodGet, prefix+tc.path, nil)
+					require.Equal(t, tc.raw, r.URL.RawPath != "")
+					w := httptest.NewRecorder()
+					router.ServeHTTP(w, r)
+					require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+					select {
+					case got := <-server.received:
+						assert.Equal(t, tc.want, got.Name)
+						assert.EqualValues(t, 7, got.Id)
+					default:
+						t.Fatal("server was not called")
+					}
+				})
 			}
 		})
 	}
@@ -207,4 +256,5 @@ paths:
 	router := goFiles(generateFromSpec(t, spec, WithServer(true), WithServerRouter("chi")))["server_router.go"]
 	require.NotContains(t, router, `"net/url"`)
 	require.NotContains(t, router, "bindChiPathParam")
+	require.NotContains(t, router, "preserveChiRawPath")
 }
