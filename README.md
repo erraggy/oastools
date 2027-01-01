@@ -91,7 +91,7 @@ Pre-built binaries for macOS, Linux, and Windows on the [Releases](https://githu
 
 #### Verifying a download
 
-With the [GitHub CLI](https://cli.github.com/), check that a file is the one published with a release:
+With the [GitHub CLI](https://cli.github.com/), check that a file is the one published with a release. Replace `v1.78.1` with the version you downloaded:
 
 ```bash
 gh release verify-asset v1.78.1 oastools_Linux_x86_64.tar.gz --repo erraggy/oastools
