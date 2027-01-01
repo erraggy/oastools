@@ -42,6 +42,12 @@ type schemaRun struct {
 	kept *keptIssues
 	list *[]ValidationError
 
+	// in is the message the value belongs to, and whole the schema the value now
+	// being validated was handed over with: the schemas its composition leads to
+	// apply to that value too (see SchemaValidator.notAsked).
+	in    message
+	whole *parser.Schema
+
 	report reporting
 	// failed is set once an error was found that says the value does not match.
 	failed bool
@@ -335,7 +341,7 @@ func typeNames(types []string) string {
 
 // check validates data against schema, adding what it finds to list as kept
 // allows, and reports whether it found nothing.
-func (v *SchemaValidator) check(data any, schema *parser.Schema, path string, kept *keptIssues, list *[]ValidationError) (valid bool) {
+func (v *SchemaValidator) check(data any, schema *parser.Schema, path string, in message, kept *keptIssues, list *[]ValidationError) (valid bool) {
 	if schema == nil {
 		return true
 	}
@@ -355,7 +361,7 @@ func (v *SchemaValidator) check(data any, schema *parser.Schema, path string, ke
 		kept.offer(list, ValidationError{Path: path, Message: v.unreadNumberMessage(n), Severity: SeverityError})
 		return false
 	}
-	run := schemaRun{kept: kept, list: list, report: reportAll, paths: &pathWriter{base: path}}
+	run := schemaRun{kept: kept, list: list, in: in, whole: schema, report: reportAll, paths: &pathWriter{base: path}}
 	v.validate(&run, data, schema, &valuePath{})
 	return !run.failed && !run.unapplied
 }

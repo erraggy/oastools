@@ -49,6 +49,10 @@ type SchemaValidator struct {
 	// xNullable makes `x-nullable: true` admit null. The Validator sets it for an
 	// OAS 2.0 document, which has no keyword for null.
 	xNullable bool
+
+	// access is what the document's version says readOnly and writeOnly do. The
+	// Validator sets it; by itself a SchemaValidator knows no version.
+	access accessRule
 }
 
 // NewSchemaValidator creates a new SchemaValidator.
@@ -85,12 +89,23 @@ func (v *SchemaValidator) Validate(data any, schema *parser.Schema, path string)
 // not returned, since the limits were reached (see SchemaValidator.MaxIssues).
 func (v *SchemaValidator) ValidateCounted(data any, schema *parser.Schema, path string) (errors []ValidationError, omitted int) {
 	kept := newKeptIssues(v.MaxIssues, v.MaxIssueBytes)
-	v.check(data, schema, path, &kept, &errors)
+	v.check(data, schema, path, noMessage, &kept, &errors)
 	omitted = kept.finish(&errors)
 	return errors, omitted
 }
 
-// validate finds what is wrong with data under schema.
+// validateValue finds what is wrong with a value of its own, an item or a
+// property of the one being validated, under its schema.
+func (v *SchemaValidator) validateValue(r *schemaRun, data any, schema *parser.Schema, at *valuePath) {
+	around := r.whole
+	r.whole = schema
+	v.validate(r, data, schema, at)
+	r.whole = around
+}
+
+// validate finds what is wrong with data under schema. The schema is one of
+// those applied to the value r.whole is for: that schema, or one its
+// composition leads to.
 func (v *SchemaValidator) validate(r *schemaRun, data any, schema *parser.Schema, at *valuePath) {
 	if schema == nil {
 		return
@@ -347,7 +362,7 @@ func (v *SchemaValidator) validateArray(r *schemaRun, arr []any, schema *parser.
 	for i, item := range arr {
 		if itemSchema := itemSchemaAt(schema, i); itemSchema != nil {
 			r.paths.toItem(&step, i)
-			v.validate(r, item, itemSchema, &step)
+			v.validateValue(r, item, itemSchema, &step)
 		}
 	}
 
@@ -369,6 +384,9 @@ func (v *SchemaValidator) validateObject(r *schemaRun, obj map[string]any, schem
 	// required properties
 	for _, req := range schema.Required {
 		if _, exists := obj[req]; !exists {
+			if v.notAsked(r, schema, req) {
+				continue
+			}
 			r.paths.toProperty(&step, req)
 			if r.fails(&step) {
 				r.add(&step, SeverityError, fmt.Sprintf("required property %q is missing", stringutil.Quoted(req)))
@@ -390,7 +408,10 @@ func (v *SchemaValidator) validateObject(r *schemaRun, obj map[string]any, schem
 	for name, value := range obj {
 		if propSchema, ok := schema.Properties[name]; ok {
 			r.paths.toProperty(&step, name)
-			v.validate(r, value, propSchema, &step)
+			if v.mustNotBeSent(r, propSchema) && r.fails(&step) {
+				r.add(&step, SeverityError, "a readOnly property must not be sent in a request")
+			}
+			v.validateValue(r, value, propSchema, &step)
 		}
 	}
 

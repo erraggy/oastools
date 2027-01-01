@@ -130,6 +130,8 @@ func newValidator(parsed *parser.ParseResult, resolveAll bool) (*Validator, erro
 		StrictMode:               false,
 	}
 
+	v.schemaValidator.access = accessRuleFor(parsed.OASVersion)
+	v.sensitiveSchemaValidator.access = v.schemaValidator.access
 	if parsed.OASVersion == parser.OASVersion20 {
 		// Not for headers and cookies, which the redacting validator reads: neither
 		// can be null.

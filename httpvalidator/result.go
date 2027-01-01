@@ -180,7 +180,7 @@ func (r *ResponseValidationResult) addWarning(path, message string) {
 // addSchemaErrors adds what is wrong with data under schema, and marks the
 // request as invalid if anything is.
 func (r *RequestValidationResult) addSchemaErrors(v *SchemaValidator, data any, schema *parser.Schema, path string) {
-	if !v.check(data, schema, path, &r.errs, &r.Errors) {
+	if !v.check(data, schema, path, inRequest, &r.errs, &r.Errors) {
 		r.Valid = false
 	}
 }
@@ -188,7 +188,7 @@ func (r *RequestValidationResult) addSchemaErrors(v *SchemaValidator, data any, 
 // addSchemaErrors adds what is wrong with data under schema, and marks the
 // response as invalid if anything is.
 func (r *ResponseValidationResult) addSchemaErrors(v *SchemaValidator, data any, schema *parser.Schema, path string) {
-	if !v.check(data, schema, path, &r.errs, &r.Errors) {
+	if !v.check(data, schema, path, inResponse, &r.errs, &r.Errors) {
 		r.Valid = false
 	}
 }
