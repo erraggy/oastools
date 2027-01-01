@@ -59,13 +59,14 @@ func cutDecoded(rest string) (first, deeper string) {
 
 // holdsRefTarget reports whether entries holds the component a reference leads
 // to or into, under any of the three readings: stubbing asks it of the
-// document's schemas and responses before it calls a reference missing. rest is
+// document's components of one kind before it calls a reference missing. rest is
 // what the reference holds after its prefix.
 //
 // A pointer into an entry that is there counts as found whether or not it
 // resolves, since an empty stub cannot supply what an existing component lacks.
 // An entry written with no value is one the document does not hold, so a
-// reference to it is still missing.
+// reference to it is still missing ([missingComponentNames] makes an exception
+// for one under a name no component may have).
 func holdsRefTarget[V any](entries map[string]*V, rest string) bool {
 	if holdsName(entries, rest) {
 		return true
