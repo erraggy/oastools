@@ -57,6 +57,10 @@ type refIndex struct {
 	// same reference, and a pointer can be as long as the document allows.
 	found map[string]foundTarget
 
+	// operations remembers, for the same reason, whether each operationRef
+	// leads to an operation: a YAML alias can give one to many links.
+	operations map[string]bool
+
 	// limit is the most bytes the document may come to, written out, and still
 	// be written.
 	limit int
@@ -117,13 +121,21 @@ func (x *refIndex) lookup(ref string) (target any, ok bool) {
 // resolvesToOperation reports whether ref leads to an Operation Object of an
 // OAS 3.x document: to an object, in a place that holds an operation.
 func (x *refIndex) resolvesToOperation(ref string) bool {
-	root, ok := x.root()
-	if !ok {
+	root, built := x.root()
+	if !built {
 		return false
+	}
+	if known, asked := x.operations[ref]; asked {
+		return known
 	}
 	target, pointer, _ := pathutil.ResolvePointerSpelling(root, ref)
 	_, isObject := target.(map[string]any)
-	return isObject && isOperationPointer(pointer)
+	isOperation := isObject && isOperationPointer(pointer)
+	if x.operations == nil {
+		x.operations = make(map[string]bool)
+	}
+	x.operations[ref] = isOperation
+	return isOperation
 }
 
 // isOperationPointer reports whether pointer, a JSON Pointer with no "#", is the

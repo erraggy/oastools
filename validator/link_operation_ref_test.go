@@ -202,3 +202,28 @@ components:
 
 	assert.Empty(t, operationRefErrors(result))
 }
+
+// Many links can share one long operationRef, through a YAML alias for one, and
+// it is followed once for all of them.
+func TestLinksSharingALongOperationRefFollowItOnce(t *testing.T) {
+	name := strings.Repeat("a", 100_000)
+	operation := &parser.Operation{Responses: &parser.Responses{}}
+	doc := &parser.OAS3Document{Paths: parser.Paths{"/" + name: {Get: operation}}}
+	long := strings.Repeat("%61", len(name))
+
+	for ref, want := range map[string]bool{
+		"#/paths/~1" + long + "/get":  true,
+		"#/paths/~1" + long + "/post": false,
+	} {
+		index := newRefIndex(doc, 0)
+		require.Equal(t, want, index.resolvesToOperation(ref))
+
+		allocs := testing.AllocsPerRun(100, func() {
+			if index.resolvesToOperation(ref) != want {
+				t.Error("the answer changed")
+			}
+		})
+
+		assert.Zero(t, allocs)
+	}
+}
