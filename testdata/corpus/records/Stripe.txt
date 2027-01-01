@@ -4,7 +4,7 @@ document Stripe  oas 3.0.0  yaml  sha256 585b581504ae0d6760b823cdfae4ac8a218b53f
 version 3.0.0  format yaml
 errors 0  warnings 0
 paths 431  operations 612  schemas 1538
-written back sha256 4eaa70b8a1c58f5a666c495bd4f13bb8ca08ae06f7835aa3d23ea59bd5667239
+written back sha256 c59fed4871aa0e98f65447920b3b5da594853fea007ab83128e8e830d69bb888
 
 == validate (strict)
 errors 0  warnings 5
@@ -17,7 +17,7 @@ order sha256 834054575446f01869f1b4386a43f10b723d9201e01b55310eac1445add6c67e
 
 == fix (default fix types)
 fixes 0
-output sha256 4eaa70b8a1c58f5a666c495bd4f13bb8ca08ae06f7835aa3d23ea59bd5667239
+output sha256 c59fed4871aa0e98f65447920b3b5da594853fea007ab83128e8e830d69bb888
 output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 5
   warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
@@ -29,7 +29,7 @@ order sha256 834054575446f01869f1b4386a43f10b723d9201e01b55310eac1445add6c67e
 
 == fix (all fix types)
 fixes 0
-output sha256 4eaa70b8a1c58f5a666c495bd4f13bb8ca08ae06f7835aa3d23ea59bd5667239
+output sha256 c59fed4871aa0e98f65447920b3b5da594853fea007ab83128e8e830d69bb888
 output parse: version 3.0.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 5
   warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.0.0.html#operation-object]
@@ -56,7 +56,7 @@ issues: critical 2  warning 769  info 2797
   1 x critical components: HTTP scheme '_' cannot be converted to OAS 2.0, which defines only '_'
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: bearerAuth; the requirement is kept as written
   sha256 of all 3568 lines de7ab1148ff52955115c5bba575576f2b6a94a0899531e45425338d67a684bcb
-output sha256 d22777376025b12a663e927fd85aa774442812b50d458bcf1bf9ef93216631e7
+output sha256 be278965af419268128d7b27880eaa6ee578d1532d3b45a140b56b09eda893dd
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 1  warnings 5
   error security[1].bearerAuth: Security requirement references undefined security scheme: bearerAuth [value "bearerAuth"] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
@@ -76,7 +76,7 @@ issues: critical 0  warning 0  info 3057
   7 x info paths: '_' replaced by '_' in '_' (context: OAS 3.1.0 has no '_' keyword)
   1 x info openapi: Updated version from 3.0.0 to 3.1.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 3057 lines 46a026f4389ac488a6584152448e1dca7375412fc9147e089dae67aedd30cbff
-output sha256 e20b35651576920905fdc7824563d6f5cad0132a9c7a5bf53c1467914af01bc8
+output sha256 f98cbff7d212922b4a6f34a229307da76c59d611d6285857718b1fe9555532c1
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 5
   warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.1.0.html#operation-object]
@@ -95,7 +95,7 @@ issues: critical 0  warning 0  info 3057
   7 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
   1 x info openapi: Updated version from 3.0.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   sha256 of all 3057 lines 9a0e67dbc2e324926f13afe40c783b6eefa3d96b2d0656417f6346c8f7268b3e
-output sha256 1878dfef3b0ecbce7951fc45eeb88f2e0534d4f4677955f484031b0eb3d65ac5
+output sha256 7386a05f45056a6dc0082e68efba157b2167005680409c13d785fe4b2e6edd50
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 5
   warning paths./v1/application_fees/{id}/refund.post: Operation should have a description or summary for better documentation [field description] [op operationId: PostApplicationFeesIdRefund] [spec https://spec.openapis.org/oas/v3.2.0.html#operation-object]
@@ -127,5 +127,5 @@ warnings 1969
   431 x warning path_collision paths: path '_' kept existing value: <corpus>/stripe-spec3.yaml -> <corpus>/stripe-spec3.yaml
   sha256 of all 1969 lines b0d45bfef7d599588ce46e41ba1f71a3fbb72ced89713df89dbffa1b57faa37d
 paths 431  operations 612  schemas 1538
-output sha256 595614796b152c879c86721b72755493d8ffc5fe266e94be011f48773ad3122f
+output sha256 866746e06fc4e639f146bbb8798dfa6ae7e9fe5e1b83ee83fb02a27bdd1ef12b
 changes from source 0

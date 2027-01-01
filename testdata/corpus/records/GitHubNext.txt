@@ -4,7 +4,7 @@ document GitHubNext  oas 3.1.0  json  sha256 101bbc06f4e112c129de9431042fef2c814
 version 3.1.0  format json
 errors 0  warnings 0
 paths 850  operations 1572  schemas 1000
-written back sha256 daafdb0c3d9cbdf2a9491c7d476ce8788bfe2e75348976f54edc96c01d484eaa
+written back sha256 ed9191bf26902b3775003059e98117e108e7793c56d1927d425532c090f22819
 
 == validate (strict)
 errors 2  warnings 16
@@ -30,7 +30,7 @@ order sha256 e683f23a818ad493489a9a844e561a17713915052456706c2aba3dc4d3ce3be3
 
 == fix (default fix types)
 fixes 0
-output sha256 daafdb0c3d9cbdf2a9491c7d476ce8788bfe2e75348976f54edc96c01d484eaa
+output sha256 ed9191bf26902b3775003059e98117e108e7793c56d1927d425532c090f22819
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 1
   error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
@@ -43,7 +43,7 @@ fixes 3
   pruned-unused-schema components.schemas.campaign-alert-type: removed unreferenced schema 'campaign-alert-type'
   pruned-unused-schema components.schemas.repository-rule-params-proof-of-presence: removed unreferenced schema 'repository-rule-params-proof-of-presence'
   pruned-unused-schema components.schemas.repository-rule-params-restricted-commits: removed unreferenced schema 'repository-rule-params-restricted-commits'
-output sha256 b4c34decba5277877f78e474c7a0c216ca6e06cc3a299d20982015f88720835b
+output sha256 f2c600e979e29ac38cf40bf468f0b8dcb7f4b81c204881db18fd1a465ccf9c4f
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 1
   error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.1.0.html#paths-object]
@@ -86,7 +86,7 @@ issues: critical 1  warning 122  info 4934
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   sha256 of all 5057 lines 85d3e6d93209f93558573fa8b685dab34ea5c3d2b985408e0b4498d64739564c
-output sha256 ce31a6ea662732ee12f2e864eaeca673619cbb074789a49dfdae484240fab771
+output sha256 fbcee6f37d7057f8e630f247d1c5a13913e0cd170f9570bd9bff2c902d50d47c
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 0
   error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
@@ -113,7 +113,7 @@ issues: critical 0  warning 0  info 4204
   1 x info paths: '_' list of string, array replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
   1 x info paths: '_' list of string, object replaced by an '_' of one schema for each, with '_' on the first (context: OAS 3.0.3 takes the name of one type in '_', and has no type of null)
   sha256 of all 4204 lines 3763e6e68187c6e076a2443a4c9693e5f3a9e130afae4c78c524bb93fc2ba3c9
-output sha256 293e40ca387025705bb82725580f15785b35b4bfaee4e550aef053556edf054c
+output sha256 9148f3453e9bcab70949f745a61a8807c1ebc91d7c3469dda08a564e34e6bc01
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
 output validate (not strict): errors 3  warnings 1
@@ -126,7 +126,7 @@ order sha256 794b8ab3b891a11094995b10ba5e97bbea88fb99b8b78439b52c677544ed4ceb
 == convert 3.2.0
 issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 60be8b943989001e03fc95536e5796c84b2122fea5483dded548ed65be2d5c2b
+output sha256 b93b56576bd2f60b77b277b5efb2db268ff04fa5b8de22bf87e45701a300b1cc
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 3  warnings 1
   error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v3.2.0.html#paths-object]
@@ -159,5 +159,5 @@ warnings 2127
   277 x warning webhook_collision webhooks: webhook '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
   sha256 of all 2127 lines afb1a5496387f01614fd5261fd8b59ef41375a23d87a8d39596ffa3f062b8a47
 paths 850  operations 1572  schemas 1000
-output sha256 daafdb0c3d9cbdf2a9491c7d476ce8788bfe2e75348976f54edc96c01d484eaa
+output sha256 ed9191bf26902b3775003059e98117e108e7793c56d1927d425532c090f22819
 changes from source 0
