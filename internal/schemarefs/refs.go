@@ -57,121 +57,126 @@ func firstToken(suffix string) string {
 // sits, which no caller asks: written out for each subschema, a long property
 // name above many of them costs its length every time.
 func EachRef(schema *parser.Schema, visit func(name string)) {
+	eachSchema(schema, func(s *parser.Schema) {
+		if name := SchemaName(s.Ref); name != "" {
+			visit(name)
+		}
+	})
+}
+
+// eachSchema calls visit for schema and every subschema within it, under each
+// keyword that can hold one.
+func eachSchema(schema *parser.Schema, visit func(*parser.Schema)) {
 	if schema == nil {
 		return
 	}
 
-	// Check direct $ref
-	if schema.Ref != "" {
-		if name := SchemaName(schema.Ref); name != "" {
-			visit(name)
-		}
-	}
+	visit(schema)
 
 	// Check properties
 	for _, propSchema := range schema.Properties {
 		if propSchema != nil {
-			EachRef(propSchema, visit)
+			eachSchema(propSchema, visit)
 		}
 	}
 
 	// Check items
 	for _, itemsSchema := range schemautil.SchemaOrBoolSchemas(schema.Items) {
-		EachRef(itemsSchema, visit)
+		eachSchema(itemsSchema, visit)
 	}
 
 	// Check additionalProperties
 	for _, addProps := range schemautil.SchemaOrBoolSchemas(schema.AdditionalProperties) {
-		EachRef(addProps, visit)
+		eachSchema(addProps, visit)
 	}
 
 	// Check composition keywords
 	for _, s := range schema.AllOf {
 		if s != nil {
-			EachRef(s, visit)
+			eachSchema(s, visit)
 		}
 	}
 	for _, s := range schema.AnyOf {
 		if s != nil {
-			EachRef(s, visit)
+			eachSchema(s, visit)
 		}
 	}
 	for _, s := range schema.OneOf {
 		if s != nil {
-			EachRef(s, visit)
+			eachSchema(s, visit)
 		}
 	}
 	if schema.Not != nil {
-		EachRef(schema.Not, visit)
+		eachSchema(schema.Not, visit)
 	}
 
 	// Check patternProperties
 	for _, patternSchema := range schema.PatternProperties {
 		if patternSchema != nil {
-			EachRef(patternSchema, visit)
+			eachSchema(patternSchema, visit)
 		}
 	}
 
 	// Check prefixItems (JSON Schema 2020-12)
 	for _, s := range schema.PrefixItems {
 		if s != nil {
-			EachRef(s, visit)
+			eachSchema(s, visit)
 		}
 	}
 
 	// Check additionalItems
 	for _, addItems := range schemautil.SchemaOrBoolSchemas(schema.AdditionalItems) {
-		EachRef(addItems, visit)
+		eachSchema(addItems, visit)
 	}
 
 	// Check contains
 	if schema.Contains != nil {
-		EachRef(schema.Contains, visit)
+		eachSchema(schema.Contains, visit)
 	}
 
 	// Check propertyNames
 	if schema.PropertyNames != nil {
-		EachRef(schema.PropertyNames, visit)
+		eachSchema(schema.PropertyNames, visit)
 	}
 
 	// Check dependentSchemas
 	for _, depSchema := range schema.DependentSchemas {
 		if depSchema != nil {
-			EachRef(depSchema, visit)
+			eachSchema(depSchema, visit)
 		}
 	}
 
 	// Check conditional schemas (if/then/else)
 	if schema.If != nil {
-		EachRef(schema.If, visit)
+		eachSchema(schema.If, visit)
 	}
 	if schema.Then != nil {
-		EachRef(schema.Then, visit)
+		eachSchema(schema.Then, visit)
 	}
 	if schema.Else != nil {
-		EachRef(schema.Else, visit)
+		eachSchema(schema.Else, visit)
 	}
 
 	// Check contentSchema
 	if schema.ContentSchema != nil {
-		EachRef(schema.ContentSchema, visit)
+		eachSchema(schema.ContentSchema, visit)
 	}
 
 	// Check $defs
 	for _, defSchema := range schema.Defs {
 		if defSchema != nil {
-			EachRef(defSchema, visit)
+			eachSchema(defSchema, visit)
 		}
 	}
 
 	// Check unevaluatedProperties
 	for _, unevProps := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedProperties) {
-		EachRef(unevProps, visit)
+		eachSchema(unevProps, visit)
 	}
 
 	// Check unevaluatedItems
 	for _, unevItems := range schemautil.SchemaOrBoolSchemas(schema.UnevaluatedItems) {
-		EachRef(unevItems, visit)
+		eachSchema(unevItems, visit)
 	}
 }
 
@@ -198,12 +203,18 @@ func EachRef(schema *parser.Schema, visit func(name string)) {
 // where the two readings differ, leaving the names alone keeps the document
 // saying what its author wrote.
 //
+// A discriminator relies on names the same way without a $ref to show for it.
+// The schemas its mapping names are counted as references of the tree holding
+// it, and the schemas that extend its holder with allOf, whose names are the
+// values it takes, are held apart from one another (#897).
+//
 // joiner's Example_deduplicationDistinctNames shows both sides of this from a
 // caller's point of view: the pair held apart, and a pair still consolidated.
 type Distinct struct {
-	// trees maps a component schema name to the trees that reference it.
-	// Trees are numbered by the order they were walked in; the number is an
-	// identity and means nothing else.
+	// trees maps a component schema name to the trees that reference it, and
+	// to the discriminators that choose it through allOf. Trees are numbered by
+	// the order they were walked in; the number is an identity and means
+	// nothing else. A discriminator is named by familyPrefix and its holder.
 	trees map[string]map[string]struct{}
 }
 
@@ -269,25 +280,29 @@ func intersects(left, right map[string]struct{}) bool {
 // ComponentSchemaNames returns the keys of a document's component schema map,
 // which is the set a reference token has to be resolved against.
 func ComponentSchemaNames(doc any) map[string]struct{} {
-	// A typed nil reaches here ahead of the walk that reports it, so the nil
-	// checks are this function's own to make.
-	var names map[string]*parser.Schema
-	switch typed := doc.(type) {
-	case *parser.OAS2Document:
-		if typed != nil {
-			names = typed.Definitions
-		}
-	case *parser.OAS3Document:
-		if typed != nil && typed.Components != nil {
-			names = typed.Components.Schemas
-		}
-	}
-
-	keys := make(map[string]struct{}, len(names))
-	for name := range names {
+	schemas := componentSchemas(doc)
+	keys := make(map[string]struct{}, len(schemas))
+	for name := range schemas {
 		keys[name] = struct{}{}
 	}
 	return keys
+}
+
+// componentSchemas returns a document's component schema map.
+func componentSchemas(doc any) map[string]*parser.Schema {
+	// A typed nil reaches here ahead of the walk that reports it, so the nil
+	// checks are this function's own to make.
+	switch typed := doc.(type) {
+	case *parser.OAS2Document:
+		if typed != nil {
+			return typed.Definitions
+		}
+	case *parser.OAS3Document:
+		if typed != nil && typed.Components != nil {
+			return typed.Components.Schemas
+		}
+	}
+	return nil
 }
 
 // ResolveName maps a reference token to the component key it denotes.
@@ -323,8 +338,9 @@ func ResolveName(token string, keys map[string]struct{}) string {
 // they sit, whether by rewriting them or by aliasing the folded name, so an
 // unnamed parent loses the distinction just as a named one does.
 //
-// The per-tree walk is EachRef, which reads every keyword a subschema can
-// hide under.
+// The per-tree walk reads every keyword a subschema can hide under, as EachRef
+// does. A schema a discriminator's mapping names is one the tree references,
+// though the mapping holds a string and not a $ref.
 func Collect(doc any) (*Distinct, error) {
 	return CollectAliased(doc, nil)
 }
@@ -352,6 +368,14 @@ func CollectAliased(doc any, aliases map[string]string) (*Distinct, error) {
 	}
 
 	d := &Distinct{trees: make(map[string]map[string]struct{})}
+	resolve := func(token string) string {
+		name := ResolveName(token, keys)
+		if target, ok := follow[name]; ok {
+			return target
+		}
+		return name
+	}
+
 	trees := 0
 	err := walker.Walk(&parser.ParseResult{Document: doc},
 		walker.WithLazyPaths(),
@@ -359,17 +383,13 @@ func CollectAliased(doc any, aliases map[string]string) (*Distinct, error) {
 			// Every schema reaching this handler is a tree root, because
 			// SkipChildren stops the walk from descending into subschemas.
 			tree := strconv.Itoa(trees)
-			EachRef(schema, func(token string) {
-				name := ResolveName(token, keys)
-				if target, ok := follow[name]; ok {
-					name = target
+			eachSchema(schema, func(s *parser.Schema) {
+				if name := SchemaName(s.Ref); name != "" {
+					d.hold(resolve(name), tree)
 				}
-				holders := d.trees[name]
-				if holders == nil {
-					holders = make(map[string]struct{}, 1)
-					d.trees[name] = holders
-				}
-				holders[tree] = struct{}{}
+				eachMapped(s.Discriminator, keys, func(token string) {
+					d.hold(resolve(token), tree)
+				})
 			})
 			trees++
 			return walker.SkipChildren
@@ -378,5 +398,110 @@ func CollectAliased(doc any, aliases map[string]string) (*Distinct, error) {
 		return nil, err
 	}
 
+	d.holdFamilies(componentSchemas(doc), resolve)
 	return d, nil
+}
+
+// hold records that holder keeps name apart from the other names it holds.
+func (d *Distinct) hold(name, holder string) {
+	holders := d.trees[name]
+	if holders == nil {
+		holders = make(map[string]struct{}, 1)
+		d.trees[name] = holders
+	}
+	holders[holder] = struct{}{}
+}
+
+// eachMapped calls visit for every component schema a discriminator names in
+// its mapping or as its default. An entry is a reference or a bare name, and a
+// bare one counts only when keys has it, since a string that is neither can be
+// a URI of another document.
+func eachMapped(discriminator *parser.Discriminator, keys map[string]struct{}, visit func(token string)) {
+	if discriminator == nil {
+		return
+	}
+	entry := func(value string) {
+		if name := SchemaName(value); name != "" {
+			visit(name)
+		} else if _, ok := keys[value]; ok {
+			visit(value)
+		}
+	}
+	for _, value := range discriminator.Mapping {
+		entry(value)
+	}
+	entry(discriminator.DefaultMapping)
+}
+
+// familyPrefix starts the identity of a discriminator in Distinct.trees, which
+// keeps it from meeting the number of a tree.
+const familyPrefix = "discriminator of "
+
+// holdFamilies holds apart the component schemas one discriminator chooses
+// between through allOf. A discriminator takes the name of any schema that
+// extends its holder, directly or through another schema, so those names are
+// values of the payload and two of them never mean the same:
+//
+//	Pet: {discriminator: {propertyName: kind}}
+//	Cat: {allOf: [{$ref: Pet}, ...]}   kind: Cat
+//	Dog: {allOf: [{$ref: Pet}, ...]}   kind: Dog
+//
+// A schema is recorded under the topmost holders it extends and not under each
+// one on the way. Whatever extends a lower holder extends those above it too, so
+// two schemas share a topmost holder exactly when they share any, and a long
+// chain of holders costs one entry for each schema.
+func (d *Distinct) holdFamilies(schemas map[string]*parser.Schema, resolve func(string) string) {
+	families := make(map[string][]string, len(schemas))
+	var familiesOf func(name string) []string
+	familiesOf = func(name string) []string {
+		if found, ok := families[name]; ok {
+			return found
+		}
+		// Recorded before the bases are read, so schemas that extend each other
+		// in a circle end here.
+		families[name] = nil
+		var found []string
+		eachBase(schemas[name], func(token string) {
+			base := resolve(token)
+			above := familiesOf(base)
+			if len(above) == 0 && holdsDiscriminator(schemas[base]) {
+				above = []string{base}
+			}
+			for _, family := range above {
+				if !slices.Contains(found, family) {
+					found = append(found, family)
+				}
+			}
+		})
+		families[name] = found
+		return found
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(schemas)) {
+		for _, family := range familiesOf(name) {
+			d.hold(name, familyPrefix+family)
+		}
+	}
+}
+
+// eachBase calls visit for every component schema that schema extends: one its
+// allOf references, or the one it is a reference to. An allOf inside an allOf
+// extends as much as the outer one.
+func eachBase(schema *parser.Schema, visit func(token string)) {
+	if schema == nil {
+		return
+	}
+	if name := SchemaName(schema.Ref); name != "" {
+		visit(name)
+	}
+	for _, part := range schema.AllOf {
+		eachBase(part, visit)
+	}
+}
+
+// holdsDiscriminator reports whether schema has a discriminator of its own, at
+// its top or in a part of its allOf.
+func holdsDiscriminator(schema *parser.Schema) bool {
+	return schema != nil &&
+		(schema.Discriminator != nil || slices.ContainsFunc(schema.AllOf, holdsDiscriminator))
 }
