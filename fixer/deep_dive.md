@@ -46,7 +46,7 @@ The fixer analyzes OAS documents and applies fixes for issues that would cause v
 | `FixTypePrunedEmptyPath` | ❌ Disabled | Removes paths with no HTTP operations |
 | `FixTypeEnumCSVExpanded` | ❌ Disabled | Expands CSV enum strings to typed arrays (e.g., "1,2,3" → [1, 2, 3]) |
 | `FixTypeDuplicateOperationId` | ❌ Disabled | Renames duplicate operationId values to ensure uniqueness |
-| `FixTypeStubMissingRef` | ❌ Disabled | Creates empty stubs for schemas and responses a local `$ref` names and the document does not define |
+| `FixTypeStubMissingRef` | ❌ Disabled | Creates empty stubs for what a local `$ref` names and the document does not define. See [which kinds get a stub](#which-missing-references-get-a-stub) |
 
 **How `FixTypeMissingPathParameter` decides what is missing**
 
@@ -171,13 +171,40 @@ earlier releases the search for an operationId stopped after 9,999 names, and
 every further duplicate got the original operationId followed by `10000`, so the
 fixed document still held duplicates.
 
+<a id="which-missing-references-get-a-stub"></a>
+
+**Which missing references get a stub**
+
+`FixTypeStubMissingRef` adds a stub for a kind of component that can be valid
+without the fixer making anything up:
+
+| Missing component | Stub | From |
+|---|---|---|
+| Schema | `{}`, any value | OAS 2.0 |
+| Response | a `description`, set with `WithStubResponseDescription` | OAS 2.0 |
+| Request body | `content: {"*/*": {}}`, any body | OAS 3.0 |
+| Header | `schema: {}`, any value | OAS 3.0 |
+| Example | `{}` | OAS 3.0 |
+| Callback | `{}`, no requests | OAS 3.0 |
+| Path item | `{}`, no operations | OAS 3.1 |
+| Parameter, link, security scheme | none | |
+
+The last row needs something only the author knows: a parameter's name and where
+it goes, the operation a link leads to, a security scheme's type. `validate` still
+reports a reference to a missing one, and so does `oastools fix`.
+
+A request body, header, example, callback or path item gets a stub only under a
+name OAS 3.x allows for a component (`^[a-zA-Z0-9._-]+$`). A stub under any other
+name would itself be an error. A percent-encoded name is stubbed under its decoded
+form: `#/components/headers/Rate%2DLimit` adds a header named `Rate-Limit`.
+
 **How a `$ref` that goes on past a schema is read**
 
 A `$ref` may point inside a component, as `#/components/schemas/User/properties/age`
 does. `FixTypeStubMissingRef`, `FixTypePrunedUnusedSchema` and
 `FixTypeRenamedGenericSchema` read it as a use of `User`: nothing is stubbed for
 it, `User` is kept, and when `User` is renamed the rest of the pointer stays as
-written. The stub pass reads a response reference the same way.
+written. The stub pass reads a reference to any other kind of component the same way.
 
 A reference is read three ways. Two find the schema's name the way `validate`
 does: as written, where `/` ends the name and `~1` and `~0` are undone, and
@@ -198,7 +225,7 @@ still reports. What each pass does with them:
   schema: {$ref: "#/components/schemas/User/properties/nope"} # no stub
   ```
 
-- A reference no reading finds is stubbed under the whole name, so
+- A schema or response reference no reading finds is stubbed under the whole name, so
   `#/definitions/gone/store.Pet` adds a definition named `gone/store.Pet`.
   `validate` reads that reference as a pointer into `gone` and still reports it.
   A reference that percent-encodes its prefix and goes on past a name
