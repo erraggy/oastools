@@ -3,6 +3,8 @@ package fixer
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -274,9 +276,11 @@ paths:
 		want []string
 	}{
 		{"around", []error{first, noTitle, duplicate, noResponses, last}, []string{"first", title, missing, "last"}},
-		{"wrapped", []error{noTitle, wrapped, noResponses}, []string{title, missing, wrapped.Error()}},
+		{"wrapped", []error{noTitle, wrapped, noResponses}, []string{title, wrapped.Error(), missing}},
 		{"the text of a structure error", []error{noTitle, duplicate, noResponses, errors.New(missing)}, []string{title, missing, missing}},
 		{"the text of a root error", []error{noTitle, duplicate, noResponses, errors.New(title)}, []string{title, missing, title}},
+		{"the text of a root error, before it", []error{errors.New(title), noTitle, duplicate, noResponses}, []string{title, title, missing}},
+		{"without the root error", []error{duplicate, noResponses}, []string{missing}},
 		{"joined", []error{errors.Join(first, duplicate)}, []string{errors.Join(first, duplicate).Error()}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -285,6 +289,16 @@ paths:
 			require.NoError(t, err)
 			require.True(t, result.HasFixes())
 			assert.Equal(t, tc.want, errorTexts(result.ParseErrors))
+
+			// An error the fixes do not decide about is the very one handed over,
+			// not another with its text.
+			for _, given := range tc.errs {
+				if !isStructureError(given) {
+					assert.True(t, slices.ContainsFunc(result.ParseErrors, func(err error) bool {
+						return any(err) == any(given)
+					}), "%v", given)
+				}
+			}
 		})
 	}
 
@@ -301,4 +315,32 @@ paths:
 		require.True(t, result.HasFixes())
 		assert.Equal(t, parsed.Errors, result.ParseErrors)
 	}
+}
+
+// An error about the document as a whole can be among those the source only
+// counted. It is listed once the fixes have made room for it.
+func TestARootErrorTheSourceOnlyCountedIsListed(t *testing.T) {
+	const paths = 100_000
+	doc := &parser.OAS3Document{
+		OpenAPI:    "3.0.3",
+		OASVersion: parser.OASVersion303,
+		Info:       &parser.Info{Version: "1"},
+		Paths:      make(parser.Paths, paths),
+		Webhooks:   map[string]*parser.PathItem{},
+	}
+	for i := range paths {
+		// A path with no slash in front is an error, and one with no operation
+		// is pruned.
+		doc.Paths["p"+strconv.Itoa(i)] = &parser.PathItem{}
+	}
+	source := parser.ParseResult{Document: doc, Version: "3.0.3", OASVersion: parser.OASVersion303}
+	source.Errors = source.StructureErrors()
+	require.Len(t, source.Errors, paths+1)
+	require.True(t, omitsErrors(source.Errors))
+
+	result, err := FixWithOptions(WithParsed(source), WithEnabledFixes(FixTypePrunedEmptyPath))
+	require.NoError(t, err)
+	require.Len(t, result.ParseErrors, 2)
+	assert.ErrorContains(t, result.ParseErrors[0], "missing required field 'info.title'")
+	assert.ErrorContains(t, result.ParseErrors[1], "'webhooks' field is only supported in OAS 3.1.0 and later")
 }
