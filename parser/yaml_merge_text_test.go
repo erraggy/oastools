@@ -507,13 +507,15 @@ func TestYAMLMergeMarkBesideANullBuiltInGo(t *testing.T) {
 		})
 	}
 
+	// The library keeps a place for a document it built nothing for, and takes one
+	// that is a null key for the key before it.
 	var root yaml.Node
-	require.NoError(t, yaml.Unmarshal([]byte(`{default: ~, enum: [~, a]}`), &root))
-	root.Content[0].Content[1] = document("!!merge", "<<")
-	root.Content[0].Content[3].Content[0] = document("!!merge", "<<")
+	require.NoError(t, yaml.Unmarshal([]byte(`{x-a: <<, ~: ~, enum: [~, a]}`), &root))
+	root.Content[0].Content[2] = document("!!null", "~")
+	root.Content[0].Content[5].Content[0] = document("!!merge", "<<")
 	var schema Schema
 	require.NoError(t, root.Decode(&schema))
-	assert.Equal(t, Schema{Default: "<<", Enum: []any{"<<", "a"}}, schema)
+	assert.Equal(t, Schema{Enum: []any{nil, "a"}, Extra: map[string]any{"x-a": nil}}, schema)
 }
 
 // Asking for a node counts against the library's limit on aliases, so a server
@@ -553,9 +555,6 @@ func TestYAMLAliasedEnds(t *testing.T) {
 	first, second := &yaml.Node{Kind: yaml.AliasNode}, &yaml.Node{Kind: yaml.AliasNode}
 	first.Alias, second.Alias = second, first
 	assert.Equal(t, yaml.AliasNode, yamlAliased(&yaml.Node{Kind: yaml.AliasNode, Alias: first}).Kind)
-	document := &yaml.Node{Kind: yaml.DocumentNode}
-	document.Content = []*yaml.Node{{Kind: yaml.AliasNode, Alias: document}}
-	assert.NotNil(t, yamlAliased(document))
 	value := &yaml.Node{Kind: yaml.ScalarNode}
 	chain := value
 	for range 3 * yamlMaxNesting {

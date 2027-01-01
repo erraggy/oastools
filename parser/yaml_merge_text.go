@@ -18,9 +18,10 @@ import (
 // back into what the library built, by the nodes the values were built from.
 //
 // No value is built a second time, which would count twice against the library's
-// limit on aliases. Asking for the node counts once, so Server and Response, which
-// need it for nothing else, ask only where text can be missing. A key that is not
-// plain text is read again, to know what it was built as. What is gone through is what was built, never a node alone:
+// limit on aliases. Asking for the node counts once, so Server and Response,
+// which need it for nothing else, ask only for an extension that can lack text or
+// for any examples. A key that is not plain text is read again, to know what it
+// was built as. What is gone through is what was built, never a node alone:
 // a merge can leave out a large value at each of thousands of places, and going
 // through it there costs far more than the decode did.
 
@@ -141,7 +142,8 @@ func (f *yamlAnyFields) restoreMergeText(node *yaml.Node, out any) {
 
 // yamlMergedNulls returns the keys that have a null in a mapping merged into
 // mapping. Where one is unset, the library may have built that null, by rules for
-// merges the caller gave, and not left out a `<<`.
+// merges the caller gave, and not left out a `<<`. A document in a value, which
+// only a tree built in Go has, may hold a null and counts as one.
 func yamlMergedNulls(mapping *yaml.Node) map[string]bool {
 	source, _ := yamlMergedInto(mapping)
 	if source == nil {
@@ -156,7 +158,8 @@ func yamlMergedNulls(mapping *yaml.Node) map[string]bool {
 				continue
 			}
 			value = yamlAliased(value)
-			if (value.Kind == yaml.ScalarNode || value.Tag != "" || value.IsZero()) && yamlIsNull(value) {
+			if value.Kind == yaml.DocumentNode ||
+				(value.Kind == yaml.ScalarNode || value.Tag != "" || value.IsZero()) && yamlIsNull(value) {
 				nulls[entry.key] = true
 			}
 		}
@@ -322,34 +325,22 @@ func yamlMayLackText(mapping *yaml.Node, except map[string]bool) bool {
 	return may
 }
 
-// yamlAliased returns what node stands for: what it is an alias of, or what it
-// holds where it is a document. Text has no alias of an alias and no document in
-// a value, and a tree built in Go may have both. Where such a chain leads back to
-// itself, which the library refuses in what it reads, a node in it is returned.
+// yamlAliased returns what node is an alias of, or node where it is none. Text has
+// no alias of an alias, and a tree built in Go may have one. Where such a chain
+// leads back to itself, which the library refuses in what it reads, an alias in
+// it is returned.
 func yamlAliased(node *yaml.Node) *yaml.Node {
-	next := func(node *yaml.Node) *yaml.Node {
-		switch {
-		case node.Kind == yaml.AliasNode:
-			return node.Alias
-		case node.Kind == yaml.DocumentNode && len(node.Content) == 1:
-			return node.Content[0]
-		}
-		return nil
-	}
 	behind := node // goes half as fast, so a loop catches up with it
-	for step := 1; ; step++ {
-		further := next(node)
-		if further == nil {
-			return node
-		}
-		node = further
+	for step := 1; node.Kind == yaml.AliasNode && node.Alias != nil; step++ {
+		node = node.Alias
 		if step%2 == 0 {
-			behind = next(behind)
+			behind = behind.Alias
 		}
 		if node == behind {
-			return node
+			break
 		}
 	}
+	return node
 }
 
 // yamlMayLackExtension reports whether an extension can lack text: one that was
