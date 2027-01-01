@@ -338,7 +338,9 @@ func TestAFixOfADocumentThatHoldsItselfReturns(t *testing.T) {
 
 				written := mode.mutable && !mode.dry
 				if written {
-					assert.Len(t, get.Parameters, 1, "the document handed over holds the fix")
+					// The path has an operation of its own where the loop goes
+					// through a callback, which has no template to fix.
+					assert.Len(t, doc.Paths["/pets/{id}"].Get.Parameters, 1, "the document handed over holds the fix")
 				} else {
 					assert.Empty(t, get.Parameters, "the caller's document")
 				}

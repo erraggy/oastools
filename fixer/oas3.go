@@ -22,7 +22,8 @@ func (f *Fixer) fixOAS3(parseResult parser.ParseResult, result *FixResult) (*Fix
 	// The passes write to doc. The caller's document is theirs unless they
 	// handed it over, and a dry run changes no document at all, so both get a
 	// copy to write to. A document built in Go may hold itself, and the
-	// generated DeepCopy never returns from one that does.
+	// generated DeepCopy never returns from one that does. It may also hold one
+	// object at many places, and the copy holds one there too.
 	doc := srcDoc
 	if f.DryRun || !f.MutableInput {
 		doc = doccopy.Copy(srcDoc)
@@ -52,7 +53,7 @@ func (f *Fixer) fixOAS3(parseResult parser.ParseResult, result *FixResult) (*Fix
 // fixMissingPathParametersOAS3 adds missing path parameters to an OAS 3.x document.
 // Fixes are applied in sorted order (by path, method, parameter name) for deterministic output.
 func (f *Fixer) fixMissingPathParametersOAS3(doc *parser.OAS3Document, result *FixResult) {
-	f.fixMissingPathParameters(doc.Paths, doc.OASVersion, paramutil.NewOAS3Resolver(doc), result)
+	f.fixMissingPathParameters(pathItemsOAS3(doc), paramutil.NewOAS3Resolver(doc), result)
 }
 
 // fixInvalidSchemaNamesOAS3 renames schemas with invalid characters (like generic types)

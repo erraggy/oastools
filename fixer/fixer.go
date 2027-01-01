@@ -203,13 +203,12 @@ type Fixer struct {
 	// itself, whatever MutableInput says: a later pass reads what an earlier
 	// one wrote. FixResult.Document is then the document as given.
 	//
-	// The copy is a tree, as it is without MutableInput. So for a document
-	// built in Go that holds one object at several places, a dry run lists a
-	// fix at each, where a real run with MutableInput fixes the object once.
-	// A document built in Go that holds itself is copied as it is shaped: the
-	// copy holds itself as it does, and an object it holds at several places
-	// is one object in the copy. So a schema is fixed once there, at the first
-	// place it has. No parsed document holds itself.
+	// The copy is shaped as the document is, like the copy a run without
+	// MutableInput writes to. A document built in Go can hold one object at
+	// several places, and can hold itself: the copy holds one object at the
+	// same places, so a schema is fixed once, and listed once, at the first
+	// place it has. A dry run, a run on a copy and a run with MutableInput
+	// list the same fixes. No parsed document holds an object at two places.
 	DryRun bool
 	// StubConfig configures how missing reference stubs are created.
 	StubConfig StubConfig
@@ -247,9 +246,7 @@ type Fixer struct {
 	// memory its objects and lists take, which on a 64-bit system is over 800 bytes for an added
 	// parameter's schema. One that comes to more is refused with an
 	// [oaserrors.ResourceLimitError], and so is a source over the limit that
-	// needs no fix. A dry run of a parsed document counts as the real run does
-	// (one of a document built in Go that holds an object at several places
-	// counts it at each, where the real run fixes it once). An enum that lists
+	// needs no fix. A dry run counts as the real run does. An enum that lists
 	// a CSV text many times, and the tags a naming template joins with {tags},
 	// are held to what is left before they are put together. The tags are
 	// measured as written, so a modifier that takes characters out, as
@@ -505,7 +502,10 @@ func WithStubResponseDescription(desc string) Option {
 
 // WithMutableInput indicates the caller is transferring ownership of the input
 // document and the fixer may mutate it directly instead of copying.
-// Default is false (defensive copy for safety).
+// Default is false (defensive copy for safety). The copy is shaped as the
+// document is: where a document built in Go holds one object at several
+// places, the result holds one object at those places too, and a change made
+// to it at one of them shows at all of them.
 //
 // Use this when:
 //   - You've already copied the document for your own use

@@ -156,18 +156,18 @@ func undeclaredTemplateParams(pathPattern string, pathItem *parser.PathItem, res
 	return params
 }
 
-// findMissingPathParams finds the path parameters an operation is missing.
-// undeclared is what undeclaredTemplateParams returned for the operation's path
-// item, and the result keeps its sorted order.
+// findMissingPathParams finds the path parameters an operation is missing,
+// given the parameters it declares. undeclared is what undeclaredTemplateParams
+// returned for the operation's path item, and the result keeps its sorted order.
 //
 // A parameter the operation declares may be a $ref too. When one cannot be
 // resolved no parameters are reported missing, for the reason given above.
-func findMissingPathParams(undeclared templateParams, op *parser.Operation, resolver paramutil.Resolver) []string {
+func findMissingPathParams(undeclared templateParams, parameters []*parser.Parameter, resolver paramutil.Resolver) []string {
 	if len(undeclared.names) == 0 {
 		return nil
 	}
 
-	declared, complete := resolver.DeclaredPathParams(op.Parameters)
+	declared, complete := resolver.DeclaredPathParams(parameters)
 	if !complete {
 		return nil
 	}

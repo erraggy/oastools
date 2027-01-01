@@ -397,12 +397,34 @@ passes run in full on a copy the fixer keeps to itself, because a later pass
 reads what an earlier one wrote (a stub, a schema's new name), so the document
 passed in is never changed, with `WithMutableInput(true)` either, and
 `result.Document` is that document as given. The copy is the cost of a preview.
-It is a tree, like the copy a run without `WithMutableInput(true)` makes: for a
-document built in Go that holds one object at several places, a dry run lists a
-fix at each place. One that holds itself is copied as it is shaped: the copy
-holds itself as it does, and an object it holds at several places is one object
-in the copy. So a schema is fixed once there, at the first place it has. No
-parsed document holds itself.
+
+### Documents Built in Go That Share Objects
+
+No parsed document holds one object at two places. A document built in Go can:
+one schema used by several responses, one operation under several paths. It can
+also hold itself. The copy a run writes to, for a dry run and for a run without
+`WithMutableInput(true)`, is shaped as the document is, so it holds one object
+wherever the document does. Three things follow:
+
+- A shared object is fixed once and listed once, at the first place it has. A
+  dry run, a run on a copy and a run with `WithMutableInput(true)` list the same
+  fixes, and the document is written as the same JSON or YAML as when every
+  place has an object of its own.
+- The result shares as the input did, so a change made to the result at one
+  place shows at every place that holds the object. Nothing in the result is an
+  object of the input, apart from what a field of type `any` holds that is not
+  an object, a list or a schema.
+- Where two places need different fixes, the later one is given an object of
+  its own. A path parameter belongs to one path template, so an operation or a
+  path item that two paths hold stays one object only where both templates
+  name the same missing parameters, and one that a webhook, a reusable path
+  item or a callback holds too is left as it was there. A duplicate
+  operationId is renamed in an operation of its own at each place after the
+  first.
+
+One case keeps one name where separate objects would get several: a path item
+that a callback holds and another place holds too is read once, so its
+operations have one operationId at every place that holds it.
 
 ### Generic Schema Renaming
 

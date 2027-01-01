@@ -27,25 +27,19 @@ import (
 // is kept as it is and shared with the original: a pointer, a struct, a
 // function, a map of another type.
 //
-// A document that does not hold itself is copied as DeepCopy copies it: a
-// pointer, map or slice that two places share is copied for each, so the copy
-// shares nothing between two places. Kept shared, a fix made through one use
-// would show through the others.
-//
-// A document that holds itself has no copy of that kind, so it is copied as
-// it is shaped: each pointer, map and slice once, shared where the document
-// shares and holding itself where the document does. Copy finds out which
-// document it has by copying it the first way, and starts again the second
-// way when it meets a value it is in the middle of copying. A nil doc gives
+// The copy is shaped as the document is: each pointer, map and slice is
+// copied once, so what two places of the document share, the same two places
+// of the copy share, and a document that holds itself has a copy that holds
+// itself the same way. No parsed document shares anything between two places
+// of its typed values, and for one the copy is the one DeepCopy makes. A
+// document built in Go can use one schema at any number of places, and those
+// at any number of places again, so a copy for each use has no bound the
+// document's size gives. A caller that changes the copy at one place of
+// several changes all of them, as it would in the document. A nil doc gives
 // nil.
 func Copy[T any](doc *T) *T {
 	c := copier{made: make(map[origin]reflect.Value), free: make(map[reflect.Type][]entry)}
-	out := c.value(reflect.ValueOf(doc))
-	if c.looped {
-		c = copier{shaped: true, made: make(map[origin]reflect.Value), free: make(map[reflect.Type][]entry)}
-		out = c.value(reflect.ValueOf(doc))
-	}
-	return out.Interface().(*T)
+	return c.value(reflect.ValueOf(doc)).Interface().(*T)
 }
 
 // origin names one pointer, map or slice of the original. The type is part of
@@ -59,37 +53,11 @@ type origin struct {
 }
 
 type copier struct {
-	// shaped says the document holds itself, and every value is copied once.
-	shaped bool
-	// looped is set by the first way of copying when it meets a value it is
-	// in the middle of copying. From then on no pointer, map or slice is
-	// copied, and what has been made is thrown away.
-	looped bool
-	// made holds the copy of each pointer, map and slice: of every one met so
-	// far when shaped, and otherwise of those being copied, the ones on the
-	// way from the document to the value in hand. An entry is added before
-	// what it holds is copied, which is what ends a cycle.
+	// made holds the copy of each pointer, map and slice met so far. An entry
+	// is added before what it holds is copied, which is what ends a cycle.
 	made map[origin]reflect.Value
 	// free holds, for each map type, the entries no map is being read into.
 	free map[reflect.Type][]entry
-}
-
-// again is called for a value whose copy is in made. Unless every value is
-// copied once, that is a value met while it is being copied: the document
-// holds itself.
-func (c *copier) again() {
-	if !c.shaped {
-		c.looped = true
-	}
-}
-
-// done is called once the copy of the value named by key is filled. Unless
-// every value is copied once, the value is forgotten, so that another use of
-// it gets a copy of its own.
-func (c *copier) done(key origin) {
-	if !c.shaped {
-		delete(c.made, key)
-	}
 }
 
 // parserPackage is the import path of the package whose structs are copied
@@ -223,19 +191,17 @@ func copied(t reflect.Type) bool {
 }
 
 func (c *copier) pointer(v reflect.Value) reflect.Value {
-	if v.IsNil() || c.looped || !copied(v.Type().Elem()) {
+	if v.IsNil() || !copied(v.Type().Elem()) {
 		return v
 	}
 	key := origin{at: v.UnsafePointer(), typ: v.Type()}
 	if out, ok := c.made[key]; ok {
-		c.again()
 		return out
 	}
 	out := reflect.New(v.Type().Elem())
 	c.made[key] = out
 	out.Elem().Set(v.Elem())
 	c.fill(out.Elem(), v.Elem())
-	c.done(key)
 	return out
 }
 
@@ -253,12 +219,11 @@ func (c *copier) take(t reflect.Type) entry {
 }
 
 func (c *copier) mapping(v reflect.Value) reflect.Value {
-	if v.IsNil() || c.looped {
+	if v.IsNil() {
 		return v
 	}
 	key := origin{at: v.UnsafePointer(), typ: v.Type()}
 	if out, ok := c.made[key]; ok {
-		c.again()
 		return out
 	}
 	t := v.Type()
@@ -279,12 +244,11 @@ func (c *copier) mapping(v reflect.Value) reflect.Value {
 		}
 	}
 	c.free[t] = append(c.free[t], pair)
-	c.done(key)
 	return out
 }
 
 func (c *copier) slice(v reflect.Value) reflect.Value {
-	if v.IsNil() || c.looped {
+	if v.IsNil() {
 		return v
 	}
 	t := v.Type()
@@ -295,7 +259,6 @@ func (c *copier) slice(v reflect.Value) reflect.Value {
 	}
 	key := origin{at: v.UnsafePointer(), typ: t, length: v.Len()}
 	if out, ok := c.made[key]; ok {
-		c.again()
 		return out
 	}
 	out := reflect.MakeSlice(t, v.Len(), v.Len())
@@ -306,7 +269,6 @@ func (c *copier) slice(v reflect.Value) reflect.Value {
 			c.fill(out.Index(i), v.Index(i))
 		}
 	}
-	c.done(key)
 	return out
 }
 

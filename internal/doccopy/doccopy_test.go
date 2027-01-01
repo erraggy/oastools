@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -259,12 +260,9 @@ func TestCopyKeepsBlankEntriesNilAndEmpty(t *testing.T) {
 	})
 }
 
-// What a document built in Go shares without holding itself is copied for
-// each use, as DeepCopy copies it. Kept shared, a fix made through one use
-// would show through the others, and a fixer run on a copy would do something
-// else than it does today (a schema under two names is renamed and pruned as
-// two schemas).
-func TestCopyOfASharedValueIsOneForEachUse(t *testing.T) {
+// What a document built in Go holds at several places is one value in the
+// copy too, at the same places, and none of it is the original's.
+func TestCopyOfASharedValueIsOneValue(t *testing.T) {
 	shared := &parser.Schema{Type: "string", Enum: []any{"a,b"}}
 	list := []any{"x"}
 	object := map[string]any{"k": list}
@@ -293,23 +291,55 @@ func TestCopyOfASharedValueIsOneForEachUse(t *testing.T) {
 	require.Equal(t, doc.DeepCopy(), made)
 	assert.Empty(t, sharedPlaces(doc, made, 5))
 
-	assert.NotSame(t, made.Paths["/a"].Get, made.Paths["/b"].Get)
+	assert.Same(t, made.Paths["/a"].Get, made.Paths["/b"].Get)
+	assert.NotSame(t, operation, made.Paths["/a"].Get)
 	schemas := made.Components.Schemas
 	got := schemas["Holder"]
-	assert.NotSame(t, schemas["Shared"], got.Properties["a"])
-	assert.NotSame(t, got.Properties["a"], got.Properties["b"])
-	assert.NotSame(t, got.Properties["a"], got.Items)
-	assert.NotSame(t, got.Items, got.AllOf[0])
+	assert.NotSame(t, shared, schemas["Shared"])
+	assert.Same(t, schemas["Shared"], got.Properties["a"])
+	assert.Same(t, got.Properties["a"], got.Properties["b"])
+	assert.Same(t, got.Properties["a"], got.Items)
+	assert.Same(t, got.Items, got.AllOf[0])
 
 	got.Default.(map[string]any)["new"] = true
-	assert.NotContains(t, got.Example, "new")
+	assert.Contains(t, got.Example, "new")
+	assert.NotContains(t, object, "new")
 	got.Extra["x-list"].([]any)[0] = "changed"
-	assert.Equal(t, "x", got.Example.(map[string]any)["k"].([]any)[0])
+	assert.Equal(t, "changed", got.Example.(map[string]any)["k"].([]any)[0])
+	assert.Equal(t, "x", list[0])
 	schemas["Other"].Properties["c"] = nil
-	assert.NotContains(t, got.Properties, "c")
+	assert.Contains(t, got.Properties, "c")
+	assert.NotContains(t, holder.Properties, "c")
 
+	// Two lists that begin at one place and end at different ones are two
+	// lists, and each is copied at its own length.
 	assert.Equal(t, []string{"a", "b", "c"}, got.Required)
 	assert.Equal(t, []string{"a", "b"}, schemas["Other"].Required)
+	got.Required[0] = "changed"
+	assert.Equal(t, "a", schemas["Other"].Required[0])
+	assert.Equal(t, "a", required[0])
+}
+
+// A schema used at two places of each of many levels has a copy for each use
+// only at a cost that doubles with each level. Each is copied once.
+func TestCopyOfSchemasSharedAtManyLevelsCostsOneCopyEach(t *testing.T) {
+	const levels = 40
+	leaf := &parser.Schema{Type: "string"}
+	top := leaf
+	for range levels {
+		top = &parser.Schema{Properties: map[string]*parser.Schema{"a": top, "b": top}}
+	}
+
+	var made *parser.Schema
+	allocations := testing.AllocsPerRun(1, func() { made = Copy(top) })
+	assert.Less(t, allocations, float64(levels*20))
+
+	for range levels {
+		require.Same(t, made.Properties["a"], made.Properties["b"])
+		made = made.Properties["a"]
+	}
+	assert.Equal(t, leaf, made)
+	assert.NotSame(t, leaf, made)
 }
 
 // selfHolding builds documents that reach themselves, one for each kind of
@@ -456,10 +486,9 @@ func TestCopyOfADocumentThatHoldsItselfIsShapedAsItIs(t *testing.T) {
 	assert.NotSame(t, operation, made.Paths["/a"].Get)
 }
 
-// The first way of copying stops at the first value met again, whichever kind
-// of value closes the loops: gone on with, it would cost a copy for each
-// route through them.
-func TestCopyStopsTheFirstWayForEachKindOfLoop(t *testing.T) {
+// Values that all hold each other are each copied once, whichever kind of
+// value closes the loops: a copy for each route through them would never end.
+func TestCopyOfAKnotReadsEachValueOnce(t *testing.T) {
 	const count = 40
 
 	t.Run("pointers", func(t *testing.T) {
@@ -706,4 +735,104 @@ paths: {}
 	require.NotNil(t, result.Data)
 	made.Data["openapi"] = "changed"
 	assert.Equal(t, "3.0.3", result.Data["openapi"])
+}
+
+// reachedTwice lists up to limit places of doc whose pointer, map or list an
+// earlier place holds too, or only the pointers when pointersOnly is set. It
+// follows what Copy follows and is written apart from it. It is for values
+// that do not hold themselves.
+func reachedTwice(doc any, limit int, pointersOnly bool) []string {
+	type held struct {
+		at     unsafe.Pointer
+		typ    reflect.Type
+		length int
+	}
+	first := map[held]string{}
+	var found []string
+	var walk func(v reflect.Value, path string)
+	walk = func(v reflect.Value, path string) {
+		if len(found) >= limit {
+			return
+		}
+		switch v.Kind() {
+		case reflect.Interface:
+			if !v.IsNil() {
+				switch v.Elem().Interface().(type) {
+				case map[string]any, []any, []string, *parser.Schema, []*parser.Schema:
+					walk(v.Elem(), path)
+				}
+			}
+			return
+		case reflect.Struct:
+			if v.Type().PkgPath() != reflect.TypeFor[parser.Schema]().PkgPath() {
+				return
+			}
+			for i := range v.NumField() {
+				if v.Type().Field(i).IsExported() {
+					walk(v.Field(i), path+"."+v.Type().Field(i).Name)
+				}
+			}
+			return
+		case reflect.Pointer:
+			if v.IsNil() {
+				return
+			}
+		case reflect.Map, reflect.Slice:
+			if v.Len() == 0 {
+				return
+			}
+		default:
+			return
+		}
+		key := held{at: v.UnsafePointer(), typ: v.Type()}
+		if v.Kind() == reflect.Slice {
+			key.length = v.Len()
+		}
+		if earlier, again := first[key]; again {
+			if v.Kind() == reflect.Pointer || !pointersOnly {
+				found = append(found, path+" is "+earlier)
+			}
+			return
+		}
+		first[key] = path
+		switch v.Kind() {
+		case reflect.Pointer:
+			walk(v.Elem(), path)
+		case reflect.Map:
+			for entries := v.MapRange(); entries.Next(); {
+				walk(entries.Value(), path+"."+entries.Key().String())
+			}
+		case reflect.Slice:
+			for i := range v.Len() {
+				walk(v.Index(i), fmt.Sprintf("%s[%d]", path, i))
+			}
+		}
+	}
+	walk(reflect.ValueOf(doc), "")
+	return found
+}
+
+// A parse gives every place of a document an object of its own, so the copy
+// of a parsed document is the one DeepCopy makes but for one thing. With
+// references resolved, the places a reference was written at hold one list or
+// one object in a field of type any (an enum, a list of types, the parameters
+// of a link), in objects of their own, and the copy holds one there too. A
+// fix replaces such a list in the object it fixes and does not write into it.
+func TestNoParsedDocumentHoldsAValueAtTwoPlaces(t *testing.T) {
+	const largest = 4 << 20
+	read := 0
+	for _, path := range committedDocuments(t) {
+		if info, err := os.Stat(path); err != nil || (testing.Short() && info.Size() > largest) {
+			continue
+		}
+		for _, resolve := range []bool{false, true} {
+			result, err := parser.ParseWithOptions(parser.WithFilePath(path), parser.WithResolveRefs(resolve))
+			if err != nil || result == nil || result.Document == nil {
+				continue
+			}
+			read++
+			assert.Empty(t, reachedTwice(result.Document, 3, resolve), "%s, references resolved %t", path, resolve)
+		}
+	}
+	assert.Greater(t, read, 200, "too few documents were read for the walk to have found the repository")
 }
