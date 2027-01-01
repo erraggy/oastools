@@ -458,7 +458,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 | `FixTypePrunedUnusedSchema` | Removes schemas nothing outside the schema definitions reaches, directly or through other schemas | no |
 | `FixTypePrunedEmptyPath` | Removes path items that hold no operation | no |
 | `FixTypeEnumCSVExpanded` | Expands an enum written as one comma-separated string (`"1,2,3"`) into its values | no |
-| `FixTypeDuplicateOperationId` | Renames a repeated `operationId`, across `paths` and (from OAS 3.1) `webhooks` | no |
+| `FixTypeDuplicateOperationId` | Renames a repeated `operationId`, across `paths`, `webhooks` (from OAS 3.1), `components.pathItems` and callbacks | no |
 | `FixTypeStubMissingRef` | Creates an empty schema or a response with a description for a local `$ref` that names nothing | no |
 
 `DefaultEnabledFixes()` returns the two path parameter fixes: each repairs a defect the specification leaves no room to interpret, and both are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. The CSV enum expansion has no CLI flag; the other opt-in fixes each have one (see the [CLI reference](cli-reference.md)).

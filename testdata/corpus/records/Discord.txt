@@ -4,7 +4,7 @@ document Discord  oas 3.1.0  json  sha256 9860da9add3e071889b172d524c92cd5bfdd7f
 version 3.1.0  format json
 errors 0  warnings 0
 paths 157  operations 250  schemas 542
-written back sha256 b4c0add64871852491bbc166484ba3f8cdb42011843b8b2c61c02796b1a9dc52
+written back sha256 36f85c19e4a49b97183b4f775d3886bba47d38e9a577d7bbd57f910e8f6b7e58
 
 == validate (strict)
 errors 0  warnings 225
@@ -15,7 +15,7 @@ order sha256 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
 
 == fix (default fix types)
 fixes 0
-output sha256 b4c0add64871852491bbc166484ba3f8cdb42011843b8b2c61c02796b1a9dc52
+output sha256 36f85c19e4a49b97183b4f775d3886bba47d38e9a577d7bbd57f910e8f6b7e58
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 225
   messages 225  kinds 1
@@ -25,7 +25,7 @@ order sha256 86f27484b01e2108a1c03f222eff69b22e1eb1ea4ebd055d46b1589cf08f6148
 
 == fix (all fix types)
 fixes 0
-output sha256 b4c0add64871852491bbc166484ba3f8cdb42011843b8b2c61c02796b1a9dc52
+output sha256 36f85c19e4a49b97183b4f775d3886bba47d38e9a577d7bbd57f910e8f6b7e58
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 225
   messages 225  kinds 1
@@ -56,7 +56,7 @@ issues: critical 0  warning 280  info 2538
   1 x warning components: Multiple OAuth2 flows defined (3), using only one (context: OAS 2.0 supports only a single OAuth2 flow per security definition)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   sha256 of all 2818 lines c6b3f88a9d2618d427877cf10c47bb1fccc606c7018234ee658203b9ecf6a247
-output sha256 e5bf08f92c5b0396aacf645071920d4776b09e4fe9057f1327b025399a34292b
+output sha256 7711eaeb992142bf51b9dd9e756ee12ca79f873c5ca5b6b80a90abf42244fcbe
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 225
   messages 225  kinds 1
@@ -77,7 +77,7 @@ issues: critical 0  warning 1  info 1235
   1 x info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   sha256 of all 1236 lines b548fc4e054402659ad7cceb4eecc4c25040f5903e1c403dc6861ff2f69f115b
-output sha256 5ce7c7a28bb9079c6c2dded5d4106c965ea2465b867370a442a4b77ecd831656
+output sha256 c784aa2977efefae2bce43a9209bb6c40819985b082b07c893d3404944e705fc
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 225
   messages 225  kinds 1
@@ -88,7 +88,7 @@ order sha256 adbcd9c99a426e5f6ff3bf39a14bb982cf6f2078d77ed498e6d1fe9e4bfe4040
 == convert 3.2.0
 issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 60df0adc57642ab92be5cff0eddee6672428eaab332983b9c8e3313d9e23ce4c
+output sha256 9077d9297e10bae29fc0a2d76550f9eaaebb8fad1a91311263d9068367775ba9
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 225
   messages 225  kinds 1
@@ -115,5 +115,5 @@ warnings 699
   157 x warning path_collision paths: path '_' kept existing value: <corpus>/discord-openapi.json -> <corpus>/discord-openapi.json
   sha256 of all 699 lines 201a4372552d3dee2782ad4e5267f846b215944d994e1ddd3c87d087f9bac707
 paths 157  operations 250  schemas 542
-output sha256 b4c0add64871852491bbc166484ba3f8cdb42011843b8b2c61c02796b1a9dc52
+output sha256 36f85c19e4a49b97183b4f775d3886bba47d38e9a577d7bbd57f910e8f6b7e58
 changes from source 0
