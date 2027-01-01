@@ -40,7 +40,7 @@ func (d *OAS3Document) MarshalJSON() ([]byte, error) {
 	if d.Components != nil {
 		m["components"] = d.Components
 	}
-	if len(d.Security) > 0 {
+	if d.Security != nil {
 		m["security"] = d.Security
 	}
 	if len(d.Tags) > 0 {
