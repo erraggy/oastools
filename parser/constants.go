@@ -32,6 +32,7 @@ const (
 	jsonKeyRef         = "$ref"
 	jsonKeyType        = "type"
 	jsonKeyDescription = "description"
+	jsonKeyEnum        = "enum"
 )
 
 // Reference type constants (used in Ref.RefType field).

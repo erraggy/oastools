@@ -251,8 +251,13 @@ func (s *Schema) MarshalYAML() (any, error) {
 		return b, nil
 	}
 	type Alias Schema
+	if view, needed := schemaYAMLView(s); needed {
+		return view, nil
+	}
 	return (*Alias)(s), nil
 }
+
+var schemaYAMLView = yamlOmitZeroView[Schema]()
 
 // MarshalYAML implements custom YAML marshaling for Discriminator.
 //
