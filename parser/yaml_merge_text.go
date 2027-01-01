@@ -99,12 +99,19 @@ func (f *yamlAnyFields) restoreMergeText(node *yaml.Node, out any) {
 		if inline.Len() != extras {
 			return
 		}
+		extra, _ = inline.Interface().(map[string]any)
 		for _, entry := range entries {
-			if _, ok := f.byKey[entry.key]; !ok && !f.typed[entry.key] && !inline.MapIndex(reflect.ValueOf(entry.key)).IsValid() {
+			if _, ok := f.byKey[entry.key]; ok || f.typed[entry.key] {
+				continue
+			}
+			_, held := extra[entry.key]
+			if extra == nil { // a map of nodes, as yamlWrittenDefault has
+				held = inline.MapIndex(reflect.ValueOf(entry.key)).IsValid()
+			}
+			if !held {
 				return
 			}
 		}
-		extra, _ = inline.Interface().(map[string]any)
 	}
 	for _, entry := range entries {
 		if i, ok := f.byKey[entry.key]; ok {
