@@ -351,7 +351,8 @@ func TestTheOrderOfAWalkOverPathItems(t *testing.T) {
 	doc.Paths["/p1"] = &parser.PathItem{Put: with("put-"), Get: with("get-"), AdditionalOperations: map[string]*parser.Operation{"Z": with("z-"), "Y": with("y-")}}
 	doc.Components = &parser.Components{PathItems: items("i"), Callbacks: callbacks("comp-")}
 
-	want := []string{"/p1", "/p2", "/p3", "w1", "w2", "w3", "i1", "i2", "i3"}
+	want := make([]string, 0, 54)
+	want = append(want, "/p1", "/p2", "/p3", "w1", "w2", "w3", "i1", "i2", "i3")
 	for _, prefix := range []string{"y-", "z-", "get-", "put-", "comp-"} {
 		for _, name := range []string{"a", "b", "c"} {
 			want = append(want, prefix+name+"1", prefix+name+"2", prefix+name+"3")
