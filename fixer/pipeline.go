@@ -62,6 +62,7 @@ func (f *Fixer) applyFixPipeline(doc any, result *FixResult, pipeline fixPipelin
 	}
 
 	// Update result
+	f.dropResolvedErrors(doc, result)
 	result.Document = doc
 	result.OmittedFixes = result.keeper.Finish(&result.Fixes)
 	result.keeper = issuecap.Keeper[Fix]{}

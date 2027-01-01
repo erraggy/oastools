@@ -100,11 +100,11 @@ type FixResult struct {
 	Success bool
 	// Stats contains statistical information about the document
 	Stats parser.DocumentStats
-	// ParseErrors are the errors the parser reported for the source document.
-	// The fixer addresses none of them: they describe the document it was
-	// handed, not the one it produced. They are recorded so a caller can tell
-	// a document that fixing left in good shape from one that still has
-	// problems no fix covers.
+	// ParseErrors are the errors the parser reported for the source document
+	// that the run did not resolve, so a caller can tell a document that fixing
+	// left in good shape from one that still has problems no fix covers. After
+	// fixes they are what a parse of the fixed document reports. A dry run lists
+	// the ones its fixes would leave. An error the parser did not make is kept.
 	ParseErrors []error
 
 	// keeper keeps Fixes within the limits during a run. Outside one it keeps
@@ -114,6 +114,9 @@ type FixResult struct {
 	// output counts what the run writes, for MaxOutputBytes. It is here for the
 	// reason keeper is.
 	output outputBudget
+	// sourceErrors are the errors of the document as given, after a dry run
+	// whose ParseErrors leaves some of them out. Nil otherwise.
+	sourceErrors []error
 }
 
 // HasFixes returns true if any fixes were applied
@@ -121,9 +124,9 @@ func (r *FixResult) HasFixes() bool {
 	return r.FixCount > 0
 }
 
-// HasParseErrors reports whether the source document had parse errors. A
-// caller that treats fixing as a gate should fail on this: converter and
-// joiner both refuse such a document outright.
+// HasParseErrors reports whether parse errors remain that the run did not
+// resolve. A caller that treats fixing as a gate should fail on this: converter
+// and joiner both refuse such a document outright.
 func (r *FixResult) HasParseErrors() bool {
 	return len(r.ParseErrors) > 0
 }
@@ -138,7 +141,8 @@ func (r *FixResult) HasParseErrors() bool {
 // Errors carries ParseErrors through, so a document with problems no fix
 // covers reaches those packages as the document it is. Without that, passing a
 // FixResult to converter.ConvertParsed would convert a document the same
-// converter refuses when given the file.
+// converter refuses when given the file. After a dry run Errors holds every error
+// of the source, since none of the fixes is in the Document.
 func (r *FixResult) ToParseResult() *parser.ParseResult {
 	sourcePath := r.SourcePath
 	if sourcePath == "" {
@@ -148,8 +152,12 @@ func (r *FixResult) ToParseResult() *parser.ParseResult {
 	if r.Document == nil {
 		warnings = append(warnings, "fixer: ToParseResult: Document is nil, downstream operations may fail")
 	}
-	errs := make([]error, 0, len(r.ParseErrors))
-	errs = append(errs, r.ParseErrors...)
+	carried := r.ParseErrors
+	if r.sourceErrors != nil {
+		carried = r.sourceErrors
+	}
+	errs := make([]error, 0, len(carried))
+	errs = append(errs, carried...)
 	return &parser.ParseResult{
 		SourcePath:   sourcePath,
 		SourceFormat: r.SourceFormat,
@@ -574,12 +582,13 @@ func (f *Fixer) Fix(specPath string) (*FixResult, error) {
 // a valid specification - it will attempt to fix issues even if validation
 // errors exist (since that's often the reason for using the fixer).
 //
-// Those errors are recorded in FixResult.ParseErrors rather than refused, so
-// fixing still helps a document that has problems no fix covers. The exception
-// is a value of the wrong type (see parser.ErrInvalidType), which the document
-// does not hold: that is refused, since the output would be written without it. A caller
-// using the fixer as a gate should consult HasParseErrors, since the returned
-// document can still be one validator rejects and converter will not accept.
+// Those the run does not resolve are recorded in FixResult.ParseErrors and not
+// refused, so fixing still helps a document that has problems no fix covers. The
+// exception is a value of the wrong type (see parser.ErrInvalidType), which the
+// document does not hold: that is refused, since the output would be written
+// without it. A caller using the fixer as a gate should consult HasParseErrors,
+// since the returned document can still be one converter will not accept, and
+// then validate it, since validator has rules the parser does not check.
 func (f *Fixer) FixParsed(parseResult parser.ParseResult) (*FixResult, error) {
 	result := &FixResult{
 		SourceVersion:    parseResult.Version,

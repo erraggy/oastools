@@ -1,0 +1,218 @@
+package fixer
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/erraggy/oastools/internal/parseerrors"
+	"github.com/erraggy/oastools/joiner"
+	"github.com/erraggy/oastools/parser"
+	"github.com/erraggy/oastools/validator"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// errorTexts returns the message of each error, in order.
+func errorTexts(errs []error) []string {
+	texts := make([]string, 0, len(errs))
+	for _, err := range errs {
+		texts = append(texts, err.Error())
+	}
+	return texts
+}
+
+// remainingCases are documents the parser reports structure errors for, with a
+// fix that resolves some or all of them.
+var remainingCases = []struct {
+	name string
+	doc  string
+	fix  FixType
+	// remaining is a part of each error left after the fix, in order.
+	remaining []string
+}{
+	{
+		name: "duplicate operationId renamed",
+		doc: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get: {operationId: dup, responses: {"200": {description: d}}}
+  /b:
+    get: {operationId: dup, responses: {"200": {description: d}}}
+`,
+		fix: FixTypeDuplicateOperationId,
+	},
+	{
+		name: "duplicate operationId renamed in OAS 2.0",
+		doc: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get: {operationId: dup, responses: {"200": {description: d}}}
+  /b:
+    get: {operationId: dup, responses: {"200": {description: d}}}
+`,
+		fix: FixTypeDuplicateOperationId,
+	},
+	{
+		name: "path parameter made required",
+		doc: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a/{id}:
+    get:
+      parameters: [{name: id, in: path, schema: {type: string}}]
+      responses: {"200": {description: d}}
+`,
+		fix: FixTypePathParameterNotRequired,
+	},
+	{
+		name: "empty path with a bad pattern pruned",
+		doc: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  noslash: {}
+  /b:
+    get: {responses: {"200": {description: d}}}
+`,
+		fix: FixTypePrunedEmptyPath,
+	},
+	{
+		name: "what no fix covers stays, in the parser's order",
+		doc: `openapi: 3.0.3
+info: {version: "1"}
+paths:
+  /a:
+    get: {operationId: dup, responses: {"200": {description: d}}}
+  /b:
+    get: {operationId: dup}
+  /c:
+    get: {operationId: dup, responses: {}}
+`,
+		fix:       FixTypeDuplicateOperationId,
+		remaining: []string{"info.title", "paths./b.get.responses", "paths./c.get.responses"},
+	},
+}
+
+// TestAResolvedParseErrorIsNotCarried covers #708: what the result carries is
+// what a parse of the fixed document reports.
+func TestAResolvedParseErrorIsNotCarried(t *testing.T) {
+	for _, tc := range remainingCases {
+		for _, mutable := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/mutable=%t", tc.name, mutable), func(t *testing.T) {
+				source := parseText(t, tc.doc)
+				before := errorTexts(source.Errors)
+				require.Greater(t, len(before), len(tc.remaining), "the fix must have an error to resolve")
+
+				result, err := FixWithOptions(WithParsed(source), WithEnabledFixes(tc.fix), WithMutableInput(mutable))
+				require.NoError(t, err)
+				require.True(t, result.HasFixes())
+
+				left := errorTexts(result.ParseErrors)
+				require.Len(t, left, len(tc.remaining))
+				for i, part := range tc.remaining {
+					assert.Contains(t, left[i], part)
+				}
+				assert.Equal(t, len(tc.remaining) > 0, result.HasParseErrors())
+
+				chained := result.ToParseResult()
+				assert.Equal(t, left, errorTexts(chained.Errors))
+				written, err := chained.MarshalOrderedYAML()
+				require.NoError(t, err)
+				assert.Equal(t, errorTexts(parseText(t, string(written)).Errors), left, "as a parse of the written document")
+				assert.Equal(t, before, errorTexts(source.Errors), "the caller's list is theirs")
+
+				validated, err := validator.ValidateWithOptions(validator.WithParsed(*chained))
+				require.NoError(t, err)
+				assert.Equal(t, len(tc.remaining) == 0, validated.Valid)
+			})
+		}
+	}
+}
+
+// A dry run says which errors the fixes would leave, and hands on the document
+// as given, which still has all of them.
+func TestADryRunSaysWhatWouldRemain(t *testing.T) {
+	for _, tc := range remainingCases {
+		t.Run(tc.name, func(t *testing.T) {
+			source := parseText(t, tc.doc)
+			result, err := FixWithOptions(WithParsed(source), WithEnabledFixes(tc.fix), WithDryRun(true))
+			require.NoError(t, err)
+
+			assert.Len(t, result.ParseErrors, len(tc.remaining))
+			assert.Equal(t, errorTexts(source.Errors), errorTexts(result.ToParseResult().Errors))
+		})
+	}
+}
+
+func TestAJoinTakesADocumentWhoseErrorsAreFixed(t *testing.T) {
+	fixed, err := FixWithOptions(WithParsed(parseText(t, remainingCases[0].doc)), WithEnabledFixes(FixTypeDuplicateOperationId))
+	require.NoError(t, err)
+	other := parseText(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /other:
+    get: {responses: {"200": {description: d}}}
+`)
+	_, err = joiner.New(joiner.DefaultConfig()).JoinParsed([]parser.ParseResult{*fixed.ToParseResult(), other})
+	require.NoError(t, err)
+}
+
+// An error the structure check did not find is the caller's, and no fix is known
+// to resolve it.
+func TestAnErrorOfTheCallersStays(t *testing.T) {
+	mine := errors.New("mine")
+
+	source := parseText(t, remainingCases[0].doc)
+	source.Errors = append(source.Errors, mine)
+	result, err := FixWithOptions(WithParsed(source), WithEnabledFixes(FixTypeDuplicateOperationId))
+	require.NoError(t, err)
+	assert.Equal(t, []error{mine}, result.ParseErrors)
+
+	// A document parsed without the structure check is not checked here either.
+	unchecked, err := parser.ParseWithOptions(
+		parser.WithBytes([]byte(remainingCases[len(remainingCases)-1].doc)), parser.WithValidateStructure(false))
+	require.NoError(t, err)
+	require.Empty(t, unchecked.Errors)
+	unchecked.Errors = []error{mine}
+	result, err = FixWithOptions(WithParsed(*unchecked), WithEnabledFixes(FixTypeDuplicateOperationId))
+	require.NoError(t, err)
+	require.True(t, result.HasFixes())
+	assert.Equal(t, []error{mine}, result.ParseErrors)
+}
+
+// A parse lists some of the errors of a document with a great many and counts
+// the rest, and a fix can resolve errors of both.
+func TestErrorsAParseOnlyCountedAreResolvedToo(t *testing.T) {
+	// Each error holds its long path twice, so few of them reach the size limit.
+	const operations = 137
+	var doc strings.Builder
+	doc.WriteString("openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n")
+	long := strings.Repeat("a", 500_000)
+	for i := range operations {
+		fmt.Fprintf(&doc, "  /%d%s:\n    get: {operationId: dup, responses: {'200': {description: d}}}\n", i, long)
+	}
+	source := parseText(t, doc.String())
+	require.Equal(t, operations-1, parseerrors.Count(source.Errors))
+	require.Less(t, len(source.Errors), operations-1, "the parse must leave some errors out")
+
+	result, err := FixWithOptions(WithParsed(source), WithEnabledFixes(FixTypeDuplicateOperationId))
+	require.NoError(t, err)
+	assert.Zero(t, parseerrors.Count(result.ParseErrors))
+}
+
+// A run that fixes nothing has resolved nothing, so it hands the errors on as
+// they came, whatever the document says by then.
+func TestARunWithNoFixHandsTheErrorsOn(t *testing.T) {
+	source := parseText(t, remainingCases[0].doc)
+	document, ok := source.OAS3Document()
+	require.True(t, ok)
+	document.Paths["/b"].Get.OperationID = "other"
+
+	result, err := FixWithOptions(WithParsed(source), WithEnabledFixes(FixTypeDuplicateOperationId))
+	require.NoError(t, err)
+	require.False(t, result.HasFixes())
+	assert.Equal(t, source.Errors, result.ParseErrors)
+}

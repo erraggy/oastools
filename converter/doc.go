@@ -303,7 +303,7 @@
 // [Converter.ConvertParsed] returns an error for a [parser.ParseResult] that
 // carries parse errors, and every entry point reaches that check, including
 // [Converter.Convert] and the WithParsed option. Passing a fixer result through
-// can therefore fail, since ToParseResult carries those errors: consult
+// can therefore fail, since ToParseResult carries the errors no fix resolved: consult
 // HasParseErrors on the fix result first.
 //
 // # Downgrading Between 3.x Versions Is Also Lossy

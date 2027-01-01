@@ -419,10 +419,10 @@ Configure with `WithGenericNaming()` or `WithGenericNamingConfig()`.
 | `Fixes` | `[]Fix` | Applied fixes with details, in the order they were made |
 | `FixCount` | `int` | Total fixes applied, listed or not |
 | `OmittedFixes` | `int` | Fixes applied and not listed in `Fixes` |
-| `ParseErrors` | `[]error` | Errors in the source document that no fix covers |
+| `ParseErrors` | `[]error` | Parse errors of the source document that the run did not resolve; after a dry run, those its fixes would leave |
 | `HasParseErrors()` | `bool` | Whether any such errors remain |
 | `SourceFormat` | `SourceFormat` | Preserved format |
-| `ToParseResult()` | `*parser.ParseResult` | Converts result for package chaining, carrying `ParseErrors` through |
+| `ToParseResult()` | `*parser.ParseResult` | Converts result for package chaining, carrying `ParseErrors` through (after a dry run, every error of the source) |
 
 ### Limits on what a result lists
 
@@ -523,7 +523,8 @@ if err != nil {
 ```
 
 `ToParseResult()` carries `ParseErrors` through, so the converter and joiner both
-refuse a document that still has problems no fix covers. Check
+refuse a document that still has problems no fix covers. An error a fix resolved,
+such as a duplicate operationId it renamed, is not among them. Check
 `HasParseErrors()` before chaining if you are using the fixer as a gate.
 
 This enables workflows like: `parse → fix → validate → convert → join`

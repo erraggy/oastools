@@ -224,6 +224,18 @@ func (pr *ParseResult) IsOAS3() bool {
 	}
 }
 
+// StructureErrors runs the parser's structure check on Document as it is now and
+// returns what it finds: the errors a parse of that document adds to Errors, in
+// the same order and within the same limits (see [OmittedStructureErrors]). It
+// reads nothing but the document, its version and the values of the wrong type
+// Errors names, and changes nothing.
+//
+// Errors describes the document a parse read. Use this after changing Document,
+// to tell which of those errors are still true.
+func (pr *ParseResult) StructureErrors() []error {
+	return New().validateStructure(pr, pr.InvalidTypePositions())
+}
+
 // Copy creates a deep copy of the ParseResult, including all nested documents and data.
 // This is useful when you need to modify a parsed document without affecting the original.
 //
