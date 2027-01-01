@@ -163,6 +163,10 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 		Extra:        parser.DeepCopyExtensions(src.Extra),
 	}
 	dst.Servers = c.convertOperationServers(src, dst.Extra, doc, result, opPath)
+	c.reportForeignFields(result, opPath, "Operation",
+		foreignField{"requestBody", src.RequestBody != nil},
+		foreignField{"callbacks", src.Callbacks != nil || src.CallbackRefs != nil},
+		foreignField{"servers", src.Servers != nil})
 
 	// Convert responses
 	if src.Responses != nil {

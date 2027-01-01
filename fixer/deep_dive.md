@@ -46,7 +46,7 @@ The fixer analyzes OAS documents and applies fixes for issues that would cause v
 | `FixTypePrunedEmptyPath` | ❌ Disabled | Removes paths with no HTTP operations |
 | `FixTypeEnumCSVExpanded` | ❌ Disabled | Expands CSV enum strings to typed arrays (e.g., "1,2,3" → [1, 2, 3]) |
 | `FixTypeDuplicateOperationId` | ❌ Disabled | Renames duplicate operationId values to ensure uniqueness |
-| `FixTypeStubMissingRef` | ❌ Disabled | Creates empty stubs for schemas and responses a local `$ref` names and the document does not define |
+| `FixTypeStubMissingRef` | ❌ Disabled | Creates empty stubs for what a local `$ref` names and the document does not define. See [which kinds get a stub](#which-missing-references-get-a-stub) |
 
 **How `FixTypeMissingPathParameter` decides what is missing**
 
@@ -66,6 +66,18 @@ This is deliberately more conservative than the validator, which reports a
 reference naming a non-parameter component as an error. The fixer cannot know
 what the author intended by such a reference, so it declines to guess rather
 than adding a parameter beside one it does not understand.
+
+OpenAPI reads everything between the braces as the parameter's name, so
+`/files/{+name}` names a parameter called `+name`. Some documents write such an
+expression in the syntax of another template language: an RFC 6570 operator or
+modifier (`{+name}`, `{name*}`, `{name:3}`), or what a router adds to a name
+(`{proxy+}`, `{*path}`, `{path...}`, `{id?}`, `{id:[0-9]+}`, `{name=projects/*}`).
+Where the parameter within it (`name`) is declared, no second one is added beside
+it. `validate` still reports the expression, and so does `oastools fix`, since only
+the author can say whether `{name}` will do. The name is added as OpenAPI reads it
+where the parameter within it is not declared, where another expression of the
+template names that parameter too (`/{name}/{+name}`, `/{name:3}/{name*}`), and for
+a list of names (`{x,y}`), which is read as one name throughout.
 
 **Where `FixTypePathParameterNotRequired` applies**
 
@@ -97,9 +109,21 @@ validates a defective spec, fixes it, and re-validates to assert no
 **Where `FixTypeEnumCSVExpanded` applies**
 
 An enum written as one comma joined string is expanded only where the type
-resolves to `integer` or `number`. An OAS 3.1 type array counts, its first
-non-null entry deciding, so `["integer", "null"]` expands. A comma inside a
-`string` enum value is legitimate, so those are left as the document wrote them.
+is `integer` or `number`. An OAS 3.1 type array counts, so `["integer", "null"]`
+expands, and one naming both is read as `number`. A comma inside a `string` enum
+value is legitimate, so an enum whose type is or includes `string` is left as the
+document wrote it. The CLI flag is `--expand-csv-enums` and the MCP server's
+option is `expand_csv_enums`.
+
+A part that is no number of the type (`two`, or `NaN`, which JSON cannot write) is
+left out and named in the fix's description, which ends a long list of them with
+their number, and an enum with no other part is left as written. A part over 800
+bytes long is left out as well, since Go can read one as another number. Where the type
+is `integer`, a value past the 64-bit range is left out too, and so is one of 2^53
+or more written with a point or an exponent. Where it is `number`, a value past the
+64-bit range is rounded, as the parser rounds one written alone. The comma is always read
+as a separator: `"1,000"` becomes `1` and `0`. A value the enum lists twice is kept
+twice, and a string with no comma beside a CSV text stays a string.
 
 The enum does not have to be in a schema. OAS 2.0 gives a non-body parameter no
 schema at all: `type` and `enum` sit on the parameter object itself, as they do
@@ -159,13 +183,40 @@ earlier releases the search for an operationId stopped after 9,999 names, and
 every further duplicate got the original operationId followed by `10000`, so the
 fixed document still held duplicates.
 
+<a id="which-missing-references-get-a-stub"></a>
+
+**Which missing references get a stub**
+
+`FixTypeStubMissingRef` adds a stub for a kind of component that can be valid
+without the fixer making anything up:
+
+| Missing component | Stub | From |
+|---|---|---|
+| Schema | `{}`, any value | OAS 2.0 |
+| Response | a `description`, set with `WithStubResponseDescription` | OAS 2.0 |
+| Request body | `content: {"*/*": {}}`, any body | OAS 3.0 |
+| Header | `schema: {}`, any value | OAS 3.0 |
+| Example | `{}` | OAS 3.0 |
+| Callback | `{}`, no requests | OAS 3.0 |
+| Path item | `{}`, no operations | OAS 3.1 |
+| Parameter, link, security scheme | none | |
+
+The last row needs something only the author knows: a parameter's name and where
+it goes, the operation a link leads to, a security scheme's type. `validate` still
+reports a reference to a missing one, and so does `oastools fix`.
+
+A request body, header, example, callback or path item gets a stub only under a
+name OAS 3.x allows for a component (`^[a-zA-Z0-9._-]+$`). A stub under any other
+name would itself be an error. A percent-encoded name is stubbed under its decoded
+form: `#/components/headers/Rate%2DLimit` adds a header named `Rate-Limit`.
+
 **How a `$ref` that goes on past a schema is read**
 
 A `$ref` may point inside a component, as `#/components/schemas/User/properties/age`
 does. `FixTypeStubMissingRef`, `FixTypePrunedUnusedSchema` and
 `FixTypeRenamedGenericSchema` read it as a use of `User`: nothing is stubbed for
 it, `User` is kept, and when `User` is renamed the rest of the pointer stays as
-written. The stub pass reads a response reference the same way.
+written. The stub pass reads a reference to any other kind of component the same way.
 
 A reference is read three ways. Two find the schema's name the way `validate`
 does: as written, where `/` ends the name and `~1` and `~0` are undone, and
@@ -186,7 +237,7 @@ still reports. What each pass does with them:
   schema: {$ref: "#/components/schemas/User/properties/nope"} # no stub
   ```
 
-- A reference no reading finds is stubbed under the whole name, so
+- A schema or response reference no reading finds is stubbed under the whole name, so
   `#/definitions/gone/store.Pet` adds a definition named `gone/store.Pet`.
   `validate` reads that reference as a pointer into `gone` and still reports it.
   A reference that percent-encodes its prefix and goes on past a name

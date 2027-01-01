@@ -605,6 +605,125 @@ paths:
 	}
 }
 
+// The parser has fields for what an operation and a response hold in every version. One
+// the source version does not define is not converted, so it is reported (#885).
+func TestFieldOfTheOtherVersionIsReported(t *testing.T) {
+	const oas2, oas3 = `
+swagger: "2.0"
+info: {title: t, version: "1"}
+host: api.example.com
+schemes: [https]
+`, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+`
+	leftOut := func(key, object string) string {
+		return "Key '" + key + "' is left out: it is no field of an OAS " + object + " Object"
+	}
+	for _, tt := range []struct {
+		name, spec, target string
+		want               map[string]string
+	}{
+		{"an OAS 2.0 operation", oas2 + `
+paths:
+  /a:
+    post:
+      requestBody: {content: {application/json: {schema: {type: string}}}}
+      callbacks: {done: {"{$request.query.u}": {post: {responses: {"200": {description: ok}}}}}}
+      servers: [{url: https://other.example.com}]
+      responses:
+        "200":
+          description: ok
+          summary: s
+          content: {application/json: {schema: {type: integer}}}
+          links: {next: {operationId: n}}
+        default: {description: d, content: {application/json: {}}}
+`, "3.0.3", map[string]string{
+			"paths./a.post.requestBody":               leftOut("requestBody", "2.0 Operation"),
+			"paths./a.post.callbacks":                 leftOut("callbacks", "2.0 Operation"),
+			"paths./a.post.servers":                   leftOut("servers", "2.0 Operation"),
+			"paths./a.post.responses.200.content":     leftOut("content", "2.0 Response"),
+			"paths./a.post.responses.200.links":       leftOut("links", "2.0 Response"),
+			"paths./a.post.responses.200.summary":     leftOut("summary", "2.0 Response"),
+			"paths./a.post.responses.default.content": leftOut("content", "2.0 Response"),
+		}},
+		{"a callback by reference", oas2 + `
+paths:
+  /a:
+    post:
+      callbacks: {done: {$ref: "#/components/callbacks/Done"}}
+      responses: {"200": {description: ok}}
+`, "3.1.0", map[string]string{"paths./a.post.callbacks": leftOut("callbacks", "2.0 Operation")}},
+		{"an OAS 3.x operation", oas3 + `
+paths:
+  /a:
+    post:
+      schemes: [https]
+      consumes: [application/json]
+      produces: []
+      responses:
+        "200":
+          description: ok
+          schema: {type: integer}
+          examples: {application/json: 1}
+`, "2.0", map[string]string{
+			"paths./a.post.schemes":                leftOut("schemes", "3.0.3 Operation"),
+			"paths./a.post.consumes":               leftOut("consumes", "3.0.3 Operation"),
+			"paths./a.post.produces":               leftOut("produces", "3.0.3 Operation"),
+			"paths./a.post.responses.200.schema":   leftOut("schema", "3.0.3 Response"),
+			"paths./a.post.responses.200.examples": leftOut("examples", "3.0.3 Response"),
+		}},
+		{"component responses", oas3 + `
+paths: {}
+components:
+  responses:
+    Bad: {description: bad, schema: {type: string}}
+`, "2.0", map[string]string{"components.responses.Bad.schema": leftOut("schema", "3.0.3 Response")}},
+		{"what stands beside a $ref is ignored at both versions", oas3 + `
+paths:
+  /a:
+    get: {responses: {"400": {$ref: "#/components/responses/Bad", schema: {type: string}}}}
+components:
+  responses:
+    Bad: {description: bad}
+`, "2.0", map[string]string{}},
+		{"the fields of OAS 2.0 itself", oas2 + `
+paths:
+  /a:
+    post:
+      consumes: [application/json]
+      produces: [application/json]
+      schemes: [http]
+      parameters: [{name: b, in: body, schema: {type: string}}]
+      responses: {"200": {description: ok, schema: {type: integer}}}
+`, "3.0.3", map[string]string{}},
+		{"the fields of OAS 3.x itself", oas3 + `
+paths:
+  /a:
+    post:
+      servers: [{url: https://api.example.com}]
+      requestBody: {content: {application/json: {schema: {type: string}}}}
+      responses: {"200": {description: ok, content: {application/json: {schema: {type: integer}}}}}
+`, "2.0", map[string]string{}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parsed, err := parser.New().ParseBytes([]byte(tt.spec))
+			require.NoError(t, err)
+			result, err := New().ConvertParsed(*parsed, tt.target)
+			require.NoError(t, err)
+			found := map[string]string{}
+			for _, issue := range result.Issues {
+				if strings.Contains(issue.Message, "is left out") {
+					assert.Equal(t, SeverityWarning, issue.Severity, issue.Path)
+					assert.NotContains(t, found, issue.Path, "reported twice")
+					found[issue.Path] = issue.Message
+				}
+			}
+			assert.Equal(t, tt.want, found)
+		})
+	}
+}
+
 // Every object with an extension passes through the check, so one that leaves
 // nothing out must cost no allocation.
 func TestLeaveOutTargetFieldsAllocatesNothingForExtensions(t *testing.T) {

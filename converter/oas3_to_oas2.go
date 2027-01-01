@@ -229,6 +229,10 @@ func (c *Converter) convertOAS3OperationToOAS2(src *parser.Operation, doc *parse
 		Extra:        parser.DeepCopyExtensions(src.Extra),
 	}
 	c.convertOverridingServers(src.Servers, doc, &dst.Schemes, &dst.Extra, result, opPath, "Operation")
+	c.reportForeignFields(result, opPath, "Operation",
+		foreignField{"schemes", src.Schemes != nil},
+		foreignField{"consumes", src.Consumes != nil},
+		foreignField{"produces", src.Produces != nil})
 
 	// Convert requestBody to body parameter and consumes
 	if src.RequestBody != nil {

@@ -242,6 +242,9 @@ type Differ struct {
 	// document uses its components in, worked out when first asked for.
 	at   position
 	uses *[documents]documentUses
+	// besideRef is set while what is compared stands beside a $ref that both
+	// documents read alone.
+	besideRef ignoredPlace
 	// sharedParams holds the parameters compared where they are declared.
 	sharedParams map[parameterPair]bool
 	// bothOAS2 reports that both documents of the run are OAS 2.0.

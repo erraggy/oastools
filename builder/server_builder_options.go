@@ -47,7 +47,7 @@ func WithErrorHandler(handler ErrorHandler) ServerBuilderOption {
 }
 
 // WithNotFoundHandler sets the handler that serves every 404 the server
-// produces, which is a request whose path matches no operation. It is called
+// produces, which is a request whose path the document does not have. It is called
 // whether or not request validation is enabled, since routing runs first.
 // Default: http.NotFound.
 func WithNotFoundHandler(handler http.Handler) ServerBuilderOption {
@@ -57,9 +57,9 @@ func WithNotFoundHandler(handler http.Handler) ServerBuilderOption {
 }
 
 // WithMethodNotAllowedHandler sets the handler that serves the 405 for a
-// request whose path matches an operation but whose method does not. The
+// request whose path the document has, without an operation for the method. The
 // Allow header listing the path's methods is already set when the handler is
-// called. It is called whether or not request validation is enabled, since
+// called, and is empty for a path with no operation at all. It is called whether or not request validation is enabled, since
 // routing runs first. Default: a plain-text "Method Not Allowed" response.
 func WithMethodNotAllowedHandler(handler http.Handler) ServerBuilderOption {
 	return func(cfg *serverBuilderConfig) {

@@ -252,3 +252,51 @@ func TestServer_OuterMiddlewareSeesRoutingResponses(t *testing.T) {
 
 	assert.Equal(t, []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusBadRequest}, statuses)
 }
+
+// A literal path governs a request ahead of a templated one that matches the
+// same URL, as it does in validation, even with no operation for the method.
+func TestServer_LiteralPathWithoutTheMethodIsNotAllowed(t *testing.T) {
+	t.Parallel()
+
+	get := func(id string) *parser.Operation {
+		return &parser.Operation{
+			OperationID: id,
+			Responses:   &parser.Responses{Codes: map[string]*parser.Response{"200": {Description: "ok"}}},
+		}
+	}
+	byID := get("getPet")
+	byID.Parameters = []*parser.Parameter{{Name: "id", In: "path", Required: true, Schema: &parser.Schema{Type: "string"}}}
+
+	for name, tc := range map[string]struct {
+		mine      *parser.PathItem
+		wantAllow string
+	}{
+		"no operation":   {mine: &parser.PathItem{}},
+		"written blank":  {mine: nil},
+		"another method": {mine: &parser.PathItem{Post: get("addMine")}, wantAllow: http.MethodPost},
+	} {
+		for _, opts := range [][]ServerBuilderOption{nil, {WithoutValidation()}} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				doc := &parser.OAS3Document{
+					OpenAPI: "3.1.0",
+					Info:    &parser.Info{Title: "t", Version: "1"},
+					Paths:   parser.Paths{"/pets/{id}": {Get: byID}, "/pets/mine": tc.mine},
+				}
+				srv := FromBuilder(FromDocument(doc), opts...)
+				srv.Handle(http.MethodGet, "/pets/{id}", func(_ context.Context, _ *Request) Response {
+					return JSON(http.StatusOK, struct{}{})
+				})
+				result, err := srv.BuildServer()
+				require.NoError(t, err)
+
+				rec := serve(result.Handler, http.MethodGet, "/pets/mine")
+				assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, rec.Body.String())
+				assert.Equal(t, []string{tc.wantAllow}, rec.Header().Values("Allow"))
+
+				assert.Equal(t, http.StatusOK, serve(result.Handler, http.MethodGet, "/pets/7").Code)
+				assert.Equal(t, http.StatusNotFound, serve(result.Handler, http.MethodGet, "/owners").Code)
+			})
+		}
+	}
+}

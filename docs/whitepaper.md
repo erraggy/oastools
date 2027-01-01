@@ -459,9 +459,9 @@ The fixer repairs common defects that make a document fail validation, and recor
 | `FixTypePrunedEmptyPath` | Removes path items that hold no operation | no |
 | `FixTypeEnumCSVExpanded` | Expands an enum written as one comma-separated string (`"1,2,3"`) into its values | no |
 | `FixTypeDuplicateOperationId` | Renames a repeated `operationId`, across `paths`, `webhooks` (from OAS 3.1), `components.pathItems` and callbacks | no |
-| `FixTypeStubMissingRef` | Creates an empty schema or a response with a description for a local `$ref` that names nothing | no |
+| `FixTypeStubMissingRef` | Creates an empty schema, a response with a description, or an empty request body, header, example, callback or (from OAS 3.1) path item for a local `$ref` that names nothing. A missing parameter, link or security scheme gets none | no |
 
-`DefaultEnabledFixes()` returns the two path parameter fixes: each repairs a defect the specification leaves no room to interpret, and both are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. The CSV enum expansion has no CLI flag; the other opt-in fixes each have one (see the [CLI reference](cli-reference.md)).
+`DefaultEnabledFixes()` returns the two path parameter fixes: each repairs a defect the specification leaves no room to interpret, and both are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. Each opt-in fix has a CLI flag (see the [CLI reference](cli-reference.md)).
 
 ### 6.2 What the Fixer Guarantees
 
@@ -477,7 +477,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Duplicate operationIds** are renamed by a template. The default `{operationId}{n}` gives `getUser`, `getUser2`, `getUser3`. Placeholders are `{operationId}`, `{method}`, `{path}`, `{tag}`, `{tags}` and `{n}`, each with optional modifiers such as `:pascal` or `:upper` (`WithOperationIdNamingConfig`, `--operationid-template`).
 
-**Enums and type inference.** The CSV expansion applies only where the declared type is `integer` or `number` (a comma inside a string enum value is legitimate), and it reaches OAS 2.0 parameters, headers and `items` that declare `enum` on the object itself. `WithInferTypes(true)` gives an added path parameter `integer` for a name ending in `id`, `Id` or `ID`, `string` with format `uuid` for one containing `uuid` or `guid`, and `string` otherwise. Both are covered in the deep dive.
+**Enums and type inference.** The CSV expansion applies only where the declared type is `integer` or `number` and not also `string` (a comma inside a string enum value is legitimate), and it reaches OAS 2.0 parameters, headers and `items` that declare `enum` on the object itself. `WithInferTypes(true)` gives an added path parameter `integer` for a name ending in `id`, `Id` or `ID`, `string` with format `uuid` for one containing `uuid` or `guid`, and `string` otherwise. Both are covered in the deep dive.
 
 ### 6.3 Limits
 
@@ -1035,7 +1035,7 @@ A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, a
 
 - **Info rules are the validator's.** Info, Contact and License are checked by `internal/inforules.Check`, the same function the [validator](#5-validator-package) calls, so the two cannot disagree about an Info object. Beyond Info, the builder checks what its own methods and options are given (methods, operationIds, parameter constraints, `oas` tag values, and extension names, which must begin with `x-`) and not the document as a whole, so a built document can still fail validation elsewhere.
 - **Methods by version.** A fixed method is given in lowercase or uppercase. `TRACE` needs OAS 3.0, and `QUERY` and any other token need 3.2; a custom one is stored under `additionalOperations` as spelled. A method the version lacks, or a duplicate `operationId`, fails the build.
-- **Semantic deduplication** (`WithSemanticDeduplication(true)`) merges structurally identical schemas at build time with the code the [joiner](#8-joiner-package) uses (`internal/schemautil`), the surviving name chosen alphabetically. Names one schema tree references are held apart, so `OriginAddress` and `DestinationAddress` both survive under a `Shipment` that holds both.
+- **Semantic deduplication** (`WithSemanticDeduplication(true)`) merges structurally identical schemas at build time with the code the [joiner](#8-joiner-package) uses (`internal/schemautil`), the surviving name chosen alphabetically. Names that one schema tree references, or that a discriminator chooses between, are held apart, so `OriginAddress` and `DestinationAddress` both survive under a `Shipment` that holds both.
 
 ### 12.4 Server Builder
 

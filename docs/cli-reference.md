@@ -188,10 +188,11 @@ oastools fix [flags] <file|url|->
 
 The fix command automatically corrects common validation errors in OpenAPI specifications. Currently supported fixes:
 
-- **Missing path parameters**: Adds missing path parameters (e.g., `{userId}`) that are referenced in the path but not declared in the parameters list
+- **Missing path parameters**: Adds missing path parameters (e.g., `{userId}`) that are referenced in the path but not declared in the parameters list. For an expression in the syntax of another template language, such as `{+name}` or `{proxy+}`, beside a declared `name` or `proxy` that the path has no other place for, nothing is added and the error is listed as not fixed
 - **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it, the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters, under `paths`, `webhooks`, `components.pathItems` and callbacks; parameters that are a `$ref` are fixed in the definition they name
 - **Invalid schema names** (`--fix-schema-names`): Renames schemas whose names are illegal for the document's OAS version (OAS 3.x allows only `^[a-zA-Z0-9._-]+$` in Components keys, OAS 2.0 has no charset constraint but still gets bracket/special-character names cleaned up) using configurable naming strategies, then rewrites every `$ref` and discriminator mapping value that pointed to the old name
-- **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for local `$ref` pointers to a schema or response the document does not define. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions. A pointer that leads nowhere inside a schema or response that is defined gets no stub, and `validate` still reports it
+- **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for local `$ref` pointers to a component the document does not define. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions, and request bodies, headers, examples, callbacks and (from OAS 3.1) path items get the emptiest stub that is valid. A missing parameter, link or security scheme gets none, since it needs something only the author knows, such as the parameter's name. Nor does a pointer that leads nowhere inside a component that is defined, or a request body, header, example, callback or path item under a name OAS 3.x does not allow. `validate` still reports these
+- **CSV enums** (`--expand-csv-enums`): Splits an `integer` or `number` enum written as one comma-separated string (`enum: ["1,2,3"]`, as some generators write it) into its values (`enum: [1, 2, 3]`). As written it allows no value at all. A part that is not a number of that type is left out and named in the report. Where the type also allows a string, the enum stays as it is. The comma is always read as a separator, so `"1,000"` becomes `1` and `0`: preview with `--dry-run`
 - **Prune unused schemas** (`--prune-schemas`): Removes schema definitions that are not referenced anywhere in the document
 - **Prune empty paths** (`--prune-paths`): Removes path items that have no HTTP operations defined
 - **Duplicate operationIds** (`--fix-duplicate-operationids`): Renames duplicate operationId values using a configurable template. Operations under `paths` keep their names first, then those under `webhooks`, `components.pathItems` and callbacks
@@ -211,6 +212,7 @@ The fix command automatically corrects common validation errors in OpenAPI speci
 | `--preserve-casing` | Preserve original casing of type parameters |
 | `--stub-missing-refs` | Create stubs for unresolved local $ref pointers |
 | `--stub-response-desc` | Description text for stub responses (default: auto-generated message) |
+| `--expand-csv-enums` | Split integer and number enums written as one comma-separated string |
 | `--prune-schemas` | Remove unreferenced schema definitions |
 | `--prune-paths` | Remove paths with no operations |
 | `--prune-all, --prune` | Apply all pruning fixes (schemas, paths) |
@@ -309,6 +311,9 @@ oastools fix --stub-missing-refs api.yaml
 
 # Create stubs with custom response description
 oastools fix --stub-missing-refs --stub-response-desc "TODO: implement" api.yaml
+
+# Split enums such as ["1,2,3"] into their values
+oastools fix --expand-csv-enums api.yaml
 
 # Fix duplicate operationIds (default template: {operationId}{n})
 oastools fix --fix-duplicate-operationids api.yaml
@@ -690,7 +695,7 @@ oastools join [flags] <file1> <file2> [file3...]
 | `--rename-template` | | Go template for renamed schemas (default: `{{.Name}}_{{.Source}}`) |
 | `--operation-context` | | Enable operation-aware schema renaming |
 | `--primary-operation-policy` | | Policy for selecting primary operation: `first`, `most-specific`, `alphabetical` (default: `first`) |
-| `--semantic-dedup` | | Enable semantic deduplication to consolidate identical schemas. Equivalent names that one schema tree references are kept apart |
+| `--semantic-dedup` | | Enable semantic deduplication to consolidate identical schemas. Equivalent names that one schema tree references, or that a discriminator chooses between, are kept apart |
 | `--dedup-scope` | | Which names semantic deduplication may fold into the survivor: `all` (default), or `generated-only` to keep every name a source document declared |
 | `--dedup-mode` | | What becomes of the names folded into the survivor: `remove` (default) deletes them and repoints their references, `pointer` keeps each one as a `$ref` to the survivor so every name still resolves |
 | `--dedup-report` | | List each consolidation, whether a collision rename generated every folded name, and whether the joined document kept it |
