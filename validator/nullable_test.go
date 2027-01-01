@@ -14,6 +14,11 @@ func TestNullableFromOAS31IsWarnedAbout(t *testing.T) {
 	for _, tt := range []struct{ name, schema, advice string }{
 		{"a type", `{type: string, nullable: true}`, `to admit null, write "type" as ["string", "null"]`},
 		{"a list", `{type: [string, integer], nullable: true}`, `to admit null, add "null" to the "type" list`},
+		{"an enum without null", `{type: string, enum: [a], nullable: true}`, `to admit null, write "type" as ["string", "null"], and add null to "enum"`},
+		{"an enum with null", `{type: string, enum: [a, null], nullable: true}`, `to admit null, write "type" as ["string", "null"]`},
+		{"a const", `{type: string, const: a, nullable: true}`, `to admit null, write "type" as ["string", "null"], and remove "const", which refuses null`},
+		{"a list beside an allOf", `{type: [string, integer], allOf: [{type: string}], nullable: true}`, `to admit null, add "null" to the "type" list; another keyword beside "type" may refuse null too`},
+		{"a list with null beside an enum", `{type: [string, "null"], enum: [a], nullable: true}`, `"type" already names "null", so remove "nullable"`},
 		{"a list with null", `{type: [string, "null"], nullable: true}`, `"type" already names "null", so remove "nullable"`},
 		{"no type", `{allOf: [{type: string}], nullable: true}`, `where the schema's other keywords refuse null, move them into an "anyOf" beside {"type": "null"}`},
 		{"false", `{type: string, nullable: false}`, ""},

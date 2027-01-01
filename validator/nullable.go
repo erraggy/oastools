@@ -12,21 +12,35 @@ import (
 // document. OAS 3.1 removed the keyword. JSON Schema ignores one it does not
 // know, so the schema is valid and refuses the null its author meant to admit.
 //
-// The fixer's nullable fix repairs every one with a type beside it.
+// The fixer's nullable fix repairs those with a type beside it, all but one that
+// a oneOf, a not or an if needs to go on refusing null.
 func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	if !schema.Nullable || v.oasVersion < parser.OASVersion310 || v.ignored {
 		return
 	}
 	var advice string
+	widensType := false
 	switch types := schemautil.GetSchemaTypes(schema); {
 	case schemautil.IsNullable(schema):
 		advice = `"type" already names "null", so remove "nullable"`
 	case len(types) == 1:
+		widensType = true
 		advice = fmt.Sprintf(`to admit null, write "type" as [%s, "null"]`, describeValue(types[0]))
 	case len(types) > 1:
+		widensType = true
 		advice = `to admit null, add "null" to the "type" list`
 	default:
 		advice = `where the schema's other keywords refuse null, move them into an "anyOf" beside {"type": "null"}`
+	}
+	if widensType {
+		switch {
+		case schemautil.EnumRefusesNull(schema):
+			advice += `, and add null to "enum"`
+		case schemautil.ConstRefusesNull(schema, v.oasVersion):
+			advice += `, and remove "const", which refuses null`
+		case schemautil.LeavesNullUnsettled(schema, v.oasVersion):
+			advice += `; another keyword beside "type" may refuse null too`
+		}
 	}
 	v.addWarning(result, path,
 		fmt.Sprintf(`"nullable" has no meaning from OAS 3.1 on, so it does not admit null; %s`, advice),

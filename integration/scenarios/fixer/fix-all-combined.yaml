@@ -1,5 +1,5 @@
 name: "All fix types applied together"
-description: "Proves all 6 fix types work correctly when applied simultaneously"
+description: "Proves several fix types work correctly when applied simultaneously"
 
 base: petstore-oas30
 

@@ -8,9 +8,9 @@ written back sha256 800541bed9c7df724566ae7bc8bba1695d514fafd3060e1c187b359d0ea1
 
 == validate (strict)
 errors 0  warnings 2
-  warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.1.0.html#schema-object]
-  warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.1.0.html#schema-object]
-order sha256 0e6adfbec0383487c15c1644a95a2aa5d161a5a216876f938482999c3f0724a0
+  warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"], and add null to "enum" [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.1.0.html#schema-object]
+  warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"], and add null to "enum" [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.1.0.html#schema-object]
+order sha256 d9e8b3fcebd197ea566d78b1e29d7a44c00ed45e739e2546bb8d6228764799fd
 
 == fix (default fix types)
 fixes 2
@@ -84,9 +84,9 @@ issues: critical 0  warning 0  info 1
 output sha256 1c680f93c4502fb9915477c4b6612980f10c41c232aebd7c03e0b6c01b611fc1
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 2
-  warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
-  warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
-order sha256 ddc27ad29747c1385d46b25f604ebc59586eecde60df4d2a9b2e92503ae1f123
+  warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"], and add null to "enum" [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"], and add null to "enum" [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+order sha256 db781229ef25db74d4ecb95b4dc193074d8a98c1acf0893841d6883e854a3f85
 
 == generate (client, server, types)
 files 26  types 264  operations 28

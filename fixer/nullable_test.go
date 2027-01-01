@@ -15,6 +15,8 @@ import (
 	"github.com/erraggy/oastools/validator"
 )
 
+const unsettled = "; another keyword beside 'type' may still refuse null"
+
 const notAccepted = "; null is still not accepted, since 'enum' or 'const' leaves it out"
 
 func TestNullableReplaced(t *testing.T) {
@@ -33,7 +35,7 @@ func TestNullableReplaced(t *testing.T) {
 		{"an enum without null", `{type: string, enum: [a], nullable: true}`, []any{"string", "null"}, replaced + notAccepted},
 		{"an enum with null", `{type: string, enum: [a, null], nullable: true}`, []any{"string", "null"}, replaced},
 		{"a const", `{type: string, const: a, nullable: true}`, []any{"string", "null"}, replaced + notAccepted},
-		{"a type beside a $ref", `{$ref: '#/components/schemas/Other', type: string, nullable: true}`, []any{"string", "null"}, replaced},
+		{"a type beside a $ref", `{$ref: '#/components/schemas/Other', type: string, nullable: true}`, []any{"string", "null"}, replaced + unsettled},
 	} {
 		for _, version := range []string{"3.1.0", "3.2.0"} {
 			t.Run(tt.name+" at "+version, func(t *testing.T) {
@@ -189,7 +191,8 @@ func TestNullableFixedWhereverTheValidatorWarns(t *testing.T) {
 // Every field of a schema that can hold another is walked, one the parser gains
 // later included, and by the validator too.
 func TestNullableFixedUnderEverySchemaKeyword(t *testing.T) {
-	nullable := func() *parser.Schema { return &parser.Schema{Type: "string", Nullable: true} }
+	// With null in its type already, it is fixed under a not and an if too.
+	nullable := func() *parser.Schema { return &parser.Schema{Type: []any{"string", "null"}, Nullable: true} }
 	typ := reflect.TypeFor[parser.Schema]()
 	tried := 0
 	for i := range typ.NumField() {
@@ -307,4 +310,107 @@ components:
 	for name, accepted := range map[string]bool{"A": true, "B": false, "C": false, "D": false} {
 		assert.Equal(t, accepted, len(httpvalidator.NewSchemaValidator().Validate(nil, schemas[name], "v")) == 0, name)
 	}
+}
+
+// What accepts null as written goes on accepting it. A schema under a oneOf, a
+// not or an if can take null away from the schema that holds it by admitting it,
+// so there nullable is left, and the validator still warns.
+func TestNullableFixTakesNullFromNoSchema(t *testing.T) {
+	const left, fixed = true, false
+	for _, tt := range []struct {
+		name   string
+		use    string
+		others string
+		left   bool
+	}{
+		{"oneOf with null", `{oneOf: [{type: string, nullable: true}, {type: "null"}]}`, "", left},
+		{"oneOf with a list naming null", `{oneOf: [{type: [string, "null"]}, {type: integer, nullable: true}]}`, "", left},
+		{"oneOf with a schema for anything", `{oneOf: [{type: integer, nullable: true}, {}]}`, "", left},
+		{"oneOf with true", `{oneOf: [{type: integer, nullable: true}, true]}`, "", left},
+		{"oneOf with false", `{oneOf: [{type: integer, nullable: true}, false]}`, "", fixed},
+		{"oneOf with a member that refuses null", `{oneOf: [{type: integer, nullable: true}, {type: string}]}`, "", fixed},
+		{"oneOf of two nullable", `{oneOf: [{type: integer, nullable: true}, {type: string, nullable: true}]}`, "", fixed},
+		{"oneOf that two admit null in already", `{oneOf: [{type: integer, nullable: true}, {type: "null"}, {}]}`, "", fixed},
+		{"oneOf of one", `{oneOf: [{type: integer, nullable: true}]}`, "", fixed},
+		{"oneOf with an enum that leaves null out", `{oneOf: [{type: string, enum: [a], nullable: true}, {type: "null"}]}`, "", fixed},
+		{"oneOf with a const", `{oneOf: [{type: string, const: a, nullable: true}, {type: "null"}]}`, "", fixed},
+		{"oneOf with null in both spellings", `{oneOf: [{type: [string, "null"], nullable: true}, {type: integer}]}`, "", fixed},
+		{"oneOf by $ref", `{oneOf: [{$ref: '#/components/schemas/Pet'}, {type: "null"}]}`, `Pet: {type: object, nullable: true}`, left},
+		{"oneOf by an encoded $ref", `{oneOf: [{$ref: '#/components/schemas/P%65t'}, {type: "null"}]}`, `Pet: {type: object, nullable: true}`, left},
+		{"oneOf by a $ref past a component", `{oneOf: [{$ref: '#/components/schemas/Pet/properties/a~1b'}, {type: "null"}]}`, `Pet: {type: object, properties: {a/b: {type: string, nullable: true}}}`, left},
+		{"oneOf by two $refs", `{oneOf: [{$ref: '#/components/schemas/A'}, {type: "null"}]}`, `A: {$ref: '#/components/schemas/B'}, B: {type: object, nullable: true}`, left},
+		{"oneOf with null by $ref", `{oneOf: [{type: string, nullable: true}, {$ref: '#/components/schemas/N'}]}`, `N: {type: "null"}`, left},
+		{"oneOf with what cannot be read", `{oneOf: [{type: string, nullable: true}, {$ref: 'other.yaml'}]}`, "", left},
+		{"oneOf with a $dynamicRef", `{oneOf: [{type: string, nullable: true}, {$dynamicRef: '#x'}]}`, "", left},
+		{"oneOf through allOf", `{oneOf: [{allOf: [{type: string, nullable: true}]}, {type: "null"}]}`, "", left},
+		{"oneOf through anyOf", `{oneOf: [{anyOf: [{type: string, nullable: true}, {type: integer}]}, {type: "null"}]}`, "", left},
+		{"oneOf through oneOf", `{oneOf: [{oneOf: [{type: string, nullable: true}, {type: integer}]}, {type: "null"}]}`, "", left},
+		{"oneOf through then", `{oneOf: [{if: {}, then: {type: string, nullable: true}}, {type: "null"}]}`, "", left},
+		{"oneOf through else", `{oneOf: [{if: false, else: {type: string, nullable: true}}, {type: "null"}]}`, "", left},
+		{"oneOf with a not that refuses null", `{oneOf: [{type: string, nullable: true}, {not: {type: "null"}}]}`, "", fixed},
+		{"oneOf with an anyOf that refuses null", `{oneOf: [{type: string, nullable: true}, {anyOf: [{type: integer}, {type: string}]}]}`, "", fixed},
+		{"oneOf with an allOf that refuses null", `{oneOf: [{type: string, nullable: true}, {allOf: [{}, {type: string}]}]}`, "", fixed},
+		{"oneOf with a then that refuses null", `{oneOf: [{type: string, nullable: true}, {if: {}, then: {type: integer}}]}`, "", fixed},
+		{"oneOf with an else that refuses null", `{oneOf: [{type: string, nullable: true}, {if: false, else: {type: integer}}]}`, "", fixed},
+		{"oneOf with an if that cannot be read", `{oneOf: [{type: string, nullable: true}, {if: {$ref: 'o.yaml'}, then: {type: integer}, else: {type: integer}}]}`, "", fixed},
+		{"oneOf that holds itself", `{oneOf: [{type: string, nullable: true}, {allOf: [{$ref: '#/components/schemas/Use'}]}]}`, "", left},
+		{"oneOf with null and what cannot be read", `{oneOf: [{type: string, nullable: true}, {$ref: 'o.yaml'}, {type: "null"}]}`, "", left},
+		{"oneOf with null and a path that ends like a $ref", `{oneOf: [{type: string, nullable: true}, {$ref: 'x/components/schemas/Any'}, {type: "null"}]}`, `Any: {}`, left},
+		{"oneOf with null and a $dynamicRef", `{oneOf: [{type: string, nullable: true}, {$dynamicRef: '#x'}, {type: "null"}]}`, "", left},
+		{"oneOf with null and a oneOf that cannot be read", `{oneOf: [{type: string, nullable: true}, {oneOf: [{$ref: 'o.yaml'}, {}]}, {type: "null"}]}`, "", left},
+		{"oneOf with null and an if that cannot be read", `{oneOf: [{type: string, nullable: true}, {if: {$ref: 'o.yaml'}, else: {type: integer}}, {type: "null"}]}`, "", left},
+		{"oneOf with an if that has no then", `{oneOf: [{type: string, nullable: true}, {if: {}, else: {type: integer}}]}`, "", left},
+		{"a list naming null in a member that is left", `{oneOf: [{allOf: [{type: [string, "null"], nullable: true}, {$ref: 'o.yaml'}]}, {type: "null"}]}`, "", fixed},
+		{"not", `{not: {type: string, nullable: true}}`, "", left},
+		{"not of what admits null", `{not: {anyOf: [{type: string, nullable: true}, {type: "null"}]}}`, "", fixed},
+		{"if", `{if: {type: string, nullable: true}, then: {type: string, minLength: 1}}`, "", left},
+		{"if with an else alone", `{if: {type: string, nullable: true}, else: {type: integer}}`, "", left},
+		{"if that decides nothing", `{if: {type: string, nullable: true}}`, "", fixed},
+		{"if of what admits null", `{if: {anyOf: [{type: string, nullable: true}, {type: "null"}]}, then: {type: [string, "null"]}}`, "", fixed},
+		{"anyOf", `{anyOf: [{type: string, nullable: true}, {type: "null"}]}`, "", fixed},
+		{"a property of a member", `{oneOf: [{type: object, properties: {a: {type: string, nullable: true}}}, {type: "null"}]}`, "", fixed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			others := tt.others
+			if others != "" {
+				others = ", " + others
+			}
+			doc := "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents: {schemas: {Use: " + tt.use + others + "}}"
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
+			require.NoError(t, err)
+			require.Empty(t, parsed.Errors)
+			result := fixWith(t, doc)
+			if tt.left {
+				assert.Empty(t, result.Fixes)
+				assert.NotEmpty(t, nullableWarnings(t, result.ToParseResult()))
+				return
+			}
+			assert.NotEmpty(t, result.Fixes)
+			assert.Empty(t, nullableWarnings(t, result.ToParseResult()))
+		})
+	}
+}
+
+// Schemas that share a list of types share the one with "null" in it, so that a
+// long list costs its length once.
+func TestNullableFixWidensASharedTypeListOnce(t *testing.T) {
+	types := []any{"string", "integer"}
+	schemas := map[string]*parser.Schema{}
+	for _, name := range []string{"A", "B"} {
+		schemas[name] = &parser.Schema{Type: types, Nullable: true}
+	}
+	schemas["Shorter"] = &parser.Schema{Type: types[:1], Nullable: true}
+	result, err := FixWithOptions(WithParsed(parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310,
+		Document: &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+			Components: &parser.Components{Schemas: schemas},
+		}}), WithMutableInput(true))
+	require.NoError(t, err)
+	require.Len(t, result.Fixes, 3)
+	a, b := schemas["A"].Type.([]any), schemas["B"].Type.([]any)
+	assert.Equal(t, []any{"string", "integer", "null"}, a)
+	assert.Same(t, &a[0], &b[0])
+	assert.Equal(t, len(a), cap(a), "an append to one must not write into the other")
+	assert.Equal(t, []any{"string", "null"}, schemas["Shorter"].Type)
+	assert.Equal(t, []any{"string", "integer"}, types)
 }

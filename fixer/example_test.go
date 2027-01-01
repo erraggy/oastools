@@ -215,7 +215,7 @@ paths:
 func ExampleDefaultEnabledFixes() {
 	// Two repair a path parameter defect with only one valid outcome, and one
 	// gives nullable, which OAS 3.1 removed, its OAS 3.1 spelling. Every other
-	// fix type renames, removes or invents content, so it stays opt-in.
+	// fix type renames, removes, expands or invents content, so it stays opt-in.
 	fmt.Println("Enabled by default:")
 	for _, fixType := range fixer.DefaultEnabledFixes() {
 		fmt.Printf("  %s\n", fixType)

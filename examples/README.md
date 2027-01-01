@@ -47,7 +47,7 @@ Common OpenAPI transformation patterns covering 6 packages.
 | Example | Package | Description |
 |---------|---------|-------------|
 | [pipeline-compositions/](workflows/pipeline-compositions/) | multiple | Chain convert→fix→join→generate pipelines |
-| [fixer-showcase/](workflows/fixer-showcase/) | fixer | All 8 fix types with before/after |
+| [fixer-showcase/](workflows/fixer-showcase/) | fixer | All 9 fix types with before/after |
 | [validate-and-fix/](workflows/validate-and-fix/) | fixer | Parse, validate, auto-fix common errors |
 | [version-conversion/](workflows/version-conversion/) | converter | Convert OAS 2.0 (Swagger) → OAS 3.0.3 |
 | [version-migration/](workflows/version-migration/) | converter | OAS 3.1/3.2 upgrades, lossy downgrades |
@@ -118,7 +118,7 @@ Generate production-ready Go client and server code.
 |---------|----------|
 | OAS 2.0 (Swagger) | petstore, version-conversion |
 | OAS 3.0.x | quickstart, most workflows |
-| OAS 3.1.x | fixer-showcase |
+| OAS 3.1.x | fixer-showcase, version-migration |
 | OAS 3.2.0 | builder |
 | Any version | validation-pipeline (accepts any OAS file) |
 

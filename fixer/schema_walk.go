@@ -15,6 +15,10 @@ import (
 // two places, or one that leads back to itself. Each is then visited at the
 // first place the walk comes to.
 //
+// It visits what stands where the specification says to ignore it as well, such
+// as beside a $ref in a parameter, which the validator says nothing about: what
+// a fix writes there is ignored as what it replaced was.
+//
 // It hands on no path, since most schemas need no fix: a visit that reports
 // something asks [schemaWalk.at] where it stands.
 type schemaWalk struct {

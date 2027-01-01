@@ -161,7 +161,7 @@ fixer.FixTypeNullableReplaced           // "nullable-replaced"
 By default, the two path parameter fixes and the nullable fix are enabled
 (`DefaultEnabledFixes()`: `FixTypeMissingPathParameter`,
 `FixTypePathParameterNotRequired` and `FixTypeNullableReplaced`). All three are
-mechanical repairs. Every other fix type renames, removes or invents content, so it
+mechanical repairs. Every other fix type renames, removes, expands or invents content, so it
 stays opt-in:
 
 ```go

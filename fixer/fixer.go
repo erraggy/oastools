@@ -183,7 +183,7 @@ type Fixer struct {
 	InferTypes bool
 	// EnabledFixes specifies which fix types to apply.
 	// Defaults to [DefaultEnabledFixes]: the path parameter fixes and the
-	// nullable fix, which are mechanical, and cheap enough to leave on.
+	// nullable fix, which are mechanical and remove nothing a reader acts on.
 	// Set to include other FixType values to enable additional fixes.
 	// Set to empty slice ([]FixType{}) or nil to enable all fix types
 	// (for backward compatibility with pre-v1.28.1 behavior).
@@ -276,7 +276,7 @@ type Fixer struct {
 // which is the only value the spec permits. The third writes nullable: true in an
 // OAS 3.1 or later document, where the keyword says nothing, as "null" in the
 // type beside it, which is what it meant in OAS 3.0. The remaining fix types
-// rename, remove or invent content and stay opt-in.
+// rename, remove, expand or invent content and stay opt-in.
 //
 // A fresh slice per call: callers own the value and may append to it.
 func DefaultEnabledFixes() []FixType {

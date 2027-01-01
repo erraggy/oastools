@@ -57,7 +57,7 @@ func TestFixWithOptions_EmptyPath(t *testing.T) {
 func TestIsFixEnabled(t *testing.T) {
 	f := New()
 
-	// By default, only missing params fix is enabled
+	// By default, the missing parameter fix is enabled and pruning is not
 	assert.True(t, f.isFixEnabled(FixTypeMissingPathParameter))
 	assert.False(t, f.isFixEnabled(FixTypePrunedUnusedSchema))
 
@@ -338,7 +338,7 @@ func TestWithEnabledFixes(t *testing.T) {
 func TestIsFixEnabled_MultipleTypes(t *testing.T) {
 	f := New()
 
-	// By default, only missing path parameter fix is enabled
+	// By default, the missing parameter fix is enabled and pruning is not
 	assert.True(t, f.isFixEnabled(FixTypeMissingPathParameter))
 	assert.False(t, f.isFixEnabled(FixTypePrunedUnusedSchema))
 	assert.False(t, f.isFixEnabled(FixTypeRenamedGenericSchema))
