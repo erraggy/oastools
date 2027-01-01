@@ -140,7 +140,7 @@ func (f *yamlAnyFields) restoreMergeText(node *yaml.Node, out any) {
 // mapping. Where one is unset, the library may have built that null, by rules for
 // merges the caller gave, and not left out a `<<`.
 func yamlMergedNulls(mapping *yaml.Node) map[string]bool {
-	source := yamlMergedInto(mapping)
+	source, _ := yamlMergedInto(mapping)
 	if source == nil {
 		return nil
 	}
@@ -174,7 +174,10 @@ type yamlEntry[K comparable] struct {
 // the library's default rules. ok is false where that cannot be told from the
 // nodes. A key written twice in one mapping is returned twice.
 func yamlEntriesOf[K comparable](mapping *yaml.Node) (entries []yamlEntry[K], ok bool) {
-	source := yamlMergedInto(mapping)
+	source, ok := yamlMergedInto(mapping)
+	if !ok {
+		return nil, false
+	}
 	if source == nil {
 		return yamlOwnEntries(make([]yamlEntry[K], 0, len(mapping.Content)/2), mapping)
 	}
@@ -219,20 +222,24 @@ func yamlEachMerged(source *yaml.Node, depth int, visit func(*yaml.Node) bool) b
 	if source.Kind != yaml.MappingNode || depth > yamlMaxNesting || !visit(source) {
 		return false
 	}
-	next := yamlMergedInto(source)
-	return next == nil || yamlEachMerged(next, depth+1, visit)
+	next, ok := yamlMergedInto(source)
+	return ok && (next == nil || yamlEachMerged(next, depth+1, visit))
 }
 
 // yamlMergedInto returns the value of the merge key written in mapping, or nil.
-// The library refuses a second one unless the caller turned that check off, and
-// then goes by the last. It never looks at the others, which may hold themselves.
-func yamlMergedInto(mapping *yaml.Node) *yaml.Node {
-	for i := len(mapping.Content) - 2; i >= 0; i -= 2 {
+// ok is false where there are two. The library refuses that unless the caller
+// turned the check off, and then goes by the last or by all of them, as another
+// option says, which the nodes do not show. One it never looks at may hold itself.
+func yamlMergedInto(mapping *yaml.Node) (source *yaml.Node, ok bool) {
+	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		if key := mapping.Content[i]; key.Kind == yaml.ScalarNode && yamlIsMergeMark(key) {
-			return mapping.Content[i+1]
+			if source != nil {
+				return nil, false
+			}
+			source = mapping.Content[i+1]
 		}
 	}
-	return nil
+	return source, true
 }
 
 // yamlOwnEntries appends the entries written in mapping itself to entries. It
@@ -309,7 +316,7 @@ func yamlMayLackText(mapping *yaml.Node, except map[string]bool) bool {
 		}
 		return true
 	}
-	if source := yamlMergedInto(mapping); look(mapping) && source != nil {
+	if source, _ := yamlMergedInto(mapping); look(mapping) && source != nil {
 		yamlEachMerged(source, 1, look)
 	}
 	return may

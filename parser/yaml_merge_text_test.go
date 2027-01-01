@@ -382,9 +382,19 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 			[]yaml.Option{repeats, yaml.WithPlugin(mergekey.New(mergekey.WithMultiple("combine")))},
 			&Schema{Example: map[string]any{"b": 1}},
 		},
-		"two merges, of which the last counts": {
-			`{example: {<<: {a: 1}, <<: {a: <<}}, <<: {default: 1}, <<: {default: <<}}`, &Schema{}, []yaml.Option{repeats},
-			&Schema{Default: "<<", Example: map[string]any{"a": "<<"}},
+		"two merges into an object": {
+			`{example: {<<: {a: 1}, <<: {a: [<<]}}}`, &Schema{}, []yaml.Option{repeats},
+			&Schema{Example: map[string]any{"a": []any{}}},
+		},
+		"a null of the first of two merges": {
+			`{default: <<, <<: {default: ~}, <<: {}}`, &Schema{},
+			[]yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithMultiple("combine"), mergekey.WithConflicts("last")))},
+			&Schema{},
+		},
+		"a null of the first of two merges further in": {
+			`{default: <<, <<: {<<: {default: ~}, <<: {}}}`, &Schema{},
+			[]yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithMultiple("combine"), mergekey.WithConflicts("last")))},
+			&Schema{},
 		},
 		"an entry written twice beside a merge": {
 			`{example: {<<: {c: 1}, b: [<<, 1], b: [2, <<]}}`, &Schema{}, []yaml.Option{repeats},
