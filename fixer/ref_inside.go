@@ -110,9 +110,10 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 				return entry, true
 			}
 		}
-		if codes, ok := at.Interface().(parser.Responses); ok {
-			// Written beside default, with no name of their own in the json tags.
-			if response, held := codes.Codes[token]; held {
+		if at.Type() == reflect.TypeFor[parser.Responses]() {
+			// Codes are written beside default, with no name of their own in the
+			// json tags.
+			if response, held := at.Interface().(parser.Responses).Codes[token]; held {
 				return reflect.ValueOf(response), true
 			}
 		}

@@ -41,6 +41,8 @@ func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.
 		case schemautil.LeavesNullUnsettled(schema, v.oasVersion):
 			advice += `; another keyword beside "type" may refuse null too`
 		}
+		// The fixer finds out whether this is so. The rule sees one schema.
+		advice += `; if a oneOf, not or if around it accepts null already, remove "nullable" instead`
 	}
 	v.addWarning(result, path,
 		fmt.Sprintf(`"nullable" has no meaning from OAS 3.1 on, so it does not admit null; %s`, advice),
