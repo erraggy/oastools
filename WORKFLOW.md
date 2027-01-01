@@ -471,6 +471,8 @@ gh run list --workflow=release.yml --limit=1
 gh run watch <RUN_ID>
 ```
 
+The run waits until you approve the `release` environment on its page in GitHub.
+
 The **release workflow** will:
 
 - Build binaries for all platforms (Darwin, Linux, Windows)

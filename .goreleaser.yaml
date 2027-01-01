@@ -10,8 +10,8 @@ version: 2
 
 before:
   hooks:
-    # Checks the downloaded modules against go.sum; a release never changes go.mod
-    - go mod verify
+    # Checks each module against go.sum as it is downloaded; go.mod stays as tagged
+    - go mod download
 
 builds:
   - main: ./cmd/oastools
