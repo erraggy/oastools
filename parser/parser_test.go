@@ -212,6 +212,31 @@ paths: {}
 	}
 }
 
+func TestParseConflictingVersionFields(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		data string
+	}{
+		{"YAML", `swagger: "2.0"
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: string}
+`},
+		{"JSON with openapi first", `{"openapi":"3.0.3","swagger":"2.0","info":{"title":"t","version":"1"},"paths":{}}`},
+		{"numeric swagger", "swagger: 2.0\nopenapi: 3.0.3\n"},
+		{"null openapi", `{"swagger":"2.0","openapi":null}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			result, err := New().ParseBytes([]byte(tt.data))
+			require.ErrorContains(t, err, "both 'swagger' and 'openapi'")
+			assert.Nil(t, result)
+		})
+	}
+}
+
 func TestParseJSON(t *testing.T) {
 	// Create a temporary JSON file
 	jsonData := `{

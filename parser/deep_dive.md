@@ -24,6 +24,8 @@ The [`parser`](https://pkg.go.dev/github.com/erraggy/oastools/parser) package pr
 
 The parser can load specifications from local files or remote URLs, resolve external references (`$ref`), validate structure, and preserve unknown fields for forward compatibility. It automatically detects the file format (JSON/YAML) and OAS version.
 
+The root must declare exactly one version field, `swagger` for OAS 2.0 or `openapi` for OAS 3.x. If both are present, parsing returns an error because choosing either version could silently discard fields from the other.
+
 **Key capabilities:**
 
 - Parse files, URLs, readers, or byte slices

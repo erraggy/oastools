@@ -391,9 +391,7 @@ func TestConvertServers(t *testing.T) {
 			src: &parser.OAS2Document{
 				Host: "",
 			},
-			wantServers: 1,
-			checkFirst:  true,
-			expectedURL: "/",
+			wantServers: 0,
 			checkIssues: true,
 		},
 		{

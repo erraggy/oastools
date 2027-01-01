@@ -559,7 +559,7 @@ servers:
   - url: http://api.example.com/v1
 ```
 
-A document with no `host` is served where it is found, so it gets one server whose URL is its `basePath` (written after `/.` when it begins with two slashes, which would otherwise read as a host; the other direction leaves that `/.` out of `basePath`). An operation's own `schemes` become that operation's servers at the document's `host`, and are reported and dropped when the document names none. A `host` with no `schemes` is given `https`, with an info message. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` beside it that says something else is reported, as are an operation's `schemes` beside its own list.
+A document with no `host` is served where it is found. With no `basePath` either, it gets no `servers`, which means the same in OAS 3.x; otherwise it gets one server whose URL is its `basePath` (written after `/.` when it begins with two slashes, which would otherwise read as a host; the other direction leaves that `/.` out of `basePath`). An operation's own `schemes` become that operation's servers at the document's `host`, and are reported and dropped when the document names none. A `host` with no `schemes` is given `https`, with an info message. An `x-servers` extension holding a list of Server Objects, on the document, a path item or an operation, is read as the servers there in place of all of this, and a `host`, `basePath` or `schemes` beside it that says something else is reported, as are an operation's `schemes` beside its own list.
 
 **Request Body Extraction:**
 

@@ -27,6 +27,54 @@ func oas3Of(t *testing.T, result *ConversionResult) *parser.OAS3Document {
 	return doc
 }
 
+// With neither a host nor a basePath, the API is served at the root of where the
+// document is. OAS 3.x says the same by leaving servers out, so nothing is made up
+// that a conversion back would then keep (#833).
+func TestOAS2WithoutAddressHasNoServers(t *testing.T) {
+	const spec = `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    get:
+      responses: {"200": {description: ok}}
+`
+	for _, version := range []string{"3.0.3", "3.1.0", "3.2.0"} {
+		t.Run(version, func(t *testing.T) {
+			there := convertSpec(t, spec, version)
+			assert.Nil(t, oas3Of(t, there).Servers)
+			requireIssue(t, there, "servers", SeverityInfo, "No host specified")
+
+			written, err := yaml.Marshal(there.Document)
+			require.NoError(t, err)
+			assert.NotContains(t, string(written), "servers")
+
+			back := oas2Of(t, convertSpec(t, string(written), "2.0"))
+			assert.Empty(t, back.Host)
+			assert.Empty(t, back.BasePath)
+			assert.Empty(t, back.Schemes)
+			assert.NotContains(t, back.Extra, "x-servers")
+		})
+	}
+}
+
+// A basePath the document wrote is said by a server, also when it is the root.
+func TestOAS2BasePathWithoutHostIsAServer(t *testing.T) {
+	for _, basePath := range []string{"/", "/v1"} {
+		t.Run(basePath, func(t *testing.T) {
+			result := convertSpec(t, `
+swagger: "2.0"
+info: {title: t, version: "1"}
+basePath: `+basePath+`
+paths: {}
+`, "3.0.3")
+			servers := oas3Of(t, result).Servers
+			require.Len(t, servers, 1)
+			assert.Equal(t, basePath, servers[0].URL)
+		})
+	}
+}
+
 func TestOAS3ServersToOAS2(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -1154,7 +1202,7 @@ swagger: "2.0"
 info: {title: t, version: "1"}
 paths: {}
 `,
-			wantURLs: []string{"/"},
+			wantURLs: []string{},
 		},
 		{
 			name: "one server for each scheme",

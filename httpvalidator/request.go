@@ -360,7 +360,9 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 	contentType := req.Header.Get("Content-Type")
 	if contentType == "" {
 		if flags.includeWarnings {
-			result.addWarning(string(LocationRequestBody), "Content-Type header is missing")
+			if empty, _ := isEmptyBody(req); !empty {
+				result.addWarning(string(LocationRequestBody), "Content-Type header is missing")
+			}
 		}
 		return
 	}
