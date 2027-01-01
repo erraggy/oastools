@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/erraggy/oastools/fixer"
+	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/validator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -128,6 +129,7 @@ paths:
 
 				if slices.Contains(mode, "--dry-run") {
 					assert.NoFileExists(t, out)
+					assert.Contains(t, output, strings.Replace(tt.want, "✓ Applied 1 fix(es)", "⚡ Would apply 1 fix(es) (dry-run mode)", 1))
 					return
 				}
 				assert.Contains(t, output, tt.want)
@@ -196,4 +198,13 @@ func TestHandleFix_OutputThatCannotBeRead(t *testing.T) {
 	assert.ErrorContains(t, fixVerdict(remaining, err), "validating the fixed document")
 	output := commandStderr(t, func() error { printRemaining(&fixer.FixResult{}, remaining, false); return nil })
 	assert.NotContains(t, output, "valid")
+}
+
+// An indented document can be larger than the limit on input its source was
+// within, and is read back all the same.
+func TestValidateWritten_TakesADocumentOverTheInputLimit(t *testing.T) {
+	data := []byte(`{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {}}` + strings.Repeat(" ", int(fileutil.DefaultMaxReadSize)))
+	remaining, err := validateWritten(data)
+	require.NoError(t, err)
+	assert.True(t, remaining.Valid)
 }
