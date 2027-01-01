@@ -228,3 +228,52 @@ paths:
 		assert.Equal(t, valid, result.Valid, "%q: %v", body, result.Errors)
 	}
 }
+
+func TestMissingContentTypeWarnsOnlyWithABody(t *testing.T) {
+	v := newTestValidator(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /p:
+    get:
+      responses: {"200": {description: ok}}
+    post:
+      requestBody:
+        content:
+          application/json: {schema: {type: object}}
+      responses: {"204": {description: ok}}
+`)
+
+	tests := []struct {
+		name   string
+		method string
+		body   io.Reader
+		warns  bool
+	}{
+		{name: "no body declared or sent", method: http.MethodGet},
+		{name: "optional body not sent", method: http.MethodPost},
+		{name: "empty body of unknown length", method: http.MethodPost, body: io.NopCloser(strings.NewReader(""))},
+		{name: "body not declared", method: http.MethodGet, body: strings.NewReader(`{}`), warns: true},
+		{name: "optional body sent", method: http.MethodPost, body: strings.NewReader(`{}`), warns: true},
+		{name: "unreadable body", method: http.MethodPost, body: iotest.ErrReader(io.ErrClosedPipe), warns: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "/p", tt.body)
+			result, err := v.ValidateRequest(req)
+			require.NoError(t, err)
+			assert.True(t, result.Valid, "%v", result.Errors)
+			if !tt.warns {
+				assert.Empty(t, result.Warnings)
+				return
+			}
+			require.Len(t, result.Warnings, 1)
+			assert.Equal(t, "Content-Type header is missing", result.Warnings[0].Message)
+			if tt.name != "unreadable body" {
+				rest, err := io.ReadAll(req.Body)
+				require.NoError(t, err)
+				assert.Equal(t, `{}`, string(rest), "the body is left whole")
+			}
+		})
+	}
+}
