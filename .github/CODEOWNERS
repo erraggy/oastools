@@ -10,6 +10,8 @@
 /Makefile                    @erraggy
 /scripts/                    @erraggy
 /.golangci.yml               @erraggy
+/lychee.toml                 @erraggy
+/.codecov.yml                @erraggy
 /.markdownlint-cli2.yaml     @erraggy
 /.gitattributes              @erraggy
 /.oss-scanner/               @erraggy
