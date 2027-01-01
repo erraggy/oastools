@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -54,6 +56,10 @@ type refIndex struct {
 	// document led, one that led nowhere included. Several rules ask about the
 	// same reference, and a pointer can be as long as the document allows.
 	found map[string]foundTarget
+
+	// operations remembers, for the same reason, whether each operationRef
+	// leads to an operation: a YAML alias can give one to many links.
+	operations map[string]bool
 
 	// limit is the most bytes the document may come to, written out, and still
 	// be written.
@@ -111,6 +117,68 @@ func (x *refIndex) lookup(ref string) (target any, ok bool) {
 	x.found[ref] = foundTarget{target: target, ok: ok}
 	return target, ok
 }
+
+// resolvesToOperation reports whether ref leads to an Operation Object of an
+// OAS 3.x document: to an object, in a place that holds an operation.
+func (x *refIndex) resolvesToOperation(ref string) bool {
+	root, built := x.root()
+	if !built {
+		return false
+	}
+	if known, asked := x.operations[ref]; asked {
+		return known
+	}
+	target, pointer, _ := pathutil.ResolvePointerSpelling(root, ref)
+	_, isObject := target.(map[string]any)
+	isOperation := isObject && isOperationPointer(pointer)
+	if x.operations == nil {
+		x.operations = make(map[string]bool)
+	}
+	x.operations[ref] = isOperation
+	return isOperation
+}
+
+// isOperationPointer reports whether pointer, a JSON Pointer with no "#", is the
+// place of an Operation Object in an OAS 3.x document: a method of a Path Item,
+// or an entry of its additionalOperations.
+func isOperationPointer(pointer string) bool {
+	tokens := strings.Split(pointer, "/")[1:]
+	for i := range tokens {
+		tokens[i] = pathutil.UnescapeRefToken(tokens[i])
+	}
+	switch {
+	case len(tokens) > 2 && (tokens[0] == "paths" || tokens[0] == "webhooks"):
+		tokens = tokens[2:]
+	case len(tokens) > 3 && tokens[0] == "components" && tokens[1] == "pathItems":
+		tokens = tokens[3:]
+	case len(tokens) > 4 && tokens[0] == "components" && tokens[1] == "callbacks":
+		tokens = tokens[4:]
+	default:
+		return false
+	}
+	// tokens now starts inside a Path Item Object. An operation's callbacks lead
+	// to another one: callbacks/{name}/{expression}.
+	for {
+		switch {
+		case len(tokens) > 1 && tokens[0] == "additionalOperations":
+			tokens = tokens[2:]
+		case slices.Contains(operationFields[:], tokens[0]):
+			tokens = tokens[1:]
+		default:
+			return false
+		}
+		if len(tokens) == 0 {
+			return true
+		}
+		if len(tokens) < 4 || tokens[0] != "callbacks" {
+			return false
+		}
+		tokens = tokens[3:]
+	}
+}
+
+// operationFields are the fields of a Path Item Object that hold an operation.
+var operationFields = httputil.FixedFieldMethods()
 
 // foundTarget is the answer to one lookup.
 type foundTarget struct {
