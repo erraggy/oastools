@@ -172,7 +172,7 @@ type yamlEntry[K comparable] struct {
 
 // yamlEntriesOf returns the entries of mapping, with what is merged into it, by
 // the library's default rules. ok is false where that cannot be told from the
-// nodes. A key written twice in one mapping is returned twice.
+// nodes. A key written twice in a mapping with no merge key is returned twice.
 func yamlEntriesOf[K comparable](mapping *yaml.Node) (entries []yamlEntry[K], ok bool) {
 	source, ok := yamlMergedInto(mapping)
 	if !ok {
@@ -182,7 +182,9 @@ func yamlEntriesOf[K comparable](mapping *yaml.Node) (entries []yamlEntry[K], ok
 		return yamlOwnEntries(make([]yamlEntry[K], 0, len(mapping.Content)/2), mapping)
 	}
 	// What is written in the mapping comes first, then each source in turn, and
-	// the first to have a key keeps it.
+	// the first to have a key keeps it. With merges turned off the merge key is a
+	// key like any other, which a caller sees as one more than the entries here,
+	// unless one of them is called that too or is written twice.
 	held := make(map[K]bool)
 	add := func(own *yaml.Node) bool {
 		found, ok := yamlOwnEntries[K](nil, own)
@@ -193,6 +195,9 @@ func yamlEntriesOf[K comparable](mapping *yaml.Node) (entries []yamlEntry[K], ok
 			}
 		}
 		for _, entry := range entries[first:] {
+			if held[entry.key] || any(entry.key) == "<<" {
+				return false
+			}
 			held[entry.key] = true
 		}
 		return ok
@@ -227,9 +232,10 @@ func yamlEachMerged(source *yaml.Node, depth int, visit func(*yaml.Node) bool) b
 }
 
 // yamlMergedInto returns the value of the merge key written in mapping, or nil.
-// ok is false where there are two. The library refuses that unless the caller
-// turned the check off, and then goes by the last or by all of them, as another
-// option says, which the nodes do not show. One it never looks at may hold itself.
+// ok is false where there are two. The library takes that where the caller turned
+// its check off, or where a tag and not its text makes one a merge key, and goes
+// by the last or by all of them, as another option says, which the nodes do not
+// show. One it never looks at may hold itself.
 func yamlMergedInto(mapping *yaml.Node) (source *yaml.Node, ok bool) {
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
 		if key := mapping.Content[i]; key.Kind == yaml.ScalarNode && yamlIsMergeMark(key) {

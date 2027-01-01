@@ -400,6 +400,22 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 			`{example: {<<: {c: 1}, b: [<<, 1], b: [2, <<]}}`, &Schema{}, []yaml.Option{repeats},
 			&Schema{Example: map[string]any{"b": []any{2}, "c": 1}},
 		},
+		"no merges, and an extension written twice": {
+			`{x-a: 1, x-a: 2, <<: {default: <<}}`, &Schema{}, []yaml.Option{repeats, yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&Schema{Extra: map[string]any{"<<": map[string]any{"default": "<<"}, "x-a": 2}},
+		},
+		"no merges, and an entry written twice": {
+			`{example: {c: 1, c: 2, <<: {b: <<}}}`, &Schema{}, []yaml.Option{repeats, yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&Schema{Example: map[string]any{"<<": map[string]any{"b": "<<"}, "c": 2}},
+		},
+		"no merges, and an extension called as the merge key": {
+			`{<<: {"<<": 1, default: <<}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&Schema{Extra: map[string]any{"<<": map[string]any{"<<": 1, "default": "<<"}}},
+		},
+		"no merges, and an entry called as the merge key": {
+			`{example: {<<: {"<<": 1, b: <<}}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&Schema{Example: map[string]any{"<<": map[string]any{"<<": 1, "b": "<<"}}},
+		},
 		"no merges": {
 			`{example: {<<: {a: [1]}}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
 			&Schema{Example: map[string]any{"<<": map[string]any{"a": []any{1}}}},
