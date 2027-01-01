@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/url"
 	"reflect"
 	"slices"
 	"strconv"
@@ -118,17 +117,13 @@ func (x *refIndex) lookup(ref string) (target any, ok bool) {
 // resolvesToOperation reports whether ref leads to an Operation Object of an
 // OAS 3.x document: to an object, in a place that holds an operation.
 func (x *refIndex) resolvesToOperation(ref string) bool {
-	target, _ := x.lookup(ref)
-	if _, isObject := target.(map[string]any); !isObject {
+	root, ok := x.root()
+	if !ok {
 		return false
 	}
-	// The pointer is read the two ways [pathutil.ResolvePointer] reads it.
-	pointer := strings.TrimPrefix(ref, "#")
-	if isOperationPointer(pointer) {
-		return true
-	}
-	decoded, err := url.PathUnescape(pointer)
-	return err == nil && isOperationPointer(decoded)
+	target, pointer, _ := pathutil.ResolvePointerSpelling(root, ref)
+	_, isObject := target.(map[string]any)
+	return isObject && isOperationPointer(pointer)
 }
 
 // isOperationPointer reports whether pointer, a JSON Pointer with no "#", is the

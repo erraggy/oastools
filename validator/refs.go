@@ -458,6 +458,9 @@ func (v *Validator) validateResponseRef(response *parser.Response, path docpath.
 
 	// Validate links (OAS 3.x)
 	for linkName, link := range response.Links {
+		if response.Ref != "" && link != nil && link.Ref == "" {
+			continue // beside the response's $ref, the link is ignored
+		}
 		v.validateLinkRef(link, path.Child("links", linkName), validRefs, result, baseURL)
 	}
 }

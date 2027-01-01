@@ -171,3 +171,34 @@ components:
 		"components.responses.Shared.links.bad",
 	}, paths)
 }
+
+// A "%" in a path template is part of its name when the pointer leads there as
+// written, so the decoded spelling is not what the reference names.
+func TestLinkOperationRefToAPathThatHoldsAPercent(t *testing.T) {
+	doc := strings.Replace(linkHolder, "paths:\n", "paths:\n  /x%2Fget: {}\n", 1)
+
+	result := validateLinkDoc(t, strings.Replace(doc, "%LINK%", "{operationRef: '#/paths/~1x%2Fget'}", 1))
+
+	assert.Len(t, operationRefErrors(result), 1)
+}
+
+// Beside a response's $ref its links are ignored, so nothing follows them.
+func TestLinkOperationRefBesideAResponseReference(t *testing.T) {
+	result := validateLinkDoc(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          $ref: '#/components/responses/R'
+          links:
+            bad: {operationRef: '#/paths/~1missing/get'}
+components:
+  responses:
+    R: {description: ok}
+`)
+
+	assert.Empty(t, operationRefErrors(result))
+}
