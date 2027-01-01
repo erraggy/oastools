@@ -160,6 +160,18 @@ callbacks:
 	assert.Equal(t, map[string]*Callback{"inline": inline, "merged": inline}, components.Callbacks)
 }
 
+// A merge key whose value is not a mapping (or a list of mappings) is refused
+// while the merged keys are read, rather than being taken for a callback.
+func TestYAMLCallbackMergeRejectsInvalidValue(t *testing.T) {
+	var components Components
+	err := yaml.Unmarshal([]byte(`
+callbacks:
+  bad: {<<: 123}
+`), &components)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "map merge requires map or sequence of maps as the value")
+}
+
 // A callback's path items and their operations are read as types of this
 // package's own, and come out as the ones Callback declares.
 func TestYAMLCallbackDecodesAsDeclared(t *testing.T) {
