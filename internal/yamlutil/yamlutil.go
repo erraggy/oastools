@@ -1,8 +1,8 @@
 // Package yamlutil reads YAML that comes from outside the process, and writes
 // YAML that is read back as it was.
 //
-// Marshal and EncodeNode correct the block scalars that versions of the YAML
-// library before v4.0.0 wrote with an indentation a reader mistakes.
+// Marshal and EncodeNode are the one place YAML text is written, so that their
+// tests hold all of it to what is read back.
 //
 // ReadNode reads text into a node tree, and refuses the documents that cost the
 // library memory or time by the product of two of their parts: a list used as a
