@@ -1,6 +1,7 @@
 package fixer
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -87,16 +88,18 @@ func holdsName[V any](entries map[string]*V, token string) bool {
 	return strings.Contains(token, "%") && entries[pathutil.DecodeRefToken(token)] != nil
 }
 
-// stubName returns the name a stub is added under for a missing reference. rest
-// is what the reference holds after prefix.
-//
-// A reference that writes its prefix as it is spelled names the entry with only
-// the RFC 6901 escapes undone, which is the reading [pathutil.ResolvePointer]
-// tries first. One that percent-encodes its prefix is read decoded as a whole,
-// so its name is decoded too.
-func stubName(ref, prefix, rest string) string {
-	if strings.HasPrefix(ref, prefix) {
-		return pathutil.UnescapeRefToken(rest)
+// decodedPrefixName reads the first component token of a reference whose
+// prefix is encoded. Like [pathutil.ResolvePointer], it decodes the remainder
+// once, then splits the pointer and undoes JSON Pointer escapes. It does not
+// look up the raw spelling or a whole name containing an unescaped slash.
+func decodedPrefixName(rest string) (name, deeper string, ok bool) {
+	decoded, err := url.PathUnescape(rest)
+	if err != nil {
+		return "", "", false
 	}
-	return pathutil.DecodeRefToken(rest)
+	first, deeper := cutWritten(decoded)
+	if !pathutil.ValidTildes(first) {
+		return "", "", false
+	}
+	return pathutil.UnescapeRefToken(first), deeper, true
 }

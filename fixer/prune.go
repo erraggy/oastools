@@ -147,8 +147,9 @@ func newRefNames(prefix string) *refNames {
 // A reference whose pointer goes on past a name is a use of the schema it leads
 // into, so the name before each cut [cutWritten] and [cutDecoded] make is
 // appended after the whole of what follows the prefix, each in the spellings
-// [appendNameSpellings] gives. Every reading is kept: a name too many costs
-// the callers a lookup, and a name too few deletes a schema that is in use.
+// [appendNameSpellings] gives. Every plausible reading of a literal prefix is
+// kept: a name too many costs the callers a lookup, and a name too few deletes
+// a schema that is in use. An encoded prefix has only one reading.
 func (r *refNames) append(dst []string, ref string) []string {
 	// Shares [pathutil.CutRefPrefix] with splitSchemaRef so a ref whose pointer
 	// separators are percent-encoded is recognized identically by pruning and by
@@ -160,7 +161,7 @@ func (r *refNames) append(dst []string, ref string) []string {
 	}
 	// With no escape every name is a part of the reference itself: all of
 	// rest, and what stands before its first "/".
-	if strings.IndexByte(rest, '%') < 0 && strings.IndexByte(rest, '~') < 0 {
+	if strings.HasPrefix(ref, r.prefix) && strings.IndexByte(rest, '%') < 0 && strings.IndexByte(rest, '~') < 0 {
 		dst = append(dst, rest)
 		if written, deeper := cutWritten(rest); deeper != "" {
 			dst = append(dst, written)
@@ -169,7 +170,12 @@ func (r *refNames) append(dst []string, ref string) []string {
 	}
 	names, known := r.decoded[ref]
 	if !known {
-		names = appendRefNames(nil, rest)
+		if strings.HasPrefix(ref, r.prefix) {
+			names = appendRefNames(nil, rest)
+		} else if name, _, ok := decodedPrefixName(rest); ok {
+			// Only the decoded reading can reach this component map.
+			names = []string{name}
+		}
 		if r.decoded == nil {
 			r.decoded = make(map[string][]string)
 		}

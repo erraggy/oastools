@@ -11,10 +11,11 @@ import (
 
 // refRenameMap is what the rename pass looks a $ref up in.
 type refRenameMap struct {
-	// refs holds, for each schema's reference, what replaces it (see
-	// [buildRefRenameMap]), and the answers worked out so far (see
-	// [rememberedMark]).
+	// refs holds component-name lookup entries; never cache reference answers
+	// in it, because those entries are not resolved pointer spellings.
 	refs map[string]string
+	// answers remembers the result for each reference spelled as it was seen.
+	answers map[string]string
 	// schemas holds every schema of the document under the name it had before
 	// the pass, so that a pointer that goes on past a name can be followed.
 	schemas map[string]*parser.Schema
