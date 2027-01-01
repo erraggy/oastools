@@ -24,9 +24,10 @@ import (
 // yamlAnyFields are the fields of a parser type that hold values of any type: an
 // `any`, a list of them or a map of them.
 type yamlAnyFields struct {
+	count int             // how many fields the type has
 	byKey map[string]int  // the index of each such field that has a key
 	typed map[string]bool // the keys of the other fields
-	extra int             // the index of the inline map, or -1
+	extra int             // the index of the inline map, or -1 where it holds no any
 }
 
 // yamlAnyFieldsOf returns a function giving the yamlAnyFields of T. The excepted
@@ -34,14 +35,16 @@ type yamlAnyFields struct {
 func yamlAnyFieldsOf[T any](except ...string) func() *yamlAnyFields {
 	return sync.OnceValue(func() *yamlAnyFields {
 		t := reflect.TypeFor[T]()
-		f := &yamlAnyFields{byKey: make(map[string]int), typed: make(map[string]bool), extra: -1}
+		f := &yamlAnyFields{byKey: make(map[string]int), typed: make(map[string]bool), count: t.NumField(), extra: -1}
 		for i := range t.NumField() {
 			key, options, _ := strings.Cut(t.Field(i).Tag.Get("yaml"), ",")
 			switch {
 			case key == "-":
 				// No field to the library, so the key `-` goes into the inline map.
 			case options == "inline":
-				f.extra = i
+				if yamlHoldsAny(t.Field(i).Type) {
+					f.extra = i
+				}
 			case yamlHoldsAny(t.Field(i).Type):
 				f.byKey[key] = i
 			default:
@@ -67,109 +70,182 @@ func yamlHoldsAny(t reflect.Type) bool {
 // pointer to the type f is of, back into them. out was filled from node, and the
 // library refused nothing in it.
 func (f *yamlAnyFields) restoreMergeText(node *yaml.Node, out any) {
-	if node == nil || node.Kind != yaml.MappingNode {
+	if node == nil || node.Kind != yaml.MappingNode || !yamlMayLackText(node, f.typed) {
 		return
 	}
-	if !yamlMayLackText(node, f.typed, 0) {
+	entries, ok := yamlEntriesOf[string](node)
+	if !ok {
 		return
+	}
+	// A key a caller lets be written twice leaves no telling which value was
+	// built last.
+	seen, extras := make([]bool, f.count), 0
+	for _, entry := range entries {
+		i, ok := f.byKey[entry.key]
+		switch {
+		case ok && seen[i]:
+			return
+		case ok:
+			seen[i] = true
+		case !f.typed[entry.key]:
+			extras++
+		}
 	}
 	target := reflect.ValueOf(out).Elem()
-	yamlEachMergeTextEntry(node, func(key string, value *yaml.Node) {
-		if i, ok := f.byKey[key]; ok {
+	var extra map[string]any
+	if f.extra >= 0 {
+		// The library keeps a key here also where it builds nothing for its value.
+		if extra = target.Field(f.extra).Interface().(map[string]any); len(extra) != extras {
+			extra = nil
+		}
+	}
+	for _, entry := range entries {
+		if i, ok := f.byKey[entry.key]; ok {
 			field := target.Field(i)
-			if text := yamlWithMergeText(value, field.Interface()); text != nil {
-				field.Set(reflect.ValueOf(text))
+			if value := yamlWithMergeText(entry.value, field.Interface()); value != nil {
+				field.Set(reflect.ValueOf(value))
 			}
-			return
-		}
-		if f.extra >= 0 {
-			extra := target.Field(f.extra).Interface().(map[string]any)
-			if built, ok := extra[key]; ok {
-				extra[key] = yamlWithMergeText(value, built)
-			}
-		}
-	})
-}
-
-// yamlEachMergeTextEntry calls visit for each entry of mapping, merges applied,
-// whose value is a `<<`, a list or an object, which are the ones that can lack
-// text. K is the type the library read the keys as.
-func yamlEachMergeTextEntry[K comparable](mapping *yaml.Node, visit func(key K, value *yaml.Node)) {
-	// The usual mapping is gone through as it is written. Where a key is not
-	// plain text, or a merge is to be applied, a decoder of its own says what
-	// the entries are, by the library's default rules. It reads the keys alone,
-	// so no alias in a value is expanded.
-	if text, ok := any(visit).(func(string, *yaml.Node)); ok && yamlKeysAreText(mapping) {
-		for i := 0; i+1 < len(mapping.Content); i += 2 {
-			if value := mapping.Content[i+1]; yamlValueMayLackText(value) {
-				text(mapping.Content[i].Value, value)
-			}
-		}
-		return
-	}
-	var values map[K]yaml.Node
-	if mapping.Decode(&values) != nil {
-		return
-	}
-	for key, value := range values {
-		if yamlValueMayLackText(&value) {
-			visit(key, &value)
+		} else if built, ok := extra[entry.key]; ok {
+			extra[entry.key] = yamlWithMergeText(entry.value, built)
 		}
 	}
 }
 
-// yamlMayLackText reports whether mapping, or one merged into it, has an entry
-// yamlEachMergeTextEntry may visit under a key that is not in except. It looks at no more than the library does to
-// apply the merges, and that refused one that holds itself; depth only bounds
-// the stack.
-func yamlMayLackText(mapping *yaml.Node, except map[string]bool, depth int) bool {
-	if mapping.Kind == yaml.AliasNode && mapping.Alias != nil {
-		mapping = mapping.Alias
+// yamlEntry is an entry of a mapping, its key as the library reads it.
+type yamlEntry[K comparable] struct {
+	key   K
+	value *yaml.Node
+}
+
+// yamlEntriesOf returns the entries of mapping, with what is merged into it, by
+// the library's default rules. ok is false where that cannot be told from the
+// nodes. A key written twice in one mapping is returned twice.
+func yamlEntriesOf[K comparable](mapping *yaml.Node) (entries []yamlEntry[K], ok bool) {
+	source := yamlMergedInto(mapping)
+	if source == nil {
+		return yamlOwnEntries(make([]yamlEntry[K], 0, len(mapping.Content)/2), mapping)
 	}
-	if mapping.Kind != yaml.MappingNode || depth > yamlMaxNesting {
+	// What is written in the mapping comes first, then each source in turn, and
+	// the first to have a key keeps it.
+	held := make(map[K]bool)
+	add := func(own *yaml.Node) bool {
+		found, ok := yamlOwnEntries[K](nil, own)
+		first := len(entries)
+		for _, entry := range found {
+			if !held[entry.key] {
+				entries = append(entries, entry)
+			}
+		}
+		for _, entry := range entries[first:] {
+			held[entry.key] = true
+		}
+		return ok
+	}
+	if !add(mapping) || !yamlEachMerged(source, 1, add) {
+		return nil, false
+	}
+	return entries, true
+}
+
+// yamlEachMerged calls visit for each mapping that source, the value of a merge
+// key, brings in, in the order in which they give way, until visit returns false.
+// It reports whether it went through them all. The library has followed the same
+// merges, and refused one that holds itself; depth only bounds the stack.
+func yamlEachMerged(source *yaml.Node, depth int, visit func(*yaml.Node) bool) bool {
+	if source.Kind == yaml.SequenceNode {
+		for _, entry := range source.Content {
+			if !yamlEachMerged(entry, depth, visit) {
+				return false
+			}
+		}
+		return true
+	}
+	if source.Kind == yaml.AliasNode && source.Alias != nil {
+		source = source.Alias
+	}
+	if source.Kind != yaml.MappingNode || depth > yamlMaxNesting || !visit(source) {
 		return false
 	}
+	next := yamlMergedInto(source)
+	return next == nil || yamlEachMerged(next, depth+1, visit)
+}
+
+// yamlMergedInto returns the value of the merge key written in mapping, or nil.
+// The library refuses a second one unless the caller turned that check off, and
+// then goes by the last. It never looks at the others, which may hold themselves.
+func yamlMergedInto(mapping *yaml.Node) *yaml.Node {
+	for i := len(mapping.Content) - 2; i >= 0; i -= 2 {
+		if key := mapping.Content[i]; key.Kind == yaml.ScalarNode && yamlIsMergeMark(key) {
+			return mapping.Content[i+1]
+		}
+	}
+	return nil
+}
+
+// yamlOwnEntries appends the entries written in mapping itself to entries. It
+// leaves out a null key, as the library does.
+func yamlOwnEntries[K comparable](entries []yamlEntry[K], mapping *yaml.Node) ([]yamlEntry[K], bool) {
 	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		key, value := mapping.Content[i], mapping.Content[i+1]
-		if key.Kind == yaml.AliasNode && key.Alias != nil {
-			key = key.Alias // never a merge: the library merges at a key written out
-		} else if yamlIsMergeMark(key) {
-			if value.Kind != yaml.SequenceNode {
-				if yamlMayLackText(value, except, depth+1) {
-					return true
-				}
-				continue
-			}
-			for _, source := range value.Content {
-				if yamlMayLackText(source, except, depth+1) {
-					return true
-				}
-			}
+		key := mapping.Content[i]
+		if key.Kind == yaml.ScalarNode && yamlIsMergeMark(key) {
 			continue
 		}
-		if !except[key.Value] && yamlValueMayLackText(value) {
-			return true
+		if key.Kind == yaml.AliasNode && key.Alias != nil {
+			key = key.Alias
 		}
+		if key.Kind != yaml.ScalarNode {
+			return nil, false
+		}
+		if key.ShortTag() == yamlTagNull {
+			continue
+		}
+		entry := yamlEntry[K]{value: mapping.Content[i+1]}
+		switch as := any(&entry.key).(type) {
+		case *string:
+			*as = key.Value
+			if key.ShortTag() == yamlTagBinary && key.Decode(as) != nil {
+				return nil, false
+			}
+		case *any:
+			if key.Tag == yamlTagStr {
+				*as = key.Value
+			} else if key.Decode(as) != nil {
+				return nil, false
+			}
+		}
+		entries = append(entries, entry)
 	}
-	return false
+	return entries, true
 }
 
-// yamlValueMayLackText reports whether value is a `<<`, a list or an object.
-func yamlValueMayLackText(value *yaml.Node) bool {
-	if value.Kind == yaml.AliasNode && value.Alias != nil {
-		value = value.Alias
-	}
-	return value.Kind != yaml.ScalarNode || yamlIsMergeMark(value)
-}
-
-// yamlKeysAreText reports whether every key of mapping is text written out.
-func yamlKeysAreText(mapping *yaml.Node) bool {
-	for i := 0; i+1 < len(mapping.Content); i += 2 {
-		if key := mapping.Content[i]; key.Kind != yaml.ScalarNode || key.ShortTag() != yamlTagStr {
-			return false
+// yamlMayLackText reports whether mapping, or one merged into it, has a value
+// that is a `<<`, a list or an object under a key that is not in except: the
+// only values that can lack text.
+func yamlMayLackText(mapping *yaml.Node, except map[string]bool) bool {
+	may := false
+	look := func(own *yaml.Node) bool {
+		for i := 0; i+1 < len(own.Content); i += 2 {
+			key, value := own.Content[i], own.Content[i+1]
+			if key.Kind == yaml.ScalarNode && yamlIsMergeMark(key) {
+				continue
+			}
+			if key.Kind == yaml.AliasNode && key.Alias != nil {
+				key = key.Alias
+			}
+			if value.Kind == yaml.AliasNode && value.Alias != nil {
+				value = value.Alias
+			}
+			if (value.Kind != yaml.ScalarNode || yamlIsMergeMark(value)) && !except[key.Value] {
+				may = true
+				return false
+			}
 		}
+		return true
 	}
-	return true
+	if source := yamlMergedInto(mapping); look(mapping) && source != nil {
+		yamlEachMerged(source, 1, look)
+	}
+	return may
 }
 
 // yamlIsMergeMark reports whether node, or what it is an alias of, is a scalar
@@ -243,11 +319,29 @@ func yamlListWithMergeText(node *yaml.Node, built []any) []any {
 }
 
 // yamlObjectWithMergeText is yamlWithMergeText for an object, which does not have
-// a key whose value the library built nothing for.
+// a key whose value the library built nothing for. Where the nodes do not account
+// for what was built, entry for entry, the object is left as it is: a key may be
+// written twice, or the caller may have given the library other rules for merges.
 func yamlObjectWithMergeText[K comparable](node *yaml.Node, built map[K]any) {
-	if yamlMayLackText(node, nil, 0) {
-		yamlEachMergeTextEntry(node, func(key K, value *yaml.Node) {
-			built[key] = yamlWithMergeText(value, built[key])
-		})
+	if node.Kind != yaml.MappingNode || !yamlMayLackText(node, nil) {
+		return
+	}
+	entries, ok := yamlEntriesOf[K](node)
+	if !ok {
+		return
+	}
+	lacking := 0
+	for _, entry := range entries {
+		if yamlIsMergeMark(entry.value) {
+			lacking++
+		} else if _, ok := built[entry.key]; !ok {
+			return
+		}
+	}
+	if len(built)+lacking != len(entries) {
+		return
+	}
+	for _, entry := range entries {
+		built[entry.key] = yamlWithMergeText(entry.value, built[entry.key])
 	}
 }

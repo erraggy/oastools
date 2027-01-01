@@ -26,10 +26,7 @@ func (sv *ServerVariable) UnmarshalYAML(unmarshal func(any) error) error {
 		return unmarshal((*Alias)(sv))
 	}
 	var alias Alias
-	var written struct {
-		Default any                  `yaml:"default"`
-		Rest    map[string]yaml.Node `yaml:",inline"`
-	}
+	var written yamlWrittenDefault
 	if err := unmarshal(&alias); err != nil {
 		return err
 	}
@@ -38,19 +35,24 @@ func (sv *ServerVariable) UnmarshalYAML(unmarshal func(any) error) error {
 	}
 
 	serverVariableYAMLAnyFields().restoreMergeText(node, &alias)
+	writtenDefaultYAMLAnyFields().restoreMergeText(node, &written)
 
 	*sv = ServerVariable(alias)
 	text, isString := written.Default.(string)
-	if written.Default == nil && alias.Default != "" {
-		// The library reads a null into a string as "", so this is a `<<`, for
-		// which it builds no any (yaml_merge_text.go).
-		text, isString = alias.Default, true
-	}
 	sv.Default, sv.DefaultAbsent = text, !isString
 	return nil
 }
 
-var serverVariableYAMLAnyFields = yamlAnyFieldsOf[ServerVariable]()
+// yamlWrittenDefault reads the `default` of a ServerVariable as what was written.
+type yamlWrittenDefault struct {
+	Default any                  `yaml:"default"`
+	Rest    map[string]yaml.Node `yaml:",inline"`
+}
+
+var (
+	serverVariableYAMLAnyFields = yamlAnyFieldsOf[ServerVariable]()
+	writtenDefaultYAMLAnyFields = yamlAnyFieldsOf[yamlWrittenDefault]()
+)
 
 // UnmarshalYAML implements custom YAML unmarshaling for Server.
 //
@@ -139,8 +141,8 @@ func (r *Response) UnmarshalYAML(unmarshal func(any) error) error {
 	if err := unmarshal(&alias); err != nil {
 		return err
 	}
-	if alias.Extra != nil {
-		// Only an extension has room for a `<<` that was left out.
+	if alias.Extra != nil || alias.Examples != nil {
+		// Only these two have room for a `<<` that was left out.
 		node, err := yamlNodeOf(unmarshal)
 		if err != nil {
 			return err

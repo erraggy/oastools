@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v4"
+	"go.yaml.in/yaml/v4/plugin/mergekey"
 )
 
 // A plain `<<` that is a value is the text written for a caller who decodes
@@ -56,11 +58,24 @@ func TestYAMLUnmarshalKeepsAMergeMarkThatIsNoKey(t *testing.T) {
 		"under the key of no field": {`{-: <<}`, &Operation{}, &Operation{Extra: map[string]any{"-": "<<"}}},
 		"key beside a typed one":    {`{title: <<, type: <<, enum: <<, x-a: 1}`, &Schema{}, &Schema{Title: "<<", Type: "<<", Extra: map[string]any{"x-a": 1}}},
 		"merged from one":           {`{<<: {default: <<}}`, &Schema{}, &Schema{Default: "<<"}},
+		"merged through another":    {`{<<: {title: t, <<: {default: <<}}}`, &Schema{}, &Schema{Title: "t", Default: "<<"}},
 		"merged from a list":        {`{<<: [{title: t}, {default: <<}]}`, &Schema{}, &Schema{Title: "t", Default: "<<"}},
 		"under an alias key":        {`{title: &description q, *description : <<}`, &Schema{}, &Schema{Title: "q", Extra: map[string]any{"q": "<<"}}},
 		"under an alias of one":     {`{title: &m <<, *m : [<<]}`, &Schema{}, &Schema{Title: "<<", Extra: map[string]any{"<<": []any{"<<"}}}},
 		"where a list belongs":      {`{enum: <<, title: t}`, &Schema{}, &Schema{Title: "t"}},
-		"merged in and replaced":    {`{<<: {default: <<}, default: own}`, &Schema{}, &Schema{Default: "own"}},
+		"under keys that are no text": {
+			`{example: {1: [<<], 2.5: <<, true: <<, a: <<, ~: <<}}`,
+			&Schema{}, &Schema{Example: map[any]any{1: []any{"<<"}, 2.5: "<<", true: "<<", "a": "<<"}},
+		},
+		"under keys in base64": {
+			`{example: {!!binary YQ==: <<, b: <<}, !!binary eC1h: [<<]}`,
+			&Schema{}, &Schema{Example: map[any]any{"a": "<<", "b": "<<"}, Extra: map[string]any{"x-a": []any{"<<"}}},
+		},
+		"response examples": {
+			`{description: d, examples: {application/json: <<, b: [<<, 1]}}`,
+			&Response{}, &Response{Description: "d", Examples: map[string]any{"application/json": "<<", "b": []any{"<<", 1}}},
+		},
+		"merged in and replaced": {`{<<: {default: <<}, default: own}`, &Schema{}, &Schema{Default: "own"}},
 		"beside a merge in the value": {
 			`{example: {<<: {a: <<, b: 1}, b: 2, c: [<<]}}`,
 			&Schema{}, &Schema{Example: map[string]any{"a": "<<", "b": 2, "c": []any{"<<"}}},
@@ -134,7 +149,7 @@ func mustYAML(t *testing.T, text string) any {
 }
 
 // A node tree is the caller's: decoding it changes nothing in it, so several
-// goroutines may decode one at a time.
+// goroutines may decode one at the same time.
 func TestYAMLMergeMarkLeavesTheTreeAlone(t *testing.T) {
 	var root yaml.Node
 	require.NoError(t, yaml.Unmarshal([]byte(`{x-t: &t <<, default: *t, enum: [<<]}`), &root))
@@ -244,4 +259,133 @@ func TestYAMLMergeMarkBelowMultiplyingAliases(t *testing.T) {
 		require.ErrorContains(t, err, "excessive aliasing", leaf)
 		assert.Less(t, allocated, uint64(512<<20), leaf)
 	}
+}
+
+// An object merging more than the library lets a decoder expand in a document
+// that holds nothing else is as good as any other.
+func TestYAMLMergeMarkBesideALargeMerge(t *testing.T) {
+	var shared strings.Builder
+	shared.WriteString("x-b: &b {default: <<")
+	for i := range 250 {
+		fmt.Fprintf(&shared, ", x-%d: v", i)
+	}
+	shared.WriteString("}\n")
+
+	var inside Schema
+	require.NoError(t, yaml.Unmarshal([]byte(shared.String()+"example: {<<: *b, own: <<}\n"), &inside))
+	example, ok := inside.Example.(map[string]any)
+	require.True(t, ok)
+	assert.Len(t, example, 252)
+	assert.Equal(t, "<<", example["own"])
+	assert.Equal(t, "<<", example["default"])
+
+	var merged Schema
+	require.NoError(t, yaml.Unmarshal([]byte(shared.String()+"<<: *b\n"), &merged))
+	assert.Equal(t, "<<", merged.Default)
+	assert.Len(t, merged.Extra, 251)
+}
+
+// Where the nodes cannot say what the library built, its reading stands: nothing
+// is added to it, lost from it or exchanged, and nothing fails.
+func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
+	repeats := yaml.WithUniqueKeys(false)
+	tests := map[string]struct {
+		text    string
+		into    any
+		options []yaml.Option
+		want    any
+	}{
+		"a key that equals no other":    {`{example: {.nan: [1]}}`, &Schema{}, nil, nil},
+		"a time with a zone of its own": {`{example: {2024-01-02T03:04:05+05:30: [1]}}`, &Schema{}, nil, nil},
+		"one key spelled two ways":      {`{example: {0x1: [], 1: <<}}`, &Schema{}, nil, &Schema{Example: map[any]any{1: []any{}}}},
+		"a key and an alias of it":      {`{example: {&k a: 1, *k : <<}}`, &Schema{}, nil, &Schema{Example: map[string]any{"a": 1}}},
+		"a null for the examples": {
+			`{description: d, x-a: 1, examples: {a: [1]}, examples: ~}`, &Response{}, []yaml.Option{repeats},
+			&Response{Description: "d", Extra: map[string]any{"x-a": 1}},
+		},
+		"a merge the library leaves out": {
+			`{url: u, x-a: 1, <<: &a {<<: [*a, *a]}, <<: {}}`, &Server{}, []yaml.Option{repeats},
+			&Server{URL: "u", Extra: map[string]any{"x-a": 1}},
+		},
+		"a default replaced by a null": {
+			`{default: a, default: ~}`, &ServerVariable{}, []yaml.Option{repeats}, &ServerVariable{DefaultAbsent: true},
+		},
+		"a field written twice": {`{default: <<, default: ~}`, &Schema{}, []yaml.Option{repeats}, &Schema{}},
+		"a list written twice": {
+			`{enum: [<<, b], enum: [c, <<]}`, &Schema{}, []yaml.Option{repeats}, &Schema{Enum: []any{"c"}},
+		},
+		"an extension written twice": {
+			`{x-a: [<<, b], x-a: [c, <<]}`, &Schema{}, []yaml.Option{repeats}, &Schema{Extra: map[string]any{"x-a": []any{"c"}}},
+		},
+		"an entry written twice": {
+			`{example: {a: <<, a: ~, b: [<<, 1], b: [2, <<]}}`, &Schema{}, []yaml.Option{repeats},
+			&Schema{Example: map[string]any{"a": nil, "b": []any{2}}},
+		},
+		"a list in an object written twice": {
+			`{example: {b: [<<, 1], b: [2, <<]}}`, &Schema{}, []yaml.Option{repeats},
+			&Schema{Example: map[string]any{"b": []any{2}}},
+		},
+		"all merges": {
+			`{example: {<<: {a: <<}, <<: {b: 1}}}`, &Schema{},
+			[]yaml.Option{repeats, yaml.WithPlugin(mergekey.New(mergekey.WithMultiple("combine")))},
+			&Schema{Example: map[string]any{"b": 1}},
+		},
+		"two merges, of which the last counts": {
+			`{example: {<<: {a: 1}, <<: {a: <<}}, <<: {default: 1}, <<: {default: <<}}`, &Schema{}, []yaml.Option{repeats},
+			&Schema{Default: "<<", Example: map[string]any{"a": "<<"}},
+		},
+		"an entry written twice beside a merge": {
+			`{example: {<<: {c: 1}, b: [<<, 1], b: [2, <<]}}`, &Schema{}, []yaml.Option{repeats},
+			&Schema{Example: map[string]any{"b": []any{2}, "c": 1}},
+		},
+		"no merges": {
+			`{example: {<<: {a: [1]}}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&Schema{Example: map[string]any{"<<": map[string]any{"a": []any{1}}}},
+		},
+		"the last merge wins": {
+			`{example: {<<: {a: ~}, a: <<}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))},
+			&Schema{Example: map[string]any{"a": nil}},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, yaml.Load([]byte(tt.text), tt.into, tt.options...))
+			if tt.want == nil { // a key that is not equal to itself when read again
+				schema, ok := tt.into.(*Schema)
+				require.True(t, ok)
+				assert.Len(t, schema.Example, 1)
+				return
+			}
+			assert.Equal(t, tt.want, tt.into)
+		})
+	}
+}
+
+// A merge key in a tree built in Go may have no tag either.
+func TestYAMLMergeMarkBelowAnUntaggedMergeKey(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(`{example: {<<: {a: <<, b: [1]}, ~: [2]}, <<: {default: <<}}`), &root))
+	var untag func(*yaml.Node)
+	untag = func(node *yaml.Node) {
+		if node.Kind == yaml.ScalarNode {
+			node.Tag = ""
+		}
+		for _, child := range node.Content {
+			untag(child)
+		}
+	}
+	untag(&root)
+	var schema Schema
+	require.NoError(t, root.Decode(&schema))
+	assert.Equal(t, "<<", schema.Default)
+	assert.NotContains(t, schema.Example, "<<")
+}
+
+// Keys a caller lets be written many times are not compared with one another.
+func TestYAMLMergeMarkWithManyRepeatedKeys(t *testing.T) {
+	text := "example: {" + strings.Repeat("1: [], ", 2000) + "2: 3}"
+	var err error
+	allocated := allocatedBy(func() { err = yaml.Load([]byte(text), new(Schema), yaml.WithUniqueKeys(false)) })
+	require.NoError(t, err)
+	assert.Less(t, allocated, uint64(16<<20))
 }
