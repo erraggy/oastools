@@ -45,6 +45,7 @@ All required configuration is already in place:
 - [x] `.github/workflows/release.yml` triggers on `push: tags: - 'v*'`
 - [x] `HOMEBREW_TAP_TOKEN` is a fine-grained token that can write to `homebrew-oastools` only
 - [x] The `release` environment holds that secret, accepts `v*` tags only and waits for the maintainer's approval
+- [x] The `web-update` environment holds `OASTOOLS_WEB_PAT` and accepts `v*` tags only
 - [x] A tag ruleset lets only the maintainer create, move or delete `v*` tags
 
 ## Release Workflow
@@ -331,6 +332,7 @@ jobs:
 3. **Branch protection:** Enabled on `main` (does not affect tag creation)
 4. **Tag ruleset:** `v*` tags can be created, updated and deleted by the maintainer only (Settings → Rules → Rulesets)
 5. **Environment:** `release`, with the maintainer as required reviewer, limited to `v*` tags (Settings → Environments)
+6. **Environment:** `web-update`, limited to `v*` tags, with no reviewer, since it runs after an approved release
 
 ### Personal Access Token Setup
 
@@ -343,10 +345,13 @@ jobs:
 3. Add to the `release` environment: Settings → Environments → release → Environment secrets
 4. Name: `HOMEBREW_TAP_TOKEN`
 
+`OASTOOLS_WEB_PAT`, which starts the dependency update in `oastools-web`, is made the same way: a fine-grained token with "Contents: Read and write" on `oastools-web` only, added to the `web-update` environment.
+
 **Verification:**
 
 ```bash
 gh secret list --repo erraggy/oastools --env release
+gh secret list --repo erraggy/oastools --env web-update
 ```
 
 ## Why This Workflow Works

@@ -43,6 +43,7 @@ jobs:
   update-web:
     needs: goreleaser
     runs-on: ubuntu-latest
+    environment: web-update
     permissions: {}
     steps:
       - name: Trigger oastools-web dependency update
