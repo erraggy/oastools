@@ -161,6 +161,13 @@ func TestRouter(t *testing.T) {
 	parent := chi.NewRouter()
 	parent.Mount("/v1", NewChiRouterAt(server{}, "", WithMiddleware(validation(t, nil))))
 	check(t, parent, map[string]int{"GET /v1/pets/7": 200, "GET /pets/7": 404})
+
+	// The mount serves an operation with servers of its own under "/v1" too,
+	// which the middleware is told.
+	at := "/v1"
+	parent = chi.NewRouter()
+	parent.Mount("/v1", NewChiRouterAt(server{}, "", WithMiddleware(validation(t, &at))))
+	check(t, parent, underTheMount)
 }
 `
 
@@ -172,14 +179,16 @@ func TestGeneratedServersServeTheBasePath(t *testing.T) {
 	}
 	const atTheRoot2 = `"GET /pets/7": 200, "GET /v1/pets/7": 404`
 	const documented2 = `"GET /v1/pets/7": 200, "GET /v1/pets/x": 400, "GET /pets/7": 404`
-	documents := map[string]struct{ spec, server, documented, atTheRoot string }{
-		"2.0": {basePathSpec2, basePathServer2, documented2, atTheRoot2},
+	const underTheMount2 = `"GET /v1/pets/7": 200, "GET /v1/pets/x": 400`
+	documents := map[string]struct{ spec, server, documented, atTheRoot, underTheMount string }{
+		"2.0": {basePathSpec2, basePathServer2, documented2, atTheRoot2, underTheMount2},
 		"3.0": {
 			basePathSpec3, basePathServer3,
 			documented2 + `, "GET /v2/pets/7": 200, "GET /v3/pets/7": 404, "POST /write/own": 200, "POST /v1/own": 405, "POST /v2/own": notServed, "GET /v2/own": 200, "GET /write/own": notServed, "DELETE /write/own": 405` +
 				// Both /own and /v1/own are served at /v1/own.
 				`, "GET /v1/own": 404`,
 			atTheRoot2 + `, "POST /own": 200, "GET /own": 200, "GET /v1/own": 200`,
+			underTheMount2 + `, "POST /v1/own": 200, "GET /v1/own": 200`,
 		},
 	}
 	for version, doc := range documents {
@@ -195,7 +204,8 @@ func TestGeneratedServersServeTheBasePath(t *testing.T) {
 				}
 				test := basePathImports + tests + doc.server + basePathTests +
 					"\nconst notServed = " + notServed +
-					"\nvar documented = map[string]int{" + doc.documented + "}\nvar atTheRoot = map[string]int{" + doc.atTheRoot + "}\n"
+					"\nvar documented = map[string]int{" + doc.documented + "}\nvar atTheRoot = map[string]int{" + doc.atTheRoot +
+					"}\nvar underTheMount = map[string]int{" + doc.underTheMount + "}\n"
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "base_path_test.go"), []byte(test), 0o600))
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "spec.yaml"), []byte(doc.spec), 0o600))
 				goInModule(t, dir, "test", "./...")
