@@ -447,7 +447,6 @@ When you create a PR, several automated workflows run:
 
 1. **Go** - Runs `make check-ci` (tidy, format, lint, Markdown lint, vulnerability check, example builds, tests) and, in jobs of their own, the integration scenarios with the corpus record check, `make outside-check`, and `make newest-yaml-check`, with the Go version from `go.mod`. The last one builds a program that uses oastools beside the newest releases of the YAML library and of kin-openapi, so a new release of either can fail it on a change that touched neither
 2. **golangci-lint** - Lints code with the version pinned in the Makefile
-3. **Claude** (on request) - Runs when a comment, review or issue mentions `@claude`, or when started by hand
 
 Two more run after a merge to `main` instead: **Race Detection** (the tests with the race detector, when Go files change, and nightly) and **Docs** (builds the documentation site and checks links).
 

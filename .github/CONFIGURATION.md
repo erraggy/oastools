@@ -60,7 +60,8 @@ GitHub Actions workflow definitions:
 - `go.yml` - Main CI workflow (build, test, coverage)
 - `go-race.yml` - Race condition detection tests
 - `golangci-lint.yml` - Code quality linting
-- `claude.yml` - Claude Code integration
+- `docs.yml` - Documentation site build and deployment
+- `benchmark.yml` - Benchmarks for a release, started by hand
 - `release.yml` - Release automation with GoReleaser
 
 See individual workflow files for details.

@@ -34,9 +34,9 @@ theme:
 
 plugins:
   - search
-  - exclude:
-      glob:
-        - plans/*
+
+exclude_docs: |
+  /plans/
 
 extra_css:
   - stylesheets/tour.css

@@ -37,8 +37,7 @@ on:
         default: 'pr'
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   benchmark:
@@ -50,14 +49,15 @@ jobs:
         package: [parser, validator, fixer, httpvalidator, converter, joiner, differ, generator, builder, walker]
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           # Priority: explicit ref > version input > triggered ref
           ref: ${{ inputs.ref || inputs.version || github.ref }}
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -69,7 +69,7 @@ jobs:
           cat bench-${{ matrix.package }}.txt
 
       - name: Upload benchmark artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-${{ matrix.package }}
           path: bench-${{ matrix.package }}.txt
@@ -79,16 +79,19 @@ jobs:
     needs: benchmark
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           # For commit mode, checkout the target ref; otherwise main is fine
           ref: ${{ inputs.output_mode == 'commit' && inputs.ref || 'main' }}
 
       - name: Download all benchmark artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: bench-results
 
@@ -116,7 +119,7 @@ jobs:
           head -50 benchmarks/benchmark-${VERSION}.txt
 
       - name: Upload combined benchmark artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-combined-${{ inputs.version || github.ref_name }}
           path: benchmarks/benchmark-*.txt
@@ -195,7 +198,7 @@ jobs:
           if [ -n "$PREV_FILE" ] && [ -f "$PREV_FILE" ]; then
             echo "Comparing with previous: $PREV_FILE"
 
-            go install golang.org/x/perf/cmd/benchstat@latest 2>/dev/null || true
+            go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce 2>/dev/null || true
 
             if command -v benchstat >/dev/null 2>&1; then
               benchstat "$PREV_FILE" "benchmarks/benchmark-${VERSION}.txt" || true
