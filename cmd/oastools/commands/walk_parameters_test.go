@@ -76,7 +76,7 @@ func captureStdout(t *testing.T, fn func()) string {
 func TestHandleWalkParameters_MissingFile(t *testing.T) {
 	err := handleWalkParameters([]string{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "missing spec file")
+	assert.Contains(t, err.Error(), "requires exactly one file path")
 }
 
 func TestHandleWalkParameters_InvalidFormat(t *testing.T) {

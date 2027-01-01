@@ -58,10 +58,10 @@ func handleWalkPaths(args []string) error {
 		return err
 	}
 
-	if fs.NArg() == 0 {
-		return fmt.Errorf("walk paths requires a spec file argument")
+	specPath, err := walkSpecArg(fs, "paths")
+	if err != nil {
+		return err
 	}
-	specPath := fs.Arg(0)
 
 	// 1. Collect: parse spec and walk with path handler
 	result, err := parseSpec(specPath, flags.ResolveRefs)
@@ -212,14 +212,15 @@ func renderPathsSummary(paths []pathInfo, flags WalkFlags) error {
 
 // renderPathsDetail renders each matched path item in full detail.
 func renderPathsDetail(paths []pathInfo, flags WalkFlags) error {
+	views := make([]pathDetailView, 0, len(paths))
 	for _, p := range paths {
-		view := pathDetailView{
+		views = append(views, pathDetailView{
 			Path:     p.pathTemplate,
 			PathItem: p.pathItem,
-		}
-		if err := RenderDetail(os.Stdout, view, flags.Format); err != nil {
-			return fmt.Errorf("walk paths: rendering detail: %w", err)
-		}
+		})
+	}
+	if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+		return fmt.Errorf("walk paths: rendering detail: %w", err)
 	}
 	return nil
 }

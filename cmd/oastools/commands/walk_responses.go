@@ -63,11 +63,10 @@ func handleWalkResponses(args []string) error {
 		return err
 	}
 
-	if fs.NArg() == 0 {
-		return fmt.Errorf("walk responses: missing spec file argument")
+	specPath, err := walkSpecArg(fs, "responses")
+	if err != nil {
+		return err
 	}
-
-	specPath := fs.Arg(0)
 
 	// 1. Collect
 	result, err := parseSpec(specPath, flags.ResolveRefs)
@@ -107,16 +106,17 @@ func handleWalkResponses(args []string) error {
 
 	// 3. Render
 	if flags.Detail {
+		views := make([]responseDetailView, 0, len(filtered))
 		for _, info := range filtered {
-			view := responseDetailView{
+			views = append(views, responseDetailView{
 				StatusCode: info.StatusCode,
 				Path:       info.PathTemplate,
 				Method:     httputil.RequestMethod(info.Method),
 				Response:   info.Response,
-			}
-			if err := RenderDetail(os.Stdout, view, flags.Format); err != nil {
-				return fmt.Errorf("walk responses: %w", err)
-			}
+			})
+		}
+		if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+			return fmt.Errorf("walk responses: %w", err)
 		}
 		return nil
 	}

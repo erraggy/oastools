@@ -61,10 +61,10 @@ func handleWalkOperations(args []string) error {
 		return err
 	}
 
-	if fs.NArg() == 0 {
-		return fmt.Errorf("walk operations requires a spec file argument")
+	specPath, err := walkSpecArg(fs, "operations")
+	if err != nil {
+		return err
 	}
-	specPath := fs.Arg(0)
 
 	// 1. Collect: parse spec and collect operations
 	result, err := parseSpec(specPath, flags.ResolveRefs)
@@ -190,15 +190,16 @@ type operationDetailView struct {
 
 // renderOperationsDetail renders each matched operation in full detail.
 func renderOperationsDetail(ops []*walker.OperationInfo, flags WalkFlags) error {
+	views := make([]operationDetailView, 0, len(ops))
 	for _, op := range ops {
-		view := operationDetailView{
+		views = append(views, operationDetailView{
 			Method:    httputil.RequestMethod(op.Method),
 			Path:      op.PathTemplate,
 			Operation: op.Operation,
-		}
-		if err := RenderDetail(os.Stdout, view, flags.Format); err != nil {
-			return fmt.Errorf("walk operations: rendering detail: %w", err)
-		}
+		})
+	}
+	if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+		return fmt.Errorf("walk operations: rendering detail: %w", err)
 	}
 	return nil
 }

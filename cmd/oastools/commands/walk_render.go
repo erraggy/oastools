@@ -105,3 +105,52 @@ func RenderDetail(w io.Writer, node any, format string) error {
 	}
 	return nil
 }
+
+// renderDetails renders the nodes a walk matched: one JSON array or one YAML
+// sequence, whatever their number, so that a parser can read the output. In
+// text format they are printed one after another.
+//
+// Each node is written as soon as it is marshaled, so a large document is not
+// held in memory as text a second time.
+func renderDetails[T any](w io.Writer, nodes []T, format string) error {
+	switch format {
+	case FormatJSON:
+		separator := "[\n  "
+		for _, node := range nodes {
+			data, err := json.MarshalIndent(node, "  ", "  ")
+			if err != nil {
+				return fmt.Errorf("marshaling output: %w", err)
+			}
+			if _, err := fmt.Fprintf(w, "%s%s", separator, data); err != nil {
+				return fmt.Errorf("writing output: %w", err)
+			}
+			separator = ",\n  "
+		}
+		end := "\n]"
+		if len(nodes) == 0 {
+			end = "[]"
+		}
+		if _, err := fmt.Fprintln(w, end); err != nil {
+			return fmt.Errorf("writing output: %w", err)
+		}
+		return nil
+	case FormatYAML:
+		if len(nodes) == 0 {
+			return RenderDetail(w, nodes, format)
+		}
+		// Sequences of one entry, one after another, are one sequence.
+		for i := range nodes {
+			if err := RenderDetail(w, nodes[i:i+1], format); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		for _, node := range nodes {
+			if err := RenderDetail(w, node, format); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
