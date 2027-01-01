@@ -1,0 +1,34 @@
+# Files that run in CI, in a release, in the docs build or on a contributor's
+# machine, or that decide which dependencies are used. A change to one needs
+# the maintainer's review. The last pattern that matches a file wins.
+
+# Workflows, this file and the docs requirements
+/.github/                    @erraggy
+
+# Build, lint and release
+/.goreleaser.yaml            @erraggy
+/Makefile                    @erraggy
+/scripts/                    @erraggy
+/.golangci.yml               @erraggy
+/.markdownlint-cli2.yaml     @erraggy
+/.gitattributes              @erraggy
+/.oss-scanner/               @erraggy
+
+# Dependencies, those of the examples included
+go.mod                       @erraggy
+go.sum                       @erraggy
+go.work                      @erraggy
+go.work.sum                  @erraggy
+
+# Docs site
+/mkdocs.yml                  @erraggy
+/overrides/                  @erraggy
+
+# Hooks, scripts and settings of coding agents, and the published plugin
+/.claude/                    @erraggy
+/.claude-plugin/             @erraggy
+/.mcp.json                   @erraggy
+/plugin/                     @erraggy
+
+# Guides for contributors: no owner
+/.claude/docs/
