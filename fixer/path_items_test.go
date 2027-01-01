@@ -319,3 +319,20 @@ func callbacksUnderEveryMethod(t *testing.T, version parser.OASVersion, text str
 		assert.Equal(t, want, fixPaths(fixShared(t, doc)), method)
 	}
 }
+
+// The walk leaves out an entry with no value, and ends where visit says so.
+func TestAWalkOverPathItemsStops(t *testing.T) {
+	get := sharedOperation("")
+	get.Callbacks = map[string]*parser.Callback{"blank": nil, "c": {"1": {}, "2": nil, "3": {}}}
+	doc := sharedDocument(parser.OASVersion310, "3.1.0", false, parser.Paths{"/a": {Get: get}, "/b": {}}, nil)
+	var names []string
+	for stopAt := range 5 {
+		names = names[:0]
+		pathItemsOAS3(doc).each(func(place pathItemPlace) bool {
+			names = append(names, place.name)
+			return len(names) != stopAt+1
+		})
+		assert.Len(t, names, min(stopAt+1, 4))
+	}
+	assert.Equal(t, []string{"/a", "/b", "1", "3"}, names)
+}

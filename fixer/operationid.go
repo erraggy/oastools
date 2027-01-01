@@ -134,8 +134,8 @@ func (f *Fixer) fixDuplicateOperationIds(walk pathItemWalk, result *FixResult) {
 
 	walk.each(func(place pathItemPlace) bool {
 		pathItem := place.item
-		// The walk visits a path item of a callback at one place only.
-		shared := met.meet(pathItem) && place.holder != nil
+		// Never one of a callback, which the walk visits at one place only.
+		shared := met.meet(pathItem)
 
 		operations := parser.GetOperations(pathItem, walk.version)
 		for _, method := range getSortedMethods(operations) {
