@@ -71,7 +71,7 @@ than adding a parameter beside one it does not understand.
 
 Every OAS version requires `required` on an `in: path` parameter and permits no
 value other than `true`, so this repair involves no judgment and loses nothing.
-It runs at the three sites the validator reports the defect:
+It runs wherever a document declares a parameter:
 
 | Site | Reported path |
 |---|---|
@@ -88,7 +88,9 @@ add a sibling the spec does not allow there. Fixing the definition clears the
 error for every use site at once.
 
 The defect test itself, `paramutil.NeedsRequiredTrue`, is shared with the
-validator, so what `validate` reports is exactly what `fix` repairs. A parity test
+validator, so `fix` repairs everything `validate` reports. (In a document below OAS
+3.1, which has no `components.pathItems`, it also repairs the parameters of the
+operations there, which `validate` passes over.) A parity test
 validates a defective spec, fixes it, and re-validates to assert no
 `required: true` error survives.
 

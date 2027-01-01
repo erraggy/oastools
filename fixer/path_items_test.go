@@ -112,16 +112,12 @@ func TestAFixReachesEveryPathItem(t *testing.T) {
 				}
 			}
 
-			// 50 runs, since an order that came from a map would differ between them.
-			for range 50 {
-				result := fixWith(t, doc, WithEnabledFixes(FixTypePathParameterNotRequired))
-				require.Equal(t, required, fixPaths(result))
-				result = fixWith(t, doc, WithEnabledFixes(FixTypeDuplicateOperationId))
-				require.Equal(t, renamed, fixPaths(result))
-				require.Equal(t, "same2", result.Fixes[0].After)
-			}
+			result := fixWith(t, doc, WithEnabledFixes(FixTypePathParameterNotRequired))
+			assert.Equal(t, required, fixPaths(result))
+			result = fixWith(t, doc, WithEnabledFixes(FixTypeDuplicateOperationId))
+			assert.Equal(t, renamed, fixPaths(result))
 
-			result := fixWith(t, doc, WithEnabledFixes(FixTypePathParameterNotRequired, FixTypeDuplicateOperationId))
+			result = fixWith(t, doc, WithEnabledFixes(FixTypePathParameterNotRequired, FixTypeDuplicateOperationId))
 			checked, err := validator.ValidateWithOptions(validator.WithParsed(*result.ToParseResult()))
 			require.NoError(t, err)
 			for _, issue := range checked.Errors {
@@ -335,4 +331,38 @@ func TestAWalkOverPathItemsStops(t *testing.T) {
 		assert.Len(t, names, min(stopAt+1, 4))
 	}
 	assert.Equal(t, []string{"/a", "/b", "1", "3"}, names)
+}
+
+// The order of the walk, where each kind of map holds several entries. One that
+// came from a map would differ between 50 runs.
+func TestTheOrderOfAWalkOverPathItems(t *testing.T) {
+	callbacks := func(prefix string) map[string]*parser.Callback {
+		held := map[string]*parser.Callback{}
+		for _, name := range []string{"c", "a", "b"} {
+			held[name] = &parser.Callback{prefix + name + "3": {}, prefix + name + "1": {}, prefix + name + "2": {}}
+		}
+		return held
+	}
+	with := func(prefix string) *parser.Operation { return &parser.Operation{Callbacks: callbacks(prefix)} }
+	items := func(prefix string) map[string]*parser.PathItem {
+		return map[string]*parser.PathItem{prefix + "3": {}, prefix + "1": {}, prefix + "2": {}}
+	}
+	doc := sharedDocument(parser.OASVersion320, "3.2.0", false, items("/p"), items("w"))
+	doc.Paths["/p1"] = &parser.PathItem{Put: with("put-"), Get: with("get-"), AdditionalOperations: map[string]*parser.Operation{"Z": with("z-"), "Y": with("y-")}}
+	doc.Components = &parser.Components{PathItems: items("i"), Callbacks: callbacks("comp-")}
+
+	want := []string{"/p1", "/p2", "/p3", "w1", "w2", "w3", "i1", "i2", "i3"}
+	for _, prefix := range []string{"y-", "z-", "get-", "put-", "comp-"} {
+		for _, name := range []string{"a", "b", "c"} {
+			want = append(want, prefix+name+"1", prefix+name+"2", prefix+name+"3")
+		}
+	}
+	for range 50 {
+		var names []string
+		pathItemsOAS3(doc).each(func(place pathItemPlace) bool {
+			names = append(names, place.name)
+			return true
+		})
+		require.Equal(t, want, names)
+	}
 }

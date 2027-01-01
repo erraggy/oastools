@@ -84,8 +84,9 @@
 //     duplicate gets a name of its own, however many there are. A document built
 //     in Go may hold one operation or path item at several places: each place
 //     after the first is given one of its own, which shares everything below it,
-//     and is renamed. With [WithMutableInput], a path item that several callbacks
-//     hold stays one path item, and its operations keep one name for all of them.
+//     and is renamed. The exception is a path item that a callback holds and
+//     another place holds too: it stays one path item, whose operations keep one
+//     name, in a run with [WithMutableInput] and for a document that holds itself.
 //     This fix is opt-in and must be explicitly enabled.
 //
 //   - Stub missing references (FixTypeStubMissingRef): Creates stub definitions for

@@ -63,8 +63,9 @@ func pathItemsOAS2(doc *parser.OAS2Document) pathItemWalk {
 
 // pathItemsOAS3 is the walk of an OAS 3.x document. Webhooks are left out below
 // OAS 3.1, where the field itself is the fault and what it holds means nothing.
-// components.pathItems, which 3.1 adds too, is not: the validator holds it to
-// its rules at every version, and says nothing of the field.
+// components.pathItems, which 3.1 adds too, is not: below 3.1 the validator says
+// nothing of the field and still reports both of these faults in it. It passes
+// over the parameters of an operation there, which the walk reaches all the same.
 //
 // A document built in Go can use one map in two of these places, and the walk
 // lets a fix put another path item at one of them, so the later place is given

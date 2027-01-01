@@ -32,8 +32,9 @@ type operationLocation struct {
 // operation had when the pass first met it, and is renamed from that name as a
 // separate operation would be, so the document ends with the names a copy of it
 // that gives each place its own operation ends with. The exception is a path
-// item that several callbacks hold: the pass reads it once, so its operations
-// keep one name for all of them, where in such a copy each callback has its own.
+// item that a callback holds and any other place holds too: the pass reads it
+// once, so its operations keep one name for all of them, where in such a copy
+// each place has its own.
 // No parsed document holds one at two places.
 type occurrences struct {
 	items map[*parser.PathItem]bool
