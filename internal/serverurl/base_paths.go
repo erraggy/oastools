@@ -40,6 +40,9 @@ type BasePaths struct {
 	root       []string
 	items      map[string][]string
 	operations map[*parser.Operation][]string
+	// served holds, for a path with an operation in operations, each list of base
+	// paths that one of its operations is served under.
+	served map[string][][]string
 }
 
 // OAS2BasePaths reads the basePath of an OAS 2.0 document.
@@ -68,6 +71,8 @@ func OAS3BasePaths(doc *parser.OAS3Document) *BasePaths {
 		size  int
 	}
 	done := make(map[list][]string)
+	// A YAML alias writes one list many times, so equal ones are kept once.
+	kept := make(map[string][]string)
 	read := func(servers []*parser.Server) []string {
 		var key list
 		if len(servers) > 0 {
@@ -92,12 +97,23 @@ func OAS3BasePaths(doc *parser.OAS3Document) *BasePaths {
 		if len(bases) == 0 {
 			bases = []string{""}
 		}
+		text := strings.Join(bases, "\n")
+		if same, ok := kept[text]; ok && slices.Equal(same, bases) {
+			done[key] = same
+			return same
+		}
+		kept[text] = bases
 		b.all = append(b.all, bases...)
 		done[key] = bases
 		return bases
 	}
 
 	b.root = read(doc.Servers)
+	// A document built in Go may name no version, and has every field it holds.
+	version := doc.OASVersion
+	if version == parser.Unknown {
+		version = parser.OASVersion320
+	}
 	// Sorted, since the limit decides which combinations are read.
 	for _, template := range maputil.SortedKeys(doc.Paths) {
 		item := doc.Paths[template]
@@ -110,7 +126,8 @@ func OAS3BasePaths(doc *parser.OAS3Document) *BasePaths {
 			}
 			b.items[template] = read(item.Servers)
 		}
-		operations := parser.GetOperations(item, parser.OASVersion320)
+		own := false
+		operations := parser.GetOperations(item, version)
 		for _, method := range maputil.SortedKeys(operations) {
 			op := operations[method]
 			if op == nil || len(op.Servers) == 0 {
@@ -120,6 +137,13 @@ func OAS3BasePaths(doc *parser.OAS3Document) *BasePaths {
 				b.operations = make(map[*parser.Operation][]string)
 			}
 			b.operations[op] = read(op.Servers)
+			own = true
+		}
+		if own {
+			if b.served == nil {
+				b.served = make(map[string][][]string)
+			}
+			b.served[template] = b.listsOf(template, operations)
 		}
 	}
 
@@ -152,6 +176,28 @@ func (b *BasePaths) Of(template string, op *parser.Operation) (bases []string, o
 		return bases, true
 	}
 	return b.root, false
+}
+
+// ServesAny reports whether an operation with servers of its own, or one beside
+// it on the same path, is served under base.
+func (b *BasePaths) ServesAny(template, base string) bool {
+	return slices.ContainsFunc(b.served[template], func(bases []string) bool { return slices.Contains(bases, base) })
+}
+
+// listsOf returns each list of base paths the operations of a path are served
+// under, once however many operations share it.
+func (b *BasePaths) listsOf(template string, operations map[string]*parser.Operation) [][]string {
+	var lists [][]string
+	seen := make(map[*string]bool, 2)
+	for _, method := range maputil.SortedKeys(operations) {
+		if op := operations[method]; op != nil {
+			if bases, _ := b.Of(template, op); !seen[&bases[0]] {
+				seen[&bases[0]] = true
+				lists = append(lists, bases)
+			}
+		}
+	}
+	return lists
 }
 
 // cleanBasePath returns the path of a server as a request's decoded path spells
@@ -292,24 +338,29 @@ func (l *readLimits) another() bool {
 }
 
 // valuesOf returns each value a server variable may take once, its default
-// first. It leaves out one that is too long for a url.
+// first. It leaves out one that is too long for a url, which counts for one byte
+// of what may be read.
 func valuesOf(variable parser.ServerVariable, left *readLimits) []string {
 	var values []string
-	seen := make(map[string]bool, len(variable.Enum)+1)
+	seen := make(map[string]bool)
 	add := func(value string) {
-		if len(value) > maxURL || left.text <= 0 {
+		left.text--
+		if len(value) > maxURL {
 			return
 		}
-		left.text -= len(value) + 1
+		left.text -= len(value)
 		if !seen[value] {
 			seen[value] = true
 			values = append(values, value)
 		}
 	}
-	if variable.HasDefault() {
+	if variable.HasDefault() && left.text > 0 {
 		add(variable.Default)
 	}
 	for _, value := range variable.Enum {
+		if left.text <= 0 {
+			break
+		}
 		add(value)
 	}
 	return values

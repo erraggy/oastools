@@ -236,6 +236,22 @@ paths:
     parameters:
       - {name: any, in: path, required: true, schema: {type: string}}
     post: {responses: {"200": {description: ok}}}
+  /{any}/{id}:
+    servers: [{url: /write}]
+    parameters:
+      - {name: any, in: path, required: true, schema: {type: string}}
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post: {responses: {"200": {description: ok}}}
+  /{b}/pets/a:
+    parameters:
+      - {name: b, in: path, required: true, schema: {type: string}}
+    get:
+      servers: [{url: ""}]
+      responses: {"200": {description: ok}}
+  /own:
+    post:
+      servers: [{url: /only}]
+      responses: {"200": {description: ok}}
   /empty:
     servers: []
     get: {servers: [], responses: {"200": {description: ok}}}
@@ -260,6 +276,14 @@ paths:
 		// An empty list names no server, so the one around it counts.
 		{http.MethodGet, "/v1/empty", "/empty", true},
 		{http.MethodDelete, "/files-api/files", "/files", false},
+		// A method the path lacks is found wherever another one is served.
+		{http.MethodDelete, "/v1/pets", "/pets", false},
+		{http.MethodDelete, "/write/pets", "/pets", false},
+		{http.MethodDelete, "/upload/files", "/files", false},
+		{http.MethodDelete, "/v1/files", "", false},
+		{http.MethodGet, "/only/own", "/own", false},
+		// The path that has the method is the one meant.
+		{http.MethodPost, "/write/pets/a", "/{any}/{id}", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.method+" "+tt.target, func(t *testing.T) {
@@ -268,6 +292,27 @@ paths:
 			assert.Equal(t, tt.template, template)
 		})
 	}
+}
+
+// Neither path has the method, so either gives the same answer, and it is the one
+// under the longer base path.
+func TestAMethodTwoPathsLack(t *testing.T) {
+	v := basePathValidator(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: /v1}]
+paths:
+  /pets:
+    get: {servers: [{url: /a}], responses: {"200": {description: ok}}}
+  /{b}/pets:
+    parameters:
+      - {name: b, in: path, required: true, schema: {type: string}}
+    get: {servers: [{url: /}], responses: {"200": {description: ok}}}
+`)
+	template, ok := reading(t, v, http.MethodDelete, "/a/pets")
+	assert.False(t, ok)
+	assert.Equal(t, "/pets", template)
+	_, ok = reading(t, v, http.MethodGet, "/a/pets")
+	assert.False(t, ok, "two paths have the method")
 }
 
 func TestPathPrefix(t *testing.T) {

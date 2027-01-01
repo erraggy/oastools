@@ -86,6 +86,7 @@ func TestOAS3BasePathsOfADocument(t *testing.T) {
 			"/b":     {Servers: servers("/files"), Get: plain, Post: own},
 			"/c":     {Servers: []*parser.Server{}},
 			"/d":     {Servers: servers("/v1")},
+			"/e":     {Servers: servers("/files"), Post: own, Put: own},
 		},
 	})
 	assert.Equal(t, []string{"/v1/beta", "/files", "/write", "/v1", ""}, b.All())
@@ -98,10 +99,8 @@ func TestOAS3BasePathsOfADocument(t *testing.T) {
 		own      bool
 	}{
 		{"/a", plain, b.Root(), false},
-		{"/a", nil, b.Root(), false},
 		{"/a", own, []string{"/write"}, true},
 		{"/b", plain, []string{"/files"}, true},
-		{"/b", nil, []string{"/files"}, true},
 		{"/b", own, []string{"/write"}, true},
 		{"/c", nil, b.Root(), false},
 		{"/d", nil, []string{"/v1"}, true},
@@ -109,6 +108,30 @@ func TestOAS3BasePathsOfADocument(t *testing.T) {
 		got, isOwn := b.Of(tt.template, tt.op)
 		assert.Equal(t, tt.want, got)
 		assert.Equal(t, tt.own, isOwn)
+	}
+
+	// Where any operation of a path is served.
+	for template, want := range map[string][]string{
+		"/a": {"/v1/beta", "/write", "/v1", ""}, "/b": {"/files", "/write"}, "/e": {"/write"}, "/d": nil,
+	} {
+		var served []string
+		for _, base := range b.All() {
+			if b.ServesAny(template, base) {
+				served = append(served, base)
+			}
+		}
+		assert.Equal(t, want, served, template)
+	}
+	assert.Len(t, b.served["/e"], 1, "two operations share one list")
+
+	// A YAML alias writes a list again, and a field the version lacks holds no
+	// operation.
+	item := &parser.PathItem{Get: plain, Post: own, Put: &parser.Operation{Servers: servers("/write")}, Query: &parser.Operation{Servers: servers("/q")}}
+	item.AdditionalOperations = map[string]*parser.Operation{"PURGE": {Servers: servers("/purge")}}
+	for version, want := range map[parser.OASVersion]int{parser.OASVersion303: 2, parser.OASVersion320: 4, parser.Unknown: 4} {
+		b := OAS3BasePaths(&parser.OAS3Document{OASVersion: version, Paths: parser.Paths{"/a": item}})
+		assert.Len(t, b.served["/a"], want, version)
+		assert.Equal(t, want == 4, b.ServesAny("/a", "/q"))
 	}
 }
 
@@ -178,7 +201,7 @@ func TestBasePathsAreLimited(t *testing.T) {
 	}
 	none := []*parser.Server{{URL: "/{a}{b}{c}" + undeclared.String(), Variables: many[0].Variables}}
 	assert.Less(t, testing.Benchmark(func(b *testing.B) {
-		for range b.N {
+		for b.Loop() {
 			OAS3BasePaths(&parser.OAS3Document{Servers: none})
 		}
 	}).AllocedBytesPerOp(), int64(1<<20))
@@ -189,9 +212,10 @@ func TestBasePathsAreLimited(t *testing.T) {
 		repeated[i] = &parser.Server{URL: "/v1" + strings.Repeat("{}", 4000), Variables: map[string]parser.ServerVariable{"": {}}}
 	}
 	repeated = append(repeated, &parser.Server{URL: "/late"})
+	assert.Equal(t, []string{"/v1"}, OAS3BasePaths(&parser.OAS3Document{Servers: repeated}).Root())
 	assert.Less(t, testing.Benchmark(func(b *testing.B) {
-		for range b.N {
-			assert.Equal(b, []string{"/v1"}, OAS3BasePaths(&parser.OAS3Document{Servers: repeated}).Root())
+		for b.Loop() {
+			OAS3BasePaths(&parser.OAS3Document{Servers: repeated})
 		}
 	}).AllocedBytesPerOp(), int64(64<<20))
 	// So is a server with many variables, which are looked up by the names in the
@@ -202,18 +226,34 @@ func TestBasePathsAreLimited(t *testing.T) {
 	}
 	declared["v"] = parser.ServerVariable{Default: "a"}
 	repeated = slices.Repeat([]*parser.Server{{URL: "/{v}", Variables: declared}}, 1000)
+	assert.Equal(t, []string{"/a"}, OAS3BasePaths(&parser.OAS3Document{Servers: repeated}).Root())
 	assert.Less(t, testing.Benchmark(func(b *testing.B) {
-		for range b.N {
-			assert.Equal(b, []string{"/a"}, OAS3BasePaths(&parser.OAS3Document{Servers: repeated}).Root())
+		for b.Loop() {
+			OAS3BasePaths(&parser.OAS3Document{Servers: repeated})
 		}
 	}).AllocedBytesPerOp(), int64(4<<20))
 	values = slices.Repeat([]string{strings.Repeat("x", maxURL)}, 1+maxText/maxURL)
 	enums := []*parser.Server{{URL: "/{v}", Variables: map[string]parser.ServerVariable{"v": {Default: "a", Enum: append(values, "b")}}}, {URL: "/late"}}
 	assert.Equal(t, []string{"/a"}, OAS3BasePaths(&parser.OAS3Document{Servers: enums}).Root())
 
+	// An enum costs no more than what is read of it, and a value that is too long
+	// counts as well.
+	tooLong := strings.Repeat("x", maxURL+1)
+	variable = parser.ServerVariable{Default: "a", Enum: append(slices.Repeat([]string{tooLong}, 100_000), "b")}
+	assert.Equal(t, []string{"a", "b"}, valuesOf(variable, &readLimits{text: maxText}))
+	assert.Less(t, testing.Benchmark(func(b *testing.B) {
+		for b.Loop() {
+			valuesOf(variable, &readLimits{text: maxText})
+		}
+	}).AllocedBytesPerOp(), int64(1<<10))
+	variable.Enum = []string{tooLong, "b", "c"}
+	for text, want := range map[int][]string{0: nil, 1: {"a"}, 2: {"a"}, 3: {"a"}, 4: {"a", "b"}, 5: {"a", "b"}, 6: {"a", "b", "c"}} {
+		assert.Equal(t, want, valuesOf(variable, &readLimits{text: text}), "%d", text)
+	}
+
 	url, value := "/"+strings.Repeat("{v}", 2500), strings.Repeat("x", 1<<20)
 	bytes := testing.Benchmark(func(b *testing.B) {
-		for range b.N {
+		for b.Loop() {
 			long(url, value)
 		}
 	}).AllocedBytesPerOp()

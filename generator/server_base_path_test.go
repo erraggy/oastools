@@ -170,7 +170,7 @@ func TestGeneratedServersServeTheBasePath(t *testing.T) {
 		"2.0": {basePathSpec2, basePathServer2, documented2, atTheRoot2},
 		"3.0": {
 			basePathSpec3, basePathServer3,
-			documented2 + `, "GET /v2/pets/7": 200, "GET /v3/pets/7": 404, "POST /write/own": 200, "POST /v1/own": notServed, "GET /v1/own": 200, "GET /write/own": notServed`,
+			documented2 + `, "GET /v2/pets/7": 200, "GET /v3/pets/7": 404, "POST /write/own": 200, "POST /v1/own": notServed, "GET /v1/own": 200, "GET /write/own": notServed, "DELETE /write/own": 405`,
 			atTheRoot2 + `, "POST /own": 200, "GET /own": 200`,
 		},
 	}

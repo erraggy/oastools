@@ -1173,7 +1173,7 @@ Routing runs first: a path the document does not have gets 404, and a known path
 
 **Base Path:**
 
-The server serves a path where the document says it is. After `AddServer("https://api.example.com/v1")` the path `/pets` is served at `/v1/pets`, and `/pets` gets 404. The `servers` of a path item or an operation replace the document's, and a server variable is read at its default and each value of its enum; see [Base Path](https://pkg.go.dev/github.com/erraggy/oastools/httpvalidator#hdr-Base_Path) in the `httpvalidator` documentation. `AddServer` has no effect on an OAS 2.0 document, which has no `servers`, so its paths are served under the `basePath` of the document the builder was made from, or at the root.
+The server serves a path where the document says it is. After `AddServer("https://api.example.com/v1")` the path `/pets` is served at `/v1/pets`, and `/pets` gets 404. The `servers` of a path item or an operation replace the document's: with `POST /pets` served under `/write` alone, `DELETE /write/pets` gets 405, while `GET /write/pets` gets 404 when the path has a `GET` that is served elsewhere. A server variable is read at its default and each value of its enum; see [Base Path](https://pkg.go.dev/github.com/erraggy/oastools/httpvalidator#hdr-Base_Path) in the `httpvalidator` documentation. `AddServer` has no effect on an OAS 2.0 document, which has no `servers`, so its paths are served under the `basePath` of the document the builder was made from, or at the root.
 
 When a proxy or `http.StripPrefix` removes the base path before the request arrives, say so:
 

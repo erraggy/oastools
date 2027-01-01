@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -299,6 +300,36 @@ func TestServer_LiteralPathWithoutTheMethodIsNotAllowed(t *testing.T) {
 				assert.Equal(t, http.StatusNotFound, serve(result.Handler, http.MethodGet, "/owners").Code)
 			})
 		}
+	}
+}
+
+// A method a path lacks gets 405 wherever another of its operations is served.
+func TestServer_MethodNotAllowedUnderTheServersOfAnOperation(t *testing.T) {
+	t.Parallel()
+
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: /read}]
+paths:
+  /pets:
+    get: {operationId: list, responses: {"204": {description: ok}}}
+    post:
+      operationId: add
+      servers: [{url: /write}]
+      responses: {"204": {description: ok}}
+`)))
+	require.NoError(t, err)
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	result, err := FromBuilder(FromDocument(doc)).BuildServer()
+	require.NoError(t, err)
+	for request, want := range map[string]int{
+		"DELETE /read/pets": 405, "DELETE /write/pets": 405, "DELETE /pets": 404,
+		"GET /write/pets": 404, "POST /read/pets": 404, "POST /write/pets": 501,
+	} {
+		method, target, _ := strings.Cut(request, " ")
+		assert.Equal(t, want, serve(result.Handler, method, target).Code, request)
 	}
 }
 
