@@ -96,7 +96,7 @@ actions:
 				{"validate", map[string]any{"spec": blank, "strict": true}, ""},
 				{"parse", map[string]any{"spec": blank, "full": true, "resolve_refs": true}, ""},
 				{"fix", map[string]any{"spec": blank, "include_document": true}, "document"},
-				{"fix", map[string]any{"spec": blank, "fix_schema_names": true, "fix_duplicate_operationids": true, "prune": true, "stub_missing_refs": true, "dry_run": true}, ""},
+				{"fix", map[string]any{"spec": blank, "fix_schema_names": true, "fix_duplicate_operationids": true, "prune": true, "stub_missing_refs": true, "expand_csv_enums": true, "dry_run": true}, ""},
 				{"convert", map[string]any{"spec": blank, "target": tc.within}, "document"},
 				{"diff", map[string]any{"base": blank, "revision": plain}, ""},
 				{"join", map[string]any{"specs": []any{blank, plain}, "path_strategy": "accept-left", "schema_strategy": "accept-left"}, "document"},
