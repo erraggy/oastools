@@ -303,7 +303,39 @@ func (pr *ParseResult) Copy() *ParseResult {
 		result.SourceMap = pr.SourceMap.Copy()
 	}
 
+	// Deep copy the source node tree so the copy keeps the source key order
+	result.sourceNode = cloneYAMLNode(pr.sourceNode)
+
 	return result
+}
+
+// cloneYAMLNode returns a deep copy of a YAML node tree, keeping alias
+// targets inside the copy.
+func cloneYAMLNode(n *yaml.Node) *yaml.Node {
+	if n == nil {
+		return nil
+	}
+	seen := map[*yaml.Node]*yaml.Node{}
+	var clone func(*yaml.Node) *yaml.Node
+	clone = func(n *yaml.Node) *yaml.Node {
+		if n == nil {
+			return nil
+		}
+		if c, ok := seen[n]; ok {
+			return c
+		}
+		c := *n
+		seen[n] = &c
+		if n.Content != nil {
+			c.Content = make([]*yaml.Node, len(n.Content))
+			for i, child := range n.Content {
+				c.Content[i] = clone(child)
+			}
+		}
+		c.Alias = clone(n.Alias)
+		return &c
+	}
+	return clone(n)
 }
 
 // Parse parses an OpenAPI specification file or URL
