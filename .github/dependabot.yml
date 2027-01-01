@@ -1,0 +1,34 @@
+# Weekly update pull requests, one for Go modules and one for GitHub Actions.
+# A version is proposed once it has been out for a week, so that a hijacked
+# release is likely to be found first. Security updates do not wait.
+
+version: 2
+updates:
+  # The example modules are left out: they use this module through a local
+  # replace. An update that changes what they need is completed by hand, see
+  # .github/CONFIGURATION.md.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      go-modules:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      github-actions:
+        patterns: ["*"]
