@@ -58,7 +58,8 @@ find_previous_version() {
 
     # Get all version-tagged benchmark files, sorted by version
     for file in $(ls -1 "$BENCHMARK_DIR"/benchmark-v*.txt 2>/dev/null | sort -V); do
-        local file_version=$(basename "$file" .txt | sed 's/benchmark-//')
+        local file_version
+        file_version=$(basename "$file" .txt | sed 's/benchmark-//')
         if [ "$file_version" = "$current_version" ]; then
             echo "$prev_file"
             return
