@@ -137,6 +137,12 @@ func (pm *PathMatcher) ParamNames() []string {
 type PathMatcherSet struct {
 	// matchers is the list of matchers sorted by specificity
 	matchers []*PathMatcher
+
+	// bySlashes holds the same matchers by how many slashes a path they match
+	// has: a parameter holds none. A RequestMatcher asks for one request once for
+	// each base path that fits it, and what each leaves has another number of
+	// slashes, so a template is tried once however many base paths there are.
+	bySlashes map[int][]*PathMatcher
 }
 
 // NewPathMatcherSet creates a new PathMatcherSet from a list of path templates.
@@ -164,7 +170,15 @@ func NewPathMatcherSet(templates []string) (*PathMatcherSet, error) {
 		return matchers[i].template < matchers[j].template
 	})
 
-	return &PathMatcherSet{matchers: matchers}, nil
+	bySlashes := make(map[int][]*PathMatcher)
+	for _, matcher := range matchers {
+		slashes := strings.Count(matcher.template, "/")
+		for _, name := range matcher.paramNames {
+			slashes -= strings.Count(name, "/")
+		}
+		bySlashes[slashes] = append(bySlashes[slashes], matcher)
+	}
+	return &PathMatcherSet{matchers: matchers, bySlashes: bySlashes}, nil
 }
 
 // Match finds the best matching path template for the given request path.
@@ -175,7 +189,7 @@ func NewPathMatcherSet(templates []string) (*PathMatcherSet, error) {
 // 2. More specific templates before less specific ones
 // 3. Longer paths before shorter paths
 func (pms *PathMatcherSet) Match(path string) (template string, params map[string]string, found bool) {
-	for _, matcher := range pms.matchers {
+	for _, matcher := range pms.bySlashes[strings.Count(path, "/")] {
 		if matched, params := matcher.Match(path); matched {
 			return matcher.template, params, true
 		}
