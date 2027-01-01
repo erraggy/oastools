@@ -39,7 +39,8 @@
 //     requires the field and permits no value other than true, so the repair is
 //     mechanical. Applies to reusable parameter definitions (root-level "parameters"
 //     in OAS 2.0, "components.parameters" in 3.x) as well as those declared on path
-//     items and operations. Parameters that are a $ref are left alone: the defect
+//     items and operations, in "paths", "webhooks", "components.pathItems" and
+//     callbacks alike. Parameters that are a $ref are left alone: the defect
 //     belongs to the definition they name, which is fixed there instead.
 //
 //   - Invalid schema names (FixTypeRenamedGenericSchema): Renames schemas whose names
@@ -74,13 +75,19 @@
 //   - Duplicate operationIds (FixTypeDuplicateOperationId): Renames duplicate
 //     operationId values within a document. When multiple operations share the same
 //     operationId, subsequent occurrences are renamed using a configurable template.
+//     The operations of "paths" come first, then those of "webhooks", of
+//     "components.pathItems" and of callbacks, so a callback never takes the name of
+//     an operation the API serves.
 //     The default template "{operationId}{n}" produces names like getUser, getUser2,
 //     getUser3. Supports placeholders ({operationId}, {method}, {path}, {tag}, {tags},
 //     {n}) and modifiers (:pascal, :camel, :snake, :kebab, :upper, :lower). Every
 //     duplicate gets a name of its own, however many there are. A document built
 //     in Go may hold one operation or path item at several places: each place
 //     after the first is given one of its own, which shares everything below it,
-//     and is renamed. This fix is opt-in and must be explicitly enabled.
+//     and is renamed. The exception is a path item that a callback holds and
+//     another place holds too: it stays one path item, whose operations keep one
+//     name, in a run with [WithMutableInput] and for a document that holds itself.
+//     This fix is opt-in and must be explicitly enabled.
 //
 //   - Stub missing references (FixTypeStubMissingRef): Creates stub definitions for
 //     unresolved local $ref pointers to schemas and responses. When a specification references a schema or

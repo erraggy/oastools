@@ -334,7 +334,8 @@ paths:
 
 // TestFixPathParamsRequired_ResolvesValidatorErrors is the parity check the fix
 // exists for: every "Path parameters must have required: true" the validator
-// reports must be gone after fixing, at all three sites and in both versions.
+// reports must be gone after fixing, in both versions. Path items outside paths
+// are in TestAFixReachesEveryPathItem.
 func TestFixPathParamsRequired_ResolvesValidatorErrors(t *testing.T) {
 	const requiredMsg = "Path parameters must have required: true"
 
