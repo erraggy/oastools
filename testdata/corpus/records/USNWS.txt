@@ -7,17 +7,45 @@ paths 69  operations 69  schemas 111
 written back sha256 c5dea18bd966b6f6b29663e5f21bfaeb57137b60eb4ffb696dcd3bd68bed4354
 
 == validate (strict)
-errors 0  warnings 0
+errors 0  warnings 9
+  warning components.schemas.AstronomicalData.properties.astronomicalTwilightBegin: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.astronomicalTwilightEnd: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.civilTwilightBegin: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.civilTwilightEnd: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.nauticalTwilightBegin: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.nauticalTwilightEnd: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.sunrise: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.sunset: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.transit: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.1.2.html#schema-object]
+order sha256 2fc052ffd845293f2032a0d05a0b6e77648ad0f321a4d7a3cea0730b86698a40
 
 == fix (default fix types)
-fixes 0
-output sha256 c5dea18bd966b6f6b29663e5f21bfaeb57137b60eb4ffb696dcd3bd68bed4354
+fixes 9
+  nullable-replaced components.schemas.AstronomicalData.properties.astronomicalTwilightBegin: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.astronomicalTwilightEnd: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.civilTwilightBegin: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.civilTwilightEnd: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.nauticalTwilightBegin: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.nauticalTwilightEnd: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.sunrise: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.sunset: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.transit: replaced 'nullable: true' by 'null' in 'type'
+output sha256 9e994039c739c9dff83b39c6ff0f7a354678862e716359cd4ef82ddf65e90a83
 output parse: version 3.1.2  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == fix (all fix types)
-fixes 0
-output sha256 c5dea18bd966b6f6b29663e5f21bfaeb57137b60eb4ffb696dcd3bd68bed4354
+fixes 9
+  nullable-replaced components.schemas.AstronomicalData.properties.astronomicalTwilightBegin: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.astronomicalTwilightEnd: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.civilTwilightBegin: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.civilTwilightEnd: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.nauticalTwilightBegin: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.nauticalTwilightEnd: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.sunrise: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.sunset: replaced 'nullable: true' by 'null' in 'type'
+  nullable-replaced components.schemas.AstronomicalData.properties.transit: replaced 'nullable: true' by 'null' in 'type'
+output sha256 9e994039c739c9dff83b39c6ff0f7a354678862e716359cd4ef82ddf65e90a83
 output parse: version 3.1.2  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -65,7 +93,17 @@ issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.1.2 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
 output sha256 5120dece54cde3315f093bffbf7b5e4efc18fe57688df7aab062cd2e95d3ef60
 output parse: version 3.2.0  errors 0  warnings 0
-output validate (not strict): errors 0  warnings 0
+output validate (not strict): errors 0  warnings 9
+  warning components.schemas.AstronomicalData.properties.astronomicalTwilightBegin: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.astronomicalTwilightEnd: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.civilTwilightBegin: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.civilTwilightEnd: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.nauticalTwilightBegin: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.nauticalTwilightEnd: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.sunrise: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.sunset: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.AstronomicalData.properties.transit: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, write "type" as ["string", "null"] [field nullable] [value true] [op operationId: point] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+order sha256 2e0443ed774a61628190312f3f985471ada6a047e10fe38d3d808b4018151072
 
 == generate (client, server, types)
 files 40  types 111  operations 69

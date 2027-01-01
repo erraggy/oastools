@@ -22,8 +22,8 @@ type schemaWalk struct {
 	// base and trail are where the walk stands.
 	base  docpath.Route
 	trail docpath.Path
-	// visited holds the schemas, media types and encodings the walk has been to,
-	// which is one of every loop below a path item.
+	// visited holds the schemas and encodings the walk has been to. Every loop
+	// below a path item goes through one of them.
 	visited map[any]struct{}
 }
 
@@ -148,7 +148,7 @@ func (w *schemaWalk) response(resp *parser.Response) {
 }
 
 func (w *schemaWalk) mediaType(mt *parser.MediaType) {
-	if mt == nil || !w.first(mt) {
+	if mt == nil {
 		return
 	}
 	walkField(w, "schema", mt.Schema, w.schema)
