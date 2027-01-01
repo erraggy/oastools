@@ -5,10 +5,10 @@ The project documentation is hosted on GitHub Pages at https://erraggy.github.io
 ## Dependencies
 
 ```bash
-pip install mkdocs mkdocs-material mkdocs-exclude
+pip install --require-hashes -r .github/requirements-docs.txt
 ```
 
-The `mkdocs-exclude` plugin is configured to exclude the `docs/plans/` directory from builds.
+The versions are set in `.github/requirements-docs.in`, which says how to write the `.txt` file again. `exclude_docs` in `mkdocs.yml` keeps the `docs/plans/` directory out of builds.
 
 ## Commands
 
@@ -23,7 +23,7 @@ make docs-clean    # Remove generated files (site/, docs/packages/, docs/example
 
 ## Deployment
 
-Docs deploy automatically on push to `main` via `.github/workflows/docs.yml`. The workflow runs `prepare-docs.sh` then `mkdocs gh-deploy --force`.
+Docs deploy automatically on push to `main` via `.github/workflows/docs.yml`. One job runs `prepare-docs.sh` and `mkdocs build` with a read-only token, and a second one commits the built site to the `gh-pages` branch.
 
 ## Source vs Generated Files
 
