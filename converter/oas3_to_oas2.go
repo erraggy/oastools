@@ -98,10 +98,8 @@ func (c *Converter) convertOAS3ToOAS2(parseResult *parser.ParseResult, result *C
 			for name, response := range src.Components.Responses {
 				path := docpath.Route{}.Child("components.responses", name)
 				convertedResponse, produces := c.convertOAS3ResponseToOAS2(response, result, path)
-				if convertedResponse != nil {
-					dst.Responses[name] = convertedResponse
-					c.rootProduces.add(produces)
-				}
+				dst.Responses[name] = convertedResponse
+				c.rootProduces.add(produces)
 			}
 		}
 
@@ -115,6 +113,7 @@ func (c *Converter) convertOAS3ToOAS2(parseResult *parser.ParseResult, result *C
 	for _, pathPattern := range maputil.SortedKeys(src.Paths) {
 		pathItem := src.Paths[pathPattern]
 		if pathItem == nil {
+			dst.Paths[pathPattern] = nil
 			continue
 		}
 
