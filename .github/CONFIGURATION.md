@@ -53,6 +53,10 @@ If needed, additional instruction files can be added:
 - **Path-specific instructions** (`.github/instructions/NAME.instructions.md`): For specialized rules in specific directories
 - **Agent personas** (`.github/agents/AGENT_NAME.md`): For specialized tasks like documentation generation or test writing
 
+### `CODEOWNERS`
+
+The files whose changes need the maintainer's review: whatever runs in CI, in a release, in the docs build or on a contributor's machine, and the dependency files. A new file of that kind outside the listed directories gets a line here.
+
 ### `workflows/`
 
 GitHub Actions workflow definitions:

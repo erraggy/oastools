@@ -334,6 +334,8 @@ PRs are merged by maintainers once:
 3. No outstanding change requests
 4. Branch is up-to-date with main
 
+A change to a file listed in [`.github/CODEOWNERS`](.github/CODEOWNERS) (workflows, build and release scripts, dependencies, agent hooks) also needs the maintainer's own review.
+
 ### Post-Merge Cleanup
 
 After a PR is merged (typically via GitHub web interface), clean up the local and remote branches:
