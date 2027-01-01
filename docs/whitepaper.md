@@ -221,7 +221,7 @@ result, err := validator.ValidateWithOptions(
 )
 ```
 
-A chain can stop on purpose. The converter, joiner and generator refuse a `ParseResult` whose `Errors` is not empty. `FixResult.ToParseResult()` carries every parse error through, and `ValidationResult.ToParseResult()` carries the errors for values of the wrong type, so a document one of them would refuse from a file is refused after a fix or a validation too. The differ, fixer, overlay and `httpvalidator.New` refuse only a value of the wrong type (see [16.1](#161-failed-parse-and-parse-with-faults)).
+A chain can stop on purpose. The converter, joiner and generator refuse a `ParseResult` whose `Errors` is not empty. `FixResult.ToParseResult()` carries through every parse error the fixes did not resolve, and `ValidationResult.ToParseResult()` carries the errors for values of the wrong type, so one of them refuses such a document after a fix or a validation as it refuses it from a file. The differ, fixer, overlay and `httpvalidator.New` refuse only a value of the wrong type (see [16.1](#161-failed-parse-and-parse-with-faults)).
 
 Each `ToParseResult()` sets `Document` but not `Data`. The validator, converter and differ turn their issues into `Warnings` strings with a severity prefix such as `[warning]`. The joiner and overlay pass their own warnings through as written, and the fixer adds none.
 

@@ -249,3 +249,53 @@ func TestARunWithNoFixHandsTheErrorsOn(t *testing.T) {
 	require.False(t, result.HasFixes())
 	assert.Equal(t, source.Errors, result.ParseErrors)
 }
+
+// A caller can hand over errors it wrapped or added around the parser's, and a
+// parse result without a version.
+func TestErrorsOfAParseResultBuiltInGo(t *testing.T) {
+	const doc = `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get: {operationId: dup, responses: {"200": {description: d}}}
+  /b:
+    get: {operationId: dup}
+`
+	parsed := parseText(t, doc)
+	require.Len(t, parsed.Errors, 2)
+	first, last := errors.New("first"), errors.New("last")
+	wrapped := fmt.Errorf("api.yaml: %w", parsed.Errors[0])
+	missing := parsed.Errors[1].Error()
+
+	for _, tc := range []struct {
+		name string
+		errs []error
+		want []string
+	}{
+		{"around", []error{first, parsed.Errors[0], parsed.Errors[1], last}, []string{"first", missing, "last"}},
+		{"wrapped", []error{wrapped, parsed.Errors[1]}, []string{wrapped.Error(), missing}},
+		{"joined", []error{errors.Join(first, parsed.Errors[0])}, []string{errors.Join(first, parsed.Errors[0]).Error()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := parser.ParseResult{Document: parsed.Document, Version: parsed.Version, Errors: tc.errs}
+			result, err := FixWithOptions(WithParsed(source), WithEnabledFixes(FixTypeDuplicateOperationId))
+			require.NoError(t, err)
+			require.True(t, result.HasFixes())
+			assert.Equal(t, tc.want, errorTexts(result.ParseErrors))
+		})
+	}
+
+	// With no version, or one an OAS 3 document cannot have, there are no rules
+	// to check by.
+	document, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	for _, version := range []parser.OASVersion{parser.Unknown, parser.OASVersion20} {
+		odd := *document
+		odd.OASVersion = version
+		source := parser.ParseResult{Document: &odd, Errors: parsed.Errors}
+		result, err := FixWithOptions(WithParsed(source), WithEnabledFixes(FixTypeDuplicateOperationId))
+		require.NoError(t, err)
+		require.True(t, result.HasFixes())
+		assert.Equal(t, parsed.Errors, result.ParseErrors)
+	}
+}

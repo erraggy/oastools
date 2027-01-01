@@ -116,7 +116,7 @@ paths:
 		flags      []string
 		want       string
 	}{
-		{"nothing to fix", fixSpec(t, "{"+declaredID+", "+described+"}"), nil, "✓ No fixes needed - specification is already valid\n"},
+		{"nothing to fix", fixSpec(t, "{"+declaredID+", "+described+"}"), nil, "✓ No fixes needed - the output is valid\n"},
 		{"everything fixed", writeTestSpec(t, "dup.yaml", duplicates), []string{"--fix-duplicate-operationids"}, "✓ Applied 1 fix(es)\n"},
 	}
 	for _, tt := range tests {
@@ -167,7 +167,7 @@ func TestHandleFix_InvalidOutput(t *testing.T) {
 				for _, want := range tt.want {
 					assert.Contains(t, output, want)
 				}
-				assert.NotContains(t, output, "already valid")
+				assert.NotContains(t, output, "output is valid")
 				if slices.Contains(mode, "--dry-run") {
 					assert.NoFileExists(t, out)
 				} else {
@@ -207,4 +207,17 @@ func TestValidateWritten_TakesADocumentOverTheInputLimit(t *testing.T) {
 	remaining, err := validateWritten(data)
 	require.NoError(t, err)
 	assert.True(t, remaining.Valid)
+}
+
+// JSON has no way to write a NaN, which a source read as YAML can hold.
+func TestHandleFix_ReportsBeforeADocumentThatCannotBeWritten(t *testing.T) {
+	spec := writeTestSpec(t, "nan.json", `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "x-a": .nan,
+  "paths": {"/a/{id}": {"get": {"responses": {"200": {"description": "ok"}}}}}}`)
+	for _, mode := range []string{"--dry-run", "--quiet=false"} {
+		output := commandStderr(t, func() error {
+			assert.ErrorContains(t, HandleFix([]string{"-s", mode, spec}), "marshaling fixed document")
+			return nil
+		})
+		assert.Contains(t, output, "[missing-path-parameter]")
+	}
 }

@@ -102,9 +102,10 @@ type FixResult struct {
 	Stats parser.DocumentStats
 	// ParseErrors are the errors the parser reported for the source document
 	// that the run did not resolve, so a caller can tell a document that fixing
-	// left in good shape from one that still has problems no fix covers. After
-	// fixes they are what a parse of the fixed document reports. A dry run lists
-	// the ones its fixes would leave. An error the parser did not make is kept.
+	// left in good shape from one that still has problems no fix covers. A dry
+	// run lists the ones its fixes would leave. An error the parser did not make
+	// is kept, and a source parsed without the structure check, or that another
+	// package's ToParseResult made, has none of its errors here.
 	ParseErrors []error
 
 	// keeper keeps Fixes within the limits during a run. Outside one it keeps

@@ -231,7 +231,10 @@ func (pr *ParseResult) IsOAS3() bool {
 // Errors names, and changes nothing.
 //
 // Errors describes the document a parse read. Use this after changing Document,
-// to tell which of those errors are still true.
+// to tell which of those errors are still true. A value of the wrong type is known
+// by its path in the document the parse read, so for a document that has one
+// (see InvalidTypeError) and whose lists or map keys have changed since, an
+// error at that path can be left out.
 func (pr *ParseResult) StructureErrors() []error {
 	return New().validateStructure(pr, pr.InvalidTypePositions())
 }

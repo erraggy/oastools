@@ -289,11 +289,12 @@ func HandleFix(args []string) error {
 		}
 	}
 
-	data, err := MarshalDocument(result.Document, result.SourceFormat)
-	if err != nil {
-		return fmt.Errorf("marshaling fixed document: %w", err)
+	var remaining *validator.ValidationResult
+	var remainingErr error
+	data, marshalErr := MarshalDocument(result.Document, result.SourceFormat)
+	if marshalErr == nil {
+		remaining, remainingErr = validateWritten(data)
 	}
-	remaining, remainingErr := validateWritten(data)
 	totalTime := time.Since(startTime)
 
 	// Print diagnostic messages (to stderr to keep stdout clean for pipelining)
@@ -336,6 +337,10 @@ func HandleFix(args []string) error {
 		printRemaining(result, remaining, flags.DryRun)
 	}
 
+	if marshalErr != nil {
+		return fmt.Errorf("marshaling fixed document: %w", marshalErr)
+	}
+
 	// In dry-run mode, don't output the document
 	if flags.DryRun {
 		return fixVerdict(remaining, remainingErr)
@@ -367,10 +372,11 @@ func HandleFix(args []string) error {
 }
 
 // validateWritten validates the fixed document as it is written, so that the
-// command's verdict is the one 'oastools validate' has on its output.
+// command's verdict is the one 'oastools validate' has on its output. An output
+// over the limit on input, which that command refuses to read, is validated too.
 func validateWritten(data []byte) (*validator.ValidationResult, error) {
 	p := parser.New()
-	// The source was within the limit on input, and its fixes have one of their own.
+	// Indented, a document can pass the limit on input that its source was within.
 	p.MaxInputSize = max(p.MaxInputSize, int64(len(data)))
 	parsed, err := p.ParseBytes(data)
 	if err != nil {
@@ -382,7 +388,7 @@ func validateWritten(data []byte) (*validator.ValidationResult, error) {
 }
 
 // printRemaining reports the errors the fixed document still has, and sums up
-// the run. remaining is nil when the document could not be read back.
+// the run. remaining is nil when the document could not be written or read back.
 func printRemaining(result *fixer.FixResult, remaining *validator.ValidationResult, dryRun bool) {
 	invalid := remaining != nil && !remaining.Valid
 	if invalid {
@@ -404,7 +410,7 @@ func printRemaining(result *fixer.FixResult, remaining *validator.ValidationResu
 	case invalid:
 		Writef(os.Stderr, "⚠ No fixes applied - the specification still has %d error(s)\n", remaining.ErrorCount)
 	case remaining != nil:
-		Writef(os.Stderr, "✓ No fixes needed - specification is already valid\n")
+		Writef(os.Stderr, "✓ No fixes needed - the output is valid\n")
 	}
 }
 

@@ -366,7 +366,7 @@ Fixes Applied (3):
 ✓ Applied 3 fix(es)
 ```
 
-With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. The list holds the first 100,000 fixes, and at most about 64 MiB of them; a line such as `... and 250 more fixes, which are not listed` counts the rest, which are applied all the same. A document that needs no fix ends with `✓ No fixes needed - specification is already valid`.
+With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. The list holds the first 100,000 fixes, and at most about 64 MiB of them; a line such as `... and 250 more fixes, which are not listed` counts the rest, which are applied all the same. A document that needs no fix ends with `✓ No fixes needed - the output is valid`.
 
 A document whose fixes would bring it to far more than its source is refused and nothing is written: the limit is the larger of 64 MiB and 32 times the size of the source, and `--dry-run` is refused where the fix would be. The limit has no flag; a Go program can change it with `fixer.WithMaxOutputBytes`.
 
@@ -387,7 +387,9 @@ Errors Not Fixed (1):
 The list holds errors that an option which was not given would fix, such as a
 duplicate operationId without `--fix-duplicate-operationids`. With `--dry-run`
 the list and the exit code are those of the document the fixes would give.
-Warnings are not listed and do not change the exit code.
+Warnings are not listed and do not change the exit code. An output of more than
+100 MiB is checked as well, though `oastools validate` refuses to read a file
+that large.
 
 ### Exit Codes
 
