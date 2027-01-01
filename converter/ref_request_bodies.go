@@ -322,12 +322,19 @@ type requestBodyDef struct {
 func (c *Converter) convertOAS3ParameterDefinitions(src *parser.OAS3Document, dst *parser.OAS2Document, result *ConversionResult) {
 	for _, name := range maputil.SortedKeys(src.Components.Parameters) {
 		param := src.Components.Parameters[name]
+		if param == nil {
+			if dst.Parameters == nil {
+				dst.Parameters = make(map[string]*parser.Parameter)
+			}
+			dst.Parameters[name] = nil
+			continue
+		}
 		path := docpath.Route{}.Child("components.parameters", name)
 		// aliased is the definition an alias writes a copy of.
 		var aliased *parser.Parameter
 		var beside map[string]any
 		var description string
-		if param != nil && param.Ref != "" {
+		if param.Ref != "" {
 			beside = param.Extra
 			end := followParam(c.paramEnds, c.params3, c.deep, param)
 			def := end.target

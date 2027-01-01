@@ -72,10 +72,6 @@ func (c *Converter) convertOAS2ToOAS3(parseResult *parser.ParseResult, targetVer
 
 	// Convert paths
 	for pathPattern, pathItem := range src.Paths {
-		if pathItem == nil {
-			continue
-		}
-
 		convertedPathItem := c.convertOAS2PathItemToOAS3(pathItem, src, result, docpath.Route{}.Child("paths", pathPattern))
 		dst.Paths[pathPattern] = convertedPathItem
 	}
@@ -163,6 +159,10 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 		Extra:        parser.DeepCopyExtensions(src.Extra),
 	}
 	dst.Servers = c.convertOperationServers(src, dst.Extra, doc, result, opPath)
+	c.reportForeignFields(result, opPath, "Operation",
+		foreignField{"requestBody", src.RequestBody != nil},
+		foreignField{"callbacks", src.Callbacks != nil || src.CallbackRefs != nil},
+		foreignField{"servers", src.Servers != nil})
 
 	// Convert responses
 	if src.Responses != nil {
@@ -452,6 +452,7 @@ func (c *Converter) convertParameters(params []*parser.Parameter, result *Conver
 func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *parser.OAS3Document, renames *componentRenames, result *ConversionResult) {
 	for name, secDef := range src.SecurityDefinitions {
 		if secDef == nil {
+			dst.Components.SecuritySchemes[renames.securityName(name)] = nil
 			continue
 		}
 		path := docpath.Route{}.Child("securityDefinitions", name)

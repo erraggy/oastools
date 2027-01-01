@@ -282,6 +282,10 @@
 // OAS 3.x document holding securityDefinitions), for a formData parameter and
 // for a request body that becomes a body parameter.
 //
+// The parser reads the fields of an operation and a response in every version. One that
+// the source version does not define, such as requestBody in an OAS 2.0 operation or
+// consumes in an OAS 3.x one, is left out with a warning too.
+//
 // The objects the converter rebuilds are copies, not the source's. Info, tags,
 // externalDocs, security, response headers and OAuth scope maps are all copied,
 // so writing to any of those in the result never reaches the parsed input.

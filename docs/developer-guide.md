@@ -559,9 +559,9 @@ parameters:
     enum: ["1,2,3"]
 ```
 
-the enum becomes `[1, 2, 3]`, reported at `paths./pets.get.parameters[0]`.
+the enum becomes `[1, 2, 3]`, reported at `paths./pets.get.parameters[0]`. On the command line the fix is `oastools fix --expand-csv-enums`.
 
-Expansion applies only where the type resolves to `integer` or `number`, an OAS 3.1 type array such as `["integer", "null"]` included. A comma inside a `string` enum value is legitimate and is left alone. See the [fixer deep dive](packages/fixer.md) for every location the pass reaches.
+Expansion applies only where the type is `integer` or `number`, and not also `string`. An OAS 3.1 type array such as `["integer", "null"]` counts. A comma inside a `string` enum value is legitimate and is left alone. See the [fixer deep dive](packages/fixer.md) for every location the pass reaches.
 
 **Dry-Run Mode:**
 
@@ -1416,7 +1416,7 @@ Generated server extension files:
 - `server_responses.go`: Per-operation response types with `WriteTo()` methods
 - `server_binder.go`: `RequestBinder` with `Bind{Operation}Request()` methods
 - `server_middleware.go`: `ValidationMiddleware` with configurable error handling
-- `server_router.go`: `ServerRouter` implementing `http.Handler`
+- `server_router.go`: `ServerRouter` implementing `http.Handler`, which serves each path under the base path the document declares
 - `server_stubs.go`: `StubServer` with configurable function fields for testing
 
 Example router setup with error logging:
@@ -1444,7 +1444,7 @@ result, _ := generator.GenerateWithOptions(
 )
 ```
 
-The chi router provides native path parameter extraction via `chi.URLParam()` and integrates with chi's middleware ecosystem.
+`NewChiRouter` serves each path under the base path the document declares, and `NewChiRouterAt(server, prefix)` under another one, such as `""` for a router mounted in a parent router. The chi router provides native path parameter extraction via `chi.URLParam()` and integrates with chi's middleware ecosystem.
 
 ### Builder Package
 

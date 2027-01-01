@@ -16,6 +16,9 @@ type RequestBinder struct {
 }
 
 // NewRequestBinder creates a new RequestBinder from a parsed OpenAPI specification.
+// A request is read under the base path the specification declares. For a server
+// that sees another prefix, or none, set PathPrefix on a validator and use
+// NewRequestBinderFromValidator.
 func NewRequestBinder(parsed *parser.ParseResult) (*RequestBinder, error) {
 	v, err := httpvalidator.New(parsed)
 	if err != nil {

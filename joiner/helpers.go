@@ -3,6 +3,8 @@ package joiner
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/serverurl"
@@ -59,6 +61,37 @@ func copySecurityRequirements(reqs []parser.SecurityRequirement) []parser.Securi
 		result[i] = copied
 	}
 	return result
+}
+
+// mergeSecurityRequirements appends copies of a later document's requirements to
+// existing, leaving out each one the list already holds. Security schemes are never
+// renamed, so a name stands for one scheme in both documents.
+func mergeSecurityRequirements(existing, source []parser.SecurityRequirement) []parser.SecurityRequirement {
+	if len(source) == 0 {
+		return existing
+	}
+	held := make(map[string]struct{}, len(existing)+len(source))
+	for _, req := range existing {
+		held[securityRequirementKey(req)] = struct{}{}
+	}
+	for _, req := range copySecurityRequirements(source) {
+		key := securityRequirementKey(req)
+		if _, ok := held[key]; !ok {
+			held[key] = struct{}{}
+			existing = append(existing, req)
+		}
+	}
+	return existing
+}
+
+// securityRequirementKey returns the same text for two requirements exactly when
+// they name the same schemes with the same scopes, whatever the order of the scopes.
+func securityRequirementKey(req parser.SecurityRequirement) string {
+	var key strings.Builder
+	for _, name := range maputil.SortedKeys(req) {
+		fmt.Fprintf(&key, "%q:%q,", name, slices.Compact(slices.Sorted(slices.Values(req[name]))))
+	}
+	return key.String()
 }
 
 // copyStringSlice creates a copy of a string slice

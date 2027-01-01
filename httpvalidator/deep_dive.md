@@ -93,6 +93,43 @@ When multiple path templates could match a request (e.g., `/users/123` could mat
 
 This ensures that `/users/new` (static) matches before `/users/{id}` (parameterized).
 
+### Base Path
+
+The paths of a document are appended to the path of a server `url` (OAS 3.x) or to `basePath` (OAS 2.0), and a request has to name the whole path. With `servers: [{url: "https://api.example.com/v1"}]`:
+
+| Request | Matched path |
+|---------|--------------|
+| `/v1/pets` | `/pets` |
+| `/pets` | none |
+| `/v1beta/pets`, `/v2/pets` | none |
+
+- The `servers` of a path item or an operation replace the document's.
+- A server variable is read at its `default` and at each value of its `enum`. Any other value of a variable without an `enum` is not known, so a request that uses one does not match. The values of several variables multiply, so at most 1,000 combinations beyond the first of each server, and 16 MiB of text, are read for a document. A `url` or a value longer than 8 KiB is left out.
+- A server `url` with no leading slash (`v1`) is relative to where the document is served, which the validator does not know. It is left out, and a document with no other server is matched at the root.
+
+**When the validator sees another prefix.** A proxy or `http.StripPrefix` may remove the base path before the validator runs, and a deployment may use a prefix the document does not declare. Set `PathPrefix`, which is used in place of what the document says:
+
+```go
+v.PathPrefix = new("")      // requests arrive as /pets
+v.PathPrefix = new("/edge") // requests arrive as /edge/pets
+```
+
+`WithPathPrefix` does this for a one-off validation.
+
+**Upgrading.** Versions up to v1.78.1 ignored the base path: they accepted `/pets`, which the document above does not define, and refused `/v1/pets`, which it does. If your server strips the base path before validation, either remove the stripping or set `PathPrefix` to `""`.
+
+**Several servers.** When the servers have different paths, a request can name two paths of the document. Served both at the root and under `/v1`, a document with `/pets` and `/{version}/pets` has two readings of `/v1/pets`. The request is refused with an error at `request.path` that names both, until `PathPrefix` says which is meant.
+
+**Routers.** `RequestMatcher` does the same matching alone, and is what the servers of the `builder` package and generated routers use, so a request is routed to the path it is validated against:
+
+```go
+matcher, err := httpvalidator.NewRequestMatcher(parsed)
+if err != nil {
+    log.Fatal(err)
+}
+template, params, err := matcher.Match(req.Method, req.URL.Path)
+```
+
 [↑ Back to top](#top)
 
 ## API Styles
@@ -1201,6 +1238,11 @@ type Validator struct {
     // Default is false.
     StrictMode bool
 
+    // PathPrefix is the one prefix a request path has in front of the paths
+    // of the document ("" for none). Nil, the default, reads the base paths
+    // the document declares.
+    PathPrefix *string
+
     // MaxIssues is the most errors, and the most warnings, a result keeps.
     // Zero is the default (10,000) and a negative number is no limit.
     MaxIssues int
@@ -1224,6 +1266,7 @@ type Validator struct {
 | `WithSkipQueryValidation(bool)` | Skip query parameter validation |
 | `WithSkipHeaderValidation(bool)` | Skip header parameter validation |
 | `WithSkipCookieValidation(bool)` | Skip cookie parameter validation |
+| `WithPathPrefix(string)` | The one prefix request paths have, `""` for none (default: the base paths the document declares); see [Base Path](#base-path) |
 | `WithMaxBodySize(int64)` | Maximum body size to validate (in bytes) |
 | `WithMaxIssues(int)` | The most errors, and the most warnings, the result keeps (default: 10,000; negative for no limit) |
 | `WithMaxIssueBytes(int)` | About how much text the kept errors, and the kept warnings, may hold (default: 16 MiB; negative for no limit) |
