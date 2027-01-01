@@ -489,6 +489,53 @@ func TestYAMLMergeMarkBehindAnAliasOfAnAlias(t *testing.T) {
 	}
 }
 
+// A node built in Go may be a null with nothing set, or a document in a value.
+func TestYAMLMergeMarkBesideANullBuiltInGo(t *testing.T) {
+	document := func(tag, value string) *yaml.Node {
+		return &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.ScalarNode, Tag: tag, Value: value}}}
+	}
+	last := yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))
+	for name, null := range map[string]*yaml.Node{"nothing set": {}, "in a document": document("!!null", "~")} {
+		t.Run(name, func(t *testing.T) {
+			var root yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte(`{default: <<, x-a: <<, <<: {default: ~, x-a: ~}}`), &root))
+			merged := root.Content[0].Content[5]
+			merged.Content[1], merged.Content[3] = null, null
+			var schema Schema
+			require.NoError(t, root.Load(&schema, last))
+			assert.Equal(t, Schema{Extra: map[string]any{"x-a": nil}}, schema)
+		})
+	}
+
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(`{default: ~, enum: [~, a]}`), &root))
+	root.Content[0].Content[1] = document("!!merge", "<<")
+	root.Content[0].Content[3].Content[0] = document("!!merge", "<<")
+	var schema Schema
+	require.NoError(t, root.Decode(&schema))
+	assert.Equal(t, Schema{Default: "<<", Enum: []any{"<<", "a"}}, schema)
+}
+
+// Asking for a node counts against the library's limit on aliases, so a server
+// that can lack no text does not.
+func TestYAMLServerThatLacksNothingIsReadOnce(t *testing.T) {
+	for name, tt := range map[string]struct {
+		extension string
+		reads     int
+	}{"a number": {"1", 1}, "a merge mark": {"<<", 2}} {
+		t.Run(name, func(t *testing.T) {
+			var root yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte("{url: u, x-a: "+tt.extension+"}"), &root))
+			reads := 0
+			require.NoError(t, new(Server).UnmarshalYAML(func(into any) error {
+				reads++
+				return root.Decode(into)
+			}))
+			assert.Equal(t, tt.reads, reads)
+		})
+	}
+}
+
 // A `.nan` key is not equal to itself, so setting its value adds another.
 func TestYAMLMergeMarkUnderAKeyThatEqualsNoOther(t *testing.T) {
 	var schema Schema
@@ -506,6 +553,9 @@ func TestYAMLAliasedEnds(t *testing.T) {
 	first, second := &yaml.Node{Kind: yaml.AliasNode}, &yaml.Node{Kind: yaml.AliasNode}
 	first.Alias, second.Alias = second, first
 	assert.Equal(t, yaml.AliasNode, yamlAliased(&yaml.Node{Kind: yaml.AliasNode, Alias: first}).Kind)
+	document := &yaml.Node{Kind: yaml.DocumentNode}
+	document.Content = []*yaml.Node{{Kind: yaml.AliasNode, Alias: document}}
+	assert.NotNil(t, yamlAliased(document))
 	value := &yaml.Node{Kind: yaml.ScalarNode}
 	chain := value
 	for range 3 * yamlMaxNesting {

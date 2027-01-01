@@ -112,11 +112,12 @@ the values:
   `enum: [<<, a]` and `default: <<` in a schema are read as written. They leave
   an object as the library built it where its keys do not say what each value is,
   such as one key spelled two ways (`{0x1: a, 1: <<}`) or two merge keys in one
-  object, and a field or an extension unset where a merge has a null for it. Otherwise they go by the library's
-  default rules for merges: with `mergekey.WithConflicts("last")`, a list or an
-  object that holds a `<<` and is replaced by a merged one can put its `<<` into
-  that one. The fields of the other types lose it with no error: a `Parameter`
-  reads `example: <<` as unset. Parse the document, or quote it (`"<<"`).
+  object, and a field or an extension unset where a merge has a null for it.
+  Otherwise they go by the library's default rules for merges: with
+  `mergekey.WithConflicts("last")`, a list or an object that holds a `<<` and is
+  replaced by a merged one can put its `<<` into that one. The fields of the
+  other types lose it with no error: a `Parameter` reads `example: <<` as unset.
+  Parse the document, or quote it (`"<<"`).
 - An anchor that holds itself is refused, as is a schema, an operation or an
   encoding nested deeper than 10,000 levels once its aliases are followed.
 

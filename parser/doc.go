@@ -80,7 +80,7 @@
 // unquoted << written as a value of any type, which a parse reads as that text.
 // Schema and the other types with an UnmarshalYAML method put it back, except in
 // an object whose keys do not say what each value is, such as one with a .nan
-// key. Types without one, such as Parameter, do not.
+// key, and under a key that a merge has a null for. Types without one, such as Parameter, do not.
 //
 // Only the document being parsed is checked. A value of the wrong type that $ref
 // resolution brings in from another file or URL is left out with no error.

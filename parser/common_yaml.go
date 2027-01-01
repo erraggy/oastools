@@ -69,7 +69,7 @@ func (s *Server) UnmarshalYAML(unmarshal func(any) error) error {
 	if err := unmarshal(&alias); err != nil {
 		return err
 	}
-	if alias.Extra != nil {
+	if yamlMayLackExtension(alias.Extra) {
 		// Only an extension has room for a `<<` that was left out.
 		node, err := yamlNodeOf(unmarshal)
 		if err != nil {
@@ -141,7 +141,7 @@ func (r *Response) UnmarshalYAML(unmarshal func(any) error) error {
 	if err := unmarshal(&alias); err != nil {
 		return err
 	}
-	if alias.Extra != nil || alias.Examples != nil {
+	if yamlMayLackExtension(alias.Extra) || alias.Examples != nil {
 		// Only these two have room for a `<<` that was left out.
 		node, err := yamlNodeOf(unmarshal)
 		if err != nil {
