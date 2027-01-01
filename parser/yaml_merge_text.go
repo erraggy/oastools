@@ -321,14 +321,18 @@ func yamlMayLackText(mapping *yaml.Node, except map[string]bool) bool {
 
 // yamlAliased returns what node is an alias of, or node where it is none. Text has
 // no alias of an alias, and a tree built in Go may have one. Where such a chain
-// never ends, which the library refuses in what it reads, the last alias met is
-// returned.
+// leads back to itself, which the library refuses in what it reads, an alias in
+// it is returned.
 func yamlAliased(node *yaml.Node) *yaml.Node {
-	for range yamlMaxNesting {
-		if node.Kind != yaml.AliasNode || node.Alias == nil {
+	behind := node // goes half as fast, so a loop catches up with it
+	for step := 1; node.Kind == yaml.AliasNode && node.Alias != nil; step++ {
+		node = node.Alias
+		if step%2 == 0 {
+			behind = behind.Alias
+		}
+		if node == behind {
 			break
 		}
-		node = node.Alias
 	}
 	return node
 }

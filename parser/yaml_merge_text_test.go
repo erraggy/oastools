@@ -503,6 +503,15 @@ func TestYAMLAliasedEnds(t *testing.T) {
 	self := &yaml.Node{Kind: yaml.AliasNode, Value: "s"}
 	self.Alias = self
 	assert.Same(t, self, yamlAliased(self))
+	first, second := &yaml.Node{Kind: yaml.AliasNode}, &yaml.Node{Kind: yaml.AliasNode}
+	first.Alias, second.Alias = second, first
+	assert.Equal(t, yaml.AliasNode, yamlAliased(&yaml.Node{Kind: yaml.AliasNode, Alias: first}).Kind)
+	value := &yaml.Node{Kind: yaml.ScalarNode}
+	chain := value
+	for range 3 * yamlMaxNesting {
+		chain = &yaml.Node{Kind: yaml.AliasNode, Alias: chain}
+	}
+	assert.Same(t, value, yamlAliased(chain))
 	var schema Schema
 	require.Error(t, (&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
 		{Kind: yaml.ScalarNode, Value: "default"}, self,
