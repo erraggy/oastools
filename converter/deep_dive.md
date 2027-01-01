@@ -849,6 +849,13 @@ items:
 
 Rename such a key to an `x-` extension to have it carried.
 
+The parser reads the fields of an operation and a response in every version. Between 2.0 and 3.x, one that the source version does not define is left out with a warning too:
+
+| Source | Operation | Response |
+|--------|-----------|----------|
+| 2.0 | `requestBody`, `callbacks`, `servers` | `content`, `links`, `summary` |
+| 3.x | `schemes`, `consumes`, `produces` | `schema`, `examples` |
+
 ### OAS 3.0 -> OAS 2.0
 
 | OAS 3.0 | OAS 2.0 | Notes |

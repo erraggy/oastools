@@ -50,6 +50,26 @@ func takeTargetFields(extra map[string]any, declares func(string) bool) []string
 	return taken
 }
 
+// foreignField is a field the parser reads in every version, and that the source
+// version's object does not define.
+type foreignField struct {
+	name    string
+	written bool
+}
+
+// reportForeignFields reports each written field: the target is built from the
+// fields of the source version only, so these are left out (#885). kind names the
+// source object at path.
+func (c *Converter) reportForeignFields(result *ConversionResult, path docpath.Route, kind string, fields ...foreignField) {
+	for _, field := range fields {
+		if field.written {
+			c.addIssueWithContext(result, path.Field(field.name),
+				fmt.Sprintf("Key '%s' is left out: it is no field of an OAS %s %s Object", field.name, quoted(result.SourceVersion), kind),
+				"Only the fields of the source version are converted; write what it says with those, or remove the key")
+		}
+	}
+}
+
 // leaveOutBodyParameterFields applies leaveOutTargetFields to a body parameter
 // made from the Request Body Object at path, or standing for a reference
 // written there.
