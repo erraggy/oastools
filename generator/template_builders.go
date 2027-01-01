@@ -420,6 +420,9 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName, originalName str
 				if field.Type == typeName {
 					field.Type = "*" + field.Type
 				}
+				if cg.unions.methods[typeName] {
+					field.Name = besideJSONMethods(field.Name)
+				}
 				allOfData.Fields = append(allOfData.Fields, field)
 			}
 		}
@@ -431,6 +434,15 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName, originalName str
 		Kind:  "allof",
 		AllOf: allOfData,
 	}
+}
+
+// besideJSONMethods returns the name of a field for a type that has JSON methods,
+// since Go refuses a field and a method of one name.
+func besideJSONMethods(name string) string {
+	if name == "MarshalJSON" || name == "UnmarshalJSON" {
+		return name + "_"
+	}
+	return name
 }
 
 // buildOneOfTypeDefinition builds a struct type definition for oneOf/anyOf union types.
@@ -446,7 +458,7 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		// Counted before the field name is made from it, once for each union.
 		cg.result.limit.build(len(schema.Discriminator.PropertyName))
 		oneOfData.Discriminator = schema.Discriminator.PropertyName
-		oneOfData.DiscriminatorField = toFieldName(schema.Discriminator.PropertyName)
+		oneOfData.DiscriminatorField = besideJSONMethods(toFieldName(schema.Discriminator.PropertyName))
 		oneOfData.DiscriminatorJSONName = schema.Discriminator.PropertyName
 		oneOfData.HasUnmarshal = true
 	}

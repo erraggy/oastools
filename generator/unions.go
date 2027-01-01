@@ -6,7 +6,6 @@ package generator
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -46,6 +45,24 @@ func embeddedRefs(schema *parser.Schema) []string {
 	return refs
 }
 
+// fieldSchemas returns the schemas whose properties are the fields of the type
+// generated for schema: itself, or the inline parts of an allOf type.
+func fieldSchemas(schema *parser.Schema) []*parser.Schema {
+	if schema == nil || schema.Ref != "" {
+		return nil
+	}
+	if getSchemaType(schema) != "" {
+		return []*parser.Schema{schema}
+	}
+	var parts []*parser.Schema
+	for _, member := range schema.AllOf {
+		if member != nil && member.Ref == "" {
+			parts = append(parts, member)
+		}
+	}
+	return parts
+}
+
 // unionTypes says which of the generated types are unions, and which others get
 // JSON methods because of one.
 //
@@ -69,8 +86,10 @@ type unionTypes struct {
 	// discriminatorValues for each type and that property.
 	property string
 	values   map[string]*valueList
-	// enums remembers the texts of each enum.
-	enums map[*parser.Schema]*valueList
+	// enums remembers the texts of each enum, and overlaps the texts each two lists
+	// both have, since many variants can have the same two.
+	enums    map[*parser.Schema]*valueList
+	overlaps map[[2]*valueList]*valueList
 	// properties holds the discriminating properties of the unions that each type
 	// is, or embeds.
 	properties map[string][]string
@@ -80,6 +99,9 @@ type unionTypes struct {
 	// reads holds the types each type reads from the value it is read from.
 	reads map[string][]string
 }
+
+// stringSize is what an entry of a list of texts takes, without the text.
+const stringSize = 16
 
 // valueList is a list of texts that schemas can share, so that two variants that
 // have one list are seen to have the same one.
@@ -113,6 +135,7 @@ func (b *baseCodeGenerator) newUnionTypes(schemas []schemaEntry) *unionTypes {
 	byType := make(map[string]*parser.Schema, len(schemas))
 	u.schemas, u.reads = byType, reads
 	u.enums = make(map[*parser.Schema]*valueList)
+	u.overlaps = make(map[[2]*valueList]*valueList)
 	for _, entry := range schemas {
 		typeName := toTypeName(entry.name)
 		byType[typeName] = entry.schema
@@ -162,10 +185,7 @@ func (b *baseCodeGenerator) newUnionTypes(schemas []schemaEntry) *unionTypes {
 	holds := make(map[string][]string, len(reads))
 	for typeName, schema := range byType {
 		holds[typeName] = slices.Clone(reads[typeName])
-		for _, part := range append([]*parser.Schema{schema}, schema.AllOf...) {
-			if part == nil {
-				continue
-			}
+		for _, part := range fieldSchemas(schema) {
 			for _, property := range part.Properties {
 				holds[typeName] = b.appendTypesUnder(holds[typeName], property)
 			}
@@ -224,17 +244,16 @@ func (b *baseCodeGenerator) appendTypesUnder(types []string, schema *parser.Sche
 // addRecursiveProperties adds to names the properties of typeName, its parts and
 // its variants included, whose value can hold typeName again. Each is added under
 // its foldedName, with the least of its spellings. seen holds the types visited.
-func (b *baseCodeGenerator) addRecursiveProperties(names map[string]string, seen map[string]bool, u *unionTypes, typeName string) {
+// With always it leaves out the variants of unions, which are read only when the
+// discriminator names them, and without it those that are never read.
+func (b *baseCodeGenerator) addRecursiveProperties(names map[string]string, seen map[string]bool, u *unionTypes, typeName string, always bool) {
 	schema := u.schemas[typeName]
-	if schema == nil || seen[typeName] {
+	if schema == nil || seen[typeName] || always && u.unions[typeName] {
 		return
 	}
 	seen[typeName] = true
 	b.result.limit.build(len(typeName))
-	for _, part := range append([]*parser.Schema{schema}, schema.AllOf...) {
-		if part == nil {
-			continue
-		}
+	for _, part := range fieldSchemas(schema) {
 		for name, property := range part.Properties {
 			for _, held := range b.appendTypesUnder(nil, property) {
 				if u.recursions[held] != u.recursions[typeName] {
@@ -246,9 +265,13 @@ func (b *baseCodeGenerator) addRecursiveProperties(names map[string]string, seen
 			}
 		}
 	}
+	isUnion := len(unionMembers(schema)) > 0
+	if isUnion && len(u.properties[typeName]) == 0 {
+		return // no discriminator, so none of its variants is read
+	}
 	for _, target := range u.reads[typeName] {
-		if u.recursions[target] == u.recursions[typeName] {
-			b.addRecursiveProperties(names, seen, u, target)
+		if u.recursions[target] == u.recursions[typeName] && (!isUnion || !u.neverEnds(typeName, target)) {
+			b.addRecursiveProperties(names, seen, u, target, always)
 		}
 	}
 }
@@ -289,38 +312,49 @@ func (u *unionTypes) neverEnds(union, variant string) bool {
 // Each part is read from the whole value, so a property that two parts have is
 // read twice. When it can hold the type again, that doubles the work at each level
 // of the data, and a request of a few hundred bytes takes minutes. Such a property
-// is read by one part: a field of the type itself, else the first type that has
-// it, as encoding/json leaves out a field that an outer one hides.
+// is read by one part: a field of the type itself, as encoding/json leaves out a
+// field that an outer one hides, else the first type that always has it, else the
+// first that has it in a variant.
 func (cg *oas3CodeGenerator) setEmbeddedJSON(data *AllOfData, schema *parser.Schema, path string) {
 	u := cg.unions
 	if !u.methods[data.TypeName] {
 		return
 	}
 	data.Discriminators = u.properties[data.TypeName]
-	read := make(map[string]bool)
-	for _, member := range schemautil.Members(schema.AllOf) {
-		for name := range member.Properties {
-			read[foldedName(name)] = true
+	const own = -1
+	readBy := make(map[string]int) // the part that reads each property
+	for _, part := range fieldSchemas(schema) {
+		for name := range part.Properties {
+			readBy[foldedName(name)] = own
 		}
 	}
-	own := maps.Clone(read)
-	for _, name := range data.EmbeddedTypes {
+	parts := make([]map[string]string, len(data.EmbeddedTypes)) // the properties of each
+	for _, always := range []bool{true, false} {
+		for i, name := range data.EmbeddedTypes {
+			if u.embedsOwnUnion(data.TypeName, name) || u.recursions[name] != u.recursions[data.TypeName] {
+				continue
+			}
+			parts[i] = make(map[string]string)
+			cg.addRecursiveProperties(parts[i], make(map[string]bool), u, name, always)
+			for folded := range parts[i] {
+				if _, isRead := readBy[folded]; !isRead {
+					readBy[folded] = i
+				}
+			}
+		}
+	}
+	for i, name := range data.EmbeddedTypes {
 		part := AllOfEmbedded{Name: name, DiscriminatorOnly: u.embedsOwnUnion(data.TypeName, name)}
-		if !part.DiscriminatorOnly && u.recursions[name] == u.recursions[data.TypeName] {
-			names := make(map[string]string)
-			cg.addRecursiveProperties(names, make(map[string]bool), u, name)
-			for _, folded := range maputil.SortedKeys(names) {
-				property := names[folded]
-				if !read[folded] {
-					read[folded] = true
-					continue
-				}
-				cg.result.limit.build(len(property))
-				part.Without = append(part.Without, property)
-				if !own[folded] {
-					cg.addIssue(path, fmt.Sprintf("property %q of %s is not read: another schema of this allOf has it too, and it can hold this type again",
-						stringutil.Quoted(property), stringutil.Quoted(name)), SeverityWarning)
-				}
+		for _, folded := range maputil.SortedKeys(parts[i]) {
+			property := parts[i][folded]
+			if readBy[folded] == i {
+				continue
+			}
+			cg.result.limit.build(len(property))
+			part.Without = append(part.Without, property)
+			if readBy[folded] != own {
+				cg.addIssue(path, fmt.Sprintf("property %q of %s is not read: another schema of this allOf has it too, and it can hold this type again",
+					stringutil.Quoted(property), stringutil.Quoted(name)), SeverityWarning)
 			}
 		}
 		data.EmbeddedJSON = append(data.EmbeddedJSON, part)
@@ -372,10 +406,10 @@ func (cg *oas3CodeGenerator) valuesListedBy(typeName string, schema *parser.Sche
 	}
 	values := cg.textsOf(schema.Properties[property])
 	for _, member := range schema.AllOf {
-		values = inBoth(values, cg.valuesListedBy(typeName, member, property))
+		values = cg.inBoth(values, cg.valuesListedBy(typeName, member, property))
 	}
-	values = inBoth(values, cg.valuesOfAny(typeName, schema.OneOf, property))
-	return inBoth(values, cg.valuesOfAny(typeName, schema.AnyOf, property))
+	values = cg.inBoth(values, cg.valuesOfAny(typeName, schema.OneOf, property))
+	return cg.inBoth(values, cg.valuesOfAny(typeName, schema.AnyOf, property))
 }
 
 // valuesOfAny returns the values that members list together, or nil when one of
@@ -409,7 +443,7 @@ func (cg *oas3CodeGenerator) valuesOfAny(typeName string, members []*parser.Sche
 }
 
 // inBoth returns the texts that a and b both have. Nil is a list of every text.
-func inBoth(a, b *valueList) *valueList {
+func (cg *oas3CodeGenerator) inBoth(a, b *valueList) *valueList {
 	switch {
 	case a == nil || a == b:
 		return b
@@ -418,12 +452,21 @@ func inBoth(a, b *valueList) *valueList {
 	case len(a.texts) > len(b.texts):
 		a, b = b, a
 	}
+	if both, known := cg.unions.overlaps[[2]*valueList{a, b}]; known {
+		return both
+	}
 	both := &valueList{}
 	for _, text := range a.texts {
 		if b.has(text) {
 			both.texts = append(both.texts, text)
 		}
 	}
+	if len(both.texts) == len(a.texts) {
+		both = a
+	} else {
+		cg.result.limit.build(stringSize * len(both.texts)) // the texts are those of a
+	}
+	cg.unions.overlaps[[2]*valueList{a, b}] = both
 	return both
 }
 

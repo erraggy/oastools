@@ -84,6 +84,31 @@ components:
     Ring: {type: object, properties: {kind: {type: string}, next: {$ref: '#/components/schemas/Coils'}}}
     Rings: {oneOf: [{$ref: '#/components/schemas/Ring'}], discriminator: {propertyName: kind}}
     Coil: {allOf: [{$ref: '#/components/schemas/Rings'}, {type: object, properties: {next: {$ref: '#/components/schemas/Coils'}}}]}
+    # Only one variant of the first part has what the second always has.
+    Stem: {type: object, properties: {kind: {type: string}, children: {type: array, items: {$ref: '#/components/schemas/Root'}}}}
+    Stems: {oneOf: [{$ref: '#/components/schemas/Leaf'}, {$ref: '#/components/schemas/Stem'}], discriminator: {propertyName: kind}}
+    Link: {type: object, properties: {children: {type: array, items: {$ref: '#/components/schemas/Root'}}}}
+    Root: {allOf: [{$ref: '#/components/schemas/Stems'}, {$ref: '#/components/schemas/Link'}]}
+    # The first part has it in variants that are never read.
+    Untold: {oneOf: [{$ref: '#/components/schemas/Stem3'}, {$ref: '#/components/schemas/Leaf'}]}
+    Told: {allOf: [{$ref: '#/components/schemas/Untold'}, {$ref: '#/components/schemas/Circular'}, {$ref: '#/components/schemas/Stems3'}]}
+    Circular: {oneOf: [{$ref: '#/components/schemas/Leaf'}, {$ref: '#/components/schemas/Stem2'}, {$ref: '#/components/schemas/Circle2'}], discriminator: {propertyName: kind, mapping: {Stem3: Stem2}}}
+    Circle2: {oneOf: [{$ref: '#/components/schemas/Circular'}, {$ref: '#/components/schemas/Link2'}], discriminator: {propertyName: kind}}
+    Stem2: {type: object, properties: {kind: {type: string}}}
+    Link2: {type: object, properties: {kind: {type: string}, children: {type: array, items: {$ref: '#/components/schemas/Told'}}}}
+    Stem3: {type: object, properties: {kind: {type: string}, children: {type: array, items: {$ref: '#/components/schemas/Told'}}}}
+    Stems3: {oneOf: [{$ref: '#/components/schemas/Leaf'}, {$ref: '#/components/schemas/Stem3'}], discriminator: {propertyName: kind}}
+    # Properties that the generated types have no field for.
+    Ref: {allOf: [{$ref: '#/components/schemas/RefStems', properties: {children: {type: array, items: {$ref: '#/components/schemas/Ref'}}}}]}
+    RefStem: {type: object, properties: {kind: {type: string}, children: {type: array, items: {$ref: '#/components/schemas/Ref'}}}}
+    RefStems: {oneOf: [{$ref: '#/components/schemas/Leaf'}, {$ref: '#/components/schemas/RefStem'}], discriminator: {propertyName: kind}}
+    Mix: {allOf: [{$ref: '#/components/schemas/MixStems'}, {$ref: '#/components/schemas/MixLink'}]}
+    MixStem: {type: object, properties: {kind: {type: string}, children: {type: array, items: {$ref: '#/components/schemas/Mix'}}}}
+    MixStems: {oneOf: [{$ref: '#/components/schemas/Leaf'}, {$ref: '#/components/schemas/MixStem'}], discriminator: {propertyName: kind}}
+    MixLink: {type: object, properties: {x: {type: array, items: {$ref: '#/components/schemas/Mix'}}}, allOf: [{properties: {children: {type: array, items: {$ref: '#/components/schemas/Mix'}}}}]}
+    # Named as the methods of the types are.
+    Odd: {oneOf: [{$ref: '#/components/schemas/Extra'}], discriminator: {propertyName: marshalJSON}}
+    Odder: {allOf: [{$ref: '#/components/schemas/Odd'}, {type: object, properties: {unmarshalJSON: {type: string}}}]}
     PlainTagged: {allOf: [{$ref: '#/components/schemas/Plain'}, {type: object, properties: {tag: {type: string}}}]}
     ExtraPlain: {allOf: [{$ref: '#/components/schemas/Extra'}, {$ref: '#/components/schemas/Plain'}]}
     Extra: {type: object, properties: {more: {type: string}}}
@@ -309,6 +334,7 @@ func TestNestedValuesAreReadOnce(t *testing.T) {
 		{` + "`" + `{"kind":"Branch","children":[` + "`" + `, ` + "`" + `{"kind":"Leaf","id":"x"}` + "`" + `, "]}", &Node{}},
 		{` + "`" + `{"kind":"Branch","CHILDREN":[` + "`" + `, ` + "`" + `{"kind":"Leaf","id":"x"}` + "`" + `, "]}", &Node{}},
 		{` + "`" + `{"kind":"Branch","named":{"a":` + "`" + `, ` + "`" + `{"kind":"Leaf"}` + "`" + `, "}}", &Node{}},
+		{` + "`" + `{"kind":"Stem","children":[` + "`" + `, ` + "`" + `{"kind":"Leaf"}` + "`" + `, "]}", &Root{}},
 		{` + "`" + `{"kind":"Ring","next":[` + "`" + `, ` + "`" + `{"kind":"Ring"}` + "`" + `, "]}", &Coil{}},
 		{` + "`" + `{"kind":"Fork","down":{"a":` + "`" + `, ` + "`" + `{"kind":"Fork"}` + "`" + `, "}}", &Knot{}},
 		{` + "`" + `{"kind":"Chain","next":[` + "`" + `, ` + "`" + `{"kind":"Chain","next":[{"kind":"Chain"}]}` + "`" + `, "]}", &Both{}},
@@ -335,6 +361,11 @@ func TestRoundTrip(t *testing.T) {
 	}{
 		{` + "`" + `{"one":{"kind":"Cat","meow":true},"many":[{"kind":"Dog","bark":false},{"kind":"Eel","volts":1}]}` + "`" + `, &Nest{}},
 		{` + "`" + `{"kind":"Cat","last":1,"meow":true,"more":"m","tag":"t"}` + "`" + `, &Twice{}},
+		{` + "`" + `{"kind":"Leaf","children":[{"kind":"Stem","children":[{"kind":"Leaf"}]}]}` + "`" + `, &Root{}},
+		{` + "`" + `{"kind":"Stem3","children":[{"kind":"Leaf"}]}` + "`" + `, &Told{}},
+		{` + "`" + `{"kind":"RefStem","children":[{"kind":"Leaf"}]}` + "`" + `, &Ref{}},
+		{` + "`" + `{"kind":"MixStem","children":[{"kind":"Leaf"}]}` + "`" + `, &Mix{}},
+		{` + "`" + `{"marshalJSON":"Extra","more":"m","unmarshalJSON":"u"}` + "`" + `, &Odder{}},
 		{` + "`" + `{"form":"Square","side":2,"sides":4}` + "`" + `, &Shape{}},
 		{` + "`" + `{"form":"Square","side":2,"sides":4}` + "`" + `, &Square{}},
 	} {
@@ -524,6 +555,37 @@ func TestFoldedNameIsAsEncodingJSONCompares(t *testing.T) {
 	}
 }
 
+// Many variants of two enums that overlap are given one list of what both have.
+func TestOverlappingEnumsAreComparedOnce(t *testing.T) {
+	allocated := func(variants int) uint64 {
+		const values = 4000
+		var doc strings.Builder
+		doc.WriteString("openapi: 3.0.3\ninfo: {title: T, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n")
+		for _, name := range []string{"first", "second"} {
+			fmt.Fprintf(&doc, "    %s: {type: object, properties: {kind: {type: string, enum: [%s", name, name)
+			for i := range values {
+				fmt.Fprintf(&doc, ", v%d", i)
+			}
+			doc.WriteString("]}}}\n")
+		}
+		refs := make([]string, variants)
+		for i := range refs {
+			fmt.Fprintf(&doc, "    V%d: {allOf: [{$ref: '#/components/schemas/first'}, {$ref: '#/components/schemas/second'}]}\n", i)
+			refs[i] = fmt.Sprintf("{$ref: '#/components/schemas/V%d'}", i)
+		}
+		fmt.Fprintf(&doc, "    U: {oneOf: [%s], discriminator: {propertyName: kind}}\n", strings.Join(refs, ", "))
+		options := []Option{WithParsed(parseLenient(t, doc.String())), WithTypes(true), WithReadme(false)}
+		return allocatedBy(func() {
+			_, err := GenerateWithOptions(options...)
+			require.NoError(t, err)
+		})
+	}
+	few, many := allocated(2), allocated(200)
+	// A list for each variant is 200 * 4000 * 16 bytes, near 13 MB, without what growing it takes.
+	t.Log(few, many)
+	assert.Less(t, many, few+8<<20, "%d bytes for 2 variants, %d for 200", few, many)
+}
+
 // A property one schema has in two spellings is named in one of them.
 func TestPropertyInTwoSpellingsIsNamedOneWay(t *testing.T) {
 	assert.Len(t, outcomesOf(t, `openapi: 3.0.3
@@ -616,7 +678,11 @@ func TestPropertyReadByAnotherPartIsReported(t *testing.T) {
 			got = append(got, issue.Path+": "+issue.Message)
 		}
 	}
-	assert.Equal(t, []string{`components.schemas.Both: property "next" of Chains is not read: another schema of this allOf has it too, and it can hold this type again`}, got)
+	const why = " is not read: another schema of this allOf has it too, and it can hold this type again"
+	assert.Equal(t, []string{
+		`components.schemas.Both: property "next" of Chains` + why,
+		`components.schemas.Root: property "children" of Stems` + why,
+	}, got)
 }
 
 // Unions of unions have the values of those below them, and not once for each way
@@ -662,7 +728,7 @@ func TestUnionWithoutADiscriminatorIsReported(t *testing.T) {
 			got = append(got, issue.Path)
 		}
 	}
-	assert.Equal(t, []string{"components.schemas.Either", "components.schemas.Lefts", "components.schemas.Mixed", "components.schemas.Plain"}, got)
+	assert.Equal(t, []string{"components.schemas.Either", "components.schemas.Lefts", "components.schemas.Mixed", "components.schemas.Plain", "components.schemas.Untold"}, got)
 }
 
 func TestUnionsAreGeneratedInOneOrder(t *testing.T) {
