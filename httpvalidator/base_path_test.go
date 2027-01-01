@@ -282,6 +282,10 @@ paths:
 		{http.MethodDelete, "/upload/files", "/files", false},
 		{http.MethodDelete, "/v1/files", "", false},
 		{http.MethodGet, "/only/own", "/own", false},
+		// No operation of /own is served under the document's servers, so it is
+		// not named there.
+		{http.MethodGet, "/v1/own", "", false},
+		{http.MethodDelete, "/v1/own", "", false},
 		// The path that has the method is the one meant.
 		{http.MethodPost, "/write/pets/a", "/{any}/{id}", true},
 	}
@@ -292,6 +296,28 @@ paths:
 			assert.Equal(t, tt.template, template)
 		})
 	}
+}
+
+// A path none of whose operations is served under the document's servers does not
+// stand in the way of one that is.
+func TestAPathServedElsewhereIsNotNamed(t *testing.T) {
+	v := basePathValidator(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: /v1}, {url: /pets}]
+paths:
+  /pets:
+    get: {servers: [{url: /read}], responses: {"200": {description: ok}}}
+  /{version}/pets:
+    parameters:
+      - {name: version, in: path, required: true, schema: {type: string}}
+    post: {servers: [{url: ""}], responses: {"200": {description: ok}}}
+`)
+	template, ok := reading(t, v, http.MethodPost, "/v1/pets")
+	assert.True(t, ok)
+	assert.Equal(t, "/{version}/pets", template)
+	template, ok = reading(t, v, http.MethodGet, "/v1/pets")
+	assert.False(t, ok, "only /{version}/pets is served there, and lacks the method")
+	assert.Equal(t, "/{version}/pets", template)
 }
 
 // Neither path has the method, so either gives the same answer, and it is the one

@@ -48,6 +48,11 @@ paths:
     get:
       operationId: read
       responses: {"204": {description: ok}}
+  /v1/own:
+    servers: [{url: /}]
+    get:
+      operationId: readOld
+      responses: {"204": {description: ok}}
 `
 
 const basePathServer2 = `
@@ -58,6 +63,7 @@ func (server) GetPet(context.Context, *GetPetRequest) (*http.Response, error) { 
 
 const basePathServer3 = basePathServer2 + `
 func (server) Own(context.Context, *OwnRequest) (*http.Response, error) { return nil, nil }
+func (server) ReadOld(context.Context, *ReadOldRequest) (*http.Response, error) { return nil, nil }
 func (server) Read(context.Context, *ReadRequest) (*http.Response, error) { return nil, nil }
 `
 
@@ -170,8 +176,10 @@ func TestGeneratedServersServeTheBasePath(t *testing.T) {
 		"2.0": {basePathSpec2, basePathServer2, documented2, atTheRoot2},
 		"3.0": {
 			basePathSpec3, basePathServer3,
-			documented2 + `, "GET /v2/pets/7": 200, "GET /v3/pets/7": 404, "POST /write/own": 200, "POST /v1/own": notServed, "GET /v1/own": 200, "GET /write/own": notServed, "DELETE /write/own": 405`,
-			atTheRoot2 + `, "POST /own": 200, "GET /own": 200`,
+			documented2 + `, "GET /v2/pets/7": 200, "GET /v3/pets/7": 404, "POST /write/own": 200, "POST /v1/own": 405, "POST /v2/own": notServed, "GET /v2/own": 200, "GET /write/own": notServed, "DELETE /write/own": 405` +
+				// Both /own and /v1/own are served at /v1/own.
+				`, "GET /v1/own": 404`,
+			atTheRoot2 + `, "POST /own": 200, "GET /own": 200, "GET /v1/own": 200`,
 		},
 	}
 	for version, doc := range documents {
@@ -223,6 +231,130 @@ paths:
 		"base path /c* of ListPets" + why,
 	}, messages)
 	assert.NotContains(t, goFiles(result)["server_router.go"], "documentPrefixes", "no operation is served there")
+}
+
+// Chi keeps one handler for a method and a route, so two operations that come to
+// one route are reported, and neither is served there.
+func TestChiRouterReportsTwoOperationsOfOneRoute(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+servers: [{url: /v1}, {url: /v2}]
+paths:
+  /pets:
+    get: {operationId: listPets, responses: {"204": {description: ok}}}
+    post: {operationId: addPet, responses: {"204": {description: ok}}}
+  /v1/pets:
+    servers: [{url: ""}]
+    get: {operationId: listOldPets, responses: {"204": {description: ok}}}
+  /{id}/x:
+    servers: [{url: /a}]
+    get: {operationId: getX, responses: {"204": {description: ok}}}
+  /{other}/x:
+    servers: [{url: /a}]
+    get: {operationId: getOtherX, responses: {"204": {description: ok}}}
+  /a/{name}/x:
+    servers: [{url: /}]
+    get: {operationId: getAX, responses: {"204": {description: ok}}}
+    put: {operationId: putAX, responses: {"204": {description: ok}}}
+`
+	for range 20 {
+		result := generateFromSpec(t, spec, WithServer(true), WithServerRouter("chi"))
+		var messages []string
+		for _, issue := range result.Issues {
+			if issue.Path == "server_router.go" {
+				messages = append(messages, issue.Message)
+			}
+		}
+		const why = ", and a chi router keeps one handler for a route: NewChiRouter answers it with not found"
+		require.Equal(t, []string{
+			"GET /a/{name}/x is the route of both GetAX and GetX" + why,
+			"GET /v1/pets is the route of both ListPets and ListOldPets" + why,
+		}, messages)
+		router := goFiles(result)["server_router.go"]
+		assert.Regexp(t, `prefixes\(\[\]string{"/v2"}\) {\s+r\.Get\(prefix\+"/pets"`, router)
+		assert.Regexp(t, `documentPrefixes {\s+r\.Post\(prefix\+"/pets"`, router)
+		assert.Regexp(t, `prefixes\(\[\]string{}\) {\s+r\.Get\(prefix\+"/v1/pets"`, router)
+		assert.Regexp(t, `prefixes\(\[\]string{}\) {\s+r\.Get\(prefix\+"/{id}/x"`, router)
+		assert.Regexp(t, `prefixes\(\[\]string{}\) {\s+r\.Get\(prefix\+"/a/{name}/x"`, router)
+		assert.Regexp(t, `prefixes\(\[\]string{""}\) {\s+r\.Put\(prefix\+"/a/{name}/x"`, router)
+		assert.Contains(t, router, `r.Method("GET", "/a/{name}/x", http.HandlerFunc(notFound))`)
+		assert.Contains(t, router, `r.Method("GET", "/v1/pets", http.HandlerFunc(notFound))`)
+		assert.Equal(t, 2, strings.Count(router, "http.HandlerFunc(notFound)"))
+	}
+
+	// With no operation left under the document's servers, their list would be
+	// a variable nothing uses.
+	const none = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+servers: [{url: /v1}]
+paths:
+  /pets:
+    get: {operationId: listPets, responses: {"204": {description: ok}}}
+  /v1/pets:
+    servers: [{url: ""}]
+    get: {operationId: listOldPets, responses: {"204": {description: ok}}}
+`
+	router := goFiles(generateFromSpec(t, none, WithServer(true), WithServerRouter("chi")))["server_router.go"]
+	assert.NotContains(t, router, "documentPrefixes")
+	assert.Contains(t, router, "NewChiRouterAt")
+
+	// Two paths that differ in a parameter's name are one route under any
+	// prefix, which is the document's fault and not a base path's, and a pattern
+	// is part of what a route matches.
+	const alike = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+servers: [{url: /v1}]
+paths:
+  /{a}/x:
+    get: {operationId: getA, responses: {"204": {description: ok}}}
+  /{b}/x:
+    get: {operationId: getB, responses: {"204": {description: ok}}}
+  /n/{id:[0-9]+}:
+    get: {operationId: byNumber, responses: {"204": {description: ok}}}
+  /v1/n/{id:[a-z]+}:
+    servers: [{url: /}]
+    get: {operationId: byName, responses: {"204": {description: ok}}}
+`
+	result := generateFromSpec(t, alike, WithServer(true), WithServerRouter("chi"))
+	for _, issue := range result.Issues {
+		assert.NotContains(t, issue.Message, "is the route of both")
+	}
+	assert.NotContains(t, goFiles(result)["server_router.go"], "notFound")
+}
+
+// Every operation has a route for each server of the document, and all of them
+// are compared.
+func TestRoutesOfManyServersAreLimited(t *testing.T) {
+	document := func(servers int, path string) string {
+		var b strings.Builder
+		b.WriteString("openapi: 3.0.3\ninfo: {title: T, version: '1'}\nservers:\n")
+		for i := range servers {
+			fmt.Fprintf(&b, "  - {url: /server-number-%05d}\n", i)
+		}
+		b.WriteString("paths:\n")
+		for i := range 300 {
+			fmt.Fprintf(&b, "  "+path+": {get: {responses: {'204': {description: ok}}}}\n", i)
+		}
+		return b.String()
+	}
+	run := func(servers int, path string) (allocated uint64, err error) {
+		parsed := parseLenient(t, document(servers, path))
+		allocated = allocatedBy(func() {
+			_, err = GenerateWithOptions(WithParsed(parsed), WithServer(true), WithServerRouter("chi"), WithMaxOutputBytes(4<<20))
+		})
+		return allocated, err
+	}
+	// Paths that differ in a parameter's name come to one route for each server.
+	for _, path := range []string{"/p%d", "/{p%d}"} {
+		ordinary, err := run(1, path)
+		require.NoError(t, err)
+		allocated, err := run(4000, path)
+		require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+		assert.Less(t, allocated, ordinary+(24<<20), "%s: %d MB, and %d MB with one server", path, allocated>>20, ordinary>>20)
+	}
 }
 
 // A base path is the document's text, and is written as a Go string.

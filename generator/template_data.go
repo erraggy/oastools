@@ -263,6 +263,15 @@ type ServerRouterFileData struct {
 	// router, and UsesBasePaths reports that an operation is served under them.
 	BasePaths     []string
 	UsesBasePaths bool
+	// SharedRoutes holds each route of the chi router that two operations come
+	// to under the base paths of the document.
+	SharedRoutes []SharedRouteData
+}
+
+// SharedRouteData is a method and a route that two operations come to.
+type SharedRouteData struct {
+	Method string
+	Route  string
 }
 
 // RouteData contains data for a single route

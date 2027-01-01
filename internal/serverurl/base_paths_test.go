@@ -116,13 +116,16 @@ func TestOAS3BasePathsOfADocument(t *testing.T) {
 	} {
 		var served []string
 		for _, base := range b.All() {
-			if b.ServesAny(template, base) {
+			if any, own := b.ServesAny(template, base); any {
+				assert.True(t, own)
 				served = append(served, base)
 			}
 		}
 		assert.Equal(t, want, served, template)
 	}
 	assert.Len(t, b.served["/e"], 1, "two operations share one list")
+	_, apart := b.ServesAny("/d", "/v1")
+	assert.False(t, apart, "no operation has servers of its own")
 
 	// A YAML alias writes a list again, and a field the version lacks holds no
 	// operation.
@@ -131,7 +134,9 @@ func TestOAS3BasePathsOfADocument(t *testing.T) {
 	for version, want := range map[parser.OASVersion]int{parser.OASVersion303: 2, parser.OASVersion320: 4, parser.Unknown: 4} {
 		b := OAS3BasePaths(&parser.OAS3Document{OASVersion: version, Paths: parser.Paths{"/a": item}})
 		assert.Len(t, b.served["/a"], want, version)
-		assert.Equal(t, want == 4, b.ServesAny("/a", "/q"))
+		q, own := b.ServesAny("/a", "/q")
+		assert.Equal(t, want == 4, q)
+		assert.True(t, own)
 	}
 }
 

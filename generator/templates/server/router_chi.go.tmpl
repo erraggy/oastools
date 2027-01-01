@@ -28,7 +28,7 @@ type RouterOption func(chi.Router)
 // escaped routing text while URL.RawPath is set.
 {{- end}}
 func NewChiRouter(server ServerInterface, opts ...RouterOption) chi.Router {
-	return newChiRouter(server, func(basePaths []string) []string { return basePaths }, opts)
+	return newChiRouter(server, true, func(basePaths []string) []string { return basePaths }, opts)
 }
 
 // NewChiRouterAt is NewChiRouter with one prefix in front of the paths of the
@@ -38,10 +38,12 @@ func NewChiRouter(server ServerInterface, opts ...RouterOption) chi.Router {
 // chi panics.
 func NewChiRouterAt(server ServerInterface, prefix string, opts ...RouterOption) chi.Router {
 	prefixes := []string{strings.TrimRight(prefix, "/")}
-	return newChiRouter(server, func([]string) []string { return prefixes }, opts)
+	return newChiRouter(server, false, func([]string) []string { return prefixes }, opts)
 }
 
-func newChiRouter(server ServerInterface, prefixes func(basePaths []string) []string, opts []RouterOption) chi.Router {
+// newChiRouter registers the routes. documented reports that they are under the
+// base paths the specification declares.
+func newChiRouter(server ServerInterface, documented bool, prefixes func(basePaths []string) []string, opts []RouterOption) chi.Router {
 	r := chi.NewRouter()
 {{- if .HasPathParams}}
 
@@ -71,6 +73,19 @@ func newChiRouter(server ServerInterface, prefixes func(basePaths []string) []st
 	{{- end}}
 	}
 {{end}}
+{{- if .SharedRoutes}}
+
+	// Two operations of the specification come to each of these routes under
+	// the base paths it declares, so neither is served there.
+	if documented {
+		notFound := func(w http.ResponseWriter, req *http.Request) {
+			r.NotFoundHandler().ServeHTTP(w, req)
+		}
+	{{- range .SharedRoutes}}
+		r.Method({{.Method | upper | quote}}, {{.Route | quote}}, http.HandlerFunc(notFound))
+	{{- end}}
+	}
+{{- end}}
 
 	return r
 }

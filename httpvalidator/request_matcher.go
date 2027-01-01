@@ -83,7 +83,8 @@ func checkPathPrefix(prefix string) error {
 // Match returns the template a request names and the values of its path
 // parameters. path is the request's decoded path (req.URL.Path). The path may
 // have no operation for method: that is for the caller to answer. A path whose
-// operation for method is served under other base paths alone is not named.
+// operation for method is served under other base paths alone is not named, and
+// neither is one that lacks the method where none of its operations is served.
 //
 // The error says why no template is named. One cause is a path that fits two
 // base paths and names another template under each, as /v1/pets does when /pets
@@ -123,12 +124,21 @@ func (m *RequestMatcher) match(prefix *string, method, path string) (template st
 		// A literal path hides the templated ones that fit the same text,
 		// whether or not it is served here.
 		op := operationOf(m.parsed, name, method)
-		if bases, _ := m.bases.Of(name, op); !slices.Contains(bases, base) {
-			// Another operation of the path may be served here, which is the
-			// answer only for a request that names nothing else.
-			if op == nil && other == "" && m.bases.ServesAny(name, base) {
-				other, otherParams = name, values
+		bases, _ := m.bases.Of(name, op)
+		here := slices.Contains(bases, base)
+		if op == nil {
+			// A path that lacks the method is served where its operations are,
+			// which their own servers may say.
+			if served, own := m.bases.ServesAny(name, base); own {
+				// Served here by another operation's servers alone, it is the
+				// answer only for a request that names nothing else.
+				if served && !here && other == "" {
+					other, otherParams = name, values
+				}
+				here = here && served
 			}
+		}
+		if !here {
 			continue
 		}
 		if found {

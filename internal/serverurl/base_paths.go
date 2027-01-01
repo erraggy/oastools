@@ -179,9 +179,11 @@ func (b *BasePaths) Of(template string, op *parser.Operation) (bases []string, o
 }
 
 // ServesAny reports whether an operation with servers of its own, or one beside
-// it on the same path, is served under base.
-func (b *BasePaths) ServesAny(template, base string) bool {
-	return slices.ContainsFunc(b.served[template], func(bases []string) bool { return slices.Contains(bases, base) })
+// it on the same path, is served under base. own is false for a path none of
+// whose operations has servers of its own, which is served where Of says.
+func (b *BasePaths) ServesAny(template, base string) (served, own bool) {
+	lists, own := b.served[template]
+	return slices.ContainsFunc(lists, func(bases []string) bool { return slices.Contains(bases, base) }), own
 }
 
 // listsOf returns each list of base paths the operations of a path are served
