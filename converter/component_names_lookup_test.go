@@ -182,7 +182,7 @@ func TestManyNamesOfOneBaseAreNumberedInOnePass(t *testing.T) {
 		got[newName] = true
 	}
 	assert.Len(t, got, count, "two names became one")
-	// A try at each number in turn allocates more than 100 bytes for each pair.
+	// A try at each number in turn allocates about 30 MB here.
 	assert.Less(t, allocated, uint64(8<<20))
 }
 
