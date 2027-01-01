@@ -130,7 +130,7 @@ func buildMissingParamDescription(paramName, paramType, paramFormat string) stri
 }
 
 // undeclaredTemplateParams returns the parameter names of a path template that
-// the path item's own parameters do not declare, each once, in sorted order.
+// the path item's own parameters do not account for, each once, in sorted order.
 // These are the names an operation of the path item has to declare itself.
 //
 // This is worked out once for the path item, and not for each operation: a
@@ -143,16 +143,17 @@ func buildMissingParamDescription(paramName, paramType, paramFormat string) stri
 // resolved no name is returned, so no parameter is added to any operation of
 // the path item: adding one that the reference already declares would produce a
 // duplicate name+location, which is worse than leaving the spec as-is.
-func undeclaredTemplateParams(pathPattern string, pathItem *parser.PathItem, resolver paramutil.Resolver) []string {
-	names := templateParameterNames(pathPattern)
-	if len(names) == 0 {
-		return nil
+func undeclaredTemplateParams(pathPattern string, pathItem *parser.PathItem, resolver paramutil.Resolver) templateParams {
+	params := readTemplateParams(pathPattern)
+	if len(params.names) == 0 {
+		return templateParams{}
 	}
 	declared, complete := resolver.DeclaredPathParams(pathItem.Parameters)
 	if !complete {
-		return nil
+		return templateParams{}
 	}
-	return slices.DeleteFunc(names, func(name string) bool { return declared[name] })
+	params.names = slices.DeleteFunc(params.names, func(name string) bool { return params.accountedFor(name, declared) })
+	return params
 }
 
 // findMissingPathParams finds the path parameters an operation is missing.
@@ -161,8 +162,8 @@ func undeclaredTemplateParams(pathPattern string, pathItem *parser.PathItem, res
 //
 // A parameter the operation declares may be a $ref too. When one cannot be
 // resolved no parameters are reported missing, for the reason given above.
-func findMissingPathParams(undeclared []string, op *parser.Operation, resolver paramutil.Resolver) []string {
-	if len(undeclared) == 0 {
+func findMissingPathParams(undeclared templateParams, op *parser.Operation, resolver paramutil.Resolver) []string {
+	if len(undeclared.names) == 0 {
 		return nil
 	}
 
@@ -173,8 +174,8 @@ func findMissingPathParams(undeclared []string, op *parser.Operation, resolver p
 
 	// No list is made for an operation that declares them all.
 	var missing []string
-	for _, paramName := range undeclared {
-		if !declared[paramName] {
+	for _, paramName := range undeclared.names {
+		if !undeclared.accountedFor(paramName, declared) {
 			missing = append(missing, paramName)
 		}
 	}

@@ -67,6 +67,18 @@ reference naming a non-parameter component as an error. The fixer cannot know
 what the author intended by such a reference, so it declines to guess rather
 than adding a parameter beside one it does not understand.
 
+OpenAPI reads everything between the braces as the parameter's name, so
+`/files/{+name}` names a parameter called `+name`. Some documents write such an
+expression in the syntax of another template language: an RFC 6570 operator or
+modifier (`{+name}`, `{name*}`, `{name:3}`), or what a router adds to a name
+(`{proxy+}`, `{*path}`, `{path...}`, `{id?}`, `{id:[0-9]+}`, `{name=projects/*}`).
+Where the parameter within it (`name`) is declared, no second one is added beside
+it. `validate` still reports the expression, and so does `oastools fix`, since only
+the author can say whether `{name}` will do. The name is added as OpenAPI reads it
+where the parameter within it is not declared, where another expression of the
+template names that parameter too (`/{name}/{+name}`, `/{name:3}/{name*}`), and for
+a list of names (`{x,y}`), which is read as one name throughout.
+
 **Where `FixTypePathParameterNotRequired` applies**
 
 Every OAS version requires `required` on an `in: path` parameter and permits no
