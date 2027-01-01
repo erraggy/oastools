@@ -1169,7 +1169,7 @@ srv := builder.NewServerBuilder(parser.OASVersion320,
 
 Invalid requests are rejected before reaching your handlers. Request body schemas given by `$ref` are not yet checked (#591).
 
-Routing runs first: a path that matches no operation gets 404, and a known path with an unsupported method gets 405 with an `Allow` header listing the path's methods, whether or not validation is enabled. Validation runs only for a request that matched an operation. The server validates requests only; `ValidationConfig.IncludeResponseValidation` is deprecated and has no effect.
+Routing runs first: a path the document does not have gets 404, and a known path with an unsupported method gets 405 with an `Allow` header listing the path's methods, whether or not validation is enabled. A literal path comes before a templated one that matches the same URL, even when it has no operation for the method: with `/pets/{id}` and an empty `/pets/mine`, `GET /pets/mine` gets 405 and an empty `Allow`. Validation runs only for a request that matched an operation. The server validates requests only; `ValidationConfig.IncludeResponseValidation` is deprecated and has no effect.
 
 **Methods and Request Bodies:**
 
@@ -1263,7 +1263,7 @@ result := srv.MustBuildServer()
 | `WithRecovery()` | Enable panic recovery middleware |
 | `WithRequestLogging(fn)` | Enable request logging with a logger function |
 | `WithErrorHandler(fn)` | Custom error handler |
-| `WithNotFoundHandler(h)` | Custom handler for every 404 (path matches no operation) |
+| `WithNotFoundHandler(h)` | Custom handler for every 404 (the document has no such path) |
 | `WithMethodNotAllowedHandler(h)` | Custom handler for the 405 (path matches, method does not); `Allow` is already set when `h` runs |
 | `WithRouter(strategy)` | Set the routing strategy (the stdlib router is the only implementation) |
 | `WithStdlibRouter()` | Use net/http with PathMatcherSet for routing (default) |

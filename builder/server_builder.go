@@ -387,17 +387,22 @@ func (s *ServerBuilder) createParseResult(doc any) *parser.ParseResult {
 	}
 }
 
-// buildRoutes builds the route table from the builder's path definitions.
+// buildRoutes builds the route table from the builder's path definitions. A path
+// with no operation gets one entry with no method: it still governs the requests
+// it matches, as it does in validation, ahead of a less specific path.
 func (s *ServerBuilder) buildRoutes() []operationRoute {
 	// Corpus analysis shows ~1.5 ops/path average; use 2x for headroom
 	routes := make([]operationRoute, 0, len(s.paths)*2)
 
 	for path, pathItem := range s.paths {
-		// A path written blank has no operation to route.
-		if pathItem == nil {
-			continue
+		var operations []operationRoute
+		if pathItem != nil { // nil is a path written blank
+			operations = s.routesFromPathItem(path, pathItem)
 		}
-		routes = append(routes, s.routesFromPathItem(path, pathItem)...)
+		if len(operations) == 0 {
+			operations = []operationRoute{{Path: path}}
+		}
+		routes = append(routes, operations...)
 	}
 
 	return routes
