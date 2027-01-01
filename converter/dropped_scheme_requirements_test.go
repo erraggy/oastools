@@ -133,7 +133,7 @@ components:
     basic: {type: http, scheme: basic}
 `,
 			want:  []string{"paths./p.get.security[0].blank", "security[0].blank"},
-			other: []string{"warning components.securitySchemes.blank: Security scheme is written with no value, so no security definition is written"},
+			other: []string{"warning components.securitySchemes.blank: Blank security definition is preserved, but OAS 2.0 requires a security scheme object"},
 		},
 		{
 			name: "a name the source declares no scheme for",
@@ -486,9 +486,9 @@ components:
     alias: {$ref: '#/components/securitySchemes/blank'}
     blank:
 `,
-			want:     map[string]*parser.SecurityScheme{},
+			want:     map[string]*parser.SecurityScheme{"blank": nil},
 			critical: []string{"components.securitySchemes.alias: Security scheme $ref #/components/securitySchemes/blank names no security scheme, so the scheme is not written"},
-			warning:  []string{"components.securitySchemes.blank: Security scheme is written with no value, so no security definition is written"},
+			warning:  []string{"components.securitySchemes.blank: Blank security definition is preserved, but OAS 2.0 requires a security scheme object"},
 		},
 		{
 			// A Reference Object takes a description that overrides its
