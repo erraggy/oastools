@@ -135,6 +135,10 @@ type refNames struct {
 	// undoing an escape. One reference can be written at many places for the
 	// cost of one, as a YAML alias does, so its names are made once.
 	decoded map[string][]string
+
+	// bare holds the same for each bare discriminator mapping value, which is a
+	// schema's name and no reference.
+	bare map[string][]string
 }
 
 func newRefNames(prefix string) *refNames {
@@ -309,8 +313,8 @@ func collectSchemaRefsRecursive(refs *[]string, schema *parser.Schema, names *re
 // [refNames.append] alone only recognizes the pointer spelling, because it also
 // serves real $ref values where a bare name must not match. Used on its own here
 // it made pruning delete a schema referenced only by a bare mapping value, which
-// is a legal document losing content. The bare value is appended as one more
-// candidate rather than resolved: every caller looks each name up in the schemas
+// is a legal document losing content. The bare value is appended as a candidate,
+// in each spelling [appendNameSpellings] gives, rather than resolved: every caller looks each name up in the schemas
 // map before acting, so a value that names no schema costs a lookup and no more —
 // the same contract [refNames.append] documents for its own candidates.
 func appendDiscriminatorTargetNames(dst []string, value string, names *refNames) []string {
@@ -324,8 +328,32 @@ func appendDiscriminatorTargetNames(dst []string, value string, names *refNames)
 	// legitimately contain "/", and this repo's own generic-name fixer produces
 	// exactly that shape, e.g. "Dog[example.com/pkg.Breed]". Excluding "/" here
 	// made pruning delete schemas referenced only by such a name.
-	if !strings.Contains(value, "#") && !slices.Contains(dst, value) {
-		dst = append(dst, value)
+	//
+	if strings.Contains(value, "#") {
+		return dst
+	}
+	if !strings.ContainsAny(value, "%~") {
+		if !slices.Contains(dst, value) {
+			dst = append(dst, value)
+		}
+		return dst
+	}
+	// The name is kept with its escapes undone and decoded too, since a rename
+	// follows a bare value to the schema it decodes to where none is called
+	// what it spells (see [lookupSchemaRef]). One value can be written at many
+	// places for the cost of one, so its spellings are made once.
+	spellings, known := names.bare[value]
+	if !known {
+		spellings = appendNameSpellings(nil, value)
+		if names.bare == nil {
+			names.bare = make(map[string][]string)
+		}
+		names.bare[value] = spellings
+	}
+	for _, name := range spellings {
+		if !slices.Contains(dst, name) {
+			dst = append(dst, name)
+		}
 	}
 	return dst
 }

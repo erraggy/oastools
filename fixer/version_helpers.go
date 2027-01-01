@@ -27,8 +27,8 @@ func schemaPathPrefix(version parser.OASVersion) string {
 // the document holds every renamed schema under its new name, which is where
 // it finds them.
 //
-// Each rename registers two keys, matching the two-step lookup in
-// [lookupRenamedRef]: the name exactly as the document spells it, and the name
+// Each rename registers two keys, matching the lookup in
+// [lookupSchemaRef]: the name exactly as the document spells it, and the name
 // with both escaping conventions reversed. The exact key is what lets a
 // component genuinely named "Foo%20Bar[Pet]" match a $ref spelling it the same
 // way; the decoded key is what lets any of the encodings a generator might emit
@@ -39,8 +39,9 @@ func schemaPathPrefix(version parser.OASVersion) string {
 // would collide with another rename's exact spelling loses to it.
 //
 // A decoded key is not the name of a schema, so its value begins with
-// [decodedMark]: a reference that is such a key as a whole is rewritten, and a
-// pointer that goes on past one is not taken to lead into the schema.
+// [decodedMark]: a reference that is such a key as a whole follows it where no
+// reading of it leads to a schema, and a pointer that goes on past one is not
+// taken to lead into the schema.
 //
 // The decoded pass runs in sorted order because two names can share a decoded
 // form without either being it — "A%2FB[Pet]" and "A~1B[Pet]" both reduce to
@@ -83,7 +84,12 @@ func buildRefRenameMap(renames map[string]string, kept []string, accessor parser
 		}
 	}
 
-	return refRenameMap{refs: refs, schemas: schemas}
+	return refRenameMap{
+		refs:     refs,
+		answers:  make(map[string]string),
+		mappings: make(map[string]string),
+		schemas:  schemas,
+	}
 }
 
 // quotedName returns a name out of the document as a description quotes it. A

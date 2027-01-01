@@ -12,9 +12,16 @@ import (
 // refRenameMap is what the rename pass looks a $ref up in.
 type refRenameMap struct {
 	// refs holds, for each schema's reference, what replaces it (see
-	// [buildRefRenameMap]), and the answers worked out so far (see
-	// [rememberedMark]).
+	// [buildRefRenameMap]).
 	refs map[string]string
+	// answers holds what was worked out for each reference read so far that is
+	// not plainly a schema's name: what to write in its place, or "" where it
+	// stands. Another spelling of the same pointer is worked out on its own, so
+	// what one reference is rewritten to does not depend on which was read first.
+	answers map[string]string
+	// mappings holds the same for the values of discriminator mappings, where a
+	// bare name is a schema's and not a reference.
+	mappings map[string]string
 	// schemas holds every schema of the document under the name it had before
 	// the pass, so that a pointer that goes on past a name can be followed.
 	schemas map[string]*parser.Schema
@@ -36,9 +43,7 @@ func (r refRenameMap) leads(name, deeper string) bool {
 // A struct of the parser is read by the names its fields are written under,
 // with the keys of its Extra, which the writer lets replace a field. A field
 // written only when it is set is one the document does not write where the
-// writer leaves it out (see [leftOut]). That is close to the written form and
-// not equal to it: an empty "examples" list beside an extension counts as
-// written here and is not. A struct from elsewhere is read by its json tags
+// writer leaves it out (see [leftOut]). A struct from elsewhere is read by its json tags
 // too, so one that names no field, as the date an unquoted YAML date is held
 // as, has nothing below it. A value only Go code can put in a document (a type
 // that writes itself, a map keyed by a number, a struct that embeds another or
@@ -93,7 +98,7 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 			return reflect.Value{}, false
 		}
 		value := at.Field(field.index)
-		bare := fields.extra < 0 || at.Field(fields.extra).Len() == 0
+		bare := field.bare || fields.extra < 0 || at.Field(fields.extra).Len() == 0
 		return value, !field.omitted || !leftOut(value, bare && !field.zeroOnly)
 	case reflect.Map:
 		if at.Type().Key().Kind() != reflect.String {
@@ -117,7 +122,8 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 
 // leftOut reports whether the writer leaves out a field that is written only
 // when it is set and holds value. omitEmptyCollections is true for an
-// omitempty field in a struct with no Extra entry. A non-nil omitzero
+// omitempty field in a struct with no Extra entry, and for one the writer
+// leaves out beside an Extra entry too. A non-nil omitzero
 // collection is kept even when empty.
 func leftOut(value reflect.Value, omitEmptyCollections bool) bool {
 	if value.IsZero() {
@@ -126,12 +132,14 @@ func leftOut(value reflect.Value, omitEmptyCollections bool) bool {
 	return omitEmptyCollections && (value.Kind() == reflect.Slice || value.Kind() == reflect.Map) && value.Len() == 0
 }
 
-// writtenField is one field of a struct: where it is, and whether it is
-// written only when it is set (see [leftOut]).
+// writtenField is one field of a struct: where it is, whether it is written
+// only when it is set (see [leftOut]), and whether the writer leaves it out
+// when it is empty even beside an Extra entry.
 type writtenField struct {
 	index    int
 	omitted  bool
 	zeroOnly bool
+	bare     bool
 }
 
 // structFields is how a struct type is written: each field under the name its
@@ -181,6 +189,12 @@ func writtenFields(t reflect.Type) structFields {
 		default:
 			fields.byName[name] = writtenField{index: i, omitted: strings.Contains(options, "omit"), zeroOnly: strings.Contains(options, "omitzero") && !strings.Contains(options, "omitempty")}
 		}
+	}
+	// The writer of a schema that has an Extra entry keeps every list and map
+	// that is not nil but this one, which it writes only when it holds a value.
+	if examples, ok := fields.byName["examples"]; ok && t == reflect.TypeFor[parser.Schema]() {
+		examples.bare = true
+		fields.byName["examples"] = examples
 	}
 	fieldsOf.Store(t, fields)
 	return fields

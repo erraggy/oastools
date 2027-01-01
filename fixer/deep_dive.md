@@ -226,7 +226,9 @@ some generators write a name that holds a `/` without escaping it
 (`#/definitions/pkg/store.Pet` for a definition named `pkg/store.Pet`). The
 stub and prune passes do not look inside a schema or read the rest of the
 pointer, so they cannot tell which reading resolves, and they try every reading
-for every reference. They can therefore count as found a reference `validate`
+for every reference. A reference that percent-encodes its prefix is the exception
+when stubbing: `validate` reads it only decoded, so only its decoded names count.
+The two passes can therefore count as found a reference `validate`
 still reports. What each pass does with them:
 
 - Stubbing adds nothing when any reading finds a schema, whether or not the
@@ -247,11 +249,13 @@ still reports. What each pass does with them:
   stub is added, so the stub for `#/definitions/Pet` does not stand in for the
   one `#/definitions/Pet/properties/id` gets.
 - Pruning keeps every schema any reading finds.
-- A rename keeps a reference on what it led to. The whole name is tried first.
-  Then the name as written (`a~1b` is the schema `a/b`, and `P%65t` is a schema
-  called `P%65t`) and the decoded name (`P%65t` is `Pet`) are tried in that
-  order, which is the order `validate` reads a pointer in, and the first whose
-  pointer leads somewhere inside the schema it names decides. So
+- A rename keeps a reference on what it led to. The name as written (`a~1b` is
+  the schema `a/b`, and `P%65t` is a schema called `P%65t`) and the decoded name
+  (`P%65t` is `Pet`) are tried in that order, which is the order `validate` reads
+  a pointer in, and the first whose pointer leads somewhere inside the schema it
+  names decides. Only where neither leads anywhere is the reference taken as one
+  whole name, so `#/components/schemas/User/properties/data` stays the property
+  of `User` beside a schema called `User/properties/data`. And
   `#/components/schemas/Pet%41/properties/id` beside a schema called `PetA`
   stays a pointer into `PetA`, unless the schema called `Pet%41` has an `id`
   property. A reference to a schema that keeps its name is left alone. The rest
@@ -275,8 +279,7 @@ still reports. What each pass does with them:
   (`Page_User_` beside `Page<User>`) leads into that schema afterwards.
 - The rename reads a schema as the fixer holds it, not as it is written, and
   takes an empty list or object for absent where writing the schema leaves it
-  out. One case is read otherwise than it is written: an empty `examples` list
-  in a schema that has an extension counts as there.
+  out.
 
 **Why are some fixes disabled by default?**
 

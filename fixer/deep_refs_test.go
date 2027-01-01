@@ -3,6 +3,7 @@ package fixer
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -1085,8 +1086,35 @@ func TestHoldsRefTarget(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.rest, func(t *testing.T) {
-			assert.Equal(t, tt.want, holdsRefTarget(entries, tt.rest))
+			assert.Equal(t, tt.want, holdsRefTarget(entries, tt.rest, true))
 		})
+	}
+
+	// Behind an encoded prefix only the decoded names count, as the whole
+	// reference is then read decoded.
+	for rest, want := range map[string]bool{
+		"User":                       true,
+		"User/properties/age":        true,
+		"User%2Fproperties%2Fage":    true,
+		"Us%65r":                     true,
+		"Us%65r/properties/age":      true,
+		"Paged%5BPet%5D":             true,
+		"pkg%2Fstore.Pet":            true,
+		"pkg/store.Pet":              true,
+		"pet~0summary":               true,
+		"Foo%2520Bar":                true,
+		"Foo%2520Bar/items":          true,
+		"Foo%20Bar":                  false,
+		"Foo%20Bar/items":            false,
+		"Foo%20Bar%2Fitems":          false,
+		"a%2Fb":                      false,
+		"a%2Fb/properties/id":        false,
+		"A%20~0B":                    false,
+		"Missing":                    false,
+		"Bl%61nk":                    false,
+		"Bl%61nk%2Fproperties%2Fage": false,
+	} {
+		assert.Equal(t, want, holdsRefTarget(entries, rest, false), rest)
 	}
 }
 
@@ -1202,11 +1230,17 @@ func TestMissingRefName(t *testing.T) {
 	}
 }
 
+// renameMapOf returns a rename map of refs and schemas with nothing looked up
+// in it yet.
+func renameMapOf(refs map[string]string, schemas map[string]*parser.Schema) refRenameMap {
+	return refRenameMap{refs: refs, answers: map[string]string{}, mappings: map[string]string{}, schemas: schemas}
+}
+
 // TestLookingUpADeepRefBuildsNoString holds the rename lookup, which runs for
 // every $ref of a document, to reading a reference that is not renamed without
-// allocating.
+// allocating once its answer is remembered.
 func TestLookingUpADeepRefBuildsNoString(t *testing.T) {
-	renames := refRenameMap{refs: map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"}}
+	renames := renameMapOf(map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"}, nil)
 	for _, ref := range []string{
 		"#/components/schemas/User",
 		"#/components/schemas/User/properties/age",
@@ -1222,10 +1256,10 @@ func TestLookingUpADeepRefBuildsNoString(t *testing.T) {
 // TestARewrittenDeepRefIsOneString holds the rename to writing one string for
 // every use of one reference, as a YAML alias gives one text to many places.
 func TestARewrittenDeepRefIsOneString(t *testing.T) {
-	renames := refRenameMap{
-		refs:    map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"},
-		schemas: map[string]*parser.Schema{"Page<User>": {Properties: map[string]*parser.Schema{"data": {}}}},
-	}
+	renames := renameMapOf(
+		map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"},
+		map[string]*parser.Schema{"Page<User>": {Properties: map[string]*parser.Schema{"data": {}}}},
+	)
 	ref := "#/components/schemas/Page<User>/properties/data"
 
 	first, ok := lookupRenamedRef(ref, renames)
@@ -1342,12 +1376,12 @@ func TestARememberedRewriteAnswersOnlyItsOwnRef(t *testing.T) {
 	}
 	refs := maputil.SortedKeys(want)
 	for _, order := range [][]string{refs, {refs[3], refs[2], refs[1], refs[0]}} {
-		renames := refRenameMap{
-			refs: map[string]string{"#/definitions/A[x]": "#/definitions/A_x_"},
-			schemas: map[string]*parser.Schema{"A[x]": {Properties: map[string]*parser.Schema{
+		renames := renameMapOf(
+			map[string]string{"#/definitions/A[x]": "#/definitions/A_x_"},
+			map[string]*parser.Schema{"A[x]": {Properties: map[string]*parser.Schema{
 				"id": {Properties: map[string]*parser.Schema{"n": {}}},
 			}}},
-		}
+		)
 		// Twice, so that every reference is read with every other remembered.
 		for range 2 {
 			for _, ref := range order {
@@ -1809,6 +1843,85 @@ func TestARenameKeepsADeepRefOnItsTarget(t *testing.T) {
 			schemas: `
     "Page<User>": {type: object, properties: {a~b: {description: other}}}`,
 		},
+		{
+			name: "a pointer into a schema, beside a schema called all of what it says",
+			ref:  "#/components/schemas/User/properties/data",
+			schemas: `
+    User: {type: object, properties: {data: {description: wanted}}}
+    User/properties/data: {description: other}`,
+			want:    "wanted",
+			wantRef: "#/components/schemas/User/properties/data",
+		},
+		{
+			name: "the same into a schema that is renamed",
+			ref:  "#/components/schemas/Page<User>/properties/data",
+			schemas: `
+    "Page<User>": {type: object, properties: {data: {description: wanted}}}
+    "Page<User>/properties/data": {description: other}`,
+			want: "wanted",
+		},
+		{
+			name: "the same read decoded",
+			ref:  "#/components/schemas/Us%65r%2Fproperties%2Fdata",
+			schemas: `
+    User: {type: object, properties: {data: {description: wanted}}}
+    User/properties/data: {description: other}`,
+			want: "wanted",
+		},
+		{
+			name: "an escaped slash is the name's, beside a name that holds the escape",
+			ref:  "#/components/schemas/a~1b",
+			schemas: `
+    a/b: {description: wanted}
+    a~1b: {description: other}`,
+			want: "wanted",
+		},
+		{
+			name: "an escaped tilde the same",
+			ref:  "#/components/schemas/a~0b",
+			schemas: `
+    a~b: {description: wanted}
+    a~0b: {description: other}`,
+			want: "wanted",
+		},
+		{
+			name: "an escape beside a percent sign that is the name's own",
+			ref:  "#/components/schemas/%7E1~01",
+			schemas: `
+    "%7E1~1": {description: wanted}`,
+			want: "wanted",
+		},
+		{
+			name: "a name as written comes before what it decodes to",
+			ref:  "#/components/schemas/Pet%41",
+			schemas: `
+    "Pet%41": {description: wanted}
+    PetA: {description: other}`,
+			want: "wanted",
+		},
+		{
+			name: "behind an encoded prefix only what it decodes to counts",
+			ref:  "#%2Fcomponents%2Fschemas%2FPet%41",
+			schemas: `
+    "Pet%41": {description: other}
+    PetA: {description: wanted}`,
+			want: "wanted",
+		},
+		{
+			name: "an empty examples list beside an extension is written nowhere, so the decoded name has it",
+			ref:  "#/components/schemas/Pet%41/examples",
+			schemas: `
+    "Pet%41": {type: string, examples: [], x-kept: 1}
+    PetA: {type: string, examples: [one]}`,
+			want:    "a list, which has no description",
+			wantRef: "#/components/schemas/Pet%41/examples",
+		},
+		{
+			name: "and with no other schema it leads nowhere before and after",
+			ref:  "#/components/schemas/Pet%41/examples",
+			schemas: `
+    "Pet%41": {type: string, examples: [], x-kept: 1}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1858,6 +1971,58 @@ components:
 			}
 		})
 	}
+}
+
+// TestAnEmptyListOrMapIsHeldWhereItIsWritten sets each list and map a schema
+// can reach, in turn, to an empty one that is not nil, with and without an
+// extension beside it, and holds the walk to what the JSON writer writes: the
+// writer has its own rule for each field, and a tag does not say which.
+func TestAnEmptyListOrMapIsHeldWhereItIsWritten(t *testing.T) {
+	seen := map[reflect.Type]bool{}
+	checked := 0
+	var visit func(reflect.Type)
+	visit = func(typ reflect.Type) {
+		for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
+			typ = typ.Elem()
+		}
+		if typ.Kind() != reflect.Struct || seen[typ] || typ.PkgPath() != reflect.TypeFor[parser.Schema]().PkgPath() {
+			return
+		}
+		seen[typ] = true
+		fields := writtenFields(typ)
+		for _, name := range maputil.SortedKeys(fields.byName) {
+			field := fields.byName[name]
+			fieldType := typ.Field(field.index).Type
+			visit(fieldType)
+			if fieldType.Kind() != reflect.Slice && fieldType.Kind() != reflect.Map {
+				continue
+			}
+			for _, extension := range []bool{false, true} {
+				if extension && fields.extra < 0 {
+					continue
+				}
+				held := reflect.New(typ)
+				if fieldType.Kind() == reflect.Slice {
+					held.Elem().Field(field.index).Set(reflect.MakeSlice(fieldType, 0, 0))
+				} else {
+					held.Elem().Field(field.index).Set(reflect.MakeMap(fieldType))
+				}
+				if extension {
+					held.Elem().Field(fields.extra).Set(reflect.ValueOf(map[string]any{"x-kept": 1}))
+				}
+				text, err := json.Marshal(held.Interface())
+				require.NoError(t, err)
+				var written map[string]any
+				require.NoError(t, json.Unmarshal(text, &written))
+				_, isWritten := written[name]
+				_, isHeld := member(held.Elem(), name)
+				assert.Equal(t, isWritten, isHeld, "%s.%s, extension beside it: %v", typ.Name(), name, extension)
+				checked++
+			}
+		}
+	}
+	visit(reflect.TypeFor[parser.Schema]())
+	assert.Greater(t, checked, 20, "the lists and maps of a schema and of what it holds")
 }
 
 // TestLeadsInsideFindsEveryWrittenMember holds the walk the rename makes inside

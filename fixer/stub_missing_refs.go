@@ -38,10 +38,11 @@ func DefaultStubConfig() StubConfig {
 // its text is one it never reaches.
 func missingRefName[V any](entries map[string]*V, ref, prefix string) string {
 	rest, ok := pathutil.CutRefPrefix(ref, prefix)
-	if !ok || holdsRefTarget(entries, rest) {
+	raw := strings.HasPrefix(ref, prefix)
+	if !ok || holdsRefTarget(entries, rest, raw) {
 		return ""
 	}
-	if !strings.HasPrefix(ref, prefix) {
+	if !raw {
 		if _, deeper := cutDecoded(rest); deeper != "" {
 			return ""
 		}

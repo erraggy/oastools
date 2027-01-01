@@ -26,6 +26,10 @@ import (
 // component. A rename has to write the reference again, so it follows the rest
 // of the pointer inside the schema (see [rewrittenRef]).
 //
+// A reference that percent-encodes any of its prefix has no reading as written
+// that leads to a component: as written its prefix names no member of the
+// document, so [pathutil.ResolvePointer] finds one only by decoding it.
+//
 // Only these readings are tried, so reading a reference stays linear in its
 // length, which the document's author chooses.
 
@@ -60,31 +64,32 @@ func cutDecoded(rest string) (first, deeper string) {
 // holdsRefTarget reports whether entries holds the component a reference leads
 // to or into, under any of the three readings: stubbing asks it of the
 // document's components of one kind before it calls a reference missing. rest is
-// what the reference holds after its prefix.
+// what the reference holds after its prefix, and raw says it writes that prefix
+// as it is spelled, without which only the decoded names count.
 //
 // A pointer into an entry that is there counts as found whether or not it
 // resolves, since an empty stub cannot supply what an existing component lacks.
 // An entry written with no value is one the document does not hold, so a
 // reference to it is still missing ([missingComponentNames] makes an exception
 // for one under a name no component may have).
-func holdsRefTarget[V any](entries map[string]*V, rest string) bool {
-	if holdsName(entries, rest) {
-		return true
+func holdsRefTarget[V any](entries map[string]*V, rest string, raw bool) bool {
+	if raw {
+		if entries[pathutil.UnescapeRefToken(rest)] != nil {
+			return true
+		}
+		if first, deeper := cutWritten(rest); deeper != "" && entries[pathutil.UnescapeRefToken(first)] != nil {
+			return true
+		}
+		if !strings.Contains(rest, "%") {
+			// With nothing to decode, the decoded names are the ones just tried.
+			return false
+		}
 	}
-	if first, deeper := cutWritten(rest); deeper != "" && entries[pathutil.UnescapeRefToken(first)] != nil {
+	if entries[pathutil.DecodeRefToken(rest)] != nil {
 		return true
 	}
 	first, deeper := cutDecoded(rest)
 	return deeper != "" && entries[pathutil.DecodeRefToken(first)] != nil
-}
-
-// holdsName reports whether entries holds the name token denotes, as written
-// with its RFC 6901 escapes undone or decoded.
-func holdsName[V any](entries map[string]*V, token string) bool {
-	if entries[pathutil.UnescapeRefToken(token)] != nil {
-		return true
-	}
-	return strings.Contains(token, "%") && entries[pathutil.DecodeRefToken(token)] != nil
 }
 
 // stubName returns the name a stub is added under for a missing reference. rest

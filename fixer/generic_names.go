@@ -735,34 +735,32 @@ func canonicalSchemaRefKey(ref string) string {
 }
 
 // lookupRenamedRef resolves a $ref against the rename map and returns what to
-// write in its place.
+// write in its place. ok is false where the reference stands.
 //
-// The whole reference is tried as the name of a schema first. A pointer that
-// goes on past a name is then read as leading into the schema before the cut
-// [cutWritten] makes, under the name as written with only its "~1" and "~0"
-// undone, then the one before the cut [cutDecoded] makes, under the decoded
-// name, which is the order [pathutil.ResolvePointer] reads a pointer in: the new
-// reference is the renamed schema followed by the rest of the pointer as it was
-// written, so "#/components/schemas/Page<User>/properties/data" keeps its
-// "/properties/data". Where the reference was read decoded, the rest is
-// written decoded, unless it still holds a percent sign then and the schema
-// has nothing spelled as the rest is written: it stays as written, behind a
-// "/". The first of the two readings whose pointer leads somewhere in the
-// schema it names decides (see [rewrittenRef]), and a schema that keeps its
-// name leaves the reference as it is.
-//
-// The answer is remembered in renames under the reference, marked so that it is
-// not taken for a schema's entry (see [rememberedMark]). One reference can be
-// written at many places for the cost of one, as a YAML alias does, so it is
-// worked out once and every use of it is given the same string.
-func lookupRenamedRef(ref string, renames refRenameMap) (string, bool) {
-	answer, known := renames.refs[ref]
-	if !known {
-		answer = rememberedMark + rewrittenRef(ref, renames)
-		renames.refs[ref] = answer
+// A reference that is a schema's name with nothing in it to read two ways is
+// answered from the map. Any other is worked out by [rewrittenRef] and the
+// answer is remembered: one reference can be written at many places for the
+// cost of one, as a YAML alias does, so it is worked out once and every use of
+// it is given the same string.
+func lookupRenamedRef(ref string, renames refRenameMap) (newRef string, ok bool) {
+	if newRef, held, decoded := schemaEntry(renames, ref); held && !decoded && namesOneSchema(ref) {
+		return newRef, newRef != ""
 	}
-	answer = strings.TrimPrefix(strings.TrimPrefix(answer, rememberedMark), decodedMark)
+	answer, known := renames.answers[ref]
+	if !known {
+		answer = rewrittenRef(ref, renames)
+		renames.answers[ref] = answer
+	}
 	return answer, answer != ""
+}
+
+// namesOneSchema reports whether ref, which is the prefix of a schema's
+// reference as it is spelled followed by a name the document holds, leads to
+// the schema of that name. It does unless a "/" ends the name before that or a
+// "~" makes it another: a percent sign is read as written first.
+func namesOneSchema(ref string) bool {
+	_, rest, _ := splitSchemaRef(ref)
+	return strings.IndexByte(rest, '/') < 0 && strings.IndexByte(rest, '~') < 0
 }
 
 // decodedMark begins the value renames holds under the decoded spelling of a
@@ -772,61 +770,78 @@ const decodedMark = "\x01"
 
 // schemaEntry returns what renames holds for a schema under key. held reports
 // an entry, newRef is empty for a schema that keeps its name, and decoded
-// reports that key is not the schema's name but what its name decodes to. A
-// remembered answer is no schema's entry.
+// reports that key is not the schema's name but what its name decodes to.
 func schemaEntry(renames refRenameMap, key string) (newRef string, held, decoded bool) {
 	newRef, held = renames.refs[key]
-	switch {
-	case strings.HasPrefix(newRef, rememberedMark):
-		return "", false, false
-	case strings.HasPrefix(newRef, decodedMark):
-		return newRef[len(decodedMark):], true, true
-	}
-	return newRef, held, false
+	newRef, decoded = strings.CutPrefix(newRef, decodedMark)
+	return newRef, held, decoded
 }
 
-// rememberedMark begins the value renames holds for a reference whose answer
-// was worked out, followed by what to write in its place or by nothing where
-// the reference stands. No schema's new reference begins with it, so such a
-// value is never taken for one, and only [lookupRenamedRef] reads it
-// back, for the same text exactly as written. Another spelling of the same
-// pointer is worked out on its own, so what one reference is rewritten to does
-// not depend on which reference was read first.
-const rememberedMark = "\x00"
-
-// rewrittenRef works out what replaces ref, which is not the exact spelling of
-// a schema's own reference, or "" where ref stands.
+// rewrittenRef works out what replaces ref, or "" where ref stands.
 //
-// A reference that goes on past a name is read as [pathutil.ResolvePointer]
-// reads it: as written first, then percent-decoded, and the first reading
-// whose pointer leads somewhere in the schema it names decides. So a reference
-// keeps the target it had: "Pet%41/properties/id" beside a schema called
-// "PetA" is a pointer into "PetA" unless the schema called "Pet%41" has that
-// property.
+// The readings [pathutil.ResolvePointer] makes come first, in its order, so
+// that a reference keeps the target it had (see [followedRef]). One that leads
+// nowhere for it is then taken as one name, which is how generators that do not
+// escape a "/" inside a name write a reference ("#/definitions/pkg/store.Pet"):
+// under the name its RFC 6901 escapes give, as written, and decoded, or only
+// decoded where it percent-encodes its prefix. Last of all it follows a schema
+// whose own name decodes to the same (see [lookupSchemaRef]): no schema is
+// called what it says, and left alone it would lose that one to a prune. So
+// "User/properties/data" is the property of "User" where there is one, and the
+// schema called all of that only where there is not.
 func rewrittenRef(ref string, renames refRenameMap) string {
-	if newRef, held, _ := schemaEntry(renames, canonicalSchemaRefKey(ref)); held {
+	prefix, rest, ok := splitSchemaRef(ref)
+	if !ok {
+		return ""
+	}
+	followed, led := followedRef(ref, prefix, rest, renames)
+	if led {
+		return followed
+	}
+	if strings.HasPrefix(ref, prefix) && strings.Contains(rest, "~") {
+		if newRef, held := heldSchemaRef(ref, prefix, rest, pathutil.UnescapeRefToken(rest), renames); held {
+			return newRef
+		}
+	}
+	if newRef, held := lookupSchemaRef(ref, renames); held {
 		return newRef
 	}
-	// A reference to anything but a schema has no prefix and nothing after it.
-	prefix, rest, _ := splitSchemaRef(ref)
-	raw := strings.HasPrefix(ref, prefix)
+	return followed
+}
+
+// followedRef reads ref as [pathutil.ResolvePointer] does: as written first,
+// then percent-decoded. The first reading that leads somewhere decides, and
+// newRef is then what replaces ref, or "" where the schema it leads to or into
+// keeps its name. So "Pet%41/properties/id" beside a schema called "PetA" is a
+// pointer into "PetA" unless the schema called "Pet%41" has that property.
+//
+// led is false where no reading leads anywhere. newRef is then what to write if
+// the reference is not one name either: it must lead nowhere afterwards too,
+// and follows the rename of the schema it names only where that is certain.
+//
+// A new reference is the renamed schema's followed by the rest of the pointer
+// as it was written, so "#/components/schemas/Page<User>/properties/data" keeps
+// its "/properties/data". Where the reference was read decoded, the rest is
+// written decoded, unless it still holds a percent sign then and the schema has
+// nothing spelled as the rest is written: it stays as written, behind a "/".
+func followedRef(ref, prefix, rest string, renames refRenameMap) (newRef string, led bool) {
 	written, deeper := cutWritten(rest)
 	// What is written where no reading leads anywhere: see below.
 	nowhere := ""
 	// Only a reference that writes its prefix as it is spelled is read as
 	// written, and a name with a "~" that escapes nothing is no pointer's.
-	if raw && deeper != "" && pathutil.ValidTildes(written) {
+	if strings.HasPrefix(ref, prefix) && pathutil.ValidTildes(written) {
 		name := pathutil.UnescapeRefToken(written)
 		newRef, held := heldSchemaRef(ref, prefix, written, name, renames)
 		switch {
-		case held && renames.leads(name, deeper):
-			return intoSchema(newRef, deeper)
+		case held && (deeper == "" || renames.leads(name, deeper)):
+			return intoSchema(newRef, deeper), true
 		case held:
 			nowhere = intoSchema(newRef, deeper)
 		}
 		if !strings.Contains(rest, "%") {
 			// With nothing to decode, the decoded reading is the one just tried.
-			return nowhere
+			return nowhere, false
 		}
 	}
 	// A reference that led nowhere before the rename must lead nowhere after
@@ -840,31 +855,30 @@ func rewrittenRef(ref string, renames refRenameMap) string {
 	decoded, _ := cutDecoded(written)
 	// The rest of the pointer starts where the decoded name ends.
 	deeper = rest[len(decoded):]
-	if deeper == "" {
-		return nowhere
-	}
 	// The whole reference is decoded in this reading, the name and the rest
 	// alike, and one that cannot be decoded has no such reading.
 	token, err := url.PathUnescape(decoded)
 	if err != nil || !pathutil.ValidTildes(token) {
-		return nowhere
+		return nowhere, false
 	}
 	unescaped, err := url.PathUnescape(deeper)
 	if err != nil {
-		return nowhere
+		return nowhere, false
 	}
 	name := pathutil.UnescapeRefToken(token)
 	newRef, held := heldSchemaRef(ref, prefix, decoded, name, renames)
-	if !held {
-		return nowhere
-	}
-	if !renames.leads(name, unescaped) {
+	switch {
+	case !held:
+		return nowhere, false
+	case deeper == "":
+		return newRef, true
+	case !renames.leads(name, unescaped):
 		if strings.Contains(unescaped, "%") {
-			return nowhere
+			return nowhere, false
 		}
 		// It led nowhere, and behind the new name it has one reading, the one
 		// that led nowhere.
-		return intoSchema(newRef, unescaped)
+		return intoSchema(newRef, unescaped), false
 	}
 	// The new name is found as written, so the rest opens with a "/" as
 	// written, whether it did or opened with the encoded form of one.
@@ -876,11 +890,11 @@ func rewrittenRef(ref string, renames refRenameMap) string {
 		// be decoded a second time by a reader that decodes before it looks.
 		// Nothing in the schema is spelled as the rest is written, so the rest
 		// stays as written and is still found by decoding it once.
-		return intoSchema(newRef, deeper)
+		return intoSchema(newRef, deeper), true
 	}
 	// The rest is written decoded and is found as written, like the name:
 	// "%69d" would otherwise name a property called that and no longer "id".
-	return intoSchema(newRef, unescaped)
+	return intoSchema(newRef, unescaped), true
 }
 
 // intoSchema returns the reference to what deeper leads to in the schema whose
@@ -916,15 +930,19 @@ func heldSchemaRef(ref, prefix, token, name string, renames refRenameMap) (newRe
 }
 
 // lookupSchemaRef resolves a reference to a schema by name against the rename
-// map, trying its exact spelling before the decoded fallback. held reports that
-// the document holds a schema of that name, and newRef is empty for one that
-// keeps its name (see [buildRefRenameMap]).
+// map: a schema called what the reference spells, then one called what the
+// reference decodes to, then one whose own name decodes to what the reference
+// decodes to or, last, to what it spells. held reports that the document holds such a schema, and
+// newRef is empty for one that keeps its name (see [buildRefRenameMap]).
 func lookupSchemaRef(ref string, renames refRenameMap) (newRef string, held bool) {
-	if newRef, held, _ = schemaEntry(renames, ref); held {
+	spelled, spelledHeld, decoded := schemaEntry(renames, ref)
+	if spelledHeld && !decoded {
+		return spelled, true
+	}
+	if newRef, held, _ = schemaEntry(renames, canonicalSchemaRefKey(ref)); held {
 		return newRef, true
 	}
-	newRef, held, _ = schemaEntry(renames, canonicalSchemaRefKey(ref))
-	return newRef, held
+	return spelled, spelledHeld
 }
 
 // rewriteSchemaRefs recursively rewrites $ref values in a schema using the rename map.
@@ -1059,8 +1077,11 @@ func rewriteSchemaRefsRecursive(schema *parser.Schema, renames refRenameMap, vis
 		// defaultMapping (OAS 3.2+) names a schema exactly as a mapping value
 		// does, in either spelling, so it goes through the same lookup. Rewriting
 		// mapping without it leaves the fallback target dangling after a rename.
-		if newValue, ok := lookupRenamedMappingValue(schema.Discriminator.DefaultMapping, renames); ok {
-			schema.Discriminator.DefaultMapping = newValue
+		// An empty one is absent, and not the name of a schema called "".
+		if schema.Discriminator.DefaultMapping != "" {
+			if newValue, ok := lookupRenamedMappingValue(schema.Discriminator.DefaultMapping, renames); ok {
+				schema.Discriminator.DefaultMapping = newValue
+			}
 		}
 	}
 }
@@ -1071,17 +1092,32 @@ func rewriteSchemaRefsRecursive(schema *parser.Schema, renames refRenameMap, vis
 //
 // A mapping may name its target either way — "#/components/schemas/Dog" or just
 // "Dog" — so a bare name is completed into a ref before lookup rather than
-// compared against the map's keys directly. That routes it through the same
-// exact-then-decoded match every other ref gets, so a bare name carrying an
+// compared against the map's keys directly. That routes it through the
+// exact-then-decoded match of [lookupSchemaRef], so a bare name carrying an
 // encoding resolves too, and an exact spelling still wins over a decoded one.
+// A bare name is one name as it is spelled: its "~1" is no escape, as it is in
+// a $ref.
 // Comparing against extracted key names instead would have to iterate the map,
 // and no iteration order can honor that precedence.
 //
 // Both prefixes are tried because a rename map is built for one OAS version, so
 // the other simply matches nothing.
-func lookupRenamedMappingValue(ref string, renames refRenameMap) (string, bool) {
+//
+// The answer is remembered, as [lookupRenamedRef] remembers its own.
+func lookupRenamedMappingValue(ref string, renames refRenameMap) (newValue string, ok bool) {
+	newValue, known := renames.mappings[ref]
+	if !known {
+		newValue = renamedMappingValue(ref, renames)
+		renames.mappings[ref] = newValue
+	}
+	return newValue, newValue != ""
+}
+
+// renamedMappingValue works out what replaces a discriminator mapping value, or
+// "" where the value stands.
+func renamedMappingValue(ref string, renames refRenameMap) string {
 	if newRef, ok := lookupRenamedRef(ref, renames); ok {
-		return newRef, true
+		return newRef
 	}
 
 	for _, prefix := range [2]string{pathutil.RefPrefixSchemas, pathutil.RefPrefixDefinitions} {
@@ -1090,11 +1126,11 @@ func lookupRenamedMappingValue(ref string, renames refRenameMap) (string, bool) 
 		if newRef, _ := lookupSchemaRef(prefix+ref, renames); newRef != "" {
 			// Values are escaped for a pointer, so the escaping is reversed
 			// before the name goes back as a bare value.
-			return pathutil.UnescapeRefToken(extractSchemaNameFromRefPath(newRef)), true
+			return pathutil.UnescapeRefToken(extractSchemaNameFromRefPath(newRef))
 		}
 	}
 
-	return "", false
+	return ""
 }
 
 // extractSchemaNameFromRefPath extracts the schema name from a $ref path.
