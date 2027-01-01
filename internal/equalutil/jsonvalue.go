@@ -381,6 +381,18 @@ func spelledNumber(text string) (n number, ok bool) {
 	return number{kind: reflect.Float64, f: f}, true
 }
 
+// IsWholeJSONNumber reports whether text is a JSON number with no fraction,
+// however it is spelled (1e3, 7.0). It reads the digits, since the nearest
+// float64 of a fraction such as 1.9999999999999999 can be a whole number. It
+// says false for an exponent of farExponent or more, which it does not count.
+func IsWholeJSONNumber(text string) bool {
+	if !IsJSONNumber(text) {
+		return false
+	}
+	digits, point, far := significand(text)
+	return digits == "" || !far && point >= len(digits)
+}
+
 // IsJSONNumber reports whether text is a JSON number and nothing else.
 func IsJSONNumber(text string) bool {
 	// json.Valid takes any JSON value, with space around it.

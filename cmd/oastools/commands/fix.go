@@ -44,6 +44,9 @@ type FixFlags struct {
 	StubMissingRefs  bool
 	StubResponseDesc string
 
+	// ExpandCSVEnums splits numeric enums written as one comma-separated string
+	ExpandCSVEnums bool
+
 	// Dry run flag
 	DryRun bool
 }
@@ -85,6 +88,9 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 	fs.BoolVar(&flags.StubMissingRefs, "stub-missing-refs", false, "create stubs for unresolved local $ref pointers")
 	fs.StringVar(&flags.StubResponseDesc, "stub-response-desc", "", "description text for stub responses (default: auto-generated message)")
 
+	// CSV enum flag
+	fs.BoolVar(&flags.ExpandCSVEnums, "expand-csv-enums", false, "split integer and number enums written as one comma-separated string")
+
 	// Dry run flag
 	fs.BoolVar(&flags.DryRun, "dry-run", false, "preview changes without modifying the document")
 
@@ -115,6 +121,9 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 		Writef(fs.Output(), "    bodies, headers, examples, callbacks and, from OAS 3.1, path items\n")
 		Writef(fs.Output(), "    empty ones.\n")
 		Writef(fs.Output(), "    Parameters, links and security schemes need the author: no stub.\n")
+		Writef(fs.Output(), "  - CSV enums (--expand-csv-enums): Splits an integer or number enum\n")
+		Writef(fs.Output(), "    written as one comma-separated string, such as [\"1,2,3\"], into its\n")
+		Writef(fs.Output(), "    values, and leaves out a part that is not a number of that type.\n")
 		Writef(fs.Output(), "  - Prune schemas (--prune-schemas): Removes unreferenced schemas.\n")
 		Writef(fs.Output(), "  - Prune paths (--prune-paths): Removes paths with no operations.\n")
 		Writef(fs.Output(), "\nType Inference (--infer):\n")
@@ -143,6 +152,7 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 		Writef(fs.Output(), "  oastools fix --fix-duplicate-operationids --operationid-template '{operationId:pascal}_{method:upper}' api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --stub-missing-refs api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --stub-missing-refs --stub-response-desc 'TODO: implement' api.yaml\n")
+		Writef(fs.Output(), "  oastools fix --expand-csv-enums api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --prune-all api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --dry-run --prune-schemas api.yaml\n")
 		Writef(fs.Output(), "  cat openapi.yaml | oastools fix -q - > fixed.yaml\n")
@@ -218,6 +228,9 @@ func HandleFix(args []string) error {
 	}
 	if flags.StubMissingRefs {
 		enabledFixes = append(enabledFixes, fixer.FixTypeStubMissingRef)
+	}
+	if flags.ExpandCSVEnums {
+		enabledFixes = append(enabledFixes, fixer.FixTypeEnumCSVExpanded)
 	}
 	if flags.PruneSchemas || flags.PruneAll {
 		enabledFixes = append(enabledFixes, fixer.FixTypePrunedUnusedSchema)
