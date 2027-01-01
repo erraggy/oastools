@@ -138,12 +138,12 @@ order sha256 77ce1114ea8b74897138b081861458e8763987f471b50148eeb396a8ab8fb573
 == generate (client, server, types)
 files 134  types 1000  operations 1295
 issues: critical 0  warning 0  info 5
-  info components.schemas.issue-event-for-issue: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.secret-scanning-first-detected-location: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.webhook-config-insecure-ssl: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.webhook-pull-request-review-request-removed: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.webhook-pull-request-review-requested: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 133  sha256 0ec2b12f69a144c7bd975e05b7f9cf6602607ab81a4e5e53e6ff6e61af404c32
+  info components.schemas.issue-event-for-issue: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.secret-scanning-first-detected-location: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.webhook-config-insecure-ssl: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.webhook-pull-request-review-request-removed: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.webhook-pull-request-review-requested: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 133  sha256 01335b0f151bbc892905d247b6249293d5ef866ed1ff7d1f46a4eddaac7d6292
 other files (not hashed): README.md
 
 == diff with itself

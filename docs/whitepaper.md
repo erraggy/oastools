@@ -926,7 +926,7 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | Inline object | `map[string]T` from `additionalProperties`, else `map[string]any` |
 | Named string `enum` | A named string type with one constant per value |
 | Named `allOf` | A struct embedding each referenced type, plus the inline properties |
-| Named `oneOf` or `anyOf` | A struct with one pointer field per alternative; a `discriminator` adds an `UnmarshalJSON` that picks the alternative named by each `mapping` entry; an alternative with no mapping entry is never selected |
+| Named `oneOf` or `anyOf` | A struct with one pointer field per alternative; `MarshalJSON` writes the alternative that is set, and a `discriminator` adds an `UnmarshalJSON` that picks one by its value: by `mapping`, schema name, `defaultMapping` (3.2) or the `enum` or `const` of one alternative |
 | OAS 2.0 tuple-form `items` | A struct with a field per position (`Item0`, `Item1`, ...) and a `Rest` field unless `additionalItems: false`, marshalled as a JSON array |
 
 Optional fields are pointers unless `-no-pointers` is given; slices and maps are never wrapped.

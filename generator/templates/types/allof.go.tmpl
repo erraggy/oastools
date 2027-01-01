@@ -4,3 +4,85 @@ type {{.TypeName}} struct {
 {{end}}{{range .Fields}}{{if .Comment}}	// {{.Comment | comment}}
 {{end}}	{{.Name}} {{.Type}} {{tagLiteral .Tags}}
 {{end}}}
+{{if .EmbeddedJSON}}
+// UnmarshalJSON reads each schema {{.TypeName | comment}} combines from the one value.
+{{range .EmbeddedJSON}}{{if .DiscriminatorOnly}}// {{.Name | comment}} can hold {{$.TypeName | comment}} itself, so only its discriminator is read.
+{{end}}{{end}}func (a *{{.TypeName}}) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
+{{range $i, $e := .EmbeddedJSON}}{{if $e.Without}}	// What another part reads is left out, or each level of nested data would
+	// double the work.
+	var object{{$i}} map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object{{$i}}); err != nil {
+		return err
+	}
+	for name := range object{{$i}} {
+		if {{range $j, $p := $e.Without}}{{if $j}} || {{end}}strings.EqualFold(name, {{$p | quote}}){{end}} {
+			delete(object{{$i}}, name)
+		}
+	}
+	rest{{$i}}, err := json.Marshal(object{{$i}})
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(rest{{$i}}, &a.{{$e.Name}}); err != nil {
+{{else if $e.DiscriminatorOnly}}	type embedded{{$i}} {{$e.Name}} // without its methods
+	if err := json.Unmarshal(data, (*embedded{{$i}})(&a.{{$e.Name}})); err != nil {
+{{else}}	if err := json.Unmarshal(data, &a.{{$e.Name}}); err != nil {
+{{end}}		return err
+	}
+{{end}}{{if .Fields}}	type ownFields struct {
+{{range .Fields}}		{{.Name}} {{.Type}} {{tagLiteral .Tags}}
+{{end}}	}
+	own := ownFields{
+{{range .Fields}}		a.{{.Name}},
+{{end}}	}
+	if err := json.Unmarshal(data, &own); err != nil {
+		return err
+	}
+{{range .Fields}}	a.{{.Name}} = own.{{.Name}}
+{{end}}{{end}}	return nil
+}
+
+// MarshalJSON writes each schema {{.TypeName | comment}} combines into one object.
+{{range .EmbeddedJSON}}{{if .DiscriminatorOnly}}// {{.Name | comment}} can hold {{$.TypeName | comment}} itself, so only its discriminator is written.
+{{end}}{{end}}func (a {{.TypeName}}) MarshalJSON() ([]byte, error) {
+{{range $i, $e := .EmbeddedJSON}}{{if $e.DiscriminatorOnly}}	type embedded{{$i}} {{$e.Name}} // without its methods
+{{end}}{{end}}{{if .Fields}}	type ownFields struct {
+{{range .Fields}}		{{.Name}} {{.Type}} {{tagLiteral .Tags}}
+{{end}}	}
+{{end}}	object := make(map[string]json.RawMessage)
+	for {{if .HasWithout}}i{{else}}_{{end}}, part := range []any{
+{{range $i, $e := .EmbeddedJSON}}{{if $e.DiscriminatorOnly}}		embedded{{$i}}(a.{{$e.Name}}),
+{{else}}		a.{{$e.Name}},
+{{end}}{{end}}{{if .Fields}}		ownFields{
+{{range .Fields}}			a.{{.Name}},
+{{end}}		},
+{{end}}	} {
+		data, err := json.Marshal(part)
+		if err != nil {
+			return nil, err
+		}
+		var fields map[string]json.RawMessage // nil for a union with nothing set
+		if err := json.Unmarshal(data, &fields); err != nil {
+			return nil, fmt.Errorf("{{.TypeName}}: %w", err)
+		}
+		for name, value := range fields {
+			// What one part does not know takes nothing from another.
+			if string(value) == "null" && object[name] != nil {
+				continue
+			}
+{{range $i, $e := .EmbeddedJSON}}{{if $e.Without}}			// Reading leaves these to another part.
+			if i == {{$i}} && string(value) == "null" && ({{range $j, $p := $e.Without}}{{if $j}} || {{end}}strings.EqualFold(name, {{$p | quote}}){{end}}) {
+				continue
+			}
+{{end}}{{end}}{{if .Discriminators}}			if string(value) == `""` && object[name] != nil && ({{range $i, $p := .Discriminators}}{{if $i}} || {{end}}name == {{$p | quote}}{{end}}) {
+				continue
+			}
+{{end}}			object[name] = value
+		}
+	}
+	return json.Marshal(object)
+}
+{{end}}
