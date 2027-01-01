@@ -38,12 +38,22 @@ func collectPolymorphicSchemaRefs(refs *[]string, field any, names *refNames, vi
 //
 // Example: If operation refs A, and A refs B, and B refs C, all three are "referenced".
 //
+// A schema that inherits through allOf from a referenced one with a discriminator is
+// referenced too, by its name: see [subtypeIndex].
+//
 // collector comes from [newPassCollector].
 func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parser.Schema, accessor parser.DocumentAccessor) map[string]bool {
 	referenced := make(map[string]bool)
 	queue := make([]string, 0)
 
 	reader := newRefNames(accessor.SchemaRefPrefix())
+
+	reference := func(name string) {
+		if _, exists := schemas[name]; exists && !referenced[name] {
+			referenced[name] = true
+			queue = append(queue, name)
+		}
+	}
 
 	// 1. Get directly referenced schemas from collector. names is reused across
 	// refs so the candidate spellings cost no allocation after the first ref.
@@ -56,12 +66,11 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 		}
 		names = reader.append(names[:0], ref)
 		for _, name := range names {
-			if _, exists := schemas[name]; exists && !referenced[name] {
-				referenced[name] = true
-				queue = append(queue, name)
-			}
+			reference(name)
 		}
 	}
+
+	subtypes := newSubtypeIndex(schemas, reader)
 
 	// 2. Process transitive references (BFS)
 	for len(queue) > 0 {
@@ -76,14 +85,107 @@ func buildReferencedSchemaSet(collector *RefCollector, schemas map[string]*parse
 		// Find refs in this schema
 		schemaRefs := reader.collect(schema)
 		for _, refName := range schemaRefs {
-			if _, exists := schemas[refName]; exists && !referenced[refName] {
-				referenced[refName] = true
-				queue = append(queue, refName)
-			}
+			reference(refName)
+		}
+		if declaresDiscriminator(schema) {
+			subtypes.each(name, reference)
 		}
 	}
 
 	return referenced
+}
+
+// subtypeIndex finds the schemas a discriminator can select without naming them: those
+// that list the schema declaring it in their allOf, and those that list one of these. The
+// value a payload carries is then the name of such a schema, so nothing in the document
+// has to refer to it.
+// https://spec.openapis.org/oas/v3.1.1.html#discriminator-object
+type subtypeIndex struct {
+	// children holds, by the name of a schema, those that list it in their allOf.
+	children map[string][]string
+	// walked holds the schemas whose children were given already.
+	walked map[string]bool
+}
+
+// newSubtypeIndex indexes schemas, or nothing where none of them has a discriminator.
+func newSubtypeIndex(schemas map[string]*parser.Schema, names *refNames) *subtypeIndex {
+	index := &subtypeIndex{}
+	hasDiscriminator := false
+	for _, schema := range schemas {
+		if hasDiscriminator = declaresDiscriminator(schema); hasDiscriminator {
+			break
+		}
+	}
+	if !hasDiscriminator {
+		return index
+	}
+
+	index.children = make(map[string][]string)
+	index.walked = make(map[string]bool)
+	for child, schema := range schemas {
+		forEachAllOfPart(schema, func(part *parser.Schema) bool {
+			for _, parent := range names.append(nil, part.Ref) {
+				index.children[parent] = append(index.children[parent], child)
+			}
+			return true
+		})
+	}
+	return index
+}
+
+// each calls visit for every schema that inherits from the schema name, at any depth,
+// that no earlier call gave.
+func (x *subtypeIndex) each(name string, visit func(name string)) {
+	pending := []string{name}
+	for len(pending) > 0 {
+		last := len(pending) - 1
+		parent := pending[last]
+		pending = pending[:last]
+		if x.walked[parent] {
+			continue
+		}
+		x.walked[parent] = true
+		for _, child := range x.children[parent] {
+			visit(child)
+			pending = append(pending, child)
+		}
+	}
+}
+
+// declaresDiscriminator reports whether schema has a discriminator, its own or one in a
+// schema written out in its allOf.
+func declaresDiscriminator(schema *parser.Schema) bool {
+	found := schema != nil && schema.Discriminator != nil
+	if !found {
+		forEachAllOfPart(schema, func(part *parser.Schema) bool {
+			found = part.Discriminator != nil
+			return !found
+		})
+	}
+	return found
+}
+
+// forEachAllOfPart calls visit for each entry of the allOf of schema, and of an allOf
+// written out inside one, until visit returns false.
+func forEachAllOfPart(schema *parser.Schema, visit func(part *parser.Schema) bool) {
+	if schema == nil || len(schema.AllOf) == 0 {
+		return
+	}
+	visited := map[*parser.Schema]bool{schema: true}
+	pending := slices.Clone(schema.AllOf)
+	for len(pending) > 0 {
+		last := len(pending) - 1
+		part := pending[last]
+		pending = pending[:last]
+		if part == nil || visited[part] {
+			continue
+		}
+		visited[part] = true
+		if !visit(part) {
+			return
+		}
+		pending = append(pending, part.AllOf...)
+	}
 }
 
 // appendNameSpellings appends to dst every schema name a reference token could
