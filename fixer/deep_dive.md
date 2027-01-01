@@ -183,7 +183,8 @@ reports a reference to a missing one, and so does `oastools fix`.
 
 A request body, header, example, callback or path item gets a stub only under a
 name OAS 3.x allows for a component (`^[a-zA-Z0-9._-]+$`). A stub under any other
-name would itself be an error.
+name would itself be an error. A percent-encoded name is stubbed under its decoded
+form: `#/components/headers/Rate%2DLimit` adds a header named `Rate-Limit`.
 
 **How a `$ref` that goes on past a schema is read**
 
@@ -212,7 +213,7 @@ still reports. What each pass does with them:
   schema: {$ref: "#/components/schemas/User/properties/nope"} # no stub
   ```
 
-- A reference no reading finds is stubbed under the whole name, so
+- A schema or response reference no reading finds is stubbed under the whole name, so
   `#/definitions/gone/store.Pet` adds a definition named `gone/store.Pet`.
   `validate` reads that reference as a pointer into `gone` and still reports it.
   A reference that percent-encodes its prefix and goes on past a name
