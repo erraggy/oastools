@@ -25,19 +25,25 @@ func (f *Fixer) dropResolvedErrors(doc any, result *FixResult) {
 	found := fixed.StructureErrors()
 
 	// The errors the check has about the document as a whole are of no type of
-	// their own, so those are known by their text.
-	stillFound := make(map[string]bool, len(found))
+	// their own, so those are known by their text, each standing for one entry of
+	// the source: a second one with that text is the caller's.
+	rootErrors := make(map[string]int)
 	for _, err := range found {
-		stillFound[err.Error()] = true
+		if !isStructureError(err) {
+			rootErrors[err.Error()]++
+		}
 	}
 	// What the check finds now takes the place of what it found then, and an
 	// error of the caller's stays before or after that as it was.
 	remaining := make([]error, 0, len(found))
 	replaced := false
 	for _, err := range source {
-		if !isStructureError(err) && !stillFound[err.Error()] {
-			remaining = append(remaining, err)
-			continue
+		if !isStructureError(err) {
+			if rootErrors[err.Error()] == 0 {
+				remaining = append(remaining, err)
+				continue
+			}
+			rootErrors[err.Error()]--
 		}
 		if !replaced {
 			remaining = append(remaining, found...)

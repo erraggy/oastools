@@ -254,7 +254,7 @@ func TestARunWithNoFixHandsTheErrorsOn(t *testing.T) {
 // parse result without a version.
 func TestErrorsOfAParseResultBuiltInGo(t *testing.T) {
 	const doc = `openapi: 3.0.3
-info: {title: t, version: "1"}
+info: {version: "1"}
 paths:
   /a:
     get: {operationId: dup, responses: {"200": {description: d}}}
@@ -262,19 +262,22 @@ paths:
     get: {operationId: dup}
 `
 	parsed := parseText(t, doc)
-	require.Len(t, parsed.Errors, 2)
+	require.Len(t, parsed.Errors, 3)
+	noTitle, duplicate, noResponses := parsed.Errors[0], parsed.Errors[1], parsed.Errors[2]
+	title, missing := noTitle.Error(), noResponses.Error()
 	first, last := errors.New("first"), errors.New("last")
-	wrapped := fmt.Errorf("api.yaml: %w", parsed.Errors[0])
-	missing := parsed.Errors[1].Error()
+	wrapped := fmt.Errorf("api.yaml: %w", duplicate)
 
 	for _, tc := range []struct {
 		name string
 		errs []error
 		want []string
 	}{
-		{"around", []error{first, parsed.Errors[0], parsed.Errors[1], last}, []string{"first", missing, "last"}},
-		{"wrapped", []error{wrapped, parsed.Errors[1]}, []string{wrapped.Error(), missing}},
-		{"joined", []error{errors.Join(first, parsed.Errors[0])}, []string{errors.Join(first, parsed.Errors[0]).Error()}},
+		{"around", []error{first, noTitle, duplicate, noResponses, last}, []string{"first", title, missing, "last"}},
+		{"wrapped", []error{noTitle, wrapped, noResponses}, []string{title, missing, wrapped.Error()}},
+		{"the text of a structure error", []error{noTitle, duplicate, noResponses, errors.New(missing)}, []string{title, missing, missing}},
+		{"the text of a root error", []error{noTitle, duplicate, noResponses, errors.New(title)}, []string{title, missing, title}},
+		{"joined", []error{errors.Join(first, duplicate)}, []string{errors.Join(first, duplicate).Error()}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := parser.ParseResult{Document: parsed.Document, Version: parsed.Version, Errors: tc.errs}
