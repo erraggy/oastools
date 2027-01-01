@@ -65,8 +65,9 @@ func TestYAMLUnmarshalKeepsAMergeMarkThatIsNoKey(t *testing.T) {
 		"where a list belongs":      {`{enum: <<, title: t}`, &Schema{}, &Schema{Title: "t"}},
 		"under keys that are no text": {
 			`{example: {1: [<<], 2.5: <<, true: <<, a: <<, ~: <<}}`,
-			&Schema{}, &Schema{Example: map[any]any{1: []any{"<<"}, 2.5: "<<", true: "<<", "a": "<<"}},
+			&Schema{}, &Schema{Example: map[any]any{1: []any{"<<"}, 2.5: "<<", true: "<<", "a": "<<", nil: "<<"}},
 		},
+		"beside a null key": {`{~: x, x-a: <<}`, &Schema{}, &Schema{Extra: map[string]any{"x-a": "<<"}}},
 		"under keys in base64": {
 			`{example: {!!binary YQ==: <<, b: <<}, !!binary eC1h: [<<]}`,
 			&Schema{}, &Schema{Example: map[any]any{"a": "<<", "b": "<<"}, Extra: map[string]any{"x-a": []any{"<<"}}},
@@ -208,8 +209,8 @@ func TestYAMLMergeMarkBesideACollectionTaggedAsNull(t *testing.T) {
 	}
 }
 
-// An anchor that holds itself ends the look for a `<<`, and here it is in a value
-// that is never built, since the server's own key replaces it.
+// An anchor that holds itself is no matter in a value that is never built, here
+// because the server's own key replaces it.
 func TestYAMLMergeMarkBesideAnAnchorTheMergeLeavesOut(t *testing.T) {
 	var server Server
 	require.NoError(t, yaml.Unmarshal([]byte(`{<<: {x-a: &a [*a]}, x-a: <<, url: u}`), &server))
@@ -230,7 +231,7 @@ func TestYAMLMergeMarkCountsNoValueTwice(t *testing.T) {
 	}
 }
 
-// A caller who refuses unknown fields is not refused for the second read.
+// A caller who refuses unknown fields gets the text back too.
 func TestYAMLMergeMarkWithKnownFields(t *testing.T) {
 	var schema Schema
 	require.NoError(t, yaml.Load([]byte(`{title: t, default: <<, x-a: 1}`), &schema, yaml.WithKnownFields(true)))
@@ -310,6 +311,26 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 		"a default replaced by a null": {
 			`{default: a, default: ~}`, &ServerVariable{}, []yaml.Option{repeats}, &ServerVariable{DefaultAbsent: true},
 		},
+		"a key that is an alias of a merge key": {
+			`{title: &m <<, example: {*m : <<, 1: 2}}`, &Schema{}, nil, &Schema{Title: "<<", Example: map[any]any{1: 2}},
+		},
+		"no merges into a field": {
+			`{<<: {default: <<}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&Schema{Extra: map[string]any{"<<": map[string]any{"default": "<<"}}},
+		},
+		"no merges into a default": {
+			`{<<: {default: <<}}`, &ServerVariable{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&ServerVariable{DefaultAbsent: true, Extra: map[string]any{"<<": map[string]any{"default": "<<"}}},
+		},
+		"no merges into the examples": {
+			`{description: d, <<: {examples: {a: <<}}}`, &Response{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&Response{Description: "d", Extra: map[string]any{"<<": map[string]any{"examples": map[string]any{"a": "<<"}}}},
+		},
+		"examples that were never built": {
+			`{description: d, <<: {examples: ~}, <<: {examples: {a: <<}}, x-a: 1}`, &Response{},
+			[]yaml.Option{repeats, yaml.WithPlugin(mergekey.New(mergekey.WithMultiple("combine")))},
+			&Response{Description: "d", Extra: map[string]any{"x-a": 1}},
+		},
 		"a field written twice": {`{default: <<, default: ~}`, &Schema{}, []yaml.Option{repeats}, &Schema{}},
 		"a list written twice": {
 			`{enum: [<<, b], enum: [c, <<]}`, &Schema{}, []yaml.Option{repeats}, &Schema{Enum: []any{"c"}},
@@ -364,7 +385,7 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 // A merge key in a tree built in Go may have no tag either.
 func TestYAMLMergeMarkBelowAnUntaggedMergeKey(t *testing.T) {
 	var root yaml.Node
-	require.NoError(t, yaml.Unmarshal([]byte(`{example: {<<: {a: <<, b: [1]}, ~: [2]}, <<: {default: <<}}`), &root))
+	require.NoError(t, yaml.Unmarshal([]byte(`{example: {<<: {a: <<, b: [1]}, ~: [2], c: <<}, <<: {default: <<}}`), &root))
 	var untag func(*yaml.Node)
 	untag = func(node *yaml.Node) {
 		if node.Kind == yaml.ScalarNode {
@@ -378,7 +399,7 @@ func TestYAMLMergeMarkBelowAnUntaggedMergeKey(t *testing.T) {
 	var schema Schema
 	require.NoError(t, root.Decode(&schema))
 	assert.Equal(t, "<<", schema.Default)
-	assert.NotContains(t, schema.Example, "<<")
+	assert.Equal(t, map[string]any{"a": "<<", "b": []any{1}, "c": "<<"}, schema.Example)
 }
 
 // Keys a caller lets be written many times are not compared with one another.
