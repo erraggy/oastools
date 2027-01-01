@@ -37,11 +37,20 @@ func (sv *ServerVariable) UnmarshalYAML(unmarshal func(any) error) error {
 		return err
 	}
 
+	serverVariableYAMLAnyFields().restoreMergeText(node, &alias)
+
 	*sv = ServerVariable(alias)
 	text, isString := written.Default.(string)
+	if written.Default == nil && alias.Default != "" {
+		// The library reads a null into a string as "", so this is a `<<`, for
+		// which it builds no any (yaml_merge_text.go).
+		text, isString = alias.Default, true
+	}
 	sv.Default, sv.DefaultAbsent = text, !isString
 	return nil
 }
+
+var serverVariableYAMLAnyFields = yamlAnyFieldsOf[ServerVariable]()
 
 // UnmarshalYAML implements custom YAML unmarshaling for Server.
 //
@@ -57,6 +66,14 @@ func (s *Server) UnmarshalYAML(unmarshal func(any) error) error {
 	var alias Alias
 	if err := unmarshal(&alias); err != nil {
 		return err
+	}
+	if alias.Extra != nil {
+		// Only an extension has room for a `<<` that was left out.
+		node, err := yamlNodeOf(unmarshal)
+		if err != nil {
+			return err
+		}
+		serverYAMLAnyFields().restoreMergeText(node, &alias)
 	}
 	*s = Server(alias)
 	unset := false
@@ -87,6 +104,8 @@ func (s *Server) UnmarshalYAML(unmarshal func(any) error) error {
 	}
 	return nil
 }
+
+var serverYAMLAnyFields = yamlAnyFieldsOf[Server]()
 
 // serverVariableIsUnset reports whether no field of v holds anything.
 func serverVariableIsUnset(v ServerVariable) bool {
@@ -119,6 +138,14 @@ func (r *Response) UnmarshalYAML(unmarshal func(any) error) error {
 	var alias Alias
 	if err := unmarshal(&alias); err != nil {
 		return err
+	}
+	if alias.Extra != nil {
+		// Only an extension has room for a `<<` that was left out.
+		node, err := yamlNodeOf(unmarshal)
+		if err != nil {
+			return err
+		}
+		responseYAMLAnyFields().restoreMergeText(node, &alias)
 	}
 	*r = Response(alias)
 	if r.Description != "" {
@@ -157,6 +184,8 @@ func (r *Response) MarshalYAML() (any, error) {
 	return node, nil
 }
 
+var responseYAMLAnyFields = yamlAnyFieldsOf[Response]()
+
 var responseYAMLOrder = yamlFieldOrder[Response]()
 
 // UnmarshalYAML implements custom YAML unmarshaling for Encoding. An encoding left
@@ -193,6 +222,7 @@ func (e *Encoding) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) error)
 		if _, err := encodingYAMLShape().decode(unmarshal, e); err != nil {
 			return err
 		}
+		encodingYAMLAnyFields().restoreMergeText(node, e)
 	}
 	if e.AllowReserved {
 		return nil
@@ -212,6 +242,8 @@ func (e *Encoding) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) error)
 	e.AllowReservedFalse = written.AllowReserved != nil
 	return nil
 }
+
+var encodingYAMLAnyFields = yamlAnyFieldsOf[Encoding]()
 
 // An encoding leads back to itself by its own fields and through the content of
 // a header, so each type on both ways is read below one as a type that does not

@@ -77,7 +77,9 @@
 // names its line and column. This is what a parse does: yaml.Unmarshal straight
 // into a type of this package leaves the YAML library to read the keys, and the
 // library drops an entry whose key it resolves to null. It also leaves out an
-// unquoted << written as a value, which a parse reads as that text.
+// unquoted << written as a value of any type, which a parse reads as that text.
+// Schema and the other types with an UnmarshalYAML method put it back, and types
+// without one, such as Parameter, do not.
 //
 // Only the document being parsed is checked. A value of the wrong type that $ref
 // resolution brings in from another file or URL is left out with no error.

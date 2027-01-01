@@ -1,0 +1,247 @@
+package parser
+
+import (
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
+)
+
+// A plain `<<` that is a value is the text written for a caller who decodes
+// into a parser type that has an UnmarshalYAML method, as it is for a parse.
+func TestYAMLUnmarshalKeepsAMergeMarkThatIsNoKey(t *testing.T) {
+	tests := map[string]struct {
+		text       string
+		into, want any
+	}{
+		"schema": {
+			`{type: string, enum: [<<, a, null], default: <<, example: [<<, {b: <<}], const: <<, examples: [<<], x-a: <<}`,
+			&Schema{}, &Schema{
+				Type: "string", Enum: []any{"<<", "a", nil}, Default: "<<", Const: "<<", Examples: []any{"<<"},
+				Example: []any{"<<", map[string]any{"b": "<<"}}, Extra: map[string]any{"x-a": "<<"},
+			},
+		},
+		"schema below a schema": {
+			`{properties: {a: {default: <<}}, items: {enum: [<<]}, allOf: [{const: <<}]}`,
+			&Schema{}, &Schema{
+				Properties: map[string]*Schema{"a": {Default: "<<"}},
+				Items:      &Schema{Enum: []any{"<<"}},
+				AllOf:      []*Schema{{Const: "<<"}},
+			},
+		},
+		"schema beside schemas": {
+			`{items: [{title: t}], additionalProperties: false, default: <<}`,
+			&Schema{}, &Schema{Items: []*Schema{{Title: "t"}}, AdditionalProperties: false, Default: "<<"},
+		},
+		"where a schema belongs": {`{items: <<}`, &Schema{}, &Schema{Items: "<<"}},
+		"quoted":                 {`{default: "<<", enum: ['<<']}`, &Schema{}, &Schema{Default: "<<", Enum: []any{"<<"}}},
+		"tagged":                 {`{default: !!merge other}`, &Schema{}, &Schema{Default: "other"}},
+		"through an alias": {
+			`{x-t: &t <<, default: *t, x-l: &l [*t], enum: *l}`,
+			&Schema{}, &Schema{
+				Default: "<<", Enum: []any{"<<"},
+				Extra: map[string]any{"x-t": "<<", "x-l": []any{"<<"}},
+			},
+		},
+		"merged in": {
+			`{x-b: &b {default: <<, title: merged}, x-c: &c {example: <<}, <<: [*b, *c], title: own}`,
+			&Schema{}, &Schema{
+				Title: "own", Default: "<<", Example: "<<",
+				Extra: map[string]any{"x-b": map[string]any{"default": "<<", "title": "merged"}, "x-c": map[string]any{"example": "<<"}},
+			},
+		},
+		"under the key of no field": {`{-: <<}`, &Operation{}, &Operation{Extra: map[string]any{"-": "<<"}}},
+		"key beside a typed one":    {`{title: <<, type: <<, enum: <<, x-a: 1}`, &Schema{}, &Schema{Title: "<<", Type: "<<", Extra: map[string]any{"x-a": 1}}},
+		"merged from one":           {`{<<: {default: <<}}`, &Schema{}, &Schema{Default: "<<"}},
+		"merged from a list":        {`{<<: [{title: t}, {default: <<}]}`, &Schema{}, &Schema{Title: "t", Default: "<<"}},
+		"under an alias key":        {`{title: &description q, *description : <<}`, &Schema{}, &Schema{Title: "q", Extra: map[string]any{"q": "<<"}}},
+		"under an alias of one":     {`{title: &m <<, *m : [<<]}`, &Schema{}, &Schema{Title: "<<", Extra: map[string]any{"<<": []any{"<<"}}}},
+		"where a list belongs":      {`{enum: <<, title: t}`, &Schema{}, &Schema{Title: "t"}},
+		"merged in and replaced":    {`{<<: {default: <<}, default: own}`, &Schema{}, &Schema{Default: "own"}},
+		"beside a merge in the value": {
+			`{example: {<<: {a: <<, b: 1}, b: 2, c: [<<]}}`,
+			&Schema{}, &Schema{Example: map[string]any{"a": "<<", "b": 2, "c": []any{"<<"}}},
+		},
+		"beside every kind of value": {
+			`{example: [<<, 1, 1.5, true, ~, 2024-01-02, !!binary aGk=, [], {}, {1: <<, a: ~}]}`,
+			&Schema{}, &Schema{Example: []any{
+				"<<", 1, 1.5, true, nil, mustYAML(t, `2024-01-02`), "hi", []any{}, map[string]any{}, map[any]any{1: "<<", "a": nil},
+			}},
+		},
+		"discriminator": {
+			`{propertyName: <<, mapping: {a: <<}, x-a: [<<]}`,
+			&Discriminator{}, &Discriminator{PropertyName: "<<", Mapping: map[string]string{"a": "<<"}, Extra: map[string]any{"x-a": []any{"<<"}}},
+		},
+		"operation": {
+			`{summary: <<, tags: [<<], x-a: <<}`,
+			&Operation{}, &Operation{Summary: "<<", Tags: []string{"<<"}, Extra: map[string]any{"x-a": "<<"}},
+		},
+		"components": {
+			`{schemas: {A: {default: <<}}, x-a: {b: <<}}`,
+			&Components{}, &Components{
+				Schemas: map[string]*Schema{"A": {Default: "<<"}},
+				Extra:   map[string]any{"x-a": map[string]any{"b": "<<"}},
+			},
+		},
+		"response": {
+			`{description: <<, x-a: <<}`,
+			&Response{}, &Response{Description: "<<", Extra: map[string]any{"x-a": "<<"}},
+		},
+		"response with an empty description": {
+			`{description: "", x-a: <<}`,
+			&Response{}, &Response{EmptyDescription: true, Extra: map[string]any{"x-a": "<<"}},
+		},
+		"responses": {
+			`{"200": {description: <<, x-a: <<}, x-b: [<<], x-c: 1, x-d: ~}`,
+			&Responses{}, &Responses{
+				Codes: map[string]*Response{"200": {Description: "<<", Extra: map[string]any{"x-a": "<<"}}},
+				Extra: map[string]any{"x-b": []any{"<<"}, "x-c": 1, "x-d": nil},
+			},
+		},
+		"responses with a merge key": {
+			`{<<: {x-a: <<}, x-b: <<}`,
+			&Responses{}, &Responses{Codes: map[string]*Response{}, Extra: map[string]any{"x-a": "<<", "x-b": "<<"}},
+		},
+		"server": {
+			`{url: <<, variables: {a: {default: <<, enum: [<<], x-a: <<}}, x-a: <<}`,
+			&Server{}, &Server{
+				URL:       "<<",
+				Variables: map[string]ServerVariable{"a": {Default: "<<", Enum: []string{"<<"}, Extra: map[string]any{"x-a": "<<"}}},
+				Extra:     map[string]any{"x-a": "<<"},
+			},
+		},
+		"encoding": {
+			`{contentType: <<, x-a: <<}`,
+			&Encoding{}, &Encoding{ContentType: "<<", Extra: map[string]any{"x-a": "<<"}},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, yaml.Unmarshal([]byte(tt.text), tt.into))
+			assert.Equal(t, tt.want, tt.into)
+		})
+	}
+}
+
+func mustYAML(t *testing.T, text string) any {
+	t.Helper()
+	var value any
+	require.NoError(t, yaml.Unmarshal([]byte(text), &value))
+	return value
+}
+
+// A node tree is the caller's: decoding it changes nothing in it, so several
+// goroutines may decode one at a time.
+func TestYAMLMergeMarkLeavesTheTreeAlone(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(`{x-t: &t <<, default: *t, enum: [<<]}`), &root))
+
+	var wait sync.WaitGroup
+	schemas := make([]Schema, 4)
+	errs := make([]error, len(schemas))
+	for i := range schemas {
+		wait.Go(func() { errs[i] = root.Decode(&schemas[i]) })
+	}
+	wait.Wait()
+	for i := range schemas {
+		require.NoError(t, errs[i])
+		assert.Equal(t, "<<", schemas[i].Default)
+		assert.Equal(t, []any{"<<"}, schemas[i].Enum)
+	}
+	assert.Equal(t, "!!merge", root.Content[0].Content[1].Tag)
+	assert.Equal(t, yaml.AliasNode, root.Content[0].Content[3].Kind)
+}
+
+// A node built in Go may leave its tag for the library to work out.
+func TestYAMLMergeMarkInATreeBuiltInGo(t *testing.T) {
+	text := func(value string, style yaml.Style) *yaml.Node {
+		return &yaml.Node{Kind: yaml.ScalarNode, Value: value, Style: style}
+	}
+	node := &yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
+		text("default", 0), text("<<", 0),
+		text("example", 0), text("<<", yaml.DoubleQuotedStyle),
+		text("enum", 0), {Kind: yaml.SequenceNode, Content: []*yaml.Node{text("<<", yaml.DoubleQuotedStyle), text("<<", 0)}},
+	}}
+	var schema Schema
+	require.NoError(t, node.Decode(&schema))
+	assert.Equal(t, Schema{Default: "<<", Example: "<<", Enum: []any{"<<", "<<"}}, schema)
+}
+
+// A list that is shorter than its node for another reason is left as it is.
+func TestYAMLMergeMarkInAListOfAnotherLength(t *testing.T) {
+	var root yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(`[<<, a, b]`), &root))
+	assert.Equal(t, []any{"a"}, yamlWithMergeText(root.Content[0], []any{"a"}))
+}
+
+// A list or an object tagged as a null beside a `<<`, or around one, is read as
+// the library reads it into an `any`.
+func TestYAMLMergeMarkBesideACollectionTaggedAsNull(t *testing.T) {
+	tests := map[string]any{
+		`{default: <<, example: !!null {a: <<}}`:            map[string]any{"a": "<<"},
+		`{default: <<, example: [!!null [<<, 1]]}`:          []any{[]any{"<<", 1}},
+		`{x-n: &n !!null {a: 1}, default: <<, example: *n}`: map[string]any{"a": 1},
+	}
+	for text, example := range tests {
+		var schema Schema
+		require.NoError(t, yaml.Unmarshal([]byte(text), &schema), text)
+		assert.Equal(t, example, schema.Example, text)
+		assert.Equal(t, "<<", schema.Default, text)
+	}
+}
+
+// An anchor that holds itself ends the look for a `<<`, and here it is in a value
+// that is never built, since the server's own key replaces it.
+func TestYAMLMergeMarkBesideAnAnchorTheMergeLeavesOut(t *testing.T) {
+	var server Server
+	require.NoError(t, yaml.Unmarshal([]byte(`{<<: {x-a: &a [*a]}, x-a: <<, url: u}`), &server))
+	assert.Equal(t, Server{URL: "u", Extra: map[string]any{"x-a": "<<"}}, server)
+}
+
+// Putting the text back builds nothing again, so a document that uses a list
+// many times through an alias is as far from the library's limit as before.
+func TestYAMLMergeMarkCountsNoValueTwice(t *testing.T) {
+	const uses = 600
+	for _, entry := range []string{"a", "<<"} {
+		text := "x-e: &e [" + entry + strings.Repeat(", b", 499) + "]\nallOf:\n" + strings.Repeat("  - {enum: *e}\n", uses)
+		var schema Schema
+		require.NoError(t, yaml.Unmarshal([]byte(text), &schema), entry)
+		require.Len(t, schema.AllOf, uses)
+		require.Len(t, schema.AllOf[uses-1].Enum, 500)
+		assert.Equal(t, entry, schema.AllOf[uses-1].Enum[0])
+	}
+}
+
+// A caller who refuses unknown fields is not refused for the second read.
+func TestYAMLMergeMarkWithKnownFields(t *testing.T) {
+	var schema Schema
+	require.NoError(t, yaml.Load([]byte(`{title: t, default: <<, x-a: 1}`), &schema, yaml.WithKnownFields(true)))
+	assert.Equal(t, Schema{Title: "t", Default: "<<", Extra: map[string]any{"x-a": 1}}, schema)
+}
+
+// Aliases that multiply are refused with a `<<` at the bottom as they are with
+// any other text there, and no later for what was built on the way.
+func TestYAMLMergeMarkBelowMultiplyingAliases(t *testing.T) {
+	build := func(leaf string) string {
+		var text strings.Builder
+		text.WriteString("x-0: &a0 [" + leaf + "]\n")
+		for i := 1; i < 12; i++ {
+			before := "*a" + string(rune('a'+i-2))
+			if i == 1 {
+				before = "*a0"
+			}
+			text.WriteString("x-" + string(rune('a'+i-1)) + ": &a" + string(rune('a'+i-1)) + " [" + strings.Repeat(before+", ", 9) + before + "]\n")
+		}
+		text.WriteString("default: *ak\n")
+		return text.String()
+	}
+	for _, leaf := range []string{"a", "<<"} {
+		var err error
+		allocated := allocatedBy(func() { err = yaml.Unmarshal([]byte(build(leaf)), new(Schema)) })
+		require.ErrorContains(t, err, "excessive aliasing", leaf)
+		assert.Less(t, allocated, uint64(512<<20), leaf)
+	}
+}

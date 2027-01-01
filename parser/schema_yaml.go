@@ -38,7 +38,7 @@ func (s *Schema) unmarshalYAMLNode(node *yaml.Node, unmarshal func(any) error) e
 		return unmarshal((*Alias)(s))
 	}
 	if node.Kind == yaml.MappingNode {
-		return s.unmarshalYAMLMapping(unmarshal)
+		return s.unmarshalYAMLMapping(node, unmarshal)
 	}
 	// A schema may be a bare boolean in JSON Schema 2020-12, which OAS 3.1+
 	// adopts: `true` accepts anything, `false` accepts nothing. Record the
@@ -76,9 +76,9 @@ func (s *yamlCheckedSchema) UnmarshalYAML(unmarshal func(any) error) error {
 	return s.schema.unmarshalYAMLNode(node, unmarshal)
 }
 
-// unmarshalYAMLMapping decodes the mapping unmarshal decodes into s. The caller
-// has seen that it is a mapping, and that no anchor below it holds itself.
-func (s *Schema) unmarshalYAMLMapping(unmarshal func(any) error) error {
+// unmarshalYAMLMapping decodes node, the mapping unmarshal decodes, into s. The
+// caller has seen that no anchor below it holds itself.
+func (s *Schema) unmarshalYAMLMapping(node *yaml.Node, unmarshal func(any) error) error {
 	shape, err := schemaYAMLShape().decode(unmarshal, s)
 	if err != nil {
 		return err
@@ -88,8 +88,13 @@ func (s *Schema) unmarshalYAMLMapping(unmarshal func(any) error) error {
 	s.AdditionalItems = yamlShapeValue[yamlSchemaOrBool](shape, "AdditionalItems").value
 	s.UnevaluatedItems = yamlShapeValue[yamlSchemaOrBool](shape, "UnevaluatedItems").value
 	s.UnevaluatedProperties = yamlShapeValue[yamlSchemaOrBool](shape, "UnevaluatedProperties").value
+	schemaYAMLAnyFields().restoreMergeText(node, s)
 	return nil
 }
+
+// The excepted fields are the ones yamlSchemaOrBool reads.
+var schemaYAMLAnyFields = yamlAnyFieldsOf[Schema](
+	"items", "additionalProperties", "additionalItems", "unevaluatedItems", "unevaluatedProperties")
 
 // yamlBoolNode reports whether node, which unmarshal decodes, is a boolean, and
 // its value.
@@ -133,7 +138,7 @@ func (v *yamlSchemaOrBool) UnmarshalYAML(unmarshal func(any) error) error {
 	switch {
 	case node != nil && node.Kind == yaml.MappingNode:
 		schema := new(Schema)
-		if err := schema.unmarshalYAMLMapping(unmarshal); err != nil {
+		if err := schema.unmarshalYAMLMapping(node, unmarshal); err != nil {
 			return err
 		}
 		v.value = schema
@@ -151,6 +156,9 @@ func (v *yamlSchemaOrBool) UnmarshalYAML(unmarshal func(any) error) error {
 			}
 		}
 		v.value = tuple
+
+	case node != nil && yamlIsMergeMark(node):
+		v.value = node.Value // yaml_merge_text.go says why
 
 	default:
 		var scalar any
@@ -204,6 +212,7 @@ func (d *Discriminator) UnmarshalYAML(unmarshal func(any) error) error {
 		if err := unmarshal(&alias); err != nil {
 			return err
 		}
+		discriminatorYAMLAnyFields().restoreMergeText(node, &alias)
 		*d = Discriminator(alias)
 		return nil
 
@@ -215,6 +224,8 @@ func (d *Discriminator) UnmarshalYAML(unmarshal func(any) error) error {
 			"or a mapping (OAS 3.0+), but got: %s", yamlKindName(node.Kind))
 	}
 }
+
+var discriminatorYAMLAnyFields = yamlAnyFieldsOf[Discriminator]()
 
 // yamlKindName renders a yaml.Kind as its constant name for error messages.
 // yaml.Kind is a bare integer constant with no String method, so formatting it
