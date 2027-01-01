@@ -249,7 +249,7 @@ func (p *csvEnumPass) fixParameterCSVEnumsOAS3(param *parser.Parameter, path doc
 // fixHeaderCSVEnumsOAS3 fixes CSV enums in one OAS 3.x header, which takes the
 // same schema-or-content form as a parameter.
 func (p *csvEnumPass) fixHeaderCSVEnumsOAS3(header *parser.Header, path docpath.Route) {
-	if header == nil {
+	if header == nil || !p.visited.first(header) {
 		return
 	}
 	p.fixSchemaCSVEnumsAt(header.Schema, path.Field("schema"))
@@ -278,7 +278,7 @@ func (p *csvEnumPass) fixContentCSVEnums(content map[string]*parser.MediaType, p
 // fixMediaTypeCSVEnums fixes CSV enums in one media type: the schema of the
 // payload, and the schema of each item when the payload is sequential.
 func (p *csvEnumPass) fixMediaTypeCSVEnums(mediaType *parser.MediaType, path docpath.Route) {
-	if mediaType == nil {
+	if mediaType == nil || !p.visited.first(mediaType) {
 		return
 	}
 	p.fixSchemaCSVEnumsAt(mediaType.Schema, path.Field("schema"))

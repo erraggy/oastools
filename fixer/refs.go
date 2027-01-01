@@ -141,7 +141,8 @@ type RefCollector struct {
 	RefsByType map[RefType]map[string]bool
 
 	// visited tracks the objects that can lead back to themselves (schemas,
-	// those written as a map included, headers and path items). See enter.
+	// those written as a map included, media types, headers and path items).
+	// See enter.
 	visited map[any]visitState
 
 	// Warnings contains non-fatal issues encountered during collection,
@@ -550,9 +551,10 @@ func (routeSteps) Index(p docpath.Route, field string, i int) docpath.Route { re
 
 // collectMediaTypeRefs collects references from a media type.
 func (c *RefCollector) collectMediaTypeRefs(mt *parser.MediaType, path docpath.Route) {
-	if mt == nil {
+	if mt == nil || !c.enter(mt) {
 		return
 	}
+	defer c.leave(mt)
 
 	// Schema
 	if mt.Schema != nil {

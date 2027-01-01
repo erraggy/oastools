@@ -246,7 +246,7 @@ func (f *Fixer) rewriteContentRefs(content map[string]*parser.MediaType, refRena
 
 // rewriteMediaTypeRefs rewrites $refs in a media type, its encoding headers included.
 func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames refRenameMap) {
-	if mt == nil {
+	if mt == nil || !refRenames.visited.first(mt) {
 		return
 	}
 	if mt.Schema != nil {

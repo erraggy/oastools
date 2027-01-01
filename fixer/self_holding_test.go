@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/pathcosttest"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -254,18 +255,21 @@ func TestACollectorThatListsPlacesEndsOnALoop(t *testing.T) {
 		assert.Len(t, collected(doc)["#/components/schemas/Gone"], 1, name)
 	}
 
-	// One path item at two paths, one header in it under two names, and one map
-	// in the schema of that under two keywords.
+	// One path item at two paths, one header in it under two names, one media
+	// type in that under two names, and one map in its schema under two keywords.
 	doc, op := loopBase()
 	doc.Paths["/b"] = doc.Paths["/a"]
 	m := map[string]any{"$ref": "#/components/schemas/Gone"}
-	header := &parser.Header{Schema: &parser.Schema{Items: m, AdditionalItems: m}}
+	mt := &parser.MediaType{Schema: &parser.Schema{Items: m, AdditionalItems: m}}
+	header := &parser.Header{Content: map[string]*parser.MediaType{"a/a": mt, "b/b": mt}}
 	op.Responses.Codes["200"].Headers = map[string]*parser.Header{"X-A": header, "X-B": header}
-	want := make([]string, 0, 8)
+	want := make([]string, 0, 16)
 	for _, path := range []string{"/a", "/b"} {
 		for _, name := range []string{"X-A", "X-B"} {
-			for _, keyword := range []string{"items", "additionalItems"} {
-				want = append(want, fmt.Sprintf("paths.%s.post.responses.200.headers.%s.schema.%s", path, name, keyword))
+			for _, mediaType := range []string{"a/a", "b/b"} {
+				for _, keyword := range []string{"items", "additionalItems"} {
+					want = append(want, fmt.Sprintf("paths.%s.post.responses.200.headers.%s.content.%s.schema.%s", path, name, mediaType, keyword))
+				}
 			}
 		}
 	}
@@ -310,4 +314,46 @@ func TestAPassReadsADeepSchemaWrittenAsAMap(t *testing.T) {
 	result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(FixTypePrunedUnusedSchema))
 	require.NoError(t, err)
 	assert.Empty(t, result.Fixes)
+}
+
+// Path items, responses, headers, media types and encodings that all lead to
+// each other are each read once too, or every way to a media type costs a walk
+// of everything below it.
+func TestAKnotOfManyKindsOfObjectIsReadOnce(t *testing.T) {
+	const size = 24
+	build := func() parser.ParseResult {
+		doc, op := loopBase()
+		headers := map[string]*parser.Header{}
+		content := map[string]*parser.MediaType{}
+		responses := map[string]*parser.Response{}
+		callback := parser.Callback{}
+		encodings := make([]*parser.Encoding, size)
+		for i := range size {
+			encodings[i] = &parser.Encoding{Headers: headers, PrefixEncoding: encodings}
+			headers[fmt.Sprintf("X-%d", i)] = &parser.Header{Content: content}
+			content[fmt.Sprintf("text/x%d", i)] = &parser.MediaType{PrefixEncoding: encodings}
+			responses[fmt.Sprint(200+i)] = &parser.Response{Description: "ok", Headers: headers, Content: content}
+			callback[fmt.Sprintf("http://h/%d", i)] = &parser.PathItem{Post: &parser.Operation{
+				Responses: &parser.Responses{Codes: responses},
+				Callbacks: map[string]*parser.Callback{"all": &callback},
+			}}
+		}
+		op.Callbacks = map[string]*parser.Callback{"all": &callback}
+		op.Parameters = []*parser.Parameter{{Name: "p", In: "query", Schema: needsFixes()}}
+		return parser.ParseResult{Document: doc, Version: doc.OpenAPI, OASVersion: doc.OASVersion}
+	}
+	for _, fix := range []FixType{
+		FixTypeStubMissingRef, FixTypeRenamedGenericSchema, FixTypeEnumCSVExpanded, FixTypePrunedUnusedSchema,
+	} {
+		t.Run(string(fix), func(t *testing.T) {
+			parsed := build()
+			allocated := pathcosttest.Allocated(func() {
+				result, err := FixWithOptions(WithParsed(parsed), WithEnabledFixes(fix), WithMutableInput(true))
+				require.NoError(t, err)
+				assert.Equal(t, 1, result.FixCount)
+			})
+			t.Logf("%d KB", allocated>>10)
+			assert.Less(t, allocated, uint64(12<<20))
+		})
+	}
 }
