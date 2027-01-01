@@ -379,7 +379,7 @@ Merge multiple OAS documents into one.
 | `specs` | array | Array of spec objects (minimum 2) |
 | `path_strategy` | string | Collision strategy for paths |
 | `schema_strategy` | string | Collision strategy for schemas |
-| `semantic_dedup` | boolean | Enable semantic deduplication of equivalent schemas. Names that one schema tree references are kept apart |
+| `semantic_dedup` | boolean | Enable semantic deduplication of equivalent schemas. Names that one schema tree references, or that a discriminator chooses between, are kept apart |
 | `dedup_scope` | string | Which names semantic deduplication may fold: `all` (default), or `generated-only` to keep every name a source document declared |
 | `dedup_mode` | string | What becomes of the names folded into the survivor: `remove` (default) deletes them and repoints their references, `pointer` keeps each one as a `$ref` to the survivor so every name still resolves |
 | `output` | string | File path to write the merged document |

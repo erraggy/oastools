@@ -430,9 +430,9 @@ paths:
         - {name: u, in: path, required: true, schema: {type: [integer, string]}}
       responses: {"204": {description: ok}}
 `
-	for framework, source := range map[string]string{"stdlib": `PathParam(req, "u")`, "chi": `chi.URLParam(req, "u")`} {
+	for framework, binding := range map[string]string{"stdlib": `_ = bindPathValue(&srvReq.U, PathParam(req, "u"))`, "chi": `_ = bindChiPathParam(&srvReq.U, req, "u", bindPathValue)`} {
 		router := goFiles(generateFromSpec(t, path, WithServer(true), WithServerRouter(framework)))["server_router.go"]
-		assert.Contains(t, router, `_ = bindPathValue(&srvReq.U, `+source+`)`, framework)
+		assert.Contains(t, router, binding, framework)
 		assert.NotContains(t, router, "invalid path parameter: u", framework)
 	}
 }
@@ -561,9 +561,12 @@ paths:
 	}
 	for version, spec := range specs {
 		t.Run(version, func(t *testing.T) {
-			for _, framework := range []string{"stdlib", "chi"} {
+			for framework, binding := range map[string]string{
+				"stdlib": `bindRawPathValue(&srvReq.P, PathParam(req, "p"))`,
+				"chi":    `bindChiPathParam(&srvReq.P, req, "p", bindRawPathValue)`,
+			} {
 				files := goFiles(generateFromSpec(t, spec, WithServer(true), WithServerBinder(true), WithServerRouter(framework)))
-				assert.Contains(t, files["server_router.go"], "bindRawPathValue(&srvReq.P, ", framework)
+				assert.Contains(t, files["server_router.go"], binding, framework)
 				binder := files["server_binder.go"]
 				for _, field := range []string{"P", "Q", "H", "C"} {
 					assert.Contains(t, binder, "if err := bindRaw(&req."+field+", v); err != nil {", framework)

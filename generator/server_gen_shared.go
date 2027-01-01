@@ -166,6 +166,7 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 				bind := ctx.paramToBindData(param)
 				bind.FieldName = fields[param]
 				opData.PathParams = append(opData.PathParams, bind)
+				data.HasPathParams = true
 			}
 		}
 

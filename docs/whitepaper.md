@@ -1035,7 +1035,7 @@ A nullable `$ref` becomes an `anyOf` of the `$ref` and a null schema from 3.0, a
 
 - **Info rules are the validator's.** Info, Contact and License are checked by `internal/inforules.Check`, the same function the [validator](#5-validator-package) calls, so the two cannot disagree about an Info object. Beyond Info, the builder checks what its own methods and options are given (methods, operationIds, parameter constraints, `oas` tag values, and extension names, which must begin with `x-`) and not the document as a whole, so a built document can still fail validation elsewhere.
 - **Methods by version.** A fixed method is given in lowercase or uppercase. `TRACE` needs OAS 3.0, and `QUERY` and any other token need 3.2; a custom one is stored under `additionalOperations` as spelled. A method the version lacks, or a duplicate `operationId`, fails the build.
-- **Semantic deduplication** (`WithSemanticDeduplication(true)`) merges structurally identical schemas at build time with the code the [joiner](#8-joiner-package) uses (`internal/schemautil`), the surviving name chosen alphabetically. Names one schema tree references are held apart, so `OriginAddress` and `DestinationAddress` both survive under a `Shipment` that holds both.
+- **Semantic deduplication** (`WithSemanticDeduplication(true)`) merges structurally identical schemas at build time with the code the [joiner](#8-joiner-package) uses (`internal/schemautil`), the surviving name chosen alphabetically. Names that one schema tree references, or that a discriminator chooses between, are held apart, so `OriginAddress` and `DestinationAddress` both survive under a `Shipment` that holds both.
 
 ### 12.4 Server Builder
 
