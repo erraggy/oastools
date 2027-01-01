@@ -400,16 +400,16 @@ passed in is never changed, with `WithMutableInput(true)` either, and
 
 ### Documents Built in Go That Share Objects
 
-No parsed document holds one object at two places. A document built in Go can:
-one schema used by several responses, one operation under several paths. It can
-also hold itself. The copy a run writes to, for a dry run and for a run without
+No parsed document holds a schema, an operation or another such object at two
+places. A document built in Go can: one schema used by several responses, one
+operation under several paths. It can also hold itself. The copy a run writes to, for a dry run and for a run without
 `WithMutableInput(true)`, is shaped as the document is, so it holds one object
 wherever the document does. Three things follow:
 
 - A shared object is fixed once and listed once, at the first place it has. A
   dry run, a run on a copy and a run with `WithMutableInput(true)` list the same
-  fixes, and the document is written as the same JSON or YAML as when every
-  place has an object of its own.
+  fixes, and but for the cases below the document is written as the same
+  JSON or YAML as when every place has an object of its own.
 - The result shares as the input did, so a change made to the result at one
   place shows at every place that holds the object. Nothing in the result is an
   object of the input, apart from what a field of type `any` holds that is not
@@ -420,11 +420,23 @@ wherever the document does. Three things follow:
   name the same missing parameters, and one that a webhook, a reusable path
   item or a callback holds too is left as it was there. A duplicate
   operationId is renamed in an operation of its own at each place after the
-  first.
+  first. A fix that adds, removes or renames an entry of the reusable schemas,
+  of another kind of component or of `paths` gives that field a map of its own
+  first, so a schema whose `properties` are the same map keeps its entries.
 
-One case keeps one name where separate objects would get several: a path item
-that a callback holds and another place holds too is read once, so its
-operations have one operationId at every place that holds it.
+Two cases are written differently than with separate objects, in every run:
+
+- A path item that a callback holds and another place holds too is read once,
+  so its operations have one operationId at every place that holds it.
+- A place the document's version does not define, such as a `query` operation
+  below OAS 3.2 or `webhooks` in OAS 3.0, is read by no fix. Where it holds an
+  object that a defined place holds too, it is written with that object's
+  fixes.
+
+With `WithMutableInput(true)` there is a third: where Go code uses the map of
+`paths` itself as a callback, a path item the path parameter fix or the
+operationId fix puts under a path is put into that callback too. A run on a
+copy keeps the two apart.
 
 ### Generic Schema Renaming
 

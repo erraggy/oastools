@@ -208,7 +208,8 @@ type Fixer struct {
 	// several places, and can hold itself: the copy holds one object at the
 	// same places, so a schema is fixed once, and listed once, at the first
 	// place it has. A dry run, a run on a copy and a run with MutableInput
-	// list the same fixes. No parsed document holds an object at two places.
+	// list the same fixes. No parsed document holds a schema, an operation or
+	// another such object at two places.
 	DryRun bool
 	// StubConfig configures how missing reference stubs are created.
 	StubConfig StubConfig

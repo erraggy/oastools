@@ -28,15 +28,18 @@ import (
 // function, a map of another type.
 //
 // The copy is shaped as the document is: each pointer, map and slice is
-// copied once, so what two places of the document share, the same two places
-// of the copy share, and a document that holds itself has a copy that holds
-// itself the same way. No parsed document shares anything between two places
-// of its typed values, and for one the copy is the one DeepCopy makes. A
-// document built in Go can use one schema at any number of places, and those
-// at any number of places again, so a copy for each use has no bound the
-// document's size gives. A caller that changes the copy at one place of
-// several changes all of them, as it would in the document. A nil doc gives
-// nil.
+// copied once, so a value two places of the document hold is one value at the
+// same two places of the copy, and a document that holds itself has a copy
+// that holds itself the same way. Two things are two values here though the
+// document keeps them in one place in memory: one map used as two types
+// (parser.Paths and a map of path items), and two lists that begin together
+// and differ in length. A parse gives every place an object of its own (a
+// schema, an operation), and the copy of a parsed document is deeply equal to
+// the one DeepCopy makes. A document built in Go can use one schema at any
+// number of places, and those at any number of places again, so a copy for
+// each use has no bound the document's size gives. A caller that changes the
+// copy at one place of several changes all of them, as it would in the
+// document. A nil doc gives nil.
 func Copy[T any](doc *T) *T {
 	c := copier{made: make(map[origin]reflect.Value), free: make(map[reflect.Type][]entry)}
 	return c.value(reflect.ValueOf(doc)).Interface().(*T)

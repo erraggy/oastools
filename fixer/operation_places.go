@@ -1,6 +1,8 @@
 package fixer
 
 import (
+	"maps"
+
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -44,7 +46,8 @@ type operationPlaces struct {
 
 // onlyAt reports whether at is the first place that holds op and nothing
 // outside paths holds it, so that a later place finds what is written into it
-// here in changed. It readies changed for that.
+// here in changed. It readies changed for that. An operation in changed was
+// written into at its first place, so at any later one the answer is no.
 func (p *operationPlaces) onlyAt(op *parser.Operation, at operationPlace) bool {
 	p.readDocument()
 	return p.first[op] == at && !p.elsewhereOperations[op]
@@ -110,13 +113,13 @@ func (p *operationPlaces) readDocument() {
 		}
 	}
 	holdCallbacks(p.walk.components)
-	if p.walk.version != parser.OASVersion20 {
-		for _, item := range paths {
-			if item != nil && holdsCallbacks(item) {
-				for _, op := range parser.GetOperations(item, p.walk.version) {
-					if op != nil {
-						holdCallbacks(op.Callbacks)
-					}
+	for _, item := range paths {
+		// Few path items have a callback, and the others cost no map of
+		// their operations.
+		if item != nil && holdsCallbacks(item) {
+			for _, op := range parser.GetOperations(item, p.walk.version) {
+				if op != nil {
+					holdCallbacks(op.Callbacks)
 				}
 			}
 		}
@@ -131,4 +134,15 @@ func (p *operationPlaces) readDocument() {
 			}
 		}
 	}
+}
+
+// ownMap gives a field of the document a map that nothing else holds, and
+// returns it. A document built in Go can use one map at two places, the
+// reusable schemas as the properties of a schema or the paths as a callback,
+// and a fix that adds, removes or renames an entry of the field means that
+// place alone. It is called before the first such write, so a run that makes
+// none costs no map.
+func ownMap[M ~map[K]V, K comparable, V any](held *M) M {
+	*held = maps.Clone(*held)
+	return *held
 }

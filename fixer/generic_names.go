@@ -8,6 +8,7 @@ package fixer
 import (
 	"fmt"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -1031,18 +1032,23 @@ func rewriteSchemaRefs(schema *parser.Schema, renames refRenameMap) {
 		rewriteSchemaRefs(propSchema, renames)
 	}
 
-	// Discriminator mapping values
-	if schema.Discriminator != nil {
-		for key, ref := range schema.Discriminator.Mapping {
-			if newValue, ok := lookupRenamedMappingValue(ref, renames); ok {
-				schema.Discriminator.Mapping[key] = newValue
+	// Discriminator mapping values. Two schemas of a document built in Go can
+	// hold one discriminator, or two that hold one mapping, and a value read
+	// again after it was rewritten can be the decoded spelling of another
+	// schema's old name. So each is rewritten once.
+	if d := schema.Discriminator; d != nil && renames.visited.first(d) {
+		if len(d.Mapping) > 0 && renames.visited.first(reflect.ValueOf(d.Mapping).UnsafePointer()) {
+			for key, ref := range d.Mapping {
+				if newValue, ok := lookupRenamedMappingValue(ref, renames); ok {
+					d.Mapping[key] = newValue
+				}
 			}
 		}
 		// defaultMapping (OAS 3.2+) names a schema exactly as a mapping value
 		// does, in either spelling, so it goes through the same lookup. Rewriting
 		// mapping without it leaves the fallback target dangling after a rename.
-		if newValue, ok := lookupRenamedMappingValue(schema.Discriminator.DefaultMapping, renames); ok {
-			schema.Discriminator.DefaultMapping = newValue
+		if newValue, ok := lookupRenamedMappingValue(d.DefaultMapping, renames); ok {
+			d.DefaultMapping = newValue
 		}
 	}
 }

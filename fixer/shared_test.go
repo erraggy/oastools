@@ -443,7 +443,7 @@ func TestAnOperationPathsWithOneTemplateHoldIsFixedOnce(t *testing.T) {
 		op := &parser.Operation{Responses: okResponses()}
 		return &parser.OAS3Document{
 			OpenAPI: "3.0.3", OASVersion: parser.OASVersion303, Info: &parser.Info{Title: "t", Version: "1"},
-			Paths: parser.Paths{"/a/{x}": {Get: op, Put: op}, "/b/{x}": {Get: op}, "/c/{x}/{y}": {Get: op}},
+			Paths: parser.Paths{"/a/{x}": {Get: op, Put: op}, "/b/{x}": {Get: op}, "/c/{x}/{y}": {Get: op}, "/d": {Get: op}},
 		}
 	}
 	everyMode(t, build, FixTypeMissingPathParameter, func(t *testing.T, fixed *parser.OAS3Document) {
@@ -451,9 +451,19 @@ func TestAnOperationPathsWithOneTemplateHoldIsFixedOnce(t *testing.T) {
 		assert.Same(t, fixed.Paths["/a/{x}"].Get, fixed.Paths["/a/{x}"].Put)
 		assert.Same(t, fixed.Paths["/a/{x}"].Get, fixed.Paths["/b/{x}"].Get)
 		assert.Equal(t, []string{"x", "y"}, paramNames(fixed.Paths["/c/{x}/{y}"].Get))
+		assert.Empty(t, fixed.Paths["/d"].Get.Parameters, "a path with no template")
 	})
 
+	// A path item only one path holds stays that path item, with an operation
+	// of its own in it.
 	doc := build()
+	later := doc.Paths["/c/{x}/{y}"]
+	_, err := FixWithOptions(WithParsed(parsedOAS3(doc)), WithEnabledFixes(FixTypeMissingPathParameter), WithMutableInput(true))
+	require.NoError(t, err)
+	assert.Same(t, later, doc.Paths["/c/{x}/{y}"])
+	assert.NotSame(t, doc.Paths["/a/{x}"].Get, later.Get)
+
+	doc = build()
 	result, err := FixWithOptions(WithParsed(parsedOAS3(doc)), WithEnabledFixes(FixTypeMissingPathParameter))
 	require.NoError(t, err)
 	paths := make([]string, 0, len(result.Fixes))
@@ -476,14 +486,29 @@ func TestAPathItemHeldAtSeveralPlacesGetsTheParametersOfEachPath(t *testing.T) {
 		outside := &parser.PathItem{Post: &parser.Operation{Responses: okResponses()}}
 		called := &parser.PathItem{Post: &parser.Operation{Responses: okResponses()}}
 		outside.Post.Callbacks = map[string]*parser.Callback{"event": {"http://h": called}}
+		// Path items that only callbacks hold beside a path: one in a callback
+		// of an operation under paths, one in a callback of an operation that
+		// is itself in a callback only, and one in a reusable callback.
+		nested := &parser.PathItem{Post: &parser.Operation{Responses: okResponses()}}
+		middle := &parser.PathItem{Post: &parser.Operation{Responses: okResponses(),
+			Callbacks: map[string]*parser.Callback{"nested": {"http://n": nested}}}}
+		direct := &parser.PathItem{Post: &parser.Operation{Responses: okResponses(),
+			Callbacks: map[string]*parser.Callback{"middle": {"http://m": middle}}}}
+		caller := &parser.PathItem{Post: &parser.Operation{Responses: okResponses(),
+			Callbacks: map[string]*parser.Callback{"direct": {"http://d": direct}}}}
+		reusable := &parser.PathItem{Post: &parser.Operation{Responses: okResponses()}}
 		return &parser.OAS3Document{
 			OpenAPI: "3.2.0", OASVersion: parser.OASVersion320, Info: &parser.Info{Title: "t", Version: "1"},
 			Paths: parser.Paths{
 				"/a/{x}": item, "/b/{x}": item, "/c/{y}": item,
 				"/hook/{h}": outside, "/called/{c}": called,
+				"/caller": caller, "/direct/{d}": direct, "/nested/{n}": nested, "/reusable/{r}": reusable,
 			},
-			Webhooks:   map[string]*parser.PathItem{"hook": outside},
-			Components: &parser.Components{PathItems: map[string]*parser.PathItem{"Hook": outside}},
+			Webhooks: map[string]*parser.PathItem{"hook": outside},
+			Components: &parser.Components{
+				PathItems: map[string]*parser.PathItem{"Hook": outside},
+				Callbacks: map[string]*parser.Callback{"Reusable": {"http://r": reusable}},
+			},
 		}
 	}
 	everyMode(t, build, FixTypeMissingPathParameter, func(t *testing.T, fixed *parser.OAS3Document) {
@@ -502,6 +527,15 @@ func TestAPathItemHeldAtSeveralPlacesGetsTheParametersOfEachPath(t *testing.T) {
 		called := (*paths["/hook/{h}"].Post.Callbacks["event"])["http://h"]
 		assert.Empty(t, called.Post.Parameters)
 		assert.Same(t, called, (*fixed.Webhooks["hook"].Post.Callbacks["event"])["http://h"])
+
+		assert.Equal(t, []string{"d"}, paramNames(paths["/direct/{d}"].Post))
+		assert.Equal(t, []string{"n"}, paramNames(paths["/nested/{n}"].Post))
+		assert.Equal(t, []string{"r"}, paramNames(paths["/reusable/{r}"].Post))
+		direct := (*paths["/caller"].Post.Callbacks["direct"])["http://d"]
+		assert.Empty(t, direct.Post.Parameters)
+		middle := (*direct.Post.Callbacks["middle"])["http://m"]
+		assert.Empty(t, (*middle.Post.Callbacks["nested"])["http://n"].Post.Parameters)
+		assert.Empty(t, (*fixed.Components.Callbacks["Reusable"])["http://r"].Post.Parameters)
 	})
 }
 
@@ -552,6 +586,123 @@ func TestARunOnAParseWithResolvedReferencesFixesEveryPlace(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, written(t, want.Document), written(t, got.Document))
 			assert.Equal(t, want.Fixes, got.Fixes)
+		})
+	}
+}
+
+// sharedMaps are documents that use one map at two places, each with the fix
+// that adds, removes or renames an entry of one of them.
+var sharedMaps = map[string]struct {
+	fix   FixType
+	build func() *parser.OAS3Document
+}{
+	"the schemas as the properties of a schema, renamed": {FixTypeRenamedGenericSchema, func() *parser.OAS3Document {
+		return schemasAsProperties(map[string]*parser.Schema{"Page[Pet]": {Type: "string"}})
+	}},
+	"the schemas as the properties of a schema, pruned": {FixTypePrunedUnusedSchema, func() *parser.OAS3Document {
+		return schemasAsProperties(map[string]*parser.Schema{"id": {Type: "string"}})
+	}},
+	"the schemas as the properties of a schema, stubbed": {FixTypeStubMissingRef, func() *parser.OAS3Document {
+		return schemasAsProperties(map[string]*parser.Schema{"id": {Ref: "#/components/schemas/Gone"}})
+	}},
+	"the responses as those of an operation": {FixTypeStubMissingRef, func() *parser.OAS3Document {
+		doc := schemasAsProperties(nil)
+		responses := map[string]*parser.Response{"200": {Ref: "#/components/responses/Gone"}}
+		doc.Components.Responses = responses
+		doc.Paths["/a"].Get.Responses.Codes = responses
+		return doc
+	}},
+	"the headers as those of a response": {FixTypeStubMissingRef, func() *parser.OAS3Document {
+		doc := schemasAsProperties(nil)
+		headers := map[string]*parser.Header{"X-Rate": {Ref: "#/components/headers/Gone"}}
+		doc.Components.Headers = headers
+		doc.Paths["/a"].Get.Responses.Codes["200"].Headers = headers
+		return doc
+	}},
+	"the reusable path items as the webhooks": {FixTypeStubMissingRef, func() *parser.OAS3Document {
+		doc := schemasAsProperties(nil)
+		items := map[string]*parser.PathItem{"hook": {Ref: "#/components/pathItems/Gone"}}
+		doc.Components.PathItems, doc.Webhooks = items, items
+		return doc
+	}},
+	"the paths as the webhooks": {FixTypePrunedEmptyPath, func() *parser.OAS3Document {
+		doc := schemasAsProperties(nil)
+		doc.Paths["/empty"] = &parser.PathItem{}
+		doc.Webhooks = doc.Paths
+		return doc
+	}},
+	"the paths as a callback": {FixTypePrunedEmptyPath, func() *parser.OAS3Document {
+		doc := schemasAsProperties(nil)
+		doc.Paths["/empty"] = &parser.PathItem{}
+		callback := parser.Callback(doc.Paths)
+		doc.Components.Callbacks = map[string]*parser.Callback{"Paths": &callback}
+		return doc
+	}},
+}
+
+// schemasAsProperties is a document whose reusable schemas are also the
+// properties of the schema of its one response.
+func schemasAsProperties(schemas map[string]*parser.Schema) *parser.OAS3Document {
+	responses := okResponses()
+	responses.Codes["200"].Content = map[string]*parser.MediaType{"application/json": {
+		Schema: &parser.Schema{Type: "object", Properties: schemas},
+	}}
+	return &parser.OAS3Document{
+		OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+		Paths:      parser.Paths{"/a": {Get: &parser.Operation{Responses: responses}}},
+		Components: &parser.Components{Schemas: schemas},
+	}
+}
+
+// writesAsApart holds every way of running a fix to the document a run writes
+// when every place of the document has an object of its own.
+func writesAsApart(t *testing.T, build func() *parser.OAS3Document, fix FixType) {
+	t.Helper()
+	apart, err := FixWithOptions(WithParsed(parsedOAS3(build().DeepCopy())), WithEnabledFixes(fix), WithMutableInput(true))
+	require.NoError(t, err)
+	require.Positive(t, apart.FixCount, "the document needs the fix")
+	want := written(t, apart.Document)
+
+	everyMode(t, build, fix, func(t *testing.T, fixed *parser.OAS3Document) {
+		assert.Equal(t, want, written(t, fixed))
+	})
+}
+
+// A fix that adds, removes or renames an entry of a field of the document
+// means that field, and not another place that holds the same map.
+func TestAFixOfAFieldLeavesAnotherPlaceThatHoldsItsMap(t *testing.T) {
+	for name, c := range sharedMaps {
+		t.Run(name, func(t *testing.T) {
+			writesAsApart(t, c.build, c.fix)
+		})
+	}
+}
+
+// A discriminator two schemas hold, or a mapping two discriminators hold, is
+// rewritten once. Read again, the new name of one schema is the decoded
+// spelling of the old name of another.
+func TestADiscriminatorHeldAtTwoPlacesIsRenamedOnce(t *testing.T) {
+	for name, whole := range map[string]bool{"one discriminator": true, "one mapping": false} {
+		t.Run(name, func(t *testing.T) {
+			build := func() *parser.OAS3Document {
+				mapping := map[string]string{"a": "#/components/schemas/Pet@A"}
+				first := &parser.Discriminator{PropertyName: "kind", Mapping: mapping, DefaultMapping: "#/components/schemas/Pet@A"}
+				second := first
+				if !whole {
+					second = &parser.Discriminator{PropertyName: "kind", Mapping: mapping}
+				}
+				doc := schemasAsProperties(map[string]*parser.Schema{"Pet@A": {Type: "string"}, "Pet%5FA": {Type: "integer"}})
+				doc.Components.Schemas["One"] = &parser.Schema{Discriminator: first}
+				doc.Components.Schemas["Two"] = &parser.Schema{Discriminator: second}
+				return doc
+			}
+			writesAsApart(t, build, FixTypeRenamedGenericSchema)
+			everyMode(t, build, FixTypeRenamedGenericSchema, func(t *testing.T, fixed *parser.OAS3Document) {
+				for _, holder := range []string{"One", "Two"} {
+					assert.Equal(t, "#/components/schemas/Pet_A", fixed.Components.Schemas[holder].Discriminator.Mapping["a"], holder)
+				}
+				assert.Equal(t, "#/components/schemas/Pet_A", fixed.Components.Schemas["One"].Discriminator.DefaultMapping)
+			})
 		})
 	}
 }

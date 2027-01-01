@@ -80,9 +80,6 @@ func (f *Fixer) fixMissingPathParameters(walk pathItemWalk, resolver paramutil.R
 		// The template and the path item's own parameters are read once for
 		// the path item, not once for each of its operations.
 		undeclared := undeclaredTemplateParams(pathPattern, pathItem, resolver)
-		// own is whether this path alone holds pathItem, which is so for one
-		// made here.
-		own := false
 
 		for _, method := range methods {
 			op := operations[method]
@@ -106,16 +103,15 @@ func (f *Fixer) fixMissingPathParameters(walk pathItemWalk, resolver paramutil.R
 			if !result.output.add(FixTypeMissingPathParameter, addedParametersSize(missingParams, version == parser.OASVersion20)) {
 				return
 			}
-			at := operationPlace{path: pathPattern, method: method}
-			if earlier != nil || !places.onlyAt(op, at) {
+			if !places.onlyAt(op, operationPlace{path: pathPattern, method: method}) {
 				// Another place holds the operation, and needs other parameters
 				// or none. This one gets an operation of its own, in a path item
-				// of its own where another place holds that too.
-				if !own && places.shared(pathItem) {
+				// of its own where another place holds that too, which is never
+				// so for one made here.
+				if places.shared(pathItem) {
 					pathItem = ownPathItem(pathItem)
 					paths[pathPattern] = pathItem
 				}
-				own = true
 				op = ownOperation(pathItem, method, op)
 				op.Parameters = declared
 			} else if len(missingParams) > 0 {
@@ -170,7 +166,7 @@ func (f *Fixer) fixInvalidSchemaNamesOAS2(doc *parser.OAS2Document, result *FixR
 	}
 
 	// Rename invalid schemas and get the ref rename map
-	refRenames := f.renameInvalidSchemas(doc.Definitions, doc, result)
+	refRenames := f.renameInvalidSchemas(&doc.Definitions, doc, result)
 	if len(refRenames.refs) == 0 {
 		return
 	}
@@ -248,7 +244,7 @@ func (f *Fixer) pruneUnusedSchemasOAS2(doc *parser.OAS2Document, result *FixResu
 	collector.CollectOAS2(doc)
 
 	// Prune unreferenced schemas
-	f.pruneSchemas(doc.Definitions, collector, doc, result)
+	f.pruneSchemas(&doc.Definitions, collector, doc, result)
 
 	// Set definitions to nil if empty after pruning
 	if len(doc.Definitions) == 0 {

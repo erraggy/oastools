@@ -377,16 +377,23 @@ func isPathItemEmpty(pathItem *parser.PathItem, version parser.OASVersion) bool 
 }
 
 // pruneEmptyPaths removes path items that have no operations defined.
-// This is a shared implementation used by both OAS 2.0 and OAS 3.x.
-func (f *Fixer) pruneEmptyPaths(paths parser.Paths, result *FixResult, version parser.OASVersion) {
+// This is a shared implementation used by both OAS 2.0 and OAS 3.x. held is the
+// document's field, which is given a map of its own before a path is removed
+// (see ownMap).
+func (f *Fixer) pruneEmptyPaths(held *parser.Paths, result *FixResult, version parser.OASVersion) {
+	paths := *held
 	if paths == nil {
 		return
 	}
 
 	// Sorted so that the fixes are recorded in one order.
+	own := false
 	for _, pathKey := range maputil.SortedKeys(paths) {
 		pathItem := paths[pathKey]
 		if isPathItemEmpty(pathItem, version) {
+			if !own {
+				paths, own = ownMap(held), true
+			}
 			delete(paths, pathKey)
 			f.addFix(result, func() Fix {
 				return Fix{

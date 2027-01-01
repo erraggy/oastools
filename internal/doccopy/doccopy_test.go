@@ -815,9 +815,10 @@ func reachedTwice(doc any, limit int, pointersOnly bool) []string {
 // A parse gives every place of a document an object of its own, so the copy
 // of a parsed document is the one DeepCopy makes but for one thing. With
 // references resolved, the places a reference was written at hold one list or
-// one object in a field of type any (an enum, a list of types, the parameters
-// of a link), in objects of their own, and the copy holds one there too. A
-// fix replaces such a list in the object it fixes and does not write into it.
+// one object in a field that holds any value (an enum, a list of types, a
+// default, the parameters of a link), in objects of their own, and the copy
+// holds one there too. A fix replaces such a value in the object it fixes and
+// does not write into it.
 func TestNoParsedDocumentHoldsAValueAtTwoPlaces(t *testing.T) {
 	const largest = 4 << 20
 	read := 0
