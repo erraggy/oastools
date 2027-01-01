@@ -94,8 +94,15 @@ paths:
       operationId: same
       parameters:
         - {name: y, in: path, schema: {type: string}}
+      requestBody: {$ref: '#/components/requestBodies/Gone'}
+      callbacks:
+        gone: {$ref: '#/components/callbacks/Gone'}
       responses:
-        '200': {description: d}
+        '200':
+          description: d
+          headers: {X-Gone: {$ref: '#/components/headers/Gone'}}
+          content: {text/plain: {examples: {gone: {$ref: '#/components/examples/Gone'}}}}
+  /gone: {$ref: '#/components/pathItems/Gone'}
 webhooks:
   hook:
     post:

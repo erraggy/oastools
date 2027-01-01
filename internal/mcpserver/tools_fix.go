@@ -17,7 +17,7 @@ type fixInput struct {
 	FixSchemaNames           bool      `json:"fix_schema_names,omitempty"            jsonschema:"Rename schemas whose names are illegal for the document's OAS version (such as Response[User]) and rewrite the $refs to them"`
 	FixDuplicateOperationIds bool      `json:"fix_duplicate_operationids,omitempty"  jsonschema:"Fix duplicate operationId values"`
 	Prune                    bool      `json:"prune,omitempty"                       jsonschema:"Remove empty paths and unused schemas"`
-	StubMissingRefs          bool      `json:"stub_missing_refs,omitempty"           jsonschema:"Create stub schemas and responses for missing $ref targets"`
+	StubMissingRefs          bool      `json:"stub_missing_refs,omitempty"           jsonschema:"Create stubs for missing $ref targets (not for parameters\\, links or security schemes)"`
 	DryRun                   bool      `json:"dry_run,omitempty"                     jsonschema:"Preview fixes without applying them"`
 	IncludeDocument          bool      `json:"include_document,omitempty"            jsonschema:"Include the full corrected document in output"`
 	Output                   string    `json:"output,omitempty"                     jsonschema:"File path to write the fixed document. If omitted the document is returned inline when include_document is true."`

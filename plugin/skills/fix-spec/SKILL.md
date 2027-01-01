@@ -21,7 +21,7 @@ Include any specific fix flags the user requested:
 - `fix_schema_names` -- Rename schemas whose names are illegal for the document's OAS version, such as `Response[User]`, and rewrite the `$ref`s to them
 - `fix_duplicate_operationids` -- Deduplicate operationId values
 - `prune` -- Remove empty paths and unused schemas
-- `stub_missing_refs` -- Create stub schemas and responses for missing `$ref` targets
+- `stub_missing_refs` -- Create stubs for missing `$ref` targets (not for parameters, links or security schemes, which need the author)
 
 If no specific flags are given, the tool applies the default fixes: adding missing path parameters, setting `required: true` on path parameters that omit it, and, in OAS 3.1 and later, writing `nullable: true` beside a `type` as `"null"` in that type.
 
