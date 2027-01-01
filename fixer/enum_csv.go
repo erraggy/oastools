@@ -584,17 +584,23 @@ func expandCSVEnumValues(schemaType string, enum []any, most int) (expanded []an
 // other than the one written.
 const maxExactInteger = 1 << 53
 
+// maxNumberText is the longest text, in bytes, that is read as a number.
+// strconv.ParseFloat keeps 800 digits and reads the first five of an exponent.
+// Past the one, or with enough zeros to make up for the other, it reads some
+// texts as another number: 1 written as 0.000...1e100000 as 0.
+const maxNumberText = 800
+
 // parseNumericValue parses a string into the numeric type schemaType names, and
 // reports whether it is one. It makes no error to say why not: a CSV text can
 // hold any number of parts that are not. NaN and the infinities are none, since
-// JSON has no way to write them.
+// JSON has no way to write them, and neither is a text over maxNumberText.
 //
 // A whole number written in digits alone is an int64 or a uint64 under either
 // type, and is read in base 10 whatever it begins with: a float64 would round a
 // large one, and YAML would spell a million 1e+06. One written with a point or an
 // exponent is a float64 under "number".
 func parseNumericValue(s string, schemaType string) (any, bool) {
-	if schemaType != "integer" && schemaType != "number" {
+	if schemaType != "integer" && schemaType != "number" || len(s) > maxNumberText {
 		return nil, false
 	}
 	// A part that is no number is refused here, by the one call that makes an

@@ -3,6 +3,7 @@ package fixer
 import (
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/parser"
@@ -86,9 +87,14 @@ func TestParseNumericValue(t *testing.T) {
 		{"-Infinity", nil, nil},
 		{"1e400", nil, nil},
 		{"two", nil, nil},
+		// Each is 1, and strconv.ParseFloat reads the first two as 0.
+		{"0." + strings.Repeat("0", 99999) + "1e100000", nil, nil},
+		{"1" + strings.Repeat("0", 99999) + "e-99999", nil, nil},
+		{"1." + strings.Repeat("0", maxNumberText-1), nil, nil},
+		{"1." + strings.Repeat("0", maxNumberText-2), int64(1), 1.0},
 	}
 	for _, tt := range tests {
-		t.Run(tt.text, func(t *testing.T) {
+		t.Run(tt.text[:min(len(tt.text), 20)], func(t *testing.T) {
 			for schemaType, want := range map[string]any{"integer": tt.integer, "number": tt.number, "string": nil} {
 				got, ok := parseNumericValue(tt.text, schemaType)
 				assert.Equal(t, want != nil, ok, schemaType)

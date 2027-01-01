@@ -117,7 +117,8 @@ option is `expand_csv_enums`.
 
 A part that is no number of the type (`two`, or `NaN`, which JSON cannot write) is
 left out and named in the fix's description, which ends a long list of them with
-their number, and an enum with no other part is left as written. Where the type
+their number, and an enum with no other part is left as written. A part over 800
+bytes long is left out as well, since Go can read one as another number. Where the type
 is `integer`, a value past the 64-bit range is left out too, and so is one of 2^53
 or more written with a point or an exponent. Where it is `number`, a value past the
 64-bit range is rounded, as the parser rounds one written alone. The comma is always read
