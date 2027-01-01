@@ -228,7 +228,7 @@ func (f *Fixer) rewriteParameterRefs(param *parser.Parameter, refRenames refRena
 
 // rewriteHeaderRefs rewrites $refs in a header.
 func (f *Fixer) rewriteHeaderRefs(header *parser.Header, refRenames refRenameMap) {
-	if header == nil || !refRenames.visited.first(header) {
+	if header == nil {
 		return
 	}
 	if header.Schema != nil {

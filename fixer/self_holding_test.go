@@ -316,9 +316,9 @@ func TestAPassReadsADeepSchemaWrittenAsAMap(t *testing.T) {
 	assert.Empty(t, result.Fixes)
 }
 
-// Path items, responses, headers, media types and encodings that all lead to
-// each other are each read once too, or every way to a media type costs a walk
-// of everything below it.
+// Path items, responses, headers, media types and encodings may all lead to each
+// other. What is below a media type is walked once however many ways lead to it,
+// or each of them costs a walk of every encoding.
 func TestAKnotOfManyKindsOfObjectIsReadOnce(t *testing.T) {
 	const size = 24
 	build := func() parser.ParseResult {
