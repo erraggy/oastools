@@ -254,6 +254,8 @@ type ServerRouterFileData struct {
 	Framework  string // "stdlib"
 	Routes     []RouteData
 	Operations []RouterOperationData
+	// HasPathParams reports whether the chi router needs its binding helper.
+	HasPathParams bool
 	// DeclareWriters has the router declare WriteJSON and WriteError, which
 	// server_responses.go otherwise declares.
 	DeclareWriters bool
