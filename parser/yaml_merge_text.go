@@ -113,16 +113,52 @@ func (f *yamlAnyFields) restoreMergeText(node *yaml.Node, out any) {
 			}
 		}
 	}
+	nulls := sync.OnceValue(func() map[string]bool { return yamlMergedNulls(node) })
+	restored := func(entry yamlEntry[string], built any) any {
+		value := yamlWithMergeText(entry.value, built)
+		if built == nil && value != nil && nulls()[entry.key] {
+			return nil
+		}
+		return value
+	}
 	for _, entry := range entries {
 		if i, ok := f.byKey[entry.key]; ok {
 			field := target.Field(i)
-			if value := yamlWithMergeText(entry.value, field.Interface()); value != nil {
+			if value := restored(entry, field.Interface()); value != nil {
 				field.Set(reflect.ValueOf(value))
 			}
 		} else if built, ok := extra[entry.key]; ok {
-			extra[entry.key] = yamlWithMergeText(entry.value, built)
+			extra[entry.key] = restored(entry, built)
 		}
 	}
+}
+
+// yamlMergedNulls returns the keys that have a null in a mapping merged into
+// mapping. Where one is unset, the library may have built that null, by rules for
+// merges the caller gave, and not left out a `<<`.
+func yamlMergedNulls(mapping *yaml.Node) map[string]bool {
+	source := yamlMergedInto(mapping)
+	if source == nil {
+		return nil
+	}
+	nulls := make(map[string]bool)
+	yamlEachMerged(source, 1, func(own *yaml.Node) bool {
+		entries, ok := yamlOwnEntries[string](nil, own)
+		for _, entry := range entries {
+			value := entry.value
+			if yamlIsMergeMark(value) {
+				continue
+			}
+			if value.Kind == yaml.AliasNode && value.Alias != nil {
+				value = value.Alias
+			}
+			if (value.Kind == yaml.ScalarNode || value.Tag != "") && yamlIsNull(value) {
+				nulls[entry.key] = true
+			}
+		}
+		return ok
+	})
+	return nulls
 }
 
 // yamlEntry is an entry of a mapping, its key as the library reads it.

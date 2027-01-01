@@ -340,6 +340,22 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 			`{<<: {default: <<, x-a: 1}}`, &ServerVariable{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
 			&ServerVariable{DefaultAbsent: true, Extra: map[string]any{"<<": map[string]any{"default": "<<", "x-a": 1}}},
 		},
+		"a merged null that the last wins over a field": {
+			`{default: <<, <<: {default: ~}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))},
+			&Schema{},
+		},
+		"a merged null that the last wins over an extension": {
+			`{x-a: <<, <<: {x-a: ~}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))},
+			&Schema{Extra: map[string]any{"x-a": nil}},
+		},
+		"a merged null behind an alias": {
+			`{x-n: &n ~, default: <<, <<: {default: *n}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))},
+			&Schema{Extra: map[string]any{"x-n": nil}},
+		},
+		"a merged null that the last wins over a default": {
+			`{default: <<, <<: {default: ~}}`, &ServerVariable{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))},
+			&ServerVariable{DefaultAbsent: true},
+		},
 		"a key written again as a null": {
 			`{example: {a: <<, a: ~}}`, &Schema{}, []yaml.Option{repeats}, &Schema{Example: map[string]any{"a": nil}},
 		},

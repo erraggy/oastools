@@ -111,7 +111,8 @@ the values:
   `ServerVariable`, `Encoding` and `Discriminator`) put the text back, so
   `enum: [<<, a]` and `default: <<` in a schema are read as written. They leave
   an object as the library built it where its keys do not say what each value is,
-  such as one key spelled two ways (`{0x1: a, 1: <<}`). They go by the library's
+  such as one key spelled two ways (`{0x1: a, 1: <<}`), and a field or an extension
+  unset where a merge has a null for it. Otherwise they go by the library's
   default rules for merges: with `mergekey.WithConflicts("last")`, a list or an
   object that holds a `<<` and is replaced by a merged one can put its `<<` into
   that one. The fields of the other types lose it with no error: a `Parameter`
