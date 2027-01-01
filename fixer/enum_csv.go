@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
@@ -616,6 +617,7 @@ func parseNumericValue(s string, schemaType string) (any, bool) {
 	if schemaType == "number" {
 		return v, true
 	}
-	// JSON Schema counts 1.0 and 1e3 as integers.
-	return int64(v), math.Abs(v) < maxExactInteger
+	// JSON Schema counts 1.0 and 1e3 as integers, in JSON's spelling, and not
+	// 1.9999999999999999, which v holds as 2.
+	return int64(v), math.Abs(v) < maxExactInteger && equalutil.IsWholeJSONNumber(s)
 }
