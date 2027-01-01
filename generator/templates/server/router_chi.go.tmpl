@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 {{- end}}
 	"net/http"
+{{- if .HasPathParams}}
+	"net/url"
+{{- end}}
 
 	"github.com/go-chi/chi/v5"
 )
@@ -79,6 +82,22 @@ func getErrorHandler(req *http.Request) ErrorHandler {
 	return nil
 }
 
+{{if .HasPathParams}}
+// Chi matches URL.RawPath when it is set and URL.Path otherwise. Only
+// unescape parameters from RawPath; those from Path are already decoded.
+func bindChiPathParam(dst any, req *http.Request, name string, bind func(any, string) error) error {
+	value := chi.URLParam(req, name)
+	if req.URL.RawPath != "" {
+		var err error
+		value, err = url.PathUnescape(value)
+		if err != nil {
+			return err
+		}
+	}
+	return bind(dst, value)
+}
+{{end}}
+
 {{range .Operations}}
 func handle{{.MethodName}}Chi(server ServerInterface, w http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
@@ -92,9 +111,9 @@ func handle{{.MethodName}}Chi(server ServerInterface, w http.ResponseWriter, req
 	// Extract path parameter: {{.Name | comment}}
 	{{- if .Lenient}}
 	// The parameter admits values its field type cannot hold; such a one is left unset.
-	_ = {{.PathBindFunc}}(&srvReq.{{.FieldName}}, chi.URLParam(req, {{.Name | quote}}))
+	_ = bindChiPathParam(&srvReq.{{.FieldName}}, req, {{.Name | quote}}, {{.PathBindFunc}})
 	{{- else}}
-	if err := {{.PathBindFunc}}(&srvReq.{{.FieldName}}, chi.URLParam(req, {{.Name | quote}})); err != nil {
+	if err := bindChiPathParam(&srvReq.{{.FieldName}}, req, {{.Name | quote}}, {{.PathBindFunc}}); err != nil {
 		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
 		return
 	}
