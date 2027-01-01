@@ -231,6 +231,10 @@ func (r *Responses) UnmarshalYAML(unmarshal func(any) error) error {
 			}
 			read.Extra[key] = generic[yamlExtensionKey(key)]
 		}
+		for key, built := range read.Extra {
+			value := nodes[key]
+			read.Extra[key] = yamlWithMergeText(&value, built)
+		}
 	}
 	*r = read
 	return nil
