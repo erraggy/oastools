@@ -168,6 +168,41 @@ paths:
 	}
 }
 
+// TestOnlyTheOperationThatDeclaresTheNameIsLeft holds the fix to each operation's
+// own parameters: the one that declares the name gets nothing and is reported,
+// and the other gets the whole expression as a name.
+func TestOnlyTheOperationThatDeclaresTheNameIsLeft(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a/{+name}:
+    get:
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses: {"200": {description: ok}}
+    put:
+      responses: {"200": {description: ok}}
+`)))
+	require.NoError(t, err)
+	f := New()
+	f.EnabledFixes = []FixType{FixTypeMissingPathParameter}
+	result, err := f.FixParsed(*parsed)
+	require.NoError(t, err)
+
+	doc, ok := result.Document.(*parser.OAS3Document)
+	require.True(t, ok, "%T", result.Document)
+	item := doc.Paths["/a/{+name}"]
+	require.Len(t, item.Get.Parameters, 1)
+	assert.Equal(t, "name", item.Get.Parameters[0].Name)
+	require.Len(t, item.Put.Parameters, 1)
+	assert.Equal(t, "+name", item.Put.Parameters[0].Name)
+
+	checked, err := validator.New().ValidateParsed(*result.ToParseResult())
+	require.NoError(t, err)
+	require.Len(t, checked.Errors, 1)
+	assert.Equal(t, "paths./a/{+name}.get", checked.Errors[0].Path)
+}
+
 func TestBareTemplateName(t *testing.T) {
 	tests := []struct{ name, expression, want string }{
 		{"a plain name", "petId", "petId"},
@@ -186,6 +221,8 @@ func TestBareTemplateName(t *testing.T) {
 		{"catch-all", "*path", "path"},
 		{"double catch-all", "**path", "path"},
 		{"rest of the path", "path...", "path"},
+		{"a dot at the end of a name", "filename.", "filename."},
+		{"two dots at the end of a name", "filename..", "filename.."},
 		{"optional", "id?", "id"},
 		{"constraint", "id:[0-9]+", "id"},
 		{"pattern", "name=projects/*", "name"},

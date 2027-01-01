@@ -93,7 +93,9 @@ func bareTemplateName(expression string) string {
 	if strings.Contains(name, ",") {
 		return expression
 	}
-	return strings.TrimRight(strings.TrimLeft(name, " +#./;?&*"), " *+.?")
+	name = strings.TrimLeft(strings.TrimSpace(name), "+#./;?&*")
+	// A dot is no modifier, and one at the end belongs to the name.
+	return strings.TrimRight(strings.TrimSuffix(name, "..."), "*+?")
 }
 
 // inferParameterType returns the inferred type and format for a parameter name.
