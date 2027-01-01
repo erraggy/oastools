@@ -282,7 +282,7 @@ Auto-fix common issues in an OAS document.
 | `expand_csv_enums` | boolean | Split integer and number enums written as one comma-separated string, such as `["1,2,3"]`, into their values, leaving out any part that is not a number of that type |
 | `fix_schema_names` | boolean | Rename schemas whose names are illegal for the document's OAS version, such as `Response[User]`, and rewrite the `$ref`s to them |
 | `prune` | boolean | Remove empty paths and unused schemas |
-| `stub_missing_refs` | boolean | Create stub schemas and responses for missing `$ref` targets |
+| `stub_missing_refs` | boolean | Create stubs for missing `$ref` targets (not for parameters, links or security schemes) |
 | `offset` | number | Skip this many fixes (pagination) |
 | `limit` | number | Maximum fixes to return (default 100) |
 
@@ -380,7 +380,7 @@ Merge multiple OAS documents into one.
 | `specs` | array | Array of spec objects (minimum 2) |
 | `path_strategy` | string | Collision strategy for paths |
 | `schema_strategy` | string | Collision strategy for schemas |
-| `semantic_dedup` | boolean | Enable semantic deduplication of equivalent schemas. Names that one schema tree references are kept apart |
+| `semantic_dedup` | boolean | Enable semantic deduplication of equivalent schemas. Names that one schema tree references, or that a discriminator chooses between, are kept apart |
 | `dedup_scope` | string | Which names semantic deduplication may fold: `all` (default), or `generated-only` to keep every name a source document declared |
 | `dedup_mode` | string | What becomes of the names folded into the survivor: `remove` (default) deletes them and repoints their references, `pointer` keeps each one as a `$ref` to the survivor so every name still resolves |
 | `output` | string | File path to write the merged document |

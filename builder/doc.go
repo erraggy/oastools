@@ -766,9 +766,10 @@
 //		builder.WithMethodNotAllowedHandler(custom405), // Custom 405 handler
 //	)
 //
-// Routing runs before request validation, so a path that matches no operation
+// Routing runs before request validation, so a path the document does not have
 // gets 404 and a known path with an unsupported method gets 405 (with the
-// Allow header set), whether or not validation is enabled. Validation runs
+// Allow header set), whether or not validation is enabled. A literal path comes
+// before a templated one, even when it has no operation for the method. Validation runs
 // only for a request that matched an operation. The handler passed to
 // WithMethodNotAllowedHandler is called with the Allow header already set.
 // The server validates requests only; it does not validate responses.

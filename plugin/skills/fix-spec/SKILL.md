@@ -22,7 +22,7 @@ Include any specific fix flags the user requested:
 - `fix_duplicate_operationids` -- Deduplicate operationId values
 - `expand_csv_enums` -- Split integer and number enums written as one comma-separated string, such as `["1,2,3"]`, into their values. Check the preview: a part that is not a number of that type is left out, and `"1,000"` becomes `1` and `0`
 - `prune` -- Remove empty paths and unused schemas
-- `stub_missing_refs` -- Create stub schemas and responses for missing `$ref` targets
+- `stub_missing_refs` -- Create stubs for missing `$ref` targets (not for parameters, links or security schemes, which need the author)
 
 If no specific flags are given, the tool applies the default fixes: adding missing path parameters, and setting `required: true` on path parameters that omit it.
 
