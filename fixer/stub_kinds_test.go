@@ -250,6 +250,34 @@ paths:
 	assert.Nil(t, result.Document.(*parser.OAS3Document).Components)
 }
 
+// A reference may percent-encode a name OAS 3.x allows. The stub goes where the
+// validator follows the reference to, once for every spelling of it, and not under
+// a name that is reached only by decoding twice.
+func TestAStubGoesWhereAnEncodedReferenceLeads(t *testing.T) {
+	result := fixWith(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-A: {$ref: "#/components/headers/Rate%2DLimit"}
+            X-B: {$ref: "#/components/headers/Rate-Limit"}
+            X-F: {$ref: "#/components/headers/Only%2DEncoded"}
+            X-C: {$ref: "#%2Fcomponents%2Fheaders%2FR%61te-Limit"}
+            X-D: {$ref: "#%2Fcomponents%2Fheaders%2FTwice%252DEncoded"}
+            X-E: {$ref: "#/components/headers/Also%252DTwice"}
+`, WithEnabledFixes(FixTypeStubMissingRef))
+
+	assert.Equal(t, []string{"components.headers.Rate-Limit", "components.headers.Only-Encoded"}, fixPaths(result))
+	assert.Equal(t, []string{
+		"paths./a.get.responses.200.headers.X-D",
+		"paths./a.get.responses.200.headers.X-E",
+	}, errorPaths(t, writtenAs(t, result)))
+}
+
 // OAS 2.0 shares parameters besides definitions and responses, and a parameter
 // is not stubbed there either.
 func TestNoStubIsAddedForAnOAS2Parameter(t *testing.T) {

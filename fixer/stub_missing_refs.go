@@ -55,10 +55,16 @@ func missingRefName[V any](entries map[string]*V, ref, prefix string) string {
 // entries the document was given, before any stub is added, so which stubs are
 // added does not depend on the order the references sort in.
 func missingRefNames[V any](entries map[string]*V, refs []string, prefix string) []string {
+	return eachNameOnce(refs, func(ref string) string { return missingRefName(entries, ref, prefix) })
+}
+
+// eachNameOnce returns what nameOf gives for each of refs, in their order, with
+// "" and every repeat left out.
+func eachNameOnce(refs []string, nameOf func(ref string) string) []string {
 	var names []string
 	var seen map[string]struct{}
 	for _, ref := range refs {
-		name := missingRefName(entries, ref, prefix)
+		name := nameOf(ref)
 		if name == "" {
 			continue
 		}
@@ -121,13 +127,26 @@ func addStubs[V any](f *Fixer, result *FixResult, kind stubKind, entries *map[st
 	}
 }
 
-// missingComponentNames is [missingRefNames] without the names OAS 3.x does not
-// allow for a component. No stub helps a reference with such a name: the stub's
-// own name would be an error, and where the name holds a "/" the reference would
-// not lead to it either. The reference stands, and the validator reports it.
+// missingComponentNames is [missingRefNames] for a kind that gets a stub only
+// under a name OAS 3.x allows for a component. No stub helps a reference with
+// another name: the stub's own name would be an error, and where the name holds a
+// "/" the reference would not lead to it either. The reference stands, and the
+// validator reports it.
+//
+// A name that is not allowed as written is read decoded, as
+// [pathutil.ResolvePointer] goes on to do: "Rate%2DLimit" leads to "Rate-Limit".
 func missingComponentNames[V any](entries map[string]*V, refs []string, prefix string) []string {
-	return slices.DeleteFunc(missingRefNames(entries, refs, prefix), func(name string) bool {
-		return !naming.IsValidComponentName(name)
+	return eachNameOnce(refs, func(ref string) string {
+		name := missingRefName(entries, ref, prefix)
+		if strings.HasPrefix(ref, prefix) {
+			// This leaves a name that is allowed as it is. A reference that
+			// encodes its prefix has been decoded already.
+			name = pathutil.DecodeRefToken(name)
+		}
+		if !naming.IsValidComponentName(name) {
+			return ""
+		}
+		return name
 	})
 }
 
