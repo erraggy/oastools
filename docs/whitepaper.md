@@ -194,7 +194,7 @@ The parser's types (`OAS2Document`, `OAS3Document`, `Schema`, `Operation` and th
 | `internal/serverurl` | Expanding a Server Object's URL with its variable defaults, and splitting it into scheme, host and path. |
 | `internal/uriref` | Reading a URI reference by the RFC 3986 grammar. |
 | `internal/pathutil` | Reading a local `$ref` as a JSON Pointer. |
-| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
+| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML text in one place, whose tests hold it to what is read back. |
 
 ### 3.3 Package Chaining
 
