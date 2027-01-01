@@ -428,15 +428,15 @@ Two cases are written differently than with separate objects, in every run:
 
 - A path item that a callback holds and another place holds too is read once,
   so its operations have one operationId at every place that holds it.
-- A place the document's version does not define, such as a `query` operation
-  below OAS 3.2 or `webhooks` in OAS 3.0, is read by no fix. Where it holds an
-  object that a defined place holds too, it is written with that object's
-  fixes.
+- A place no fix reads, because the document's version does not define it (a
+  `query` operation below OAS 3.2, `webhooks` in OAS 3.0) or because it is an
+  extension (a callback entry whose key begins with `x-`), is written with the
+  fixes of an object it holds that a place the fixes do read holds too.
 
 With `WithMutableInput(true)` there is a third: where Go code uses the map of
-`paths` itself as a callback, a path item the path parameter fix or the
-operationId fix puts under a path is put into that callback too. A run on a
-copy keeps the two apart.
+`paths`, of `webhooks` or of the reusable path items itself as a callback, a
+path item the path parameter fix or the operationId fix puts into that map is
+put into the callback too. A run on a copy keeps the two apart.
 
 ### Generic Schema Renaming
 

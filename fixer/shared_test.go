@@ -694,6 +694,12 @@ func TestADiscriminatorHeldAtTwoPlacesIsRenamedOnce(t *testing.T) {
 				doc := schemasAsProperties(map[string]*parser.Schema{"Pet@A": {Type: "string"}, "Pet%5FA": {Type: "integer"}})
 				doc.Components.Schemas["One"] = &parser.Schema{Discriminator: first}
 				doc.Components.Schemas["Two"] = &parser.Schema{Discriminator: second}
+				// The scopes of a security scheme are a map of the same type,
+				// and are no references.
+				doc.Components.SecuritySchemes = map[string]*parser.SecurityScheme{"oauth": {
+					Type:  "oauth2",
+					Flows: &parser.OAuthFlows{Implicit: &parser.OAuthFlow{AuthorizationURL: "https://h/auth", Scopes: mapping}},
+				}}
 				return doc
 			}
 			writesAsApart(t, build, FixTypeRenamedGenericSchema)
@@ -702,6 +708,8 @@ func TestADiscriminatorHeldAtTwoPlacesIsRenamedOnce(t *testing.T) {
 					assert.Equal(t, "#/components/schemas/Pet_A", fixed.Components.Schemas[holder].Discriminator.Mapping["a"], holder)
 				}
 				assert.Equal(t, "#/components/schemas/Pet_A", fixed.Components.Schemas["One"].Discriminator.DefaultMapping)
+				scopes := fixed.Components.SecuritySchemes["oauth"].Flows.Implicit.Scopes
+				assert.Equal(t, map[string]string{"a": "#/components/schemas/Pet@A"}, scopes)
 			})
 		})
 	}
