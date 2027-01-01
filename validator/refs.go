@@ -458,10 +458,39 @@ func (v *Validator) validateResponseRef(response *parser.Response, path docpath.
 
 	// Validate links (OAS 3.x)
 	for linkName, link := range response.Links {
-		if link != nil && link.Ref != "" {
-			v.validateRef(link.Ref, path.Child("links", linkName), validRefs, result, baseURL)
-		}
+		v.validateLinkRef(link, path.Child("links", linkName), validRefs, result, baseURL)
 	}
+}
+
+// validateLinkRef validates a link's $ref, or the operationRef of a link that
+// has none: beside a $ref the other fields SHALL be ignored.
+//
+// Only an operationRef into this document, one that begins with "#", is
+// followed. It has to lead to an Operation Object.
+func (v *Validator) validateLinkRef(link *parser.Link, path docpath.Route, validRefs *refIndex, result *ValidationResult, baseURL string) {
+	if link == nil {
+		return
+	}
+	if link.Ref != "" {
+		v.validateRef(link.Ref, path, validRefs, result, baseURL)
+		return
+	}
+	ref := link.OperationRef
+	if !strings.HasPrefix(ref, "#") || validRefs.resolvesToOperation(ref) {
+		return
+	}
+	message := fmt.Sprintf("operationRef '%s' does not name an operation in the document", stringutil.QuotedPath(ref))
+	if pathutil.IsLocalPointerRef(ref) && validRefs.unconfirmed() {
+		message = fmt.Sprintf("operationRef '%s' cannot be confirmed: the document could not be written out and searched for it: "+
+			"it is too large or too deeply nested (the limit is %d MiB written), or it holds a value that has no written form",
+			stringutil.QuotedPath(ref), maxWrittenBytes>>20)
+	}
+	v.addError(result, path,
+		message,
+		withSpecRef(v.specRef("#link-object")),
+		withField("operationRef"),
+		withValue(ref),
+	)
 }
 
 // validateRequestBodyRef validates a request body's $ref if present
@@ -592,9 +621,7 @@ func (v *Validator) validateOAS3Refs(doc *parser.OAS3Document, result *Validatio
 		// Validate the components that are only ever a $ref or nothing to follow
 		v.validateExampleRefs(doc.Components.Examples, docpath.RouteOf("components"), validRefs, result, baseURL)
 		for name, link := range doc.Components.Links {
-			if link != nil && link.Ref != "" {
-				v.validateRef(link.Ref, docpath.Route{}.Child("components.links", name), validRefs, result, baseURL)
-			}
+			v.validateLinkRef(link, docpath.Route{}.Child("components.links", name), validRefs, result, baseURL)
 		}
 		for name, scheme := range doc.Components.SecuritySchemes {
 			if scheme != nil && scheme.Ref != "" {

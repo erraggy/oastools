@@ -919,6 +919,7 @@ components:
 
 - `$ref` uses correct path format for the OAS version
 - A local `$ref` resolves, read as a JSON Pointer that may land anywhere in the document (see [Path Validation](#path-validation))
+- A Link's `operationRef` that begins with `#` leads to an Operation Object in the document: a method or an `additionalOperations` entry of a path item, under `paths`, `webhooks`, `components.pathItems` or a callback. One into another document is not followed, and one beside a `$ref` is ignored. A link under `components` is checked where it is declared
 - No circular references that would cause infinite loops
 
 ### Security Scheme Validation
