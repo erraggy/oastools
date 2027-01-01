@@ -516,7 +516,7 @@ func TestTypeErrorWritesTheValueAsTheDocumentDoes(t *testing.T) {
 	}
 	assert.Equal(t, want, errorsAt(t, `{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {},
 "components": {"schemas": {"A": {"type": 1000000}, "B": {"type": [12345678901]}, "C": {"type": 1.5}}}}`))
-	want["components.schemas.D.type"] = `"type" is a date; it must be the name of a type`
+	want["components.schemas.D.type"] = `"2020-01-02" is not a type here; it must be one of: array, boolean, integer, null, number, object, string`
 	assert.Equal(t, want, errorsAt(t, `openapi: 3.1.0
 info: {title: t, version: "1"}
 paths: {}
