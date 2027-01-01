@@ -2,6 +2,7 @@ package schemarefs
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,6 +89,10 @@ func TestCollectHoldsApartWhatADiscriminatorChooses(t *testing.T) {
 		{"children of two parents", map[string]*parser.Schema{
 			"Feline": chooses(nil), "Canine": chooses(nil), "Cat": extends("Feline"), "Dog": extends("Canine"),
 		}, together},
+		{"children of two parents that a third schema links", map[string]*parser.Schema{
+			"Feline": chooses(nil), "Canine": chooses(nil), "Cat": extends("Feline"), "Dog": extends("Canine"),
+			"Both": extends("Canine", "Feline"),
+		}, apart},
 		{"schemas that extend each other", map[string]*parser.Schema{
 			"Pet": {AllOf: append(extends("Cat").AllOf, chooses(nil))}, "Cat": extends("Pet"),
 		}, together},
@@ -151,4 +156,41 @@ func TestCollectRecordsAChainOfDiscriminatorsOnce(t *testing.T) {
 		assert.Contains(t, d.trees["S"+strconv.Itoa(i)], familyPrefix+"S0")
 		assert.LessOrEqual(t, len(d.trees["S"+strconv.Itoa(i)]), 2)
 	}
+}
+
+// A schema that extends many unrelated holders joins them into one family, so
+// neither it nor what extends it is recorded once for each of them.
+func TestCollectRecordsTheChildrenOfManyDiscriminatorsOnce(t *testing.T) {
+	const holders, children = 200, 200
+	schemas := make(map[string]*parser.Schema, holders+children+1)
+	names := make([]string, holders)
+	for i := range names {
+		names[i] = "Holder" + strconv.Itoa(i)
+		schemas[names[i]] = chooses(nil)
+	}
+	schemas["Middle"] = extends(names...)
+	want := make([]string, 0, children+1)
+	want = append(want, "Middle")
+	for i := range children {
+		name := "Child" + strconv.Itoa(i)
+		schemas[name] = extends("Middle")
+		want = append(want, name)
+	}
+
+	d, err := Collect(schemasDoc(schemas))
+	require.NoError(t, err)
+
+	families := map[string]struct{}{}
+	entries := 0
+	for _, name := range want {
+		for tree := range d.trees[name] {
+			if strings.HasPrefix(tree, familyPrefix) {
+				families[tree] = struct{}{}
+				entries++
+			}
+		}
+	}
+	assert.Equal(t, len(want), entries, "one entry for each schema")
+	assert.Len(t, families, 1)
+	assert.Len(t, d.Split(want), len(want), "all of them are still held apart")
 }

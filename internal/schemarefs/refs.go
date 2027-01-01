@@ -212,9 +212,9 @@ func eachSchema(schema *parser.Schema, visit func(*parser.Schema)) {
 // caller's point of view: the pair held apart, and a pair still consolidated.
 type Distinct struct {
 	// trees maps a component schema name to the trees that reference it, and
-	// to the discriminators that choose it through allOf. Trees are numbered by
-	// the order they were walked in; the number is an identity and means
-	// nothing else. A discriminator is named by familyPrefix and its holder.
+	// to the family of discriminators that choose it through allOf. Trees are
+	// numbered by the order they were walked in; the number is an identity and
+	// means nothing else. A family is named by familyPrefix and one of its holders.
 	trees map[string]map[string]struct{}
 }
 
@@ -433,7 +433,7 @@ func eachMapped(discriminator *parser.Discriminator, keys map[string]struct{}, v
 	entry(discriminator.DefaultMapping)
 }
 
-// familyPrefix starts the identity of a discriminator in Distinct.trees, which
+// familyPrefix starts the identity of a family of discriminators in Distinct.trees, which
 // keeps it from meeting the number of a tree.
 const familyPrefix = "discriminator of "
 
@@ -446,41 +446,79 @@ const familyPrefix = "discriminator of "
 //	Cat: {allOf: [{$ref: Pet}, ...]}   kind: Cat
 //	Dog: {allOf: [{$ref: Pet}, ...]}   kind: Dog
 //
-// A schema is recorded under the topmost holders it extends and not under each
-// one on the way. Whatever extends a lower holder extends those above it too, so
-// two schemas share a topmost holder exactly when they share any, and a long
-// chain of holders costs one entry for each schema.
+// A schema that extends more than one holder joins their families into one, so
+// each schema is recorded once however many holders it extends. Joining also
+// holds apart two schemas whose holders only a third one links, which leaves
+// their names as written.
 func (d *Distinct) holdFamilies(schemas map[string]*parser.Schema, resolve func(string) string) {
-	families := make(map[string][]string, len(schemas))
-	var familiesOf func(name string) []string
-	familiesOf = func(name string) []string {
-		if found, ok := families[name]; ok {
+	joined := make(families)
+	known := make(map[string]string, len(schemas))
+	// familyOf returns a holder of the family name belongs to through what it
+	// extends, or "" for none. A lower holder is in the family of those above it.
+	var familyOf func(name string) string
+	familyOf = func(name string) string {
+		if found, ok := known[name]; ok {
 			return found
 		}
 		// Recorded before the bases are read, so schemas that extend each other
 		// in a circle end here.
-		families[name] = nil
-		var found []string
+		known[name] = ""
+		found := ""
 		eachBase(schemas[name], func(token string) {
 			base := resolve(token)
-			above := familiesOf(base)
-			if len(above) == 0 && holdsDiscriminator(schemas[base]) {
-				above = []string{base}
+			family := familyOf(base)
+			if family == "" && holdsDiscriminator(schemas[base]) {
+				family = base
 			}
-			for _, family := range above {
-				if !slices.Contains(found, family) {
-					found = append(found, family)
-				}
+			switch {
+			case family == "":
+			case found == "":
+				found = family
+			default:
+				joined.join(found, family)
 			}
 		})
-		families[name] = found
+		known[name] = found
 		return found
 	}
 
-	for _, name := range slices.Sorted(maps.Keys(schemas)) {
-		for _, family := range familiesOf(name) {
-			d.hold(name, familyPrefix+family)
+	names := slices.Sorted(maps.Keys(schemas))
+	for _, name := range names {
+		familyOf(name)
+	}
+	// Named only now, since any schema read above can have joined two families.
+	for _, name := range names {
+		if family := known[name]; family != "" {
+			d.hold(name, familyPrefix+joined.find(family))
 		}
+	}
+}
+
+// families is a union-find over the names of discriminator holders. A name it
+// has no entry for stands for its own family.
+type families map[string]string
+
+// find returns the holder that stands for the family of name, and shortens the
+// way to it for the next call.
+func (f families) find(name string) string {
+	for {
+		next, ok := f[name]
+		if !ok {
+			return name
+		}
+		if further, ok := f[next]; ok {
+			f[name] = further
+		}
+		name = next
+	}
+}
+
+// join makes one family of those of left and right. The name that sorts first
+// stands for it, so the result does not depend on the order of the calls.
+func (f families) join(left, right string) {
+	left, right = f.find(left), f.find(right)
+	if left != right {
+		f[max(left, right)] = min(left, right)
 	}
 }
 
