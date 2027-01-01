@@ -278,6 +278,32 @@ paths:
 	}, errorPaths(t, writtenAs(t, result)))
 }
 
+// An entry under the name as a reference writes it is what the reference leads to,
+// though OAS 3.x does not allow the name and the entry has no value of its own.
+func TestNoStubIsAddedBesideAnEntryOfTheNameAsWritten(t *testing.T) {
+	result := fixWith(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    post:
+      callbacks:
+        written: {$ref: "#/components/callbacks/As%2DWritten"}
+        decoded: {$ref: "#/components/callbacks/De%63oded"}
+      responses:
+        "200":
+          description: ok
+          headers: {X-A: {$ref: "#/components/headers/Bl%61nk"}}
+components:
+  callbacks:
+    As%2DWritten: {$ref: "#/components/callbacks/End"}
+    Decoded: {$ref: "#/components/callbacks/End"}
+    End: {}
+  headers:
+    Bl%61nk:
+`, WithEnabledFixes(FixTypeStubMissingRef))
+	assert.Empty(t, result.Fixes)
+}
+
 // OAS 2.0 shares parameters besides definitions and responses, and a parameter
 // is not stubbed there either.
 func TestNoStubIsAddedForAnOAS2Parameter(t *testing.T) {

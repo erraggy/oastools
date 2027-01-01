@@ -6,7 +6,6 @@
 package fixer
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
@@ -134,14 +133,25 @@ func addStubs[V any](f *Fixer, result *FixResult, kind stubKind, entries *map[st
 // validator reports it.
 //
 // A name that is not allowed as written is read decoded, as
-// [pathutil.ResolvePointer] goes on to do: "Rate%2DLimit" leads to "Rate-Limit".
-func missingComponentNames[V any](entries map[string]*V, refs []string, prefix string) []string {
+// [pathutil.ResolvePointer] goes on to do when the document has no entry of the
+// name as written: "Rate%2DLimit" leads to "Rate-Limit". aliases holds the
+// entries of the kind that are written as references and held apart, which only
+// callbacks have.
+func missingComponentNames[V any](entries map[string]*V, aliases map[string]*parser.Reference, refs []string, prefix string) []string {
 	return eachNameOnce(refs, func(ref string) string {
 		name := missingRefName(entries, ref, prefix)
-		if strings.HasPrefix(ref, prefix) {
-			// This leaves a name that is allowed as it is. A reference that
-			// encodes its prefix has been decoded already.
+		if _, held := aliases[name]; held {
+			return ""
+		}
+		if strings.HasPrefix(ref, prefix) && !naming.IsValidComponentName(name) {
+			if _, held := entries[name]; held {
+				return ""
+			}
+			// A reference that encodes its prefix has been decoded already.
 			name = pathutil.DecodeRefToken(name)
+			if _, held := aliases[name]; held {
+				return ""
+			}
 		}
 		if !naming.IsValidComponentName(name) {
 			return ""
@@ -217,35 +227,29 @@ func (f *Fixer) stubMissingRefsOAS3(doc *parser.OAS3Document, result *FixResult)
 		missingRefNames(components.Responses, refs(RefTypeResponse), stubResponse3.prefix),
 		f.stubResponse)
 	addStubs(f, result, stubRequestBody3, &components.RequestBodies,
-		missingComponentNames(components.RequestBodies, refs(RefTypeRequestBody), stubRequestBody3.prefix),
+		missingComponentNames(components.RequestBodies, nil, refs(RefTypeRequestBody), stubRequestBody3.prefix),
 		func() *parser.RequestBody {
 			// "content" is required, and "*/*" is the range that takes any body.
 			return &parser.RequestBody{Content: map[string]*parser.MediaType{"*/*": {}}}
 		})
 	addStubs(f, result, stubHeader3, &components.Headers,
-		missingComponentNames(components.Headers, refs(RefTypeHeader), stubHeader3.prefix),
+		missingComponentNames(components.Headers, nil, refs(RefTypeHeader), stubHeader3.prefix),
 		func() *parser.Header {
 			// A header has either a "schema" or a "content".
 			return &parser.Header{Schema: &parser.Schema{}}
 		})
 	addStubs(f, result, stubExample3, &components.Examples,
-		missingComponentNames(components.Examples, refs(RefTypeExample), stubExample3.prefix),
+		missingComponentNames(components.Examples, nil, refs(RefTypeExample), stubExample3.prefix),
 		func() *parser.Example { return &parser.Example{} })
 
-	callbacks := missingComponentNames(components.Callbacks, refs(RefTypeCallback), stubCallback3.prefix)
-	callbacks = slices.DeleteFunc(callbacks, func(name string) bool {
-		// An entry written as a reference to another one is held apart, and a
-		// name held in both maps is one the document cannot be written with.
-		_, held := components.CallbackRefs[name]
-		return held
-	})
-	addStubs(f, result, stubCallback3, &components.Callbacks, callbacks,
+	addStubs(f, result, stubCallback3, &components.Callbacks,
+		missingComponentNames(components.Callbacks, components.CallbackRefs, refs(RefTypeCallback), stubCallback3.prefix),
 		func() *parser.Callback { return &parser.Callback{} })
 
 	// components.pathItems is new in OAS 3.1.
 	if doc.OASVersion >= parser.OASVersion310 {
 		addStubs(f, result, stubPathItem3, &components.PathItems,
-			missingComponentNames(components.PathItems, refs(RefTypePathItem), stubPathItem3.prefix),
+			missingComponentNames(components.PathItems, nil, refs(RefTypePathItem), stubPathItem3.prefix),
 			func() *parser.PathItem { return &parser.PathItem{} })
 	}
 
