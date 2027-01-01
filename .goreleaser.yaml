@@ -10,8 +10,8 @@ version: 2
 
 before:
   hooks:
-    # You may remove this if you don't use go modules.
-    - go mod tidy
+    # Checks the downloaded modules against go.sum; a release never changes go.mod
+    - go mod verify
 
 builds:
   - main: ./cmd/oastools
@@ -60,6 +60,7 @@ brews:
     repository:
       owner: erraggy
       name: homebrew-oastools
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     commit_author:
       name: Robbie Coleman
       email: robbie@robnrob.com

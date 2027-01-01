@@ -43,8 +43,9 @@ All required configuration is already in place:
 - [x] Release immutability enabled in repository settings
 - [x] `.goreleaser.yaml` has `draft: true` in the `release` section
 - [x] `.github/workflows/release.yml` triggers on `push: tags: - 'v*'`
-- [x] `HOMEBREW_TAP_TOKEN` secret exists with `repo` scope
-- [x] No tag rulesets block manual tag pushes
+- [x] `HOMEBREW_TAP_TOKEN` is a fine-grained token that can write to `homebrew-oastools` only
+- [x] The `release` environment holds that secret, accepts `v*` tags only and waits for the maintainer's approval
+- [x] A tag ruleset lets only the maintainer create, move or delete `v*` tags
 
 ## Release Workflow
 
@@ -84,6 +85,7 @@ git push origin v1.X.Y
 
 - Tag is pushed to GitHub
 - GitHub Actions workflow is triggered automatically
+- The run waits until you approve the `release` environment on its page in GitHub
 - Workflow begins building binaries and creating draft release
 
 ### Step 4: Monitor the Workflow
@@ -239,17 +241,17 @@ With immutability enabled, this cannot be fixed without consequences:
 **Possible causes:**
 
 - `HOMEBREW_TAP_TOKEN` secret not configured or expired
-- PAT doesn't have `repo` scope
+- The token does not have "Contents: Read and write" on `homebrew-oastools`
 - Commit author email in `.goreleaser.yaml` doesn't match verified GitHub email
 
 **Solution:**
 
 ```bash
 # Verify secret exists
-gh secret list --repo erraggy/oastools
+gh secret list --repo erraggy/oastools --env release
 
 # Check .goreleaser.yaml commit_author.email matches your verified GitHub email
-# Regenerate PAT if needed
+# Generate a new token if needed
 ```
 
 ### Build Fails
@@ -298,30 +300,26 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version: '1.24'
+      # ... checkout and Go setup, each action pinned to a commit ...
 
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v6
+        uses: goreleaser/goreleaser-action@<commit> # vX.Y.Z
         with:
           distribution: goreleaser
-          version: '~> v2'
+          version: 'vX.Y.Z'
           args: release --clean
         env:
-          GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 ```
 
 ### Repository Settings
@@ -329,8 +327,10 @@ jobs:
 **Required settings:**
 
 1. **Release immutability:** ENABLED (Settings → General → Releases)
-2. **Workflow permissions:** "Read and write permissions" (Settings → Actions → General)
+2. **Workflow permissions:** "Read repository contents" (Settings → Actions → General). Each job states the write access it needs
 3. **Branch protection:** Enabled on `main` (does not affect tag creation)
+4. **Tag ruleset:** `v*` tags can be created, updated and deleted by the maintainer only (Settings → Rules → Rulesets)
+5. **Environment:** `release`, with the maintainer as required reviewer, limited to `v*` tags (Settings → Environments)
 
 ### Personal Access Token Setup
 
@@ -338,15 +338,15 @@ jobs:
 
 **Creating the PAT:**
 
-1. GitHub Settings → Developer settings → Personal access tokens → Tokens (classic)
-2. Generate new token with `repo` scope
-3. Add to repository: Settings → Secrets and variables → Actions
+1. GitHub Settings → Developer settings → Personal access tokens → Fine-grained tokens
+2. Repository access: only `homebrew-oastools`. Permissions: "Contents: Read and write"
+3. Add to the `release` environment: Settings → Environments → release → Environment secrets
 4. Name: `HOMEBREW_TAP_TOKEN`
 
 **Verification:**
 
 ```bash
-gh secret list --repo erraggy/oastools
+gh secret list --repo erraggy/oastools --env release
 ```
 
 ## Why This Workflow Works

@@ -54,6 +54,8 @@ echo "Step 3: Waiting for release workflow..."
 sleep 15
 RUN_ID=$(gh run list --workflow=release.yml --limit=1 --json databaseId -q '.[0].databaseId')
 echo "Watching workflow run $RUN_ID..."
+echo "If it waits for approval, approve the release environment at:"
+echo "  https://github.com/erraggy/oastools/actions/runs/$RUN_ID"
 if ! gh run watch "$RUN_ID" --exit-status; then
     echo "Error: Release workflow failed" >&2
     exit 1

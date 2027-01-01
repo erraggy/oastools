@@ -624,7 +624,7 @@ Prevention: Always review the draft thoroughly before publishing.
 
 - **GoReleaser can't push to Homebrew repo:**
   - Verify `homebrew-oastools` repository exists
-  - Check `HOMEBREW_TAP_TOKEN` secret has `repo` scope
+  - Check the `HOMEBREW_TAP_TOKEN` secret of the `release` environment: it needs "Contents: Read and write" on `homebrew-oastools`
   - Verify commit author email is verified on GitHub
 
 - **Build fails:**
