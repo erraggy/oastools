@@ -31,7 +31,8 @@
 // The validator checks document structure, required fields, format validation
 // (URLs, emails, media types), semantic constraints (operation ID uniqueness,
 // parameter consistency, runtime expressions in Links and Callback keys, local
-// $ref values read as JSON Pointers), and JSON schemas. Path validation includes checking
+// $ref values read as JSON Pointers, and a Link's local operationRef, which has to
+// lead to an operation), and JSON schemas. Path validation includes checking
 // for malformed templates (unclosed braces, reserved characters, consecutive slashes)
 // and REST best practices (trailing slashes generate warnings when IncludeWarnings
 // is enabled). See the examples in example_test.go for more usage patterns.
