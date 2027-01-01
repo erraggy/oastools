@@ -2,6 +2,7 @@ package differ
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -50,6 +51,30 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 	d.at.scopes, d.at.whole, d.at.rooted = scopes, whole, rooted
 }
 
+// ignoredBesideRef ends the message of a change to a keyword that a document ignores.
+const ignoredBesideRef = "; before OAS 3.1 what is written beside a $ref is ignored"
+
+// ignoredPlace is the outermost schema being compared whose $ref makes both documents
+// ignore what is written beside it. Every change found while it is set is to something
+// no client is held to.
+type ignoredPlace struct {
+	set  bool
+	path string
+}
+
+// notes reports whether a change at path is to say that it is ignored. The title,
+// description, deprecated and extensions beside a $ref still tell a reader something.
+func (p ignoredPlace) notes(path string, category ChangeCategory) bool {
+	if !p.set || category == CategoryExtension {
+		return false
+	}
+	switch strings.TrimPrefix(path, p.path) {
+	case ".title", ".description", ".deprecated":
+		return false
+	}
+	return true
+}
+
 // diffSchemaInPlaceUnified performs recursive schema comparison with cycle
 // detection, for schemas that apply where d.at stands. Where the version decides whether
 // what is written beside a $ref applies, each schema is compared by what it asks in its own
@@ -77,7 +102,7 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 			defer func() {
 				for i := range result.Changes[start:] {
 					if change := &result.Changes[start+i]; leavesOut(written[inSource], before, change, path) || leavesOut(written[inTarget], after, change, path) {
-						change.Message += "; before OAS 3.1 what is written beside a $ref is ignored"
+						change.Message += ignoredBesideRef
 					}
 				}
 			}()
@@ -93,6 +118,10 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	// The string comparison is all that references spelled alike cost.
 	if source.Ref != target.Ref && !diffRefs(d, d.schemaRefs(), source, target, path, result, d.diffSchemaUnified) {
 		return
+	}
+	if d.Mode == ModeBreaking && !d.besideRef.set && d.sourceRefs.onlyRef(source) && d.targetRefs.onlyRef(target) {
+		d.besideRef = ignoredPlace{set: true, path: path}
+		defer func() { d.besideRef = ignoredPlace{} }()
 	}
 
 	if d.diffBoolSchemaUnified(source, target, path, result) {
