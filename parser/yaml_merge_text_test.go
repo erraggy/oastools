@@ -332,6 +332,9 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 			&Response{Description: "d", Extra: map[string]any{"x-a": 1}},
 		},
 		"a field written twice": {`{default: <<, default: ~}`, &Schema{}, []yaml.Option{repeats}, &Schema{}},
+		"a key written again as a null": {
+			`{example: {a: <<, a: ~}}`, &Schema{}, []yaml.Option{repeats}, &Schema{Example: map[string]any{"a": nil}},
+		},
 		"a list written twice": {
 			`{enum: [<<, b], enum: [c, <<]}`, &Schema{}, []yaml.Option{repeats}, &Schema{Enum: []any{"c"}},
 		},

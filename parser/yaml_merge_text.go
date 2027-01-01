@@ -338,6 +338,8 @@ func yamlListWithMergeText(node *yaml.Node, built []any) []any {
 // a key whose value the library built nothing for. Where the nodes do not account
 // for what was built, entry for entry, the object is left as it is: a key may be
 // written twice, or the caller may have given the library other rules for merges.
+// A list or an object under a key that a merge has too is taken for the one the
+// default rules keep, since a method is not told which rules the caller gave.
 func yamlObjectWithMergeText[K comparable](node *yaml.Node, built map[K]any) {
 	if built == nil || node.Kind != yaml.MappingNode || !yamlMayLackText(node, nil) {
 		return
@@ -348,10 +350,12 @@ func yamlObjectWithMergeText[K comparable](node *yaml.Node, built map[K]any) {
 	}
 	lacking := 0
 	for _, entry := range entries {
-		if yamlIsMergeMark(entry.value) {
-			lacking++
-		} else if _, ok := built[entry.key]; !ok {
+		lacks := yamlIsMergeMark(entry.value)
+		if _, ok := built[entry.key]; ok == lacks {
 			return
+		}
+		if lacks {
+			lacking++
 		}
 	}
 	if len(built)+lacking != len(entries) {
