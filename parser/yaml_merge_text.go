@@ -93,11 +93,16 @@ func (f *yamlAnyFields) restoreMergeText(node *yaml.Node, out any) {
 	var extra map[string]any
 	if f.extra >= 0 {
 		// The library keeps a key here also where it builds nothing for its
-		// value, so another number of them means it read the mapping another way,
-		// such as with merges turned off.
+		// value, so other keys mean it read the mapping another way, such as with
+		// merges turned off.
 		inline := target.Field(f.extra)
 		if inline.Len() != extras {
 			return
+		}
+		for _, entry := range entries {
+			if _, ok := f.byKey[entry.key]; !ok && !f.typed[entry.key] && !inline.MapIndex(reflect.ValueOf(entry.key)).IsValid() {
+				return
+			}
 		}
 		extra, _ = inline.Interface().(map[string]any)
 	}

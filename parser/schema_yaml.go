@@ -157,13 +157,13 @@ func (v *yamlSchemaOrBool) UnmarshalYAML(unmarshal func(any) error) error {
 		}
 		v.value = tuple
 
-	case node != nil && yamlIsMergeMark(node):
-		v.value = node.Value // yaml_merge_text.go says why
-
 	default:
 		var scalar any
 		if err := unmarshal(&scalar); err != nil {
 			return err
+		}
+		if node != nil {
+			scalar = yamlWithMergeText(node, scalar)
 		}
 		v.value = scalar
 	}

@@ -332,6 +332,14 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 			&Response{Description: "d", Extra: map[string]any{"x-a": 1}},
 		},
 		"a field written twice": {`{default: <<, default: ~}`, &Schema{}, []yaml.Option{repeats}, &Schema{}},
+		"no merges, and as many extensions as the mapping below has": {
+			`{<<: {default: <<, x-a: 1}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&Schema{Extra: map[string]any{"<<": map[string]any{"default": "<<", "x-a": 1}}},
+		},
+		"no merges, and as many keys beside a default": {
+			`{<<: {default: <<, x-a: 1}}`, &ServerVariable{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))},
+			&ServerVariable{DefaultAbsent: true, Extra: map[string]any{"<<": map[string]any{"default": "<<", "x-a": 1}}},
+		},
 		"a key written again as a null": {
 			`{example: {a: <<, a: ~}}`, &Schema{}, []yaml.Option{repeats}, &Schema{Example: map[string]any{"a": nil}},
 		},
@@ -412,4 +420,16 @@ func TestYAMLMergeMarkWithManyRepeatedKeys(t *testing.T) {
 	allocated := allocatedBy(func() { err = yaml.Load([]byte(text), new(Schema), yaml.WithUniqueKeys(false)) })
 	require.NoError(t, err)
 	assert.Less(t, allocated, uint64(16<<20))
+}
+
+// A merge tag the library refuses is still refused where a schema or a boolean
+// belongs.
+func TestYAMLMergeMarkKeepsTheLibrarysRefusal(t *testing.T) {
+	disabled := yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))
+	for _, key := range []string{"items", "additionalProperties", "additionalItems", "unevaluatedItems", "unevaluatedProperties"} {
+		t.Run(key, func(t *testing.T) {
+			err := yaml.Load([]byte(key+": !!merge other"), new(Schema), disabled)
+			require.ErrorContains(t, err, "merge tag is disabled")
+		})
+	}
 }
