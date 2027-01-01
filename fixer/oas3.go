@@ -283,8 +283,9 @@ func (f *Fixer) pruneUnusedSchemasOAS3(doc *parser.OAS3Document, result *FixResu
 		doc.Components.Schemas = nil
 	}
 
-	// Set components to nil if all fields are empty after pruning
-	if isComponentsEmpty(doc.Components) {
+	// Set components to nil if all fields are empty after pruning, unless it is
+	// the only one of the three root fields of which OAS 3.1 requires one.
+	if isComponentsEmpty(doc.Components) && (doc.Paths != nil || doc.Webhooks != nil) {
 		doc.Components = nil
 	}
 }

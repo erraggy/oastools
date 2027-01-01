@@ -203,6 +203,39 @@ func TestErrorsAParseOnlyCountedAreResolvedToo(t *testing.T) {
 	assert.Zero(t, parseerrors.Count(result.ParseErrors))
 }
 
+// OAS 3.1 and later require one of paths, components and webhooks, so pruning a
+// document that has only components keeps that field when nothing is left in it.
+func TestPruningKeepsTheOnlyRootFieldADocumentHas(t *testing.T) {
+	const components = `components:
+  schemas:
+    A: {type: string}
+`
+	const head = "openapi: 3.1.0\ninfo: {title: t, version: '1'}\n"
+	for _, tc := range []struct {
+		name string
+		doc  string
+		kept bool
+	}{
+		{"components alone", head + components, true},
+		{"beside paths", head + "paths: {}\n" + components, false},
+		{"beside webhooks", head + "webhooks: {}\n" + components, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := FixWithOptions(WithParsed(parseText(t, tc.doc)), WithEnabledFixes(FixTypePrunedUnusedSchema))
+			require.NoError(t, err)
+			require.Equal(t, 1, result.FixCount)
+
+			written, err := result.ToParseResult().MarshalOrderedYAML()
+			require.NoError(t, err)
+			again := parseText(t, string(written))
+			assert.Empty(t, again.Errors)
+			fixed, ok := again.OAS3Document()
+			require.True(t, ok)
+			assert.Equal(t, tc.kept, fixed.Components != nil)
+		})
+	}
+}
+
 // A run that fixes nothing has resolved nothing, so it hands the errors on as
 // they came, whatever the document says by then.
 func TestARunWithNoFixHandsTheErrorsOn(t *testing.T) {
