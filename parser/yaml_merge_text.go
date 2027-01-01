@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"math"
 	"reflect"
 	"strings"
 	"sync"
@@ -152,9 +153,7 @@ func yamlMergedNulls(mapping *yaml.Node) map[string]bool {
 			if yamlIsMergeMark(value) {
 				continue
 			}
-			if value.Kind == yaml.AliasNode && value.Alias != nil {
-				value = value.Alias
-			}
+			value = yamlAliased(value)
 			if (value.Kind == yaml.ScalarNode || value.Tag != "") && yamlIsNull(value) {
 				nulls[entry.key] = true
 			}
@@ -221,9 +220,7 @@ func yamlEachMerged(source *yaml.Node, depth int, visit func(*yaml.Node) bool) b
 		}
 		return true
 	}
-	if source.Kind == yaml.AliasNode && source.Alias != nil {
-		source = source.Alias
-	}
+	source = yamlAliased(source)
 	if source.Kind != yaml.MappingNode || depth > yamlMaxNesting || !visit(source) {
 		return false
 	}
@@ -257,9 +254,7 @@ func yamlOwnEntries[K comparable](entries []yamlEntry[K], mapping *yaml.Node) ([
 		if key.Kind == yaml.ScalarNode && yamlIsMergeMark(key) {
 			continue
 		}
-		if key.Kind == yaml.AliasNode && key.Alias != nil {
-			key = key.Alias
-		}
+		key = yamlAliased(key)
 		if key.Kind != yaml.ScalarNode {
 			return nil, false
 		}
@@ -309,12 +304,8 @@ func yamlMayLackText(mapping *yaml.Node, except map[string]bool) bool {
 			if key.Kind == yaml.ScalarNode && yamlIsMergeMark(key) {
 				continue
 			}
-			if key.Kind == yaml.AliasNode && key.Alias != nil {
-				key = key.Alias
-			}
-			if value.Kind == yaml.AliasNode && value.Alias != nil {
-				value = value.Alias
-			}
+			key = yamlAliased(key)
+			value = yamlAliased(value)
 			if (value.Kind != yaml.ScalarNode || yamlIsMergeMark(value)) && !except[key.Value] {
 				may = true
 				return false
@@ -328,12 +319,24 @@ func yamlMayLackText(mapping *yaml.Node, except map[string]bool) bool {
 	return may
 }
 
+// yamlAliased returns what node is an alias of, or node where it is none. Text has
+// no alias of an alias, and a tree built in Go may have one. Where such a chain
+// never ends, which the library refuses in what it reads, the last alias met is
+// returned.
+func yamlAliased(node *yaml.Node) *yaml.Node {
+	for range yamlMaxNesting {
+		if node.Kind != yaml.AliasNode || node.Alias == nil {
+			break
+		}
+		node = node.Alias
+	}
+	return node
+}
+
 // yamlIsMergeMark reports whether node, or what it is an alias of, is a scalar
 // the library takes for a merge key.
 func yamlIsMergeMark(node *yaml.Node) bool {
-	if node.Kind == yaml.AliasNode && node.Alias != nil {
-		node = node.Alias
-	}
+	node = yamlAliased(node)
 	if node.Kind != yaml.ScalarNode {
 		return false
 	}
@@ -349,9 +352,7 @@ func yamlIsMergeMark(node *yaml.Node) bool {
 // `any`, with the text of each `<<` it left out. Lists and objects are changed in
 // place where they can be, since every use of an alias is built on its own.
 func yamlWithMergeText(node *yaml.Node, built any) any {
-	if node.Kind == yaml.AliasNode && node.Alias != nil {
-		node = node.Alias
-	}
+	node = yamlAliased(node)
 	switch value := built.(type) {
 	case []any:
 		if node.Kind == yaml.SequenceNode {
@@ -414,6 +415,9 @@ func yamlObjectWithMergeText[K comparable](node *yaml.Node, built map[K]any) {
 	}
 	lacking := 0
 	for _, entry := range entries {
+		if number, ok := any(entry.key).(float64); ok && math.IsNaN(number) {
+			return // such a key is never found, whether it was built or not
+		}
 		lacks := yamlIsMergeMark(entry.value)
 		if _, ok := built[entry.key]; ok == lacks {
 			return

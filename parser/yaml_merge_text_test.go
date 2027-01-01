@@ -439,6 +439,76 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 	}
 }
 
+// Text has no alias of an alias, and a tree built in Go may have one.
+func TestYAMLMergeMarkBehindAnAliasOfAnAlias(t *testing.T) {
+	twice := func(node *yaml.Node) *yaml.Node {
+		for range 2 {
+			node = &yaml.Node{Kind: yaml.AliasNode, Value: "m", Alias: node}
+		}
+		return node
+	}
+	tests := map[string]struct {
+		text  string
+		alias func(root *yaml.Node) **yaml.Node // the node to put behind two aliases
+		want  *Schema
+	}{
+		"a value": {
+			`{default: <<}`, func(root *yaml.Node) **yaml.Node { return &root.Content[1] }, &Schema{Default: "<<"},
+		},
+		"an entry of a list": {
+			`{enum: [<<, a]}`, func(root *yaml.Node) **yaml.Node { return &root.Content[1].Content[0] },
+			&Schema{Enum: []any{"<<", "a"}},
+		},
+		"a list": {
+			`{example: [<<, a]}`, func(root *yaml.Node) **yaml.Node { return &root.Content[1] },
+			&Schema{Example: []any{"<<", "a"}},
+		},
+		"an object": {
+			`{example: {a: <<, b: 1}}`, func(root *yaml.Node) **yaml.Node { return &root.Content[1] },
+			&Schema{Example: map[string]any{"a": "<<", "b": 1}},
+		},
+		"a key": {
+			`{example: {a: <<, b: 1}}`, func(root *yaml.Node) **yaml.Node { return &root.Content[1].Content[0] },
+			&Schema{Example: map[string]any{"a": "<<", "b": 1}},
+		},
+		"a merged null": {
+			`{default: <<, <<: {default: ~}}`, func(root *yaml.Node) **yaml.Node { return &root.Content[3].Content[1] },
+			&Schema{},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var document yaml.Node
+			require.NoError(t, yaml.Unmarshal([]byte(tt.text), &document))
+			target := tt.alias(document.Content[0])
+			*target = twice(*target)
+			var schema Schema
+			require.NoError(t, document.Decode(&schema))
+			assert.Equal(t, tt.want, &schema)
+		})
+	}
+}
+
+// A `.nan` key is not equal to itself, so setting its value adds another.
+func TestYAMLMergeMarkUnderAKeyThatEqualsNoOther(t *testing.T) {
+	var schema Schema
+	require.NoError(t, yaml.Load([]byte(`{example: {1: 5, 0x1: 6, .nan: <<}}`), &schema,
+		yaml.WithPlugin(mergekey.New(mergekey.WithDisable(true)))))
+	assert.Len(t, schema.Example, 2)
+}
+
+// An alias that leads back to itself is refused by the library where it reads
+// one, and ends the walk everywhere else.
+func TestYAMLAliasedEnds(t *testing.T) {
+	self := &yaml.Node{Kind: yaml.AliasNode, Value: "s"}
+	self.Alias = self
+	assert.Same(t, self, yamlAliased(self))
+	var schema Schema
+	require.Error(t, (&yaml.Node{Kind: yaml.MappingNode, Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Value: "default"}, self,
+	}}).Decode(&schema))
+}
+
 // A merge key in a tree built in Go may have no tag either.
 func TestYAMLMergeMarkBelowAnUntaggedMergeKey(t *testing.T) {
 	var root yaml.Node
