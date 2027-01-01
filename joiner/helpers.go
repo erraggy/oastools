@@ -176,8 +176,8 @@ func (j *Joiner) mergePathsMap(
 					return err
 				}
 				collision.FirstPath, collision.SecondPath = "paths."+leftKey, "paths."+rightKey
-				collision.FirstLine, collision.FirstColumn = j.getLocation(leftSource, leftAt)
-				collision.SecondLine, collision.SecondColumn = j.getLocation(ctx.filePath, rightAt)
+				collision.FirstLine, collision.FirstColumn = j.getKeyLocation(leftSource, leftAt)
+				collision.SecondLine, collision.SecondColumn = j.getKeyLocation(ctx.filePath, rightAt)
 				if servedApart(target[path], pathItem, result.root) {
 					collision.Note = differentURLsNote
 				}
