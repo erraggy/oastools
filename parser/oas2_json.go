@@ -58,7 +58,7 @@ func (d *OAS2Document) MarshalJSON() ([]byte, error) {
 	if len(d.SecurityDefinitions) > 0 {
 		m["securityDefinitions"] = d.SecurityDefinitions
 	}
-	if len(d.Security) > 0 {
+	if d.Security != nil {
 		m["security"] = d.Security
 	}
 	if len(d.Tags) > 0 {
