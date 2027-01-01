@@ -79,6 +79,9 @@ func (c *Converter) planComponentRenames(src *parser.OAS2Document, refs *oas2Ref
 func planKind[V any](c *Converter, kind componentKind, m map[string]V, result *ConversionResult) map[string]string {
 	var renames map[string]string
 	var taken map[string]bool
+	// next holds, for a base more than one name came to, the number to try next:
+	// every lower one is taken, and stays so.
+	var next map[string]int
 
 	for _, name := range maputil.SortedKeys(m) {
 		if naming.IsValidComponentName(name) {
@@ -87,6 +90,7 @@ func planKind[V any](c *Converter, kind componentKind, m map[string]V, result *C
 		if renames == nil {
 			renames = make(map[string]string)
 			taken = make(map[string]bool, len(m))
+			next = make(map[string]int)
 			for existing := range m {
 				taken[existing] = true
 			}
@@ -97,8 +101,12 @@ func planKind[V any](c *Converter, kind componentKind, m map[string]V, result *C
 			base = kind.fallback
 		}
 		newName := base
-		for n := 2; taken[newName]; n++ {
-			newName = base + "_" + strconv.Itoa(n)
+		if taken[newName] {
+			n := max(next[base], 2)
+			for ; taken[newName]; n++ {
+				newName = base + "_" + strconv.Itoa(n)
+			}
+			next[base] = n
 		}
 		taken[newName] = true
 		renames[name] = newName
@@ -124,8 +132,8 @@ func (r *componentRenames) responseName(name string) string { return r.name(r.re
 func (r *componentRenames) securityName(name string) string { return r.name(r.security, name) }
 
 // rewriteRef renames the component an OAS 3.x $ref points at. It tries the
-// token as written before its decoded form, so a component genuinely named
-// "Foo%20Bar" is not mistaken for "Foo Bar".
+// token as written before its percent-decoded form, so a component genuinely
+// named "Foo%20Bar" is not mistaken for "Foo Bar".
 func (r *componentRenames) rewriteRef(ref string) string {
 	for _, k := range []struct {
 		kind    componentKind
@@ -314,6 +322,8 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 	if len(r.schemas) == 0 || dst.Components == nil {
 		return
 	}
+	// Many children can name one parent, so each reference is read once.
+	parents := make(map[string]*parser.Schema)
 	for _, oldName := range maputil.SortedKeys(r.schemas) {
 		ref := kindSchemas.refPrefix + r.schemaName(oldName)
 		// A discriminated schema is also selected by its own name, so a renamed
@@ -330,18 +340,17 @@ func (r *componentRenames) addDiscriminatorMappings(src *parser.OAS2Document, ds
 			if part == nil {
 				continue
 			}
-			rest, ok := pathutil.CutRefPrefix(part.Ref, pathutil.RefPrefixDefinitions)
-			if !ok {
-				continue
-			}
-			parentName := rest
-			for _, name := range pathutil.TokenSpellings(rest) {
-				if _, ok := src.Definitions[name]; ok {
-					parentName = name
-					break
+			parent, known := parents[part.Ref]
+			if !known {
+				if rest, ok := pathutil.CutRefPrefix(part.Ref, pathutil.RefPrefixDefinitions); ok {
+					name, _, held := pathutil.LookupComponent(src.Definitions, part.Ref, pathutil.RefPrefixDefinitions)
+					if !held {
+						name = rest
+					}
+					parent = dst.Components.Schemas[r.schemaName(name)]
 				}
+				parents[part.Ref] = parent
 			}
-			parent := dst.Components.Schemas[r.schemaName(parentName)]
 			addDiscriminatorMapping(parent, oldName, ref, output)
 		}
 	}

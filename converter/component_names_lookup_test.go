@@ -2,6 +2,7 @@ package converter
 
 import (
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/erraggy/oastools/internal/pathcosttest"
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/parser"
 )
 
 // lookupTokenByPrefix is the plain statement of what lookupToken answers: the
@@ -136,7 +138,8 @@ func TestLookupTokenCostFollowsTheReference(t *testing.T) {
 
 			renames := map[string]string{"a b": "a_b"}
 			allocated := pathcosttest.Allocated(func() { lookupIn(renames, rest) })
-			// Spelling every prefix costs a thousand times the reference.
+			// Spelling every prefix anew allocates a thousand times the reference
+			// where it holds an escape.
 			assert.Less(t, allocated, uint64(30*len(rest)))
 		})
 	}
@@ -158,4 +161,76 @@ func TestComponentRenamesKeepsTheLengthsOfEachKind(t *testing.T) {
 		kindSecurity.refPrefix: {7: true},
 	}, r.nameLengths)
 	assert.Zero(t, testing.AllocsPerRun(10, func() { r.rewriteRef("#/components/schemas/Other/items") }))
+}
+
+// Names that come to one base are numbered from where the last one stopped.
+func TestManyNamesOfOneBaseAreNumberedInOnePass(t *testing.T) {
+	const count = 2_000
+	names := map[string]int{"a_b": 0, "a_b_3": 0}
+	for i := range count {
+		// Each is another mix of two characters that both become "_".
+		names["a"+strings.NewReplacer("0", " ", "1", "*").Replace(strconv.FormatInt(int64(i+count), 2))+"b"] = 0
+	}
+
+	c, result := New(), &ConversionResult{}
+	var renames map[string]string
+	allocated := pathcosttest.Allocated(func() { renames = planKind(c, kindSchemas, names, result) })
+
+	require.Len(t, renames, count)
+	got := make(map[string]bool, count)
+	for _, newName := range renames {
+		got[newName] = true
+	}
+	assert.Len(t, got, count, "two names became one")
+	// A try at each number in turn allocates more than 100 bytes for each pair.
+	assert.Less(t, allocated, uint64(8<<20))
+}
+
+func TestPlanKindNumbersPastTakenNames(t *testing.T) {
+	names := map[string]int{"a_b": 0, "a_b_3": 0, "a b": 0, "a!b": 0, "a*b": 0, "c d": 0, "c*d": 0}
+	renames := planKind(New(), kindSchemas, names, &ConversionResult{})
+	assert.Equal(t, map[string]string{"a b": "a_b_2", "a!b": "a_b_4", "a*b": "a_b_5", "c d": "c_d", "c*d": "c_d_2"}, renames)
+}
+
+// Children that name one discriminated parent have its reference read once.
+func TestDiscriminatorParentReferenceIsReadOnce(t *testing.T) {
+	const count = 500
+	parentName := strings.Repeat("a", 2_000)
+	parentRef := "#/definitions/" + strings.Repeat("%61", 2_000)
+	src := &parser.OAS2Document{Definitions: map[string]*parser.Schema{parentName: {}}}
+	parent := &parser.Schema{Discriminator: &parser.Discriminator{PropertyName: "kind"}}
+	dst := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{parentName: parent}}}
+	r := &componentRenames{schemas: map[string]string{}}
+	for i := range count {
+		name := "c " + strconv.Itoa(i)
+		r.schemas[name] = "c_" + strconv.Itoa(i)
+		src.Definitions[name] = &parser.Schema{AllOf: []*parser.Schema{{Ref: parentRef}}}
+	}
+
+	allocated := pathcosttest.Allocated(func() {
+		r.addDiscriminatorMappings(src, dst, &outputBudget{})
+	})
+
+	require.Len(t, parent.Discriminator.Mapping, count)
+	assert.Equal(t, "#/components/schemas/c_7", parent.Discriminator.Mapping["c 7"])
+	assert.Less(t, allocated, uint64(count*len(parentName)/2), "the reference was decoded for each child")
+}
+
+// A parent reference that names no definition of the source can name a renamed
+// schema in the output, where it then leads, so the mapping goes there.
+func TestDiscriminatorMappingFollowsTheParentTheOutputNames(t *testing.T) {
+	src := &parser.OAS2Document{Definitions: map[string]*parser.Schema{
+		"*Pet": {},
+		"*Cat": {AllOf: []*parser.Schema{{Ref: "#/definitions/Pet"}}},
+	}}
+	pet := &parser.Schema{Discriminator: &parser.Discriminator{PropertyName: "kind"}}
+	dst := &parser.OAS3Document{Components: &parser.Components{Schemas: map[string]*parser.Schema{"Pet": pet, "Cat": {}}}}
+	r := &componentRenames{schemas: map[string]string{"*Pet": "Pet", "*Cat": "Cat"}}
+
+	r.addDiscriminatorMappings(src, dst, &outputBudget{})
+
+	assert.Equal(t, map[string]string{
+		"*Cat": "#/components/schemas/Cat",
+		"*Pet": "#/components/schemas/Pet",
+	}, pet.Discriminator.Mapping)
 }
