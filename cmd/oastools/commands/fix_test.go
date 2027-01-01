@@ -4,9 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/fixer"
+	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/validator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -83,4 +87,137 @@ func TestHandleFix_CountsFixesNotListed(t *testing.T) {
 	require.Less(t, listed, count)
 	assert.True(t, has(fmt.Sprintf("\n  ... and %d more fixes, which are not listed\n", count-listed)), "%d listed", listed)
 	assert.True(t, has("Applied 200 fix(es)\n"))
+}
+
+// fixSpec is a document whose one operation has the given fields.
+func fixSpec(t *testing.T, operation string) string {
+	t.Helper()
+	return writeTestSpec(t, "spec.yaml", "openapi: 3.0.3\ninfo: {title: t, version: \"1\"}\npaths:\n  /a/{id}:\n    get: "+operation+"\n")
+}
+
+const (
+	declaredID = `parameters: [{name: id, in: path, required: true, schema: {type: string}}]`
+	described  = `responses: {"200": {description: ok}}`
+)
+
+// TestHandleFix_ValidOutput covers documents the command leaves valid, for which
+// it returns and does not end the process with exit code 1 (#708).
+func TestHandleFix_ValidOutput(t *testing.T) {
+	duplicates := `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get: {operationId: dup, responses: {"200": {description: ok}}}
+  /b:
+    get: {operationId: dup, responses: {"200": {description: ok}}}
+`
+	tests := []struct {
+		name, spec string
+		flags      []string
+		want       string
+	}{
+		{"nothing to fix", fixSpec(t, "{"+declaredID+", "+described+"}"), nil, "✓ No fixes needed - the output is valid\n"},
+		{"everything fixed", writeTestSpec(t, "dup.yaml", duplicates), []string{"--fix-duplicate-operationids"}, "✓ Applied 1 fix(es)\n"},
+	}
+	for _, tt := range tests {
+		for _, mode := range [][]string{nil, {"-s"}, {"--dry-run"}, {"--dry-run", "-s"}} {
+			t.Run(tt.name+strings.Join(mode, ""), func(t *testing.T) {
+				out := filepath.Join(t.TempDir(), "out.yaml")
+				args := slices.Concat(tt.flags, mode, []string{"-o", out, tt.spec})
+				output := commandStderr(t, func() error { return HandleFix(args) })
+				assert.NotContains(t, output, "Errors Not Fixed")
+
+				if slices.Contains(mode, "--dry-run") {
+					assert.NoFileExists(t, out)
+					assert.Contains(t, output, strings.Replace(tt.want, "✓ Applied 1 fix(es)", "⚡ Would apply 1 fix(es) (dry-run mode)", 1))
+					return
+				}
+				assert.Contains(t, output, tt.want)
+				assert.NoError(t, HandleValidate([]string{"-q", out}))
+			})
+		}
+	}
+}
+
+// TestHandleFix_InvalidOutput covers documents that still have an error, which
+// the command lists before it ends the process with exit code 1.
+func TestHandleFix_InvalidOutput(t *testing.T) {
+	const noDescription = `responses: {"200": {}}`
+	tests := []struct {
+		name, operation string
+		want            []string
+	}{
+		{"only validate reports it", "{" + declaredID + ", " + noDescription + "}", []string{
+			"Errors Not Fixed (1):\n  ✗ paths./a/{id}.get.responses.200 (GET /a/{id}): Response must have a description",
+			"⚠ No fixes applied - the specification still has 1 error(s)\n",
+		}},
+		{"beside a fix", "{" + noDescription + "}", []string{
+			"[missing-path-parameter]",
+			"Errors Not Fixed (1):\n  ✗ paths./a/{id}.get.responses.200 (GET /a/{id}): Response must have a description",
+			"fix(es)",
+		}},
+		{"the parser reports it", "{" + declaredID + "}", []string{"Errors Not Fixed (1):\n  ✗ document: oas 3.0.3: missing required field"}},
+	}
+	for _, tt := range tests {
+		for _, mode := range [][]string{nil, {"-s"}, {"--dry-run"}} {
+			t.Run(tt.name+strings.Join(mode, ""), func(t *testing.T) {
+				out := filepath.Join(t.TempDir(), "out.yaml")
+				args := slices.Concat([]string{"fix"}, mode, []string{"-o", out, fixSpec(t, tt.operation)})
+				output := exitingCommandStderr(t, args...)
+				for _, want := range tt.want {
+					assert.Contains(t, output, want)
+				}
+				assert.NotContains(t, output, "output is valid")
+				if slices.Contains(mode, "--dry-run") {
+					assert.NoFileExists(t, out)
+				} else {
+					assert.FileExists(t, out, "the document is written all the same")
+				}
+
+				quiet := exitingCommandStderr(t, slices.Insert(slices.Clone(args), 1, "-q")...)
+				assert.Empty(t, quiet)
+			})
+		}
+	}
+}
+
+func TestHandleFix_ListsAsManyErrorsAsAResultHolds(t *testing.T) {
+	remaining := &validator.ValidationResult{
+		Errors:        []validator.ValidationError{{Path: "a", Message: "m", Severity: validator.SeverityError}},
+		ErrorCount:    3,
+		OmittedErrors: 2,
+	}
+	output := commandStderr(t, func() error { printRemaining(&fixer.FixResult{}, remaining, false); return nil })
+	assert.Contains(t, output, "Errors Not Fixed (3):\n  ✗ a: m\n  ... and 2 more errors, which are not listed\n")
+}
+
+// A document that cannot be read back is no valid one.
+func TestHandleFix_OutputThatCannotBeRead(t *testing.T) {
+	remaining, err := validateWritten([]byte("a: [\n"))
+	require.Error(t, err)
+	assert.ErrorContains(t, fixVerdict(remaining, err), "validating the fixed document")
+	output := commandStderr(t, func() error { printRemaining(&fixer.FixResult{}, remaining, false); return nil })
+	assert.NotContains(t, output, "valid")
+}
+
+// An indented document can be larger than the limit on input its source was
+// within, and is read back all the same.
+func TestValidateWritten_TakesADocumentOverTheInputLimit(t *testing.T) {
+	data := []byte(`{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "paths": {}}` + strings.Repeat(" ", int(fileutil.DefaultMaxReadSize)))
+	remaining, err := validateWritten(data)
+	require.NoError(t, err)
+	assert.True(t, remaining.Valid)
+}
+
+// JSON has no way to write a NaN, which a source read as YAML can hold.
+func TestHandleFix_ReportsBeforeADocumentThatCannotBeWritten(t *testing.T) {
+	spec := writeTestSpec(t, "nan.json", `{"openapi": "3.0.3", "info": {"title": "t", "version": "1"}, "x-a": .nan,
+  "paths": {"/a/{id}": {"get": {"responses": {"200": {"description": "ok"}}}}}}`)
+	for _, mode := range []string{"--dry-run", "--quiet=false"} {
+		output := commandStderr(t, func() error {
+			assert.ErrorContains(t, HandleFix([]string{"-s", mode, spec}), "marshaling fixed document")
+			return nil
+		})
+		assert.Contains(t, output, "[missing-path-parameter]")
+	}
 }

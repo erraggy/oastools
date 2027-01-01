@@ -256,3 +256,33 @@ paths:
 	require.ErrorIs(t, errs[0], ErrInvalidType)
 	assert.EqualError(t, errs[1], "oas 3.0.3: invalid path pattern 'paths.zz': path must begin with '/'")
 }
+
+// StructureErrors reads the document as it is when asked, and reports what a
+// parse of it would.
+func TestStructureErrorsOfADocumentAsItIsNow(t *testing.T) {
+	const doc = `openapi: 3.0.3
+info: {title: 5, version: "1"}
+paths:
+  /a:
+    get: {operationId: a}
+  /b:
+    get: {operationId: a, responses: {"200": {description: d}}}
+`
+	parsed, err := ParseWithOptions(WithBytes([]byte(doc)))
+	require.NoError(t, err)
+
+	texts := func(errs []error) (all []string) {
+		for _, err := range errs {
+			all = append(all, err.Error())
+		}
+		return all
+	}
+	require.Len(t, parsed.Errors, 3, "the wrong type, the missing responses and the duplicate")
+	assert.Equal(t, texts(parsed.Errors[1:]), texts(parsed.StructureErrors()), "a title of the wrong type is not also a missing one")
+
+	document, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	document.Paths["/b"].Get.OperationID = "b"
+	assert.Equal(t, texts(parsed.Errors[1:2]), texts(parsed.StructureErrors()))
+	assert.Len(t, parsed.Errors, 3, "the list of the parse is left alone")
+}

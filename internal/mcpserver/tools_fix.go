@@ -43,7 +43,8 @@ type fixOutput struct {
 	// OmittedFixes is how many of FixCount were applied and are on no page,
 	// since the fixer lists only the first ones of a document that needs many.
 	OmittedFixes int `json:"omitted_fixes,omitempty"`
-	// ErrorCount is how many errors the source document had that no fix covers.
+	// ErrorCount is how many parse errors of the source document the fixes did
+	// not resolve, or in a dry run would not.
 	ErrorCount int `json:"error_count"`
 	// Errors holds up to maxReportedFixErrors of those messages.
 	Errors    []string `json:"errors,omitempty"`

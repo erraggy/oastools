@@ -294,7 +294,7 @@ Auto-fix common issues in an OAS document.
 | `fixes` | array | Fix details (type, path, description) |
 | `returned` | number | Number of fixes in `fixes` after pagination |
 | `omitted_fixes` | number | Fixes counted in `fix_count` and applied, but on no page, since only the first 100,000, and at most about 64 MiB of them, are listed (left out when zero) |
-| `error_count` | number | Errors in the document that no fix covers (always exact) |
+| `error_count` | number | Parse errors the fixes did not resolve, or with `dry_run` would not (always exact) |
 | `errors` | array | Up to 20 of those error messages |
 | `written_to` | string | File path where the fixed document was written |
 | `document` | string | Fixed document (when `include_document` is true) |

@@ -45,7 +45,7 @@ issues: critical 0  warning 1175  info 931
   318 x info paths: Request body '_' is written inline: the operation consumes other media types than the component (context: An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation)
   1 x info servers: No host specified in OAS 2.0 document, using default server
   sha256 of all 2106 lines 1dca75128ac618315588eafa0ba1e25f4007df98a2f0927a89f1a016bb88bbeb
-output sha256 f1fc7853a69ad3a96f1191d7aeffb856361392da8bb9c8840703bef76b7f30dc
+output sha256 fcc082d79619575077345f90c0cd0e8d94a0a5ec10eb6bdb6b357281cbc5291a
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 66
   messages 66  kinds 2
@@ -62,7 +62,7 @@ issues: critical 0  warning 1175  info 931
   318 x info paths: Request body '_' is written inline: the operation consumes other media types than the component (context: An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation)
   1 x info servers: No host specified in OAS 2.0 document, using default server
   sha256 of all 2106 lines 1dca75128ac618315588eafa0ba1e25f4007df98a2f0927a89f1a016bb88bbeb
-output sha256 38d3e5787b866d6f7c2f5cb3674ec927f5e62d1d3ec1ec272702f9424c93b212
+output sha256 2de4454dfbb996c9d7c12854d48f14f33549b64ed3b04907f8af17bb0e43580c
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 66
   messages 66  kinds 2
@@ -79,7 +79,7 @@ issues: critical 0  warning 1175  info 931
   318 x info paths: Request body '_' is written inline: the operation consumes other media types than the component (context: An OAS 3.x request body names its media types, where an OAS 2.0 body parameter takes them from each operation)
   1 x info servers: No host specified in OAS 2.0 document, using default server
   sha256 of all 2106 lines 1dca75128ac618315588eafa0ba1e25f4007df98a2f0927a89f1a016bb88bbeb
-output sha256 10f6acc1512e3942cda8f33d57e4bf5dc7a916a63ed13d431e51b1dd3262bdfd
+output sha256 1a74c83df981d6f9a0688def459b970a7bde61c8d2f0fc826ef6ec052613ce37
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 66
   messages 66  kinds 2

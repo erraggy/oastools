@@ -235,8 +235,11 @@
 //	)
 //
 // The returned [parser.ParseResult] uses the source version (the version of the
-// fixed document). Errors carries [FixResult.ParseErrors] through, so a document
-// with problems no fix covers reaches these packages as the document it is.
+// fixed document). Errors carries [FixResult.ParseErrors] through, which are the
+// parse errors the fixes did not resolve, so a document with problems no fix
+// covers reaches these packages as the document it is.
+// After a dry run it carries every parse error of the source, since the document
+// handed on is the source as given.
 // Warnings is empty unless Document is nil.
 //
 // That makes the conversion above a reachable failure rather than a theoretical

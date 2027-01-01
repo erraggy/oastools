@@ -221,7 +221,7 @@ result, err := validator.ValidateWithOptions(
 )
 ```
 
-A chain can stop on purpose. The converter, joiner and generator refuse a `ParseResult` whose `Errors` is not empty. `FixResult.ToParseResult()` carries every parse error through, and `ValidationResult.ToParseResult()` carries the errors for values of the wrong type, so a document one of them would refuse from a file is refused after a fix or a validation too. The differ, fixer, overlay and `httpvalidator.New` refuse only a value of the wrong type (see [16.1](#161-failed-parse-and-parse-with-faults)).
+A chain can stop on purpose. The converter, joiner and generator refuse a `ParseResult` whose `Errors` is not empty. `FixResult.ToParseResult()` carries through every parse error the fixes did not resolve, and `ValidationResult.ToParseResult()` carries the errors for values of the wrong type, so one of them refuses such a document after a fix or a validation as it refuses it from a file. The differ, fixer, overlay and `httpvalidator.New` refuse only a value of the wrong type (see [16.1](#161-failed-parse-and-parse-with-faults)).
 
 Each `ToParseResult()` sets `Document` but not `Data`. The validator, converter and differ turn their issues into `Warnings` strings with a severity prefix such as `[warning]`. The joiner and overlay pass their own warnings through as written, and the fixer adds none.
 
@@ -471,7 +471,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **The input is not changed.** The fixer deep-copies the parsed document before working on it. `WithMutableInput(true)` skips that copy when the caller hands over a document it will not use again, for example when chaining fix passes. `Fixer.Fix`, which parses the file itself, works in place, except in a dry run.
 
-**Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds what the parser reported and `HasParseErrors()` says whether there were any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
+**Problems no fix covers are recorded, not refused.** `FixResult.ParseErrors` holds the errors the parser reported that the fixes did not resolve, and `HasParseErrors()` says whether there are any. `ToParseResult()` carries those errors through, so `converter` and `joiner` will refuse the fixed document until they are resolved. The one parse fault the fixer refuses outright is a value of the wrong type, since the document does not hold that value and the output would be written without it.
 
 **The list of fixes has a limit, and so has the fixed document.** `Fixes` holds the first 100,000 fixes and at most about 64 MiB of them, and `OmittedFixes` counts the rest, which are applied all the same (`WithMaxFixes`, `WithMaxFixBytes`). Those limits are on the list, not on the fixing. The document is limited apart from them: a run whose fixes would bring it past the larger of 64 MiB and 32 times its source is refused with an error matching `oaserrors.ErrResourceLimit` (`WithMaxOutputBytes`).
 
@@ -1458,7 +1458,7 @@ oastools fix -q api.yaml | oastools convert -q -t 3.1.0 - | oastools validate -q
 
 ### 19.3 Exit Codes
 
-Every command exits 0 on success and 1 on failure. `validate`, `parse` and `overlay validate` exit 1 when the document or overlay has errors. Three more exit 1 for a result a script should notice: `diff --breaking` when it finds a breaking change, `fix` when the document still has errors no fix covers (the fixed document is still written), and `convert` when it reports a critical issue (with `--strict`, any warning too).
+Every command exits 0 on success and 1 on failure. `validate`, `parse` and `overlay validate` exit 1 when the document or overlay has errors. Three more exit 1 for a result a script should notice: `diff --breaking` when it finds a breaking change, `fix` when the fixed document still has validation errors (it is still written), and `convert` when it reports a critical issue (with `--strict`, any warning too).
 
 Every flag, output format and example is in the [CLI reference](cli-reference.md).
 
