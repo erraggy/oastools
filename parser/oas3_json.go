@@ -15,51 +15,14 @@ func (d *OAS3Document) MarshalJSON() ([]byte, error) {
 	if d == nil {
 		return []byte("null"), nil
 	}
-	// Fast path: no Extra fields, use standard marshaling
-	if len(d.Extra) == 0 {
-		type Alias OAS3Document
-		return marshalToJSON((*Alias)(d))
+	// Marshal the declared fields in struct order, then append the root
+	// extensions, so a root extension does not reorder the other keys.
+	type Alias OAS3Document
+	base, err := marshalToJSON((*Alias)(d))
+	if err != nil {
+		return nil, err
 	}
-
-	// Build map directly to avoid double-marshal pattern
-	m := make(map[string]any, 10+len(d.Extra))
-
-	// Add known fields (omit zero values to match json:",omitempty" behavior)
-	// OpenAPI and Info are required, always include
-	m["openapi"] = d.OpenAPI
-	m["info"] = d.Info
-	if len(d.Servers) > 0 {
-		m["servers"] = d.Servers
-	}
-	if d.Paths != nil {
-		m["paths"] = d.Paths
-	}
-	if d.Webhooks != nil {
-		m["webhooks"] = d.Webhooks
-	}
-	if d.Components != nil {
-		m["components"] = d.Components
-	}
-	if len(d.Security) > 0 {
-		m["security"] = d.Security
-	}
-	if len(d.Tags) > 0 {
-		m["tags"] = d.Tags
-	}
-	if d.ExternalDocs != nil {
-		m["externalDocs"] = d.ExternalDocs
-	}
-	if d.Self != "" {
-		m["$self"] = d.Self
-	}
-	if d.JSONSchemaDialect != "" {
-		m["jsonSchemaDialect"] = d.JSONSchemaDialect
-	}
-
-	// Add every key the type has no field for
-	maps.Copy(m, d.Extra)
-
-	return marshalToJSON(m)
+	return appendJSONExtras(base, d.Extra)
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for OAS3Document.
