@@ -197,7 +197,7 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 		data.Operations = append(data.Operations, opData)
 	}
 	if chi {
-		ctx.leaveOutSharedChiRoutes(&data)
+		ctx.leaveOutSharedChiRoutes(&data, basePaths.All())
 	}
 
 	// Select template based on router type
@@ -223,6 +223,31 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 // route matches.
 var chiParameter = regexp.MustCompile(`\{[^{}]*\}`)
 
+// chiPattern is the beginning of a parameter that has a pattern.
+var chiPattern = regexp.MustCompile(`\{[^{}]*:`)
+
+// basePathsNest reports whether one base path begins, where a segment ends, with
+// another: only then can a path under the one be a path under the other.
+func basePathsNest(all []string) bool {
+	if len(all) < 2 {
+		return false
+	}
+	set := make(map[string]struct{}, len(all))
+	for _, base := range all {
+		set[base] = struct{}{}
+	}
+	for _, base := range all {
+		for i := 0; i < len(base); i++ {
+			if base[i] == '/' {
+				if _, ok := set[base[:i]]; ok {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // routeSize is what a route takes to compare beside its text, about.
 const routeSize = 96
 
@@ -237,10 +262,14 @@ const routeSize = 96
 // Two paths that differ in the names of their parameters alone are one route
 // under any prefix, which is not for this pass: such a pair under one base path
 // is left as it is.
-func (ctx *serverRouterContext) leaveOutSharedChiRoutes(data *ServerRouterFileData) {
+func (ctx *serverRouterContext) leaveOutSharedChiRoutes(data *ServerRouterFileData, all []string) {
+	if !basePathsNest(all) {
+		return
+	}
 	type route struct{ method, path string }
 	type owners struct {
 		first, second *RouterOperationData // in the order of the document
+		count         int                  // of the operations that have the route
 		base          string               // of the first
 	}
 	// text is the route as the first of its operations writes it.
@@ -256,8 +285,9 @@ func (ctx *serverRouterContext) leaveOutSharedChiRoutes(data *ServerRouterFileDa
 			bases = op.BasePaths
 		}
 		blank := op.Path
-		// A ":" may begin a pattern, which is part of what a chi route matches.
-		if !strings.Contains(blank, ":") {
+		// A ":" after a name begins a pattern, which is part of what a chi
+		// route matches.
+		if !chiPattern.MatchString(blank) {
 			blank = chiParameter.ReplaceAllString(blank, "{}")
 		}
 		for _, base := range bases {
@@ -272,12 +302,14 @@ func (ctx *serverRouterContext) leaveOutSharedChiRoutes(data *ServerRouterFileDa
 			switch {
 			case !ok:
 				ctx.result.limit.build(routeSize)
-				routes[at] = owners{first: op, base: base}
+				routes[at] = owners{first: op, count: 1, base: base}
+				return
 			case held.second == nil && held.base != base:
 				held.second = op
-				routes[at] = held
 				shared = append(shared, at)
 			}
+			held.count++
+			routes[at] = held
 		})
 	}
 	if len(shared) == 0 {
@@ -291,8 +323,12 @@ func (ctx *serverRouterContext) leaveOutSharedChiRoutes(data *ServerRouterFileDa
 		held := routes[at]
 		ctx.result.limit.build(len(at.method) + len(text(held)))
 		data.SharedRoutes = append(data.SharedRoutes, SharedRouteData{Method: at.method, Route: text(held)})
-		ctx.addIssue("server_router.go", fmt.Sprintf("%s %s is the route of both %s and %s, and a chi router keeps one handler for a route: NewChiRouter answers it with not found",
-			at.method, stringutil.QuotedPath(text(held)), held.first.MethodName, held.second.MethodName), SeverityWarning)
+		names := held.first.MethodName + " and " + held.second.MethodName
+		if held.count > 2 {
+			names = fmt.Sprintf("%s, %s and %d more", held.first.MethodName, held.second.MethodName, held.count-2)
+		}
+		ctx.addIssue("server_router.go", fmt.Sprintf("%s %s is the route of %s, and a chi router keeps one handler for a route: NewChiRouter answers it with not found",
+			at.method, stringutil.QuotedPath(text(held)), names), SeverityWarning)
 	}
 	data.UsesBasePaths = false
 	for i := range data.Operations {

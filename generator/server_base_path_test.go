@@ -258,6 +258,7 @@ paths:
     get: {operationId: getAX, responses: {"204": {description: ok}}}
     put: {operationId: putAX, responses: {"204": {description: ok}}}
 `
+	const why = ", and a chi router keeps one handler for a route: NewChiRouter answers it with not found"
 	for range 20 {
 		result := generateFromSpec(t, spec, WithServer(true), WithServerRouter("chi"))
 		var messages []string
@@ -266,10 +267,9 @@ paths:
 				messages = append(messages, issue.Message)
 			}
 		}
-		const why = ", and a chi router keeps one handler for a route: NewChiRouter answers it with not found"
 		require.Equal(t, []string{
-			"GET /a/{name}/x is the route of both GetAX and GetX" + why,
-			"GET /v1/pets is the route of both ListPets and ListOldPets" + why,
+			"GET /a/{name}/x is the route of GetAX, GetX and 1 more" + why,
+			"GET /v1/pets is the route of ListPets and ListOldPets" + why,
 		}, messages)
 		router := goFiles(result)["server_router.go"]
 		assert.Regexp(t, `prefixes\(\[\]string{"/v2"}\) {\s+r\.Get\(prefix\+"/pets"`, router)
@@ -317,12 +317,20 @@ paths:
   /v1/n/{id:[a-z]+}:
     servers: [{url: /}]
     get: {operationId: byName, responses: {"204": {description: ok}}}
+  /r/{a}:go:
+    get: {operationId: goA, responses: {"204": {description: ok}}}
+  /v1/r/{b}:go:
+    servers: [{url: /}]
+    get: {operationId: goB, responses: {"204": {description: ok}}}
 `
 	result := generateFromSpec(t, alike, WithServer(true), WithServerRouter("chi"))
+	var shared []string
 	for _, issue := range result.Issues {
-		assert.NotContains(t, issue.Message, "is the route of both")
+		if strings.Contains(issue.Message, "is the route of") {
+			shared = append(shared, issue.Message)
+		}
 	}
-	assert.NotContains(t, goFiles(result)["server_router.go"], "notFound")
+	assert.Equal(t, []string{"GET /v1/r/{a}:go is the route of GoA and GoB" + why}, shared)
 }
 
 // Every operation has a route for each server of the document, and all of them
@@ -331,8 +339,12 @@ func TestRoutesOfManyServersAreLimited(t *testing.T) {
 	document := func(servers int, path string) string {
 		var b strings.Builder
 		b.WriteString("openapi: 3.0.3\ninfo: {title: T, version: '1'}\nservers:\n")
+		if servers < 0 {
+			servers = -servers
+			b.WriteString("  - {url: /server-number-0/below}\n")
+		}
 		for i := range servers {
-			fmt.Fprintf(&b, "  - {url: /server-number-%05d}\n", i)
+			fmt.Fprintf(&b, "  - {url: /server-number-%d}\n", i)
 		}
 		b.WriteString("paths:\n")
 		for i := range 300 {
@@ -351,7 +363,12 @@ func TestRoutesOfManyServersAreLimited(t *testing.T) {
 	for _, path := range []string{"/p%d", "/{p%d}"} {
 		ordinary, err := run(1, path)
 		require.NoError(t, err)
+		// No route of one server can be a route of another.
 		allocated, err := run(4000, path)
+		require.NoError(t, err)
+		assert.Less(t, allocated, ordinary+(24<<20), "%s: %d MB, and %d MB with one server", path, allocated>>20, ordinary>>20)
+		// One server's path begins with another's, so the routes are compared.
+		allocated, err = run(-4000, path)
 		require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
 		assert.Less(t, allocated, ordinary+(24<<20), "%s: %d MB, and %d MB with one server", path, allocated>>20, ordinary>>20)
 	}
