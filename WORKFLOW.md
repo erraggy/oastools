@@ -317,6 +317,13 @@ time. Amending buys nothing and costs plenty:
 Add a new commit describing what the feedback changed. Amend freely *before* the
 first push, and never after.
 
+**Reviewing a pull request from outside the repository:**
+
+1. Read the whole diff as text first, on GitHub or with `gh pr diff <PR_NUMBER>`. A branch can change what runs on its own: the `Makefile`, scripts, tests, agent hooks and editor settings.
+2. Do not check the branch out on your own computer, and do not open it there in an editor or a coding agent.
+3. Run its code only in CI or in a throwaway container that holds no credentials.
+4. Read the new commits the same way after each push.
+
 **Never submit a PR with:**
 
 - Untested exported functions, methods, or types
@@ -481,6 +488,7 @@ The **release workflow** will:
 - Create a **draft** release on GitHub
 - Upload all binary assets to the draft (8 files total)
 - Push the Homebrew formula to `erraggy/homebrew-oastools`
+- Sign a build record for the binaries, in the `attest` job. If only that job fails, run it again with `gh run rerun <RUN_ID> --failed`
 
 **Note:** If you used `/prepare-release`, the benchmark is already in the tagged commit. If you pushed a tag without the pre-release process, nothing runs automatically: the benchmark workflow is manual only. Add the file afterwards with `gh workflow run benchmark.yml -f version=v1.X.Y -f output_mode=pr`, which pushes `chore/benchmark-v1.X.Y` and tries to open a PR to `main`. That last step fails while the repository setting "Allow GitHub Actions to create and approve pull requests" is off, so open the PR yourself (see `BENCHMARK_UPDATE_PROCESS.md`).
 
@@ -590,6 +598,8 @@ go get github.com/erraggy/oastools@v1.X.Y
 ```bash
 gh release view v1.X.Y
 ```
+
+**Verify a file's origin:** the two commands are in the README, under [Verifying a download](README.md#verifying-a-download).
 
 ### Troubleshooting
 

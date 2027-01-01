@@ -36,6 +36,7 @@ A test that passes once proves nothing here. Run the case 50 times, or through `
 - Conventional commits: `feat(parser): add feature`
 - **Never amend a pushed PR commit once review has begun** — add a new commit. PRs squash on merge, so amending only breaks review diffs and comment anchors
 - **Not waiting for a review means ignoring it**: a PR to be admin-merged once CI passes, without waiting for a review, carries `@coderabbitai ignore` on its own line in its description. A PR merged on a CodeRabbit approval does not.
+- **Never check out an outside pull request on the maintainer's computer**: read its diff as text first, then run it only in CI or a throwaway container (WORKFLOW.md, "PR Review Process")
 - See [WORKFLOW.md](WORKFLOW.md) for PR/release process
 - See [AGENTS.md](AGENTS.md) for agent workflow
 

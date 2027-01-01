@@ -113,7 +113,7 @@ brew install erraggy/oastools/oastools                   # Homebrew (macOS/Linux
 go install github.com/erraggy/oastools/cmd/oastools@latest  # Go install
 ```
 
-Pre-built binaries for macOS, Linux, and Windows on the [Releases](https://github.com/erraggy/oastools/releases/latest) page.
+Pre-built binaries for macOS, Linux, and Windows on the [Releases](https://github.com/erraggy/oastools/releases/latest) page. The README shows [how to verify a download](https://github.com/erraggy/oastools#verifying-a-download).
 
 ### Library
 

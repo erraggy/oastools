@@ -57,6 +57,16 @@ If needed, additional instruction files can be added:
 
 The files whose changes need the maintainer's review: whatever runs in CI, in a release, in the docs build or on a contributor's machine, and the dependency files. A new file of that kind outside the listed directories gets a line here.
 
+### `dependabot.yml`
+
+Weekly update pull requests, one for Go modules and one for GitHub Actions. They change owned files, so the maintainer reviews each one.
+
+An update of a module the examples need too, such as `go.yaml.in/yaml/v4` or `golang.org/x/text`, fails `make build-examples` until their `go.mod` and `go.sum` files follow. Check out the pull request's branch, run this, and commit both files to it:
+
+```bash
+find examples -name go.mod -execdir go mod tidy \;
+```
+
 ### `workflows/`
 
 GitHub Actions workflow definitions:
