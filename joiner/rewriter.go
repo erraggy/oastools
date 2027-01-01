@@ -3,17 +3,21 @@ package joiner
 import (
 	"fmt"
 	"reflect"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/pathutil"
+	"github.com/erraggy/oastools/internal/schemarefs"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
 // SchemaRewriter handles rewriting of schema references throughout an OpenAPI document
 type SchemaRewriter struct {
-	refMap      map[string]string // Full ref path: "#/components/schemas/Old" → "#/components/schemas/New"
-	bareNameMap map[string]string // Bare name: "Old" → "New" (for discriminator shorthand)
-	visited     map[uintptr]bool  // Tracks visited nodes to prevent infinite loops
+	refMap      map[string]string   // Full ref path: "#/components/schemas/Old" → "#/components/schemas/New"
+	bareNameMap map[string]string   // Bare name: "Old" → "New" (for discriminator shorthand)
+	refPrefix   string              // What a reference to a schema begins with at the version renamed in
+	declared    map[string]struct{} // The component schemas of the document being rewritten
+	visited     map[uintptr]bool    // Tracks visited nodes to prevent infinite loops
 	owns        func(entry any) bool
 
 	// copying makes a top-level entry be replaced by a deep copy before anything
@@ -40,6 +44,7 @@ func NewSchemaRewriter() *SchemaRewriter {
 
 // RegisterRename registers a schema rename operation
 func (r *SchemaRewriter) RegisterRename(oldName, newName string, version parser.OASVersion) {
+	r.refPrefix = schemaRefPath("", version)
 	oldRef := schemaRefPath(oldName, version)
 	newRef := schemaRefPath(newName, version)
 	r.refMap[oldRef] = newRef
@@ -100,6 +105,28 @@ func (r *SchemaRewriter) mapped(names map[string]string, value string) (string, 
 	return replacement, ok
 }
 
+// mappedRef is mapped for a reference, which can spell the name it holds
+// percent-encoded: `a%2EU` is a reference to a.U. It is read as the rest of the
+// repository reads one, as written first and decoded second, so a name that
+// really has `%2E` in it still matches itself (#774).
+func (r *SchemaRewriter) mappedRef(ref string) (string, bool) {
+	if newRef, ok := r.mapped(r.refMap, ref); ok || !strings.Contains(ref, "%") {
+		return newRef, ok
+	}
+	token, ok := pathutil.CutRefPrefix(ref, r.refPrefix)
+	if !ok || strings.Contains(token, "/") {
+		return "", false
+	}
+	name := token
+	if _, renamed := r.bareNameMap[token]; !renamed {
+		if _, declared := r.declared[token]; declared {
+			return "", false
+		}
+		name = pathutil.DecodeRefToken(token)
+	}
+	return r.mapped(r.refMap, r.refPrefix+pathutil.EscapeRefToken(name))
+}
+
 // rewriteEntries applies fn to each in-scope entry of a top-level container.
 // Every such container goes through here, so a new one cannot miss the scope
 // check or the copy.
@@ -144,6 +171,7 @@ func cloneCallback(callback *parser.Callback) *parser.Callback {
 func (r *SchemaRewriter) RewriteDocument(doc any) error {
 	// Reset visited tracking for new traversal
 	r.visited = make(map[uintptr]bool)
+	r.declared = schemarefs.ComponentSchemaNames(doc)
 
 	switch d := doc.(type) {
 	case *parser.OAS3Document:
@@ -214,7 +242,7 @@ func (r *SchemaRewriter) rewriteSchema(schema *parser.Schema) {
 
 	// Rewrite $ref
 	if schema.Ref != "" {
-		if newRef, exists := r.mapped(r.refMap, schema.Ref); exists && !r.probing {
+		if newRef, exists := r.mappedRef(schema.Ref); exists && !r.probing {
 			schema.Ref = newRef
 		}
 	}
@@ -295,7 +323,7 @@ func (r *SchemaRewriter) rewriteSchema(schema *parser.Schema) {
 	if schema.Discriminator != nil {
 		for key, value := range schema.Discriminator.Mapping {
 			// Handle full $ref paths first, then bare schema names if not matched
-			if newRef, exists := r.mapped(r.refMap, value); exists {
+			if newRef, exists := r.mappedRef(value); exists {
 				if !r.probing {
 					schema.Discriminator.Mapping[key] = newRef
 				}
@@ -309,7 +337,7 @@ func (r *SchemaRewriter) rewriteSchema(schema *parser.Schema) {
 		// it is resolved the same way. A join that renames the fallback's target
 		// without rewriting this produces a dangling reference.
 		if value := schema.Discriminator.DefaultMapping; value != "" {
-			if newRef, exists := r.mapped(r.refMap, value); exists {
+			if newRef, exists := r.mappedRef(value); exists {
 				if !r.probing {
 					schema.Discriminator.DefaultMapping = newRef
 				}
