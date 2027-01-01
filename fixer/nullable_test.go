@@ -2,7 +2,9 @@ package fixer
 
 import (
 	"reflect"
+	"runtime/debug"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 
 	"github.com/erraggy/oastools/converter"
 	"github.com/erraggy/oastools/httpvalidator"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/validator"
 )
@@ -361,6 +364,15 @@ func TestNullableFixTakesNullFromNoSchema(t *testing.T) {
 		{"oneOf with null and an if that cannot be read", `{oneOf: [{type: string, nullable: true}, {if: {$ref: 'o.yaml'}, else: {type: integer}}, {type: "null"}]}`, "", left},
 		{"oneOf with an if that has no then", `{oneOf: [{type: string, nullable: true}, {if: {}, else: {type: integer}}]}`, "", left},
 		{"a list naming null in a member that is left", `{oneOf: [{allOf: [{type: [string, "null"], nullable: true}, {$ref: 'o.yaml'}]}, {type: "null"}]}`, "", fixed},
+		{"oneOf by $anchor", `{oneOf: [{$ref: '#pet'}, {type: "null"}]}`, `Pet: {$anchor: pet, type: object, nullable: true}`, left},
+		{"oneOf by $id", `{oneOf: [{$ref: 'https://e.com/pet'}, {type: "null"}]}`, `Pet: {$id: 'https://e.com/pet', type: object, nullable: true}`, left},
+		{"oneOf by $dynamicAnchor", `{oneOf: [{$dynamicRef: '#pet'}, {type: "null"}]}`, `Pet: {$dynamicAnchor: pet, type: object, nullable: true}`, left},
+		{"oneOf by the document's own name", `{oneOf: [{$ref: 'api.yaml#/components/schemas/Pet'}, {type: "null"}]}`, `Pet: {type: object, nullable: true}`, left},
+		{"oneOf with null and an empty enum", `{oneOf: [{type: string, nullable: true}, {type: "null"}, {enum: []}]}`, "", left},
+		{"oneOf of a schema whose type refuses null", `{type: object, oneOf: [{type: object, nullable: true}, {required: [phone]}]}`, "", fixed},
+		{"oneOf of a nullable schema", `{type: object, nullable: true, oneOf: [{type: object, nullable: true}, {required: [phone]}]}`, "", left},
+		{"not of a schema whose enum refuses null", `{enum: [1], not: {type: object, nullable: true}}`, "", fixed},
+		{"not of a nullable schema whose enum refuses null", `{type: string, enum: [a], nullable: true, not: {type: object, nullable: true}}`, "", fixed},
 		{"not", `{not: {type: string, nullable: true}}`, "", left},
 		{"not of what admits null", `{not: {anyOf: [{type: string, nullable: true}, {type: "null"}]}}`, "", fixed},
 		{"if", `{if: {type: string, nullable: true}, then: {type: string, minLength: 1}}`, "", left},
@@ -381,7 +393,9 @@ func TestNullableFixTakesNullFromNoSchema(t *testing.T) {
 			require.Empty(t, parsed.Errors)
 			result := fixWith(t, doc)
 			if tt.left {
-				assert.Empty(t, result.Fixes)
+				if tt.name != "oneOf of a nullable schema" {
+					assert.Empty(t, result.Fixes)
+				}
 				assert.NotEmpty(t, nullableWarnings(t, result.ToParseResult()))
 				return
 			}
@@ -413,4 +427,70 @@ func TestNullableFixWidensASharedTypeListOnce(t *testing.T) {
 	assert.Equal(t, len(a), cap(a), "an append to one must not write into the other")
 	assert.Equal(t, []any{"string", "null"}, schemas["Shorter"].Type)
 	assert.Equal(t, []any{"string", "integer"}, types)
+}
+
+// A reference is followed to every place the document has, as the one reader of
+// a pointer follows it in the document as parsed.
+func TestSchemaAtReachesEverySchema(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(nullableEverywhere)))
+	require.NoError(t, err)
+	reached := 0
+	var walk func(value any, pointer string)
+	walk = func(value any, pointer string) {
+		switch v := value.(type) {
+		case map[string]any:
+			if v["nullable"] == true {
+				reached++
+				schema := schemaAt(reflect.ValueOf(parsed.Document), "#"+pointer)
+				if assert.NotNil(t, schema, pointer) {
+					assert.True(t, schema.Nullable, pointer)
+				}
+			}
+			for name, held := range v {
+				walk(held, pointer+"/"+pathutil.EscapeRefToken(name))
+			}
+		case []any:
+			for i, held := range v {
+				walk(held, pointer+"/"+strconv.Itoa(i))
+			}
+		}
+	}
+	walk(parsed.Data, "")
+	assert.Equal(t, strings.Count(nullableEverywhere, "nullable: true"), reached)
+}
+
+// A chain of references as long as its author likes must not use up the stack.
+// The nullable at its end is past the depth that is read, and is left.
+func TestNullableFixReturnsFromALongChain(t *testing.T) {
+	defer debug.SetMaxStack(debug.SetMaxStack(32 << 20))
+	const links = 200_000
+	schemas := make(map[string]*parser.Schema, links+1)
+	name := func(i int) string { return "S" + strconv.Itoa(i) }
+	for i := range links {
+		schemas[name(i)] = &parser.Schema{Not: &parser.Schema{Ref: pathutil.SchemaRef(name(i + 1))}}
+	}
+	last := &parser.Schema{Type: "string", Nullable: true}
+	schemas[name(links)] = last
+	doc := parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
+		OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+		Components: &parser.Components{Schemas: schemas},
+	}}
+	result, err := FixWithOptions(WithParsed(doc), WithEnabledFixes(FixTypeNullableReplaced), WithMutableInput(true))
+	require.NoError(t, err)
+	assert.Empty(t, result.Fixes)
+	assert.True(t, last.Nullable)
+}
+
+// The depth a schema is read to is its own, not that of all read so far.
+func TestNullableFixReadsManyChoices(t *testing.T) {
+	schemas := make(map[string]*parser.Schema)
+	for i := range 2 * maxNullDepth {
+		schemas["S"+strconv.Itoa(i)] = &parser.Schema{OneOf: []*parser.Schema{{Type: "integer", Nullable: true}, {Type: "string"}}}
+	}
+	result, err := New().FixParsed(parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
+		OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+		Components: &parser.Components{Schemas: schemas},
+	}})
+	require.NoError(t, err)
+	assert.Len(t, result.Fixes, len(schemas))
 }

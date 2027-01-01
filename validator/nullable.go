@@ -12,8 +12,8 @@ import (
 // document. OAS 3.1 removed the keyword. JSON Schema ignores one it does not
 // know, so the schema is valid and refuses the null its author meant to admit.
 //
-// The fixer's nullable fix repairs those with a type beside it, all but one that
-// a oneOf, a not or an if needs to go on refusing null.
+// The fixer's nullable fix repairs those with a type beside it, but leaves one
+// that could make a oneOf, a not or an if around it refuse null.
 func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.Route, result *ValidationResult) {
 	if !schema.Nullable || v.oasVersion < parser.OASVersion310 || v.ignored {
 		return

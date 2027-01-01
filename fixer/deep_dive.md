@@ -116,14 +116,17 @@ same Schema Object, and every other keyword keeps its say over null. Where there
 is no type, `validate` goes on warning, and an `anyOf` with `{type: "null"}` is
 the way to admit null.
 
-No schema that accepts null before the fix refuses it afterwards. A `oneOf`
+A schema that accepts null before the fix is not made to refuse it. A `oneOf`
 refuses a value that two of its members admit, so where it accepts null already, a
 member that refuses null keeps its `nullable`, and so does a component that a
 `$ref` in that member leads to. The same goes for a schema under a `not`, or under
-an `if` that has a `then` or an `else`. `validate` goes on warning about these:
-remove the `nullable` by hand if null is accepted as it should be. Where a `$ref`
-leads out of the document, or to a `$dynamicRef`, the fix cannot tell and leaves
-the schemas beside it too. The fix reads the document's
+an `if` that has a `then` or an `else`. This is asked of null alone, and not of an
+object or a list with null in it: two `oneOf` members told apart only by whether
+a property may be null can both accept the same object afterwards. `validate` goes on warning about these:
+remove the `nullable` by hand if null is accepted as it should be. Where a
+reference leads out of the document, or is a `$dynamicRef` or the name an
+`$anchor` or `$id` gives, the fix cannot tell, and leaves the schemas beside it
+and those with such a name too. The fix reads the document's
 version and, like the validator's schema rules, not its `jsonSchemaDialect`.
 
 **Where `FixTypeEnumCSVExpanded` applies**

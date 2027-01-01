@@ -49,7 +49,7 @@
 //     admits nothing. An enum or const that leaves null out still refuses it, and the
 //     fix says so. Two are left as written, and the validator goes on warning about
 //     them: a nullable with no type beside it, which had no effect in OAS 3.0 either,
-//     and one that would make a oneOf, a not or an if that accepts null refuse it, as
+//     and one that could make a oneOf, a not or an if that accepts null refuse it, as
 //     beside {type: "null"} in a oneOf.
 //
 //   - Invalid schema names (FixTypeRenamedGenericSchema): Renames schemas whose names

@@ -863,7 +863,7 @@ appears, so the same checks apply in each place.
 - `$ref` targets must resolve to existing schemas
 - Nested schema structures (`allOf`, `oneOf`, `anyOf`, `not`, `properties`, `items`, `additionalProperties`), and from OAS 3.1 those under `prefixItems`, `contains`, `patternProperties`, `propertyNames`, `dependentSchemas`, `if`, `then`, `else`, `contentSchema`, `$defs`, `unevaluatedItems` and `unevaluatedProperties`
 - `enum` members must match `type`; a mismatch is a warning. `null` is accepted with `nullable: true` at 3.0 and `x-nullable: true` at 2.0, integers beyond int64 are accepted, and NaN and infinity are not
-- `nullable: true` from OAS 3.1, which removed the keyword, is a warning that says how to admit null instead. The fixer rewrites it where the schema has a `type`, unless a `oneOf`, `not` or `if` around it would then refuse null
+- `nullable: true` from OAS 3.1, which removed the keyword, is a warning that says how to admit null instead. The fixer rewrites it where the schema has a `type`, unless a `oneOf`, `not` or `if` around it could then refuse null
 - `minimum` above `maximum`, or `minLength` above `maxLength`, is a warning
 - `type` names a type: see [Type Names](#type-names)
 - `required` names need not appear in `properties`, since composition and `additionalProperties` can supply them

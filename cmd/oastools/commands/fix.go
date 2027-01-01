@@ -102,7 +102,7 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 		Writef(fs.Output(), "    A $ref is fixed in the definition it names, not at the use site.\n")
 		Writef(fs.Output(), "  - Nullable in OAS 3.1 and later: Writes 'nullable: true' beside a\n")
 		Writef(fs.Output(), "    'type' as \"null\" in that type. OAS 3.1 removed the keyword, so as\n")
-		Writef(fs.Output(), "    written it does not admit null. One that would make a oneOf, not\n")
+		Writef(fs.Output(), "    written it does not admit null. One that could make a oneOf, not\n")
 		Writef(fs.Output(), "    or if around it refuse null is left as written.\n")
 		Writef(fs.Output(), "  - Invalid schema names (--fix-schema-names): Renames schemas whose\n")
 		Writef(fs.Output(), "    names are illegal for the document's OAS version, using configurable\n")
