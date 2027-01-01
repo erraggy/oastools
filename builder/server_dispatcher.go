@@ -49,6 +49,9 @@ func (s *ServerBuilder) buildDispatcher(routes []operationRoute, validator *http
 			d.routes[route.Path] = make(map[string]operationRoute)
 			d.chains[route.Path] = make(map[string]http.Handler)
 		}
+		if route.Method == "" {
+			continue // no operation: every method gets the 405
+		}
 		d.routes[route.Path][route.Method] = route
 
 		var chain http.Handler = d.invoke(route)
