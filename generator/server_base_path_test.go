@@ -1,0 +1,308 @@
+package generator
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/oaserrors"
+)
+
+const basePathSpec2 = `
+swagger: "2.0"
+info: {title: T, version: "1"}
+host: api.example.com
+basePath: /v1
+paths:
+  /pets/{id}:
+    get:
+      operationId: getPet
+      parameters:
+        - {name: id, in: path, required: true, type: integer}
+      responses: {"204": {description: ok}}
+`
+
+const basePathSpec3 = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+servers:
+  - url: https://api.example.com/{version}
+    variables: {version: {default: v1, enum: [v1, v2]}}
+paths:
+  /pets/{id}:
+    get:
+      operationId: getPet
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+      responses: {"204": {description: ok}}
+  /own:
+    post:
+      operationId: own
+      servers: [{url: /write}]
+      responses: {"204": {description: ok}}
+    get:
+      operationId: read
+      responses: {"204": {description: ok}}
+`
+
+const basePathServer2 = `
+type server struct{ UnimplementedServer }
+
+func (server) GetPet(context.Context, *GetPetRequest) (*http.Response, error) { return nil, nil }
+`
+
+const basePathServer3 = basePathServer2 + `
+func (server) Own(context.Context, *OwnRequest) (*http.Response, error) { return nil, nil }
+func (server) Read(context.Context, *ReadRequest) (*http.Response, error) { return nil, nil }
+`
+
+const basePathImports = `package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/erraggy/oastools/parser"
+`
+
+// The handler, the middleware and the binder all read a request alike.
+const basePathTests = `
+func check(t *testing.T, h http.Handler, want map[string]int) {
+	t.Helper()
+	for request, status := range want {
+		method, target, _ := strings.Cut(request, " ")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, target, nil))
+		assert.Equal(t, status, w.Code, "%s: %s", request, w.Body)
+	}
+}
+
+func document(t *testing.T) *parser.ParseResult {
+	t.Helper()
+	parsed, err := parser.ParseWithOptions(parser.WithFilePath("spec.yaml"))
+	require.NoError(t, err)
+	return parsed
+}
+
+func validation(t *testing.T, prefix *string) func(http.Handler) http.Handler {
+	t.Helper()
+	cfg := DefaultValidationConfig()
+	cfg.PathPrefix = prefix
+	mw, err := ValidationMiddlewareWithConfig(document(t), cfg)
+	require.NoError(t, err)
+	return mw
+}
+
+func TestBinder(t *testing.T) {
+	binder, err := NewRequestBinder(document(t))
+	require.NoError(t, err)
+	req, bindErr := binder.BindGetPetRequest(httptest.NewRequest("GET", "/v1/pets/7", nil))
+	require.Nil(t, bindErr)
+	assert.EqualValues(t, 7, req.Id)
+	_, bindErr = binder.BindGetPetRequest(httptest.NewRequest("GET", "/pets/7", nil))
+	require.NotNil(t, bindErr)
+}
+`
+
+const basePathStdlibTests = `	"strings"
+)
+
+func router(t *testing.T, opts ...RouterOption) http.Handler {
+	t.Helper()
+	r, err := NewServerRouter(server{}, document(t), opts...)
+	require.NoError(t, err)
+	return r
+}
+
+func TestRouter(t *testing.T) {
+	check(t, router(t), documented)
+	none := ""
+	stripped := router(t, WithPathPrefix(none))
+	check(t, stripped, atTheRoot)
+	check(t, http.StripPrefix("/v1", router(t, WithPathPrefix(none), WithMiddleware(validation(t, &none)))), map[string]int{"GET /v1/pets/7": 200, "GET /pets/7": 404})
+
+	_, err := NewServerRouter(server{}, document(t), WithPathPrefix("v1"))
+	require.ErrorContains(t, err, "must begin with a slash")
+}
+
+func TestRouterWithValidation(t *testing.T) {
+	h := router(t, WithMiddleware(validation(t, nil)))
+	check(t, h, map[string]int{"GET /v1/pets/7": 200, "GET /pets/7": 400})
+}
+`
+
+const basePathChiTests = `	"strings"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func TestRouter(t *testing.T) {
+	check(t, NewChiRouter(server{}), documented)
+	check(t, NewChiRouterAt(server{}, ""), atTheRoot)
+	check(t, NewChiRouterAt(server{}, "/edge/"), map[string]int{"GET /edge/pets/7": 200, "GET /v1/pets/7": 404})
+
+	// A parent router routes by what is left of the path and leaves the URL as
+	// it is, so the middleware reads the document's own base path.
+	parent := chi.NewRouter()
+	parent.Mount("/v1", NewChiRouterAt(server{}, "", WithMiddleware(validation(t, nil))))
+	check(t, parent, map[string]int{"GET /v1/pets/7": 200, "GET /pets/7": 404})
+}
+`
+
+// A generated server serves each path where the document says it is, and
+// nowhere else.
+func TestGeneratedServersServeTheBasePath(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping generated module check in short mode")
+	}
+	const atTheRoot2 = `"GET /pets/7": 200, "GET /v1/pets/7": 404`
+	const documented2 = `"GET /v1/pets/7": 200, "GET /v1/pets/x": 400, "GET /pets/7": 404`
+	documents := map[string]struct{ spec, server, documented, atTheRoot string }{
+		"2.0": {basePathSpec2, basePathServer2, documented2, atTheRoot2},
+		"3.0": {
+			basePathSpec3, basePathServer3,
+			documented2 + `, "GET /v2/pets/7": 200, "GET /v3/pets/7": 404, "POST /write/own": 200, "POST /v1/own": notServed, "GET /v1/own": 200, "GET /write/own": notServed`,
+			atTheRoot2 + `, "POST /own": 200, "GET /own": 200`,
+		},
+	}
+	for version, doc := range documents {
+		for framework, tests := range map[string]string{"stdlib": basePathStdlibTests, "chi": basePathChiTests} {
+			t.Run(version+" "+framework, func(t *testing.T) {
+				t.Parallel()
+				result := generateFromSpec(t, doc.spec, WithTypes(true), WithServer(true), WithServerRouter(framework), WithServerMiddleware(true), WithServerBinder(true))
+				dir := writeServerModule(t, result)
+				notServed := "404"
+				if framework == "chi" {
+					goInModule(t, dir, "mod", "edit", "-require="+chiPathModule)
+					notServed = "405" // chi has the path, for the other method
+				}
+				test := basePathImports + tests + doc.server + basePathTests +
+					"\nconst notServed = " + notServed +
+					"\nvar documented = map[string]int{" + doc.documented + "}\nvar atTheRoot = map[string]int{" + doc.atTheRoot + "}\n"
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "base_path_test.go"), []byte(test), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "spec.yaml"), []byte(doc.spec), 0o600))
+				goInModule(t, dir, "test", "./...")
+			})
+		}
+	}
+}
+
+// Chi reads some characters in a route as its own syntax.
+func TestChiRouterReportsABasePathItCannotHold(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+servers: [{url: /v1}, {url: "/a*b"}, {url: "/%7Bx%7D"}]
+paths:
+  /pets:
+    servers: [{url: "/c*"}]
+    get:
+      operationId: listPets
+      responses: {"204": {description: ok}}
+`
+	result := generateFromSpec(t, spec, WithServer(true), WithServerRouter("chi"))
+	var messages []string
+	for _, issue := range result.Issues {
+		if issue.Path == "server_router.go" {
+			messages = append(messages, issue.Message)
+		}
+	}
+	const why = " is not served: a chi route cannot hold the characters {, } and *"
+	assert.ElementsMatch(t, []string{
+		"base path /a*b of the document" + why,
+		"base path /{x} of the document" + why,
+		"base path /c* of ListPets" + why,
+	}, messages)
+	assert.NotContains(t, goFiles(result)["server_router.go"], "documentPrefixes", "no operation is served there")
+}
+
+// A base path is the document's text, and is written as a Go string.
+func TestChiRouterQuotesABasePath(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+servers: [{url: "/%22%0A%60)"}]
+paths:
+  /pets:
+    get: {operationId: listPets, responses: {"204": {description: ok}}}
+    post:
+      operationId: addPet
+      servers: [{url: "/%22%0A%5C"}]
+      responses: {"204": {description: ok}}
+`
+	router := goFiles(generateFromSpec(t, spec, WithServer(true), WithServerRouter("chi")))["server_router.go"]
+	assert.Contains(t, router, `prefixes([]string{"/\"\n`+"`"+`)"})`)
+	assert.Contains(t, router, `prefixes([]string{"/\"\n\\"})`)
+}
+
+// The servers of a path item apply to the path whose $ref names it.
+func TestChiRouterFollowsThePathItemRefForServers(t *testing.T) {
+	const spec = `
+openapi: 3.1.0
+info: {title: T, version: "1"}
+servers: [{url: /v1}]
+paths:
+  /pets: {$ref: "#/components/pathItems/Pets"}
+  /cats: {$ref: "#/components/pathItems/Pets", servers: [{url: /beside}]}
+components:
+  pathItems:
+    Pets:
+      servers: [{url: /item}]
+      get: {operationId: listPets, responses: {"204": {description: ok}}}
+`
+	result := generateFromSpec(t, spec, WithServer(true), WithServerRouter("chi"))
+	router := goFiles(result)["server_router.go"]
+	assert.Regexp(t, `prefixes\(\[\]string{"/item"}\) {\s+r\.Get\(prefix\+"/pets"`, router)
+	assert.Regexp(t, `prefixes\(\[\]string{"/beside"}\) {\s+r\.Get\(prefix\+"/cats"`, router)
+	var messages []string
+	for _, issue := range result.Issues {
+		if issue.Path == "paths./cats" {
+			messages = append(messages, issue.Message)
+		}
+	}
+	assert.Contains(t, messages, `servers is written both beside a path item $ref and in the path item "#/components/pathItems/Pets" names: the one beside the $ref is used`)
+}
+
+// Many paths can name one path item, whose servers a chi route is written for at
+// each of them.
+func TestServersOfAPathItemNamedManyTimesAreLimited(t *testing.T) {
+	document := func(servers int) string {
+		var b strings.Builder
+		b.WriteString("openapi: 3.1.0\ninfo: {title: T, version: '1'}\ncomponents:\n  pathItems:\n    P:\n      get: {responses: {'204': {description: ok}}}\n      servers:\n")
+		for i := range servers {
+			fmt.Fprintf(&b, "      - {url: /server-number-%05d}\n", i)
+		}
+		b.WriteString("paths:\n")
+		for i := range 300 {
+			fmt.Fprintf(&b, "  /p%d: {$ref: '#/components/pathItems/P'}\n", i)
+		}
+		return b.String()
+	}
+	run := func(router string, servers int) (allocated uint64, err error) {
+		parsed := parseLenient(t, document(servers))
+		allocated = allocatedBy(func() {
+			_, err = GenerateWithOptions(WithParsed(parsed), WithServer(true), WithServerRouter(router), WithMaxOutputBytes(4<<20))
+		})
+		return allocated, err
+	}
+	for _, router := range []string{"stdlib", "chi"} {
+		ordinary, err := run(router, 1)
+		require.NoError(t, err)
+		allocated, err := run(router, 4000)
+		if router == "chi" {
+			require.ErrorIs(t, err, oaserrors.ErrResourceLimit)
+		} else {
+			require.NoError(t, err)
+		}
+		assert.Less(t, allocated, ordinary+(8<<20), "%s: %d MB, and %d MB with one server", router, allocated>>20, ordinary>>20)
+	}
+}

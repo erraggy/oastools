@@ -1362,6 +1362,7 @@ The command generates the following files in the output directory:
 - **`server_router.go`** (when `--server-router` or `--server-all` is used)
   - `ServerRouter` type implementing `http.Handler`
   - `NewServerRouter()` factory with options
+  - Each path served under the path of a server `url`, or under the OAS 2.0 `basePath`; `WithPathPrefix()` (stdlib) and `NewChiRouterAt()` (chi) set another prefix
   - Automatic path parameter extraction
   - Middleware support via `WithMiddleware()` option
 

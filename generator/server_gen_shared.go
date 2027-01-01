@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/serverurl"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -127,7 +129,10 @@ func generateServerMiddlewareShared(result *GenerateResult, addIssue issueAdder)
 
 // serverRouterContext holds the context for generating server router code.
 type serverRouterContext struct {
-	operations   operationList
+	operations operationList
+	// basePaths reads where the document says the paths are served. Only the chi
+	// router asks.
+	basePaths    func() *serverurl.BasePaths
 	packageName  string
 	serverRouter string
 	// hasResponses reports that server_responses.go is generated too.
@@ -150,6 +155,13 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 		Operations:     make([]RouterOperationData, 0),
 		DeclareWriters: !ctx.hasResponses,
 	}
+	// The stdlib router reads the base paths from the document it is given.
+	chi := ctx.serverRouter == "chi"
+	var basePaths *serverurl.BasePaths
+	if chi {
+		basePaths = ctx.basePaths()
+		data.BasePaths = ctx.chiBasePaths("the document", basePaths.Root())
+	}
 
 	for o := range ctx.operations.named() {
 		opData := RouterOperationData{
@@ -157,6 +169,15 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 			Method:      strings.ToUpper(o.method),
 			MethodName:  o.methodName,
 			RequestType: resolveWrapperName(o.methodName, ctx.schemaTypes),
+		}
+
+		if chi {
+			if bases, own := basePaths.Of(o.path, o.op); own {
+				opData.OwnBasePaths = true
+				opData.BasePaths = ctx.chiBasePaths(o.methodName, bases)
+			} else {
+				data.UsesBasePaths = true
+			}
 		}
 
 		// Collect path parameters with type info for proper conversion in templates
@@ -175,7 +196,7 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 
 	// Select template based on router type
 	templateName := "router.go.tmpl"
-	if ctx.serverRouter == "chi" {
+	if chi {
 		templateName = "router_chi.go.tmpl"
 	}
 
@@ -190,6 +211,25 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 		Content: formatted,
 	})
 	return nil
+}
+
+// chiBasePaths returns the base paths a chi route can hold. Chi reads "{", "}"
+// and "*" in a route as its own syntax and has no way to write them as text.
+func (ctx *serverRouterContext) chiBasePaths(owner string, bases []string) []string {
+	size := 0
+	for _, base := range bases {
+		size += len(base) + len(`"", `)
+	}
+	ctx.result.limit.build(size)
+	kept := make([]string, 0, len(bases))
+	for _, base := range bases {
+		if strings.ContainsAny(base, "{}*") {
+			ctx.addIssue("server_router.go", fmt.Sprintf("base path %s of %s is not served: a chi route cannot hold the characters {, } and *", stringutil.QuotedPath(base), owner), SeverityWarning)
+			continue
+		}
+		kept = append(kept, base)
+	}
+	return kept
 }
 
 // serverStubsContext holds the context for generating server stubs.

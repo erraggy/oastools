@@ -11,6 +11,7 @@ import (
 {{- if .HasPathParams}}
 	"net/url"
 {{- end}}
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -19,12 +20,28 @@ import (
 type RouterOption func(chi.Router)
 
 // NewChiRouter creates a chi.Router that dispatches requests to the server.
+// A path is served under the path of a server url of the specification, or under
+// the OAS 2.0 basePath. Use NewChiRouterAt to mount the router under a prefix.
 // Unlike the stdlib router, chi handles path parameter extraction natively.
 {{- if .HasPathParams}}
 // Path-rewriting middleware, including on a parent router, must preserve
 // escaped routing text while URL.RawPath is set.
 {{- end}}
 func NewChiRouter(server ServerInterface, opts ...RouterOption) chi.Router {
+	return newChiRouter(server, func(basePaths []string) []string { return basePaths }, opts)
+}
+
+// NewChiRouterAt is NewChiRouter with one prefix in front of the paths of the
+// specification, in place of the base paths it declares: "/v1", or "" for a router
+// that a parent router mounts, or a proxy or an http.StripPrefix hands requests to,
+// without the base path. A prefix that is not empty has to begin with a slash, or
+// chi panics.
+func NewChiRouterAt(server ServerInterface, prefix string, opts ...RouterOption) chi.Router {
+	prefixes := []string{strings.TrimRight(prefix, "/")}
+	return newChiRouter(server, func([]string) []string { return prefixes }, opts)
+}
+
+func newChiRouter(server ServerInterface, prefixes func(basePaths []string) []string, opts []RouterOption) chi.Router {
 	r := chi.NewRouter()
 {{- if .HasPathParams}}
 
@@ -37,17 +54,22 @@ func NewChiRouter(server ServerInterface, opts ...RouterOption) chi.Router {
 	}
 
 	// Register routes
+{{- if .UsesBasePaths}}
+	documentPrefixes := prefixes([]string{ {{- range .BasePaths}}{{. | quote}}, {{end -}} })
+{{- end}}
 {{range .Operations}}
 	{{- $chiMethod := .Method | methodToChiFunc}}
+	for _, prefix := range {{if .OwnBasePaths}}prefixes([]string{ {{- range .BasePaths}}{{. | quote}}, {{end -}} }){{else}}documentPrefixes{{end}} {
 	{{- if $chiMethod}}
-	r.{{$chiMethod}}({{.Path | quote}}, func(w http.ResponseWriter, req *http.Request) {
-		handle{{.MethodName}}Chi(server, w, req)
-	})
+		r.{{$chiMethod}}(prefix+{{.Path | quote}}, func(w http.ResponseWriter, req *http.Request) {
+			handle{{.MethodName}}Chi(server, w, req)
+		})
 	{{- else}}
-	r.Method({{.Method | upper | quote}}, {{.Path | quote}}, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		handle{{.MethodName}}Chi(server, w, req)
-	}))
+		r.Method({{.Method | upper | quote}}, prefix+{{.Path | quote}}, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			handle{{.MethodName}}Chi(server, w, req)
+		}))
 	{{- end}}
+	}
 {{end}}
 
 	return r
