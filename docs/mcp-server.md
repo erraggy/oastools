@@ -281,7 +281,7 @@ Auto-fix common issues in an OAS document.
 | `fix_duplicate_operationids` | boolean | Deduplicate operationId values |
 | `fix_schema_names` | boolean | Rename schemas whose names are illegal for the document's OAS version, such as `Response[User]`, and rewrite the `$ref`s to them |
 | `prune` | boolean | Remove empty paths and unused schemas |
-| `stub_missing_refs` | boolean | Create stub schemas and responses for missing `$ref` targets |
+| `stub_missing_refs` | boolean | Create stubs for missing `$ref` targets (not for parameters, links or security schemes) |
 | `offset` | number | Skip this many fixes (pagination) |
 | `limit` | number | Maximum fixes to return (default 100) |
 

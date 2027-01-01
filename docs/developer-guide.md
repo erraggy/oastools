@@ -534,6 +534,8 @@ result, err := fixer.FixWithOptions(
 
 // Missing schema references get empty {} stubs
 // Missing response references get stub responses with configurable descriptions
+// Missing request bodies, headers, examples, callbacks and path items get empty stubs
+// Missing parameters, links and security schemes get none: they need the author
 ```
 
 **Expanding CSV Enums (`FixTypeEnumCSVExpanded`):**

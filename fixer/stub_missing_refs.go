@@ -1,14 +1,16 @@
 // This file implements stubbing for missing local $ref targets.
-// When a document references schemas or responses that don't exist,
-// this fixer creates empty stub definitions to make the document structurally valid.
+// When a document references a component that doesn't exist, this fixer creates
+// an empty stub definition to make the document structurally valid, for each kind
+// of component that can be one without the fixer making anything up.
 
 package fixer
 
 import (
-	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/naming"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
@@ -72,8 +74,75 @@ func missingRefNames[V any](entries map[string]*V, refs []string, prefix string)
 	return names
 }
 
+// stubKind is one kind of component stubs are added for.
+type stubKind struct {
+	// label is what a fix calls the component.
+	label string
+	// field is the path of the map that holds the components of this kind.
+	field string
+	// prefix is what a reference to one begins with.
+	prefix string
+}
+
+var (
+	stubSchema2      = stubKind{"schema", "definitions", pathutil.RefPrefixDefinitions}
+	stubResponse2    = stubKind{"response", "responses", pathutil.RefPrefixResponses}
+	stubSchema3      = stubKind{"schema", "components.schemas", pathutil.RefPrefixSchemas}
+	stubResponse3    = stubKind{"response", "components.responses", pathutil.RefPrefixResponses3}
+	stubRequestBody3 = stubKind{"request body", "components.requestBodies", pathutil.RefPrefixRequestBodies}
+	stubHeader3      = stubKind{"header", "components.headers", pathutil.RefPrefixHeaders}
+	stubExample3     = stubKind{"example", "components.examples", pathutil.RefPrefixExamples}
+	stubCallback3    = stubKind{"callback", "components.callbacks", pathutil.RefPrefixCallbacks}
+	stubPathItem3    = stubKind{"path item", "components.pathItems", pathutil.RefPrefixPathItems}
+)
+
+// addStubs adds what build returns to entries, the document's components of one
+// kind, under each of names.
+func addStubs[V any](f *Fixer, result *FixResult, kind stubKind, entries *map[string]*V, names []string, build func() *V) {
+	if len(names) == 0 {
+		return
+	}
+	if *entries == nil {
+		*entries = make(map[string]*V, len(names))
+	}
+	for _, name := range names {
+		stub := build()
+		(*entries)[name] = stub
+		f.addFix(result, func() Fix {
+			return Fix{
+				Type: FixTypeStubMissingRef,
+				Path: kind.field + "." + name,
+				Description: "Created stub " + kind.label + " for missing reference " +
+					stringutil.QuotedPath(kind.prefix+pathutil.EscapeRefToken(name)),
+				Before: nil,
+				After:  stub,
+			}
+		})
+	}
+}
+
+// missingComponentNames is [missingRefNames] without the names OAS 3.x does not
+// allow for a component. No stub helps a reference with such a name: the stub's
+// own name would be an error, and where the name holds a "/" the reference would
+// not lead to it either. The reference stands, and the validator reports it.
+func missingComponentNames[V any](entries map[string]*V, refs []string, prefix string) []string {
+	return slices.DeleteFunc(missingRefNames(entries, refs, prefix), func(name string) bool {
+		return !naming.IsValidComponentName(name)
+	})
+}
+
+// stubResponse builds a stub response, whose description every OAS version requires.
+func (f *Fixer) stubResponse() *parser.Response {
+	description := f.StubConfig.ResponseDescription
+	if description == "" {
+		description = DefaultStubConfig().ResponseDescription
+	}
+	return &parser.Response{Description: description}
+}
+
 // stubMissingRefsOAS2 creates stub definitions for unresolved local references
-// in an OAS 2.0 document.
+// in an OAS 2.0 document. A reference to a parameter gets none, as in OAS 3.x
+// (see [Fixer.stubMissingRefsOAS3]).
 func (f *Fixer) stubMissingRefsOAS2(doc *parser.OAS2Document, result *FixResult) {
 	if doc == nil {
 		return
@@ -84,81 +153,24 @@ func (f *Fixer) stubMissingRefsOAS2(doc *parser.OAS2Document, result *FixResult)
 	collector.CollectOAS2(doc)
 	collector.logWarnings()
 
-	// Check schema refs and stub missing ones
-	// Sort refs for deterministic output order
-	schemaRefs := maputil.SortedKeys(collector.RefsByType[RefTypeSchema])
-	for _, name := range missingRefNames(doc.Definitions, schemaRefs, pathutil.RefPrefixDefinitions) {
-		f.stubSchemaOAS2(doc, name, result)
-	}
-
-	// Check response refs and stub missing ones
-	// Sort refs for deterministic output order
-	responseRefs := maputil.SortedKeys(collector.RefsByType[RefTypeResponse])
-	for _, name := range missingRefNames(doc.Responses, responseRefs, pathutil.RefPrefixResponses) {
-		f.stubResponseOAS2(doc, name, result)
-	}
-}
-
-// stubSchemaOAS2 creates a stub schema definition in an OAS 2.0 document.
-func (f *Fixer) stubSchemaOAS2(doc *parser.OAS2Document, name string, result *FixResult) {
-	// Initialize definitions map if nil
-	if doc.Definitions == nil {
-		doc.Definitions = make(map[string]*parser.Schema)
-	}
-
-	// Create empty stub schema
-	stub := &parser.Schema{}
-
-	// Add to definitions
-	doc.Definitions[name] = stub
-
-	// Record fix
-	f.addFix(result, func() Fix {
-		return Fix{
-			Type:        FixTypeStubMissingRef,
-			Path:        fmt.Sprintf("definitions.%s", name),
-			Description: "Created stub schema for missing reference " + stringutil.QuotedPath(pathutil.DefinitionRef(name)),
-			Before:      nil,
-			After:       stub,
-		}
-	})
-}
-
-// stubResponseOAS2 creates a stub response definition in an OAS 2.0 document.
-func (f *Fixer) stubResponseOAS2(doc *parser.OAS2Document, name string, result *FixResult) {
-	// Initialize responses map if nil
-	if doc.Responses == nil {
-		doc.Responses = make(map[string]*parser.Response)
-	}
-
-	// Get description from config, use default if empty
-	description := f.StubConfig.ResponseDescription
-	if description == "" {
-		description = DefaultStubConfig().ResponseDescription
-	}
-
-	// Create stub response with required description
-	stub := &parser.Response{
-		Description: description,
-	}
-
-	// Add to responses
-	doc.Responses[name] = stub
-
-	// Record fix
-	f.addFix(result, func() Fix {
-		return Fix{
-			Type:        FixTypeStubMissingRef,
-			Path:        fmt.Sprintf("responses.%s", name),
-			Description: "Created stub response for missing reference " + stringutil.QuotedPath(pathutil.ResponseRef(name, true)),
-			Before:      nil,
-			After:       stub,
-		}
-	})
+	// The refs of each kind are sorted for deterministic output order.
+	addStubs(f, result, stubSchema2, &doc.Definitions,
+		missingRefNames(doc.Definitions, maputil.SortedKeys(collector.RefsByType[RefTypeSchema]), stubSchema2.prefix),
+		func() *parser.Schema { return &parser.Schema{} })
+	addStubs(f, result, stubResponse2, &doc.Responses,
+		missingRefNames(doc.Responses, maputil.SortedKeys(collector.RefsByType[RefTypeResponse]), stubResponse2.prefix),
+		f.stubResponse)
 }
 
 // stubMissingRefsOAS3 creates stub definitions for unresolved local references
 // in an OAS 3.x document.
+//
+// A kind gets a stub where its Object is valid with nothing in it, or with only
+// what says nothing about the API: a description, a schema that takes any value,
+// a media type range that takes any body. The other kinds have a field only the
+// author knows the value of, and a stub would state something false about the
+// API: a parameter's name and place, the operation a link leads to, a security
+// scheme's type. A reference to one of those is left for the validator to report.
 func (f *Fixer) stubMissingRefsOAS3(doc *parser.OAS3Document, result *FixResult) {
 	if doc == nil {
 		return
@@ -169,90 +181,56 @@ func (f *Fixer) stubMissingRefsOAS3(doc *parser.OAS3Document, result *FixResult)
 	collector.CollectOAS3(doc)
 	collector.logWarnings()
 
-	// Check schema refs and stub missing ones
-	// Sort refs for deterministic output order
-	schemaRefs := maputil.SortedKeys(collector.RefsByType[RefTypeSchema])
-	var schemas map[string]*parser.Schema
-	var responses map[string]*parser.Response
-	if doc.Components != nil {
-		schemas, responses = doc.Components.Schemas, doc.Components.Responses
+	// The document gets a Components Object only when a stub goes into it.
+	components, before := doc.Components, result.FixCount
+	if components == nil {
+		components = &parser.Components{}
 	}
-	for _, name := range missingRefNames(schemas, schemaRefs, pathutil.RefPrefixSchemas) {
-		f.stubSchemaOAS3(doc, name, result)
+	// The refs of each kind are sorted for deterministic output order.
+	refs := func(refType RefType) []string {
+		return maputil.SortedKeys(collector.RefsByType[refType])
 	}
 
-	// Check response refs and stub missing ones
-	// Sort refs for deterministic output order
-	responseRefs := maputil.SortedKeys(collector.RefsByType[RefTypeResponse])
-	for _, name := range missingRefNames(responses, responseRefs, pathutil.RefPrefixResponses3) {
-		f.stubResponseOAS3(doc, name, result)
-	}
-}
+	addStubs(f, result, stubSchema3, &components.Schemas,
+		missingRefNames(components.Schemas, refs(RefTypeSchema), stubSchema3.prefix),
+		func() *parser.Schema { return &parser.Schema{} })
+	addStubs(f, result, stubResponse3, &components.Responses,
+		missingRefNames(components.Responses, refs(RefTypeResponse), stubResponse3.prefix),
+		f.stubResponse)
+	addStubs(f, result, stubRequestBody3, &components.RequestBodies,
+		missingComponentNames(components.RequestBodies, refs(RefTypeRequestBody), stubRequestBody3.prefix),
+		func() *parser.RequestBody {
+			// "content" is required, and "*/*" is the range that takes any body.
+			return &parser.RequestBody{Content: map[string]*parser.MediaType{"*/*": {}}}
+		})
+	addStubs(f, result, stubHeader3, &components.Headers,
+		missingComponentNames(components.Headers, refs(RefTypeHeader), stubHeader3.prefix),
+		func() *parser.Header {
+			// A header has either a "schema" or a "content".
+			return &parser.Header{Schema: &parser.Schema{}}
+		})
+	addStubs(f, result, stubExample3, &components.Examples,
+		missingComponentNames(components.Examples, refs(RefTypeExample), stubExample3.prefix),
+		func() *parser.Example { return &parser.Example{} })
 
-// stubSchemaOAS3 creates a stub schema definition in an OAS 3.x document.
-func (f *Fixer) stubSchemaOAS3(doc *parser.OAS3Document, name string, result *FixResult) {
-	// Initialize Components if nil
-	if doc.Components == nil {
-		doc.Components = &parser.Components{}
-	}
-
-	// Initialize schemas map if nil
-	if doc.Components.Schemas == nil {
-		doc.Components.Schemas = make(map[string]*parser.Schema)
-	}
-
-	// Create empty stub schema
-	stub := &parser.Schema{}
-
-	// Add to schemas
-	doc.Components.Schemas[name] = stub
-
-	// Record fix
-	f.addFix(result, func() Fix {
-		return Fix{
-			Type:        FixTypeStubMissingRef,
-			Path:        fmt.Sprintf("components.schemas.%s", name),
-			Description: "Created stub schema for missing reference " + stringutil.QuotedPath(pathutil.SchemaRef(name)),
-			Before:      nil,
-			After:       stub,
-		}
+	callbacks := missingComponentNames(components.Callbacks, refs(RefTypeCallback), stubCallback3.prefix)
+	callbacks = slices.DeleteFunc(callbacks, func(name string) bool {
+		// An entry written as a reference to another one is held apart, and a
+		// name held in both maps is one the document cannot be written with.
+		_, held := components.CallbackRefs[name]
+		return held
 	})
-}
+	addStubs(f, result, stubCallback3, &components.Callbacks, callbacks,
+		func() *parser.Callback { return &parser.Callback{} })
 
-// stubResponseOAS3 creates a stub response definition in an OAS 3.x document.
-func (f *Fixer) stubResponseOAS3(doc *parser.OAS3Document, name string, result *FixResult) {
-	// Initialize Components if nil
-	if doc.Components == nil {
-		doc.Components = &parser.Components{}
+	// components.pathItems is new in OAS 3.1.
+	if doc.OASVersion >= parser.OASVersion310 {
+		addStubs(f, result, stubPathItem3, &components.PathItems,
+			missingComponentNames(components.PathItems, refs(RefTypePathItem), stubPathItem3.prefix),
+			func() *parser.PathItem { return &parser.PathItem{} })
 	}
 
-	// Initialize responses map if nil
-	if doc.Components.Responses == nil {
-		doc.Components.Responses = make(map[string]*parser.Response)
+	if result.FixCount > before {
+		doc.Components = components
 	}
-
-	// Get description from config, use default if empty
-	description := f.StubConfig.ResponseDescription
-	if description == "" {
-		description = DefaultStubConfig().ResponseDescription
-	}
-
-	// Create stub response with required description
-	stub := &parser.Response{
-		Description: description,
-	}
-
-	// Add to responses
-	doc.Components.Responses[name] = stub
-
-	// Record fix
-	f.addFix(result, func() Fix {
-		return Fix{
-			Type:        FixTypeStubMissingRef,
-			Path:        fmt.Sprintf("components.responses.%s", name),
-			Description: "Created stub response for missing reference " + stringutil.QuotedPath(pathutil.ResponseRef(name, false)),
-			Before:      nil,
-			After:       stub,
-		}
-	})
 }
