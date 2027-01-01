@@ -117,7 +117,8 @@ Generate production-ready Go client and server code.
 | Version | Examples |
 |---------|----------|
 | OAS 2.0 (Swagger) | petstore, version-conversion |
-| OAS 3.0.x | quickstart, all workflows |
+| OAS 3.0.x | quickstart, most workflows |
+| OAS 3.1.x | fixer-showcase |
 | OAS 3.2.0 | builder |
 | Any version | validation-pipeline (accepts any OAS file) |
 

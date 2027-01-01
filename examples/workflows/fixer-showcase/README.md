@@ -33,6 +33,7 @@ go run main.go
 | `FixTypePathParameterNotRequired` | Declared path params missing `required` | `in: path` without `required` -> `required: true` |
 | `FixTypePrunedUnusedSchema` | Unreferenced schemas | Orphan schemas -> removed |
 | `FixTypeStubMissingRef` | `$ref` to an undefined target | `$ref: '#/components/schemas/Order'` -> stub created |
+| `FixTypeNullableReplaced` | `nullable: true`, which OAS 3.1 removed | `type: string` -> `type: [string, "null"]` |
 
 ## Expected Output
 
@@ -49,24 +50,25 @@ This spec intentionally contains common issues:
   - Declared path parameters missing required: true
   - Unused/unreferenced schemas
   - $refs pointing at schemas that do not exist
+  - nullable: true, which OAS 3.1 removed
 
-[0/9] Initial Validation
+[0/10] Initial Validation
 ------------------------
   [X] Found 7 validation errors:
     - Component name "Response[Pet]" must match ^[a-zA-Z0-9._-]+$
-    - oas 3.0.3: duplicate operationId 'getPets' at 'paths./pet...
+    - oas 3.1.0: duplicate operationId 'getPets' at 'paths./pet...
     - Path parameters must have required: true
     - $ref '#/components/schemas/Order' does not resolve to a l...
     - Duplicate operationId 'getPets' (first seen at paths./pet...
     ... and 2 more
 
-[1/9] Fix: CSV Enums
+[1/10] Fix: CSV Enums
 ------------------------
   -> CSV enum values -> proper arrays
   [OK] Applied 1 fix(es):
     - expanded CSV enum string to 5 individual values
 
-[2/9] Fix: Duplicate OperationIds
+[2/10] Fix: Duplicate OperationIds
 ------------------------
   -> Duplicate IDs -> unique suffixed IDs
   [OK] Applied 1 fix(es):
@@ -74,7 +76,7 @@ This spec intentionally contains common issues:
 
 ...
 
-[6/9] Fix: Path Parameters Missing required
+[6/10] Fix: Path Parameters Missing required
 ------------------------
   -> Declared {orderId} param -> required: true
   [OK] Applied 1 fix(es):
@@ -82,19 +84,26 @@ This spec intentionally contains common issues:
 
 ...
 
-[8/9] Fix: Stub Missing Refs
+[8/10] Fix: Stub Missing Refs
 ------------------------
   -> $ref to undefined Order -> stub created
   [OK] Applied 1 fix(es):
     - Created stub schema for missing reference #/components/schemas/Order
 
-[9/9] Apply ALL Fixes
+[9/10] Fix: Nullable in OAS 3.1
+------------------------
+  -> nullable: true -> "null" in type
+  [OK] Applied 1 fix(es):
+    - replaced 'nullable: true' by 'null' in 'type'
+
+[10/10] Apply ALL Fixes
 ------------------------
   Dry-run preview:
-    Would apply 10 fixes
+    Would apply 11 fixes
     - duplicate-operation-id: 1
     - enum-csv-expanded: 1
     - missing-path-parameter: 2
+    - nullable-replaced: 1
     - path-parameter-not-required: 1
     - pruned-empty-path: 1
     - pruned-unused-schema: 2
@@ -102,7 +111,7 @@ This spec intentionally contains common issues:
     - stub-missing-ref: 1
 
   Applying all fixes:
-  [OK] Applied 10 total fixes
+  [OK] Applied 11 total fixes
 
   Validation after fixes:
   [OK] Spec is now VALID!
@@ -119,6 +128,7 @@ Available Fix Types:
   fixer.FixTypePathParameterNotRequired   - Set required: true on path params
   fixer.FixTypePrunedUnusedSchema         - Remove unreferenced schemas
   fixer.FixTypeStubMissingRef             - Stub out unresolved $refs
+  fixer.FixTypeNullableReplaced           - Write nullable as null in type
 ```
 
 ## Files
@@ -143,14 +153,16 @@ fixer.FixTypeMissingPathParameter       // "missing-path-parameter"
 fixer.FixTypePathParameterNotRequired   // "path-parameter-not-required"
 fixer.FixTypePrunedUnusedSchema         // "pruned-unused-schema"
 fixer.FixTypeStubMissingRef             // "stub-missing-ref"
+fixer.FixTypeNullableReplaced           // "nullable-replaced"
 ```
 
 ### Enabling Specific Fixes
 
-By default, only the two path parameter fixes are enabled (`DefaultEnabledFixes()`:
-`FixTypeMissingPathParameter` and `FixTypePathParameterNotRequired`); both are
-mechanical repairs the spec leaves no room to interpret. Every other fix type
-renames or removes content, so it stays opt-in:
+By default, the two path parameter fixes and the nullable fix are enabled
+(`DefaultEnabledFixes()`: `FixTypeMissingPathParameter`,
+`FixTypePathParameterNotRequired` and `FixTypeNullableReplaced`). All three are
+mechanical repairs. Every other fix type renames, removes or invents content, so it
+stays opt-in:
 
 ```go
 f := fixer.New()

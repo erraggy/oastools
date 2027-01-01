@@ -13,7 +13,7 @@ func TestNew(t *testing.T) {
 	f := New()
 	require.NotNil(t, f)
 	assert.False(t, f.InferTypes)
-	assert.Equal(t, []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired}, f.EnabledFixes)
+	assert.Equal(t, []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired, FixTypeNullableReplaced}, f.EnabledFixes)
 }
 
 // TestDefaultEnabledFixes_FreshSlice guards the contract that callers own the
@@ -24,7 +24,7 @@ func TestDefaultEnabledFixes_FreshSlice(t *testing.T) {
 	first := DefaultEnabledFixes()
 	first[0] = FixTypePrunedUnusedSchema
 
-	assert.Equal(t, []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired}, DefaultEnabledFixes())
+	assert.Equal(t, []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired, FixTypeNullableReplaced}, DefaultEnabledFixes())
 }
 
 // TestFixWithOptions_NoInput tests that FixWithOptions fails with no input

@@ -133,7 +133,7 @@ func buildFixerOptions(input fixInput) ([]fixer.Option, error) {
 	opts := []fixer.Option{fixer.WithParsed(*parseResult)}
 
 	// Build the list of enabled fix types based on input flags, starting from the
-	// fixer's own defaults (the mechanical path parameter fixes, always enabled).
+	// fixer's own defaults (the path parameter fixes and the nullable fix, always enabled).
 	fixes := fixer.DefaultEnabledFixes()
 	if input.FixSchemaNames {
 		fixes = append(fixes, fixer.FixTypeRenamedGenericSchema)

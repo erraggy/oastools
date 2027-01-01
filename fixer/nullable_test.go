@@ -1,0 +1,310 @@
+package fixer
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/converter"
+	"github.com/erraggy/oastools/httpvalidator"
+	"github.com/erraggy/oastools/parser"
+	"github.com/erraggy/oastools/validator"
+)
+
+const notAccepted = "; null is still not accepted, since 'enum' or 'const' leaves it out"
+
+func TestNullableReplaced(t *testing.T) {
+	const replaced = "replaced 'nullable: true' by 'null' in 'type'"
+	const removed = "removed 'nullable: true' beside a 'type' that has 'null' already"
+	for _, tt := range []struct {
+		name   string
+		schema string
+		typ    any
+		said   string
+	}{
+		{"a type", `{type: string, nullable: true}`, []any{"string", "null"}, replaced},
+		{"a list", `{type: [string, integer], nullable: true}`, []any{"string", "integer", "null"}, replaced},
+		{"a list with null", `{type: [string, "null"], nullable: true}`, []any{"string", "null"}, removed},
+		{"null alone", `{type: "null", nullable: true}`, "null", removed},
+		{"an enum without null", `{type: string, enum: [a], nullable: true}`, []any{"string", "null"}, replaced + notAccepted},
+		{"an enum with null", `{type: string, enum: [a, null], nullable: true}`, []any{"string", "null"}, replaced},
+		{"a const", `{type: string, const: a, nullable: true}`, []any{"string", "null"}, replaced + notAccepted},
+		{"a type beside a $ref", `{$ref: '#/components/schemas/Other', type: string, nullable: true}`, []any{"string", "null"}, replaced},
+	} {
+		for _, version := range []string{"3.1.0", "3.2.0"} {
+			t.Run(tt.name+" at "+version, func(t *testing.T) {
+				doc := "openapi: " + version + `
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Other: {type: string}
+    S: ` + tt.schema
+				result := fixWith(t, doc)
+				require.Len(t, result.Fixes, 1)
+				fix := result.Fixes[0]
+				assert.Equal(t, FixTypeNullableReplaced, fix.Type)
+				assert.Equal(t, "components.schemas.S", fix.Path)
+				assert.Equal(t, tt.said, fix.Description)
+				assert.Equal(t, tt.typ, fix.After)
+				fixed := result.Document.(*parser.OAS3Document).Components.Schemas["S"]
+				assert.Equal(t, tt.typ, fixed.Type)
+				assert.False(t, fixed.Nullable)
+
+				before, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
+				require.NoError(t, err)
+				assert.Equal(t, before.Document.(*parser.OAS3Document).Components.Schemas["S"].Type, fix.Before)
+				assert.Empty(t, nullableWarnings(t, result.ToParseResult()))
+			})
+		}
+	}
+}
+
+func TestNullableLeftAsWritten(t *testing.T) {
+	for name, doc := range map[string]string{
+		"OAS 3.0, where it has a meaning": "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents: {schemas: {S: {type: string, nullable: true}}}",
+		"no type":                         "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents: {schemas: {S: {allOf: [{type: string}], nullable: true}}}",
+		"OAS 2.0":                         "swagger: '2.0'\ninfo: {title: t, version: '1'}\npaths: {}\ndefinitions: {S: {type: string, nullable: true}}",
+		"false":                           "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents: {schemas: {S: {type: string, nullable: false}}}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(doc)))
+			require.NoError(t, err)
+			result := fixWith(t, doc)
+			assert.Empty(t, result.Fixes)
+			assert.Equal(t, written(t, parsed.Document), written(t, result.Document))
+		})
+	}
+}
+
+// nullableEverywhere holds a nullable schema at every place of an OAS 3.2
+// document that holds a schema. No object is written at two of them.
+const nullableEverywhere = `openapi: 3.2.0
+info: {title: t, version: "1"}
+paths:
+  /a/{p}:
+    parameters:
+      - {name: p, in: path, required: true, schema: {type: string, nullable: true}}
+    post:
+      parameters:
+        - {name: q, in: query, schema: {type: string, nullable: true}}
+        - {name: c, in: query, content: {application/json: {schema: {type: string, nullable: true}}}}
+      requestBody:
+        content:
+          multipart/form-data:
+            schema: {type: object, properties: {f: {type: string, nullable: true}}}
+            encoding:
+              f: {headers: {X-E: {schema: {type: string, nullable: true}}}}
+          multipart/mixed:
+            itemSchema: {type: string, nullable: true}
+            prefixEncoding:
+              - {headers: {X-P: {schema: {type: string, nullable: true}}}}
+            itemEncoding:
+              contentType: multipart/mixed
+              headers: {X-I: {schema: {type: string, nullable: true}}}
+              prefixEncoding: [{headers: {X-IP: {schema: {type: string, nullable: true}}}}]
+              itemEncoding: {headers: {X-II: {schema: {type: string, nullable: true}}}}
+          multipart/related:
+            schema: {type: object, properties: {f: {type: object}}}
+            encoding:
+              f:
+                contentType: multipart/form-data
+                encoding: {g: {headers: {X-N: {schema: {type: string, nullable: true}}}}}
+      callbacks:
+        done:
+          http://h/x:
+            post:
+              requestBody: {content: {application/json: {schema: {type: string, nullable: true}}}}
+              responses: {"200": {description: d}}
+      responses:
+        "200":
+          description: d
+          headers:
+            X-H: {schema: {type: string, nullable: true}}
+            X-C: {content: {application/json: {schema: {type: string, nullable: true}}}}
+          content: {application/json: {schema: {type: string, nullable: true}}}
+        default: {description: d, content: {application/json: {schema: {type: string, nullable: true}}}}
+    query:
+      responses: {"200": {description: d, content: {application/json: {schema: {type: string, nullable: true}}}}}
+    additionalOperations:
+      PURGE:
+        responses: {"200": {description: d, content: {application/json: {schema: {type: string, nullable: true}}}}}
+webhooks:
+  hook:
+    post:
+      requestBody: {content: {application/json: {schema: {type: string, nullable: true}}}}
+      responses: {"200": {description: d}}
+components:
+  schemas: {S: {type: string, nullable: true}}
+  parameters: {P: {name: p, in: query, schema: {type: string, nullable: true}}}
+  headers: {H: {schema: {type: string, nullable: true}}}
+  requestBodies: {B: {content: {application/json: {schema: {type: string, nullable: true}}}}}
+  responses: {R: {description: d, content: {application/json: {schema: {type: string, nullable: true}}}}}
+  mediaTypes: {M: {schema: {type: string, nullable: true}}}
+  pathItems:
+    I: {get: {responses: {"200": {description: d, content: {application/json: {schema: {type: string, nullable: true}}}}}}}
+  callbacks:
+    C:
+      http://h/y:
+        get: {responses: {"200": {description: d, content: {application/json: {schema: {type: string, nullable: true}}}}}}
+`
+
+func nullableWarnings(t *testing.T, parsed *parser.ParseResult) []string {
+	t.Helper()
+	result, err := validator.New().ValidateParsed(*parsed)
+	require.NoError(t, err)
+	var paths []string
+	for _, w := range result.Warnings {
+		if w.Field == "nullable" {
+			paths = append(paths, w.Path)
+		}
+	}
+	return paths
+}
+
+// The fix has a walk of its own, so the validator, which warns wherever a schema
+// stands, is what says that the walk leaves no place out.
+func TestNullableFixedWhereverTheValidatorWarns(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(nullableEverywhere)))
+	require.NoError(t, err)
+	require.Empty(t, parsed.Errors)
+	warned := nullableWarnings(t, parsed)
+	require.Len(t, warned, strings.Count(nullableEverywhere, "nullable: true"))
+
+	result := fixWith(t, nullableEverywhere)
+	fixed := fixPaths(result)
+	assert.ElementsMatch(t, warned, fixed)
+	assert.NotContains(t, written(t, result.Document), "nullable")
+	assert.Empty(t, nullableWarnings(t, result.ToParseResult()))
+
+	for range 50 {
+		require.Equal(t, fixed, fixPaths(fixWith(t, nullableEverywhere)))
+	}
+}
+
+// Every field of a schema that can hold another is walked, one the parser gains
+// later included, and by the validator too.
+func TestNullableFixedUnderEverySchemaKeyword(t *testing.T) {
+	nullable := func() *parser.Schema { return &parser.Schema{Type: "string", Nullable: true} }
+	typ := reflect.TypeFor[parser.Schema]()
+	tried := 0
+	for i := range typ.NumField() {
+		field := typ.Field(i)
+		var values []any
+		switch field.Type {
+		case reflect.TypeFor[*parser.Schema]():
+			values = []any{nullable()}
+		case reflect.TypeFor[[]*parser.Schema]():
+			values = []any{[]*parser.Schema{nil, nullable()}}
+		case reflect.TypeFor[map[string]*parser.Schema]():
+			values = []any{map[string]*parser.Schema{"a": nullable()}}
+		default:
+			if !slices.Contains([]string{"Items", "AdditionalItems", "AdditionalProperties", "UnevaluatedItems", "UnevaluatedProperties"}, field.Name) {
+				continue
+			}
+			values = []any{nullable(), []*parser.Schema{{}, nullable()}}
+		}
+		for _, value := range values {
+			tried++
+			outer := &parser.Schema{}
+			reflect.ValueOf(outer).Elem().Field(i).Set(reflect.ValueOf(value))
+			doc := parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
+				OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+				Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": outer}},
+			}}
+			warned := nullableWarnings(t, &doc)
+			if field.Name == "AdditionalItems" {
+				// JSON Schema 2020-12 has no such keyword, so nothing is said of it.
+				require.Empty(t, warned)
+				warned = nil
+			} else {
+				require.Len(t, warned, 1, field.Name)
+			}
+			result, err := New().FixParsed(doc)
+			require.NoError(t, err)
+			require.Len(t, result.Fixes, 1, field.Name)
+			if warned != nil {
+				assert.Equal(t, warned[0], result.Fixes[0].Path)
+			}
+			assert.Empty(t, nullableWarnings(t, result.ToParseResult()), field.Name)
+		}
+	}
+	assert.Equal(t, 25, tried)
+}
+
+// A document built in Go may hold itself at every loop the parser's types allow,
+// and may hold one schema at many places.
+func TestNullableFixReturnsFromADocumentThatHoldsItself(t *testing.T) {
+	schema := &parser.Schema{Type: "string", Nullable: true}
+	schema.Properties = map[string]*parser.Schema{"self": schema}
+	encoding := &parser.Encoding{}
+	media := &parser.MediaType{Schema: schema, Encoding: map[string]*parser.Encoding{"a": encoding}}
+	encoding.ItemEncoding = encoding
+	encoding.Headers = map[string]*parser.Header{"X-A": {Content: map[string]*parser.MediaType{"application/json": media}}}
+	item := &parser.PathItem{}
+	item.Post = &parser.Operation{
+		RequestBody: &parser.RequestBody{Content: map[string]*parser.MediaType{"application/json": media}},
+		Callbacks:   map[string]*parser.Callback{"c": {"http://h/x": item}},
+	}
+	doc := &parser.OAS3Document{
+		OpenAPI: "3.2.0", OASVersion: parser.OASVersion320, Info: &parser.Info{Title: "t", Version: "1"},
+		Paths:      parser.Paths{"/a": item},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": schema}},
+	}
+	for _, mutable := range []bool{false, true} {
+		result, err := FixWithOptions(
+			WithParsed(parser.ParseResult{Version: "3.2.0", OASVersion: parser.OASVersion320, Document: doc}),
+			WithEnabledFixes(FixTypeNullableReplaced), WithMutableInput(mutable))
+		require.NoError(t, err)
+		require.Len(t, result.Fixes, 1)
+		assert.Equal(t, "components.schemas.S", result.Fixes[0].Path)
+		assert.Equal(t, mutable, !schema.Nullable, "only a run given the document may change it")
+	}
+}
+
+// A list of types may have room behind it that another list uses.
+func TestNullableFixLeavesASharedTypeListAlone(t *testing.T) {
+	for _, types := range []any{[]any{"string", "integer", "boolean"}, []string{"string", "integer", "boolean"}} {
+		held := reflect.ValueOf(types).Slice(0, 1).Interface()
+		doc := &parser.OAS3Document{
+			OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+			Components: &parser.Components{Schemas: map[string]*parser.Schema{"S": {Type: held, Nullable: true}}},
+		}
+		result, err := FixWithOptions(
+			WithParsed(parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: doc}), WithMutableInput(true))
+		require.NoError(t, err)
+		require.Len(t, result.Fixes, 1)
+		assert.Equal(t, 2, reflect.ValueOf(doc.Components.Schemas["S"].Type).Len())
+		assert.Equal(t, "integer", reflect.ValueOf(types).Index(1).Interface())
+	}
+}
+
+// A 3.1 document written as if it were 3.0 comes to what the same document
+// labeled 3.0 converts to, and admits null where that one does.
+func TestNullableFixAgreesWithTheConverter(t *testing.T) {
+	const rest = `
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    A: {type: string, nullable: true}
+    B: {type: string, enum: [a], nullable: true}
+    C: {type: array, items: {type: integer, nullable: true}}
+    D: {type: object, allOf: [{type: object}], nullable: true}
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte("openapi: 3.0.3" + rest)))
+	require.NoError(t, err)
+	converted, err := converter.New().ConvertParsed(*parsed, "3.1.0")
+	require.NoError(t, err)
+	fixed := fixWith(t, "openapi: 3.1.0"+rest)
+	assert.Equal(t, written(t, converted.Document), written(t, fixed.Document))
+
+	schemas := fixed.Document.(*parser.OAS3Document).Components.Schemas
+	for name, accepted := range map[string]bool{"A": true, "B": false, "C": false, "D": false} {
+		assert.Equal(t, accepted, len(httpvalidator.NewSchemaValidator().Validate(nil, schemas[name], "v")) == 0, name)
+	}
+}

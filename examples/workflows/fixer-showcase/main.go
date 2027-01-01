@@ -32,6 +32,7 @@ var allFixTypes = []fixer.FixType{
 	fixer.FixTypePathParameterNotRequired,
 	fixer.FixTypePrunedUnusedSchema,
 	fixer.FixTypeStubMissingRef,
+	fixer.FixTypeNullableReplaced,
 }
 
 func main() {
@@ -49,57 +50,63 @@ func main() {
 	fmt.Println("  - Declared path parameters missing required: true")
 	fmt.Println("  - Unused/unreferenced schemas")
 	fmt.Println("  - $refs pointing at schemas that do not exist")
+	fmt.Println("  - nullable: true, which OAS 3.1 removed")
 	fmt.Println()
 
 	// First, show the validation errors
-	fmt.Println("[0/9] Initial Validation")
+	fmt.Println("[0/10] Initial Validation")
 	fmt.Println("------------------------")
 	showValidationStatus(specPath)
 
 	// Demo each fix type
 	fmt.Println()
-	fmt.Println("[1/9] Fix: CSV Enums")
+	fmt.Println("[1/10] Fix: CSV Enums")
 	fmt.Println("------------------------")
 	demonstrateFix(specPath, fixer.FixTypeEnumCSVExpanded, "CSV enum values -> proper arrays")
 
 	fmt.Println()
-	fmt.Println("[2/9] Fix: Duplicate OperationIds")
+	fmt.Println("[2/10] Fix: Duplicate OperationIds")
 	fmt.Println("------------------------")
 	demonstrateFix(specPath, fixer.FixTypeDuplicateOperationId, "Duplicate IDs -> unique suffixed IDs")
 
 	fmt.Println()
-	fmt.Println("[3/9] Fix: Empty Paths")
+	fmt.Println("[3/10] Fix: Empty Paths")
 	fmt.Println("------------------------")
 	demonstrateFix(specPath, fixer.FixTypePrunedEmptyPath, "Empty path items -> removed")
 
 	fmt.Println()
-	fmt.Println("[4/9] Fix: Generic Schema Names")
+	fmt.Println("[4/10] Fix: Generic Schema Names")
 	fmt.Println("------------------------")
 	demonstrateFix(specPath, fixer.FixTypeRenamedGenericSchema, "Response[Pet] -> Response_Pet_")
 
 	fmt.Println()
-	fmt.Println("[5/9] Fix: Missing Path Parameters")
+	fmt.Println("[5/10] Fix: Missing Path Parameters")
 	fmt.Println("------------------------")
 	demonstrateFix(specPath, fixer.FixTypeMissingPathParameter, "Missing {petId} param -> added")
 
 	fmt.Println()
-	fmt.Println("[6/9] Fix: Path Parameters Missing required")
+	fmt.Println("[6/10] Fix: Path Parameters Missing required")
 	fmt.Println("------------------------")
 	demonstrateFix(specPath, fixer.FixTypePathParameterNotRequired, "Declared {orderId} param -> required: true")
 
 	fmt.Println()
-	fmt.Println("[7/9] Fix: Unused Schemas")
+	fmt.Println("[7/10] Fix: Unused Schemas")
 	fmt.Println("------------------------")
 	demonstrateFix(specPath, fixer.FixTypePrunedUnusedSchema, "Unreferenced schemas -> removed")
 
 	fmt.Println()
-	fmt.Println("[8/9] Fix: Stub Missing Refs")
+	fmt.Println("[8/10] Fix: Stub Missing Refs")
 	fmt.Println("------------------------")
 	demonstrateFix(specPath, fixer.FixTypeStubMissingRef, "$ref to undefined Order -> stub created")
 
+	fmt.Println()
+	fmt.Println("[9/10] Fix: Nullable in OAS 3.1")
+	fmt.Println("------------------------")
+	demonstrateFix(specPath, fixer.FixTypeNullableReplaced, "nullable: true -> \"null\" in type")
+
 	// Demo all fixes combined
 	fmt.Println()
-	fmt.Println("[9/9] Apply ALL Fixes")
+	fmt.Println("[10/10] Apply ALL Fixes")
 	fmt.Println("------------------------")
 	demonstrateAllFixes(specPath)
 
@@ -114,6 +121,7 @@ func main() {
 	fmt.Println("  fixer.FixTypePathParameterNotRequired   - Set required: true on path params")
 	fmt.Println("  fixer.FixTypePrunedUnusedSchema         - Remove unreferenced schemas")
 	fmt.Println("  fixer.FixTypeStubMissingRef             - Stub out unresolved $refs")
+	fmt.Println("  fixer.FixTypeNullableReplaced           - Write nullable as null in type")
 }
 
 func showValidationStatus(specPath string) {

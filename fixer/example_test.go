@@ -213,8 +213,9 @@ paths:
 // ExampleDefaultEnabledFixes demonstrates the fix types a Fixer applies when
 // the caller enables none explicitly.
 func ExampleDefaultEnabledFixes() {
-	// Both repair a path parameter defect with only one valid outcome.
-	// Every other fix type renames or removes content, so it stays opt-in.
+	// Two repair a path parameter defect with only one valid outcome, and one
+	// gives nullable, which OAS 3.1 removed, its OAS 3.1 spelling. Every other
+	// fix type renames, removes or invents content, so it stays opt-in.
 	fmt.Println("Enabled by default:")
 	for _, fixType := range fixer.DefaultEnabledFixes() {
 		fmt.Printf("  %s\n", fixType)
@@ -224,6 +225,7 @@ func ExampleDefaultEnabledFixes() {
 	// Enabled by default:
 	//   missing-path-parameter
 	//   path-parameter-not-required
+	//   nullable-replaced
 }
 
 // ExampleFixResult_HasFixes demonstrates checking if fixes were applied.

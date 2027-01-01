@@ -43,6 +43,14 @@
 //     callbacks alike. Parameters that are a $ref are left alone: the defect
 //     belongs to the definition they name, which is fixed there instead.
 //
+//   - Nullable in OAS 3.1 and later (FixTypeNullableReplaced): Writes the
+//     "nullable: true" of a schema as "null" in its type, so {type: string, nullable:
+//     true} becomes {type: [string, "null"]}. OAS 3.1 removed the keyword, so there it
+//     admits nothing. The result accepts what the same schema accepts in OAS 3.0: an
+//     enum or const that leaves null out still refuses it, and the fix says so. A
+//     nullable with no type beside it, which had no effect in OAS 3.0 either, is left
+//     as written, and the validator goes on warning about it.
+//
 //   - Invalid schema names (FixTypeRenamedGenericSchema): Renames schemas whose names
 //     are illegal for the document's OAS version, then rewrites every $ref and
 //     discriminator mapping value that pointed to the old name. OAS 3.x constrains
@@ -100,10 +108,11 @@
 //
 // # Default Behavior
 //
-// Only the path parameter fixes — FixTypeMissingPathParameter and
-// FixTypePathParameterNotRequired, both returned by DefaultEnabledFixes — are
-// enabled by default. Each repairs a defect the spec leaves no room to interpret,
-// and both are cheap. The schema renaming and pruning fixes involve expensive
+// The path parameter fixes, FixTypeMissingPathParameter and
+// FixTypePathParameterNotRequired, and the nullable fix, FixTypeNullableReplaced,
+// are enabled by default, and DefaultEnabledFixes returns them. The first two repair
+// a defect the spec leaves no room to interpret, the third gives a keyword OAS 3.1
+// removed the spelling OAS 3.1 has for it, and all are cheap. The schema renaming and pruning fixes involve expensive
 // operations (walking all references, computing unused schemas) that can
 // significantly slow down processing of large specifications, so they are opt-in.
 //

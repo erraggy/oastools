@@ -13,6 +13,7 @@ type fixPipeline struct {
 	fixDuplicateOperationIds func(*Fixer, any, *FixResult)
 	fixInvalidSchemas        func(*Fixer, any, *FixResult)
 	fixCSVEnums              func(*Fixer, any, *FixResult)
+	fixNullable              func(*Fixer, any, *FixResult)
 	pruneUnusedSchemas       func(*Fixer, any, *FixResult)
 	getPaths                 func(any) parser.Paths
 	getVersion               func(any) parser.OASVersion
@@ -44,9 +45,11 @@ func (f *Fixer) applyFixPipeline(doc any, result *FixResult, pipeline fixPipelin
 		{FixTypeRenamedGenericSchema, pipeline.fixInvalidSchemas},
 		// 5. Expand CSV enums
 		{FixTypeEnumCSVExpanded, pipeline.fixCSVEnums},
-		// 6. Prune unused schemas
+		// 6. Replace nullable by "null" in type
+		{FixTypeNullableReplaced, pipeline.fixNullable},
+		// 7. Prune unused schemas
 		{FixTypePrunedUnusedSchema, pipeline.pruneUnusedSchemas},
-		// 7. Prune empty paths
+		// 8. Prune empty paths
 		{FixTypePrunedEmptyPath, func(f *Fixer, doc any, result *FixResult) {
 			f.pruneEmptyPaths(pipeline.getPaths(doc), result, pipeline.getVersion(doc))
 		}},
@@ -98,6 +101,7 @@ var oas2Pipeline = fixPipeline{
 	fixCSVEnums: func(f *Fixer, doc any, result *FixResult) {
 		f.fixCSVEnumsOAS2(mustOAS2(doc), result)
 	},
+	fixNullable: func(*Fixer, any, *FixResult) {}, // OAS 2.0 never had the keyword
 	pruneUnusedSchemas: func(f *Fixer, doc any, result *FixResult) {
 		f.pruneUnusedSchemasOAS2(mustOAS2(doc), result)
 	},
@@ -136,6 +140,9 @@ var oas3Pipeline = fixPipeline{
 	},
 	fixCSVEnums: func(f *Fixer, doc any, result *FixResult) {
 		f.fixCSVEnumsOAS3(mustOAS3(doc), result)
+	},
+	fixNullable: func(f *Fixer, doc any, result *FixResult) {
+		f.fixNullable(mustOAS3(doc), result)
 	},
 	pruneUnusedSchemas: func(f *Fixer, doc any, result *FixResult) {
 		f.pruneUnusedSchemasOAS3(mustOAS3(doc), result)

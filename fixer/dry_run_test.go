@@ -16,7 +16,8 @@ import (
 
 // dryRunDocuments need a fix of every type, and need what one pass writes to be
 // read by a later one. Of the renamed schemas one is unused, so the prune names
-// it, and one holds a CSV enum, so the expansion is reported under its name.
+// it, and one holds a CSV enum, so the expansion is reported under its name, as
+// is a nullable in OAS 3.2.
 // The path item with no operation is recorded by the prune as it was removed,
 // with its parameter fixed.
 var dryRunDocuments = map[string]string{
@@ -118,7 +119,7 @@ components:
             - {name: c, in: path, schema: {type: string}}
           responses: {'200': {description: d}}
   schemas:
-    Page[Pet]: {type: object, properties: {size: {type: integer, enum: ['4,5']}}}
+    Page[Pet]: {type: object, properties: {size: {type: integer, nullable: true, enum: ['4,5']}}}
     Unused[Pet]: {type: object}
     Unused: {type: object}
 `,
@@ -131,8 +132,15 @@ var everyFix = []FixType{
 	FixTypeDuplicateOperationId,
 	FixTypeRenamedGenericSchema,
 	FixTypeEnumCSVExpanded,
+	FixTypeNullableReplaced,
 	FixTypePrunedUnusedSchema,
 	FixTypePrunedEmptyPath,
+}
+
+// appliesTo reports whether a document of version, a key of dryRunDocuments, can
+// need fix. Every fix is for every version but one.
+func appliesTo(fix FixType, version string) bool {
+	return fix != FixTypeNullableReplaced || version == "OAS 3.2"
 }
 
 // written is the document as JSON, which is how two documents are compared here.
@@ -150,6 +158,9 @@ func TestADryRunLeavesTheDocumentAsItWas(t *testing.T) {
 	}
 	for version, doc := range dryRunDocuments {
 		for name, enabled := range sets {
+			if len(enabled) == 1 && !appliesTo(enabled[0], version) {
+				continue
+			}
 			for _, mutable := range []bool{false, true} {
 				t.Run(version+", "+name+map[bool]string{false: "", true: ", mutable input"}[mutable], func(t *testing.T) {
 					parsed := parseText(t, doc)
@@ -192,7 +203,7 @@ func TestADryRunOfEveryFixListsWhatTheRealRunDoes(t *testing.T) {
 					made[fix.Type] = true
 				}
 				for _, fix := range everyFix {
-					assert.True(t, made[fix], "the document needs %s", fix)
+					assert.Equal(t, appliesTo(fix, version), made[fix], "whether the document needs %s", fix)
 				}
 				assert.Equal(t, wet.Fixes, dry.Fixes)
 				assert.Equal(t, wet.FixCount, dry.FixCount)

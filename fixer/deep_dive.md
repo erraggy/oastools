@@ -41,6 +41,7 @@ The fixer analyzes OAS documents and applies fixes for issues that would cause v
 |----------|---------|-------------|
 | `FixTypeMissingPathParameter` | ✅ Enabled | Adds Parameter objects for undeclared path template variables |
 | `FixTypePathParameterNotRequired` | ✅ Enabled | Sets `required: true` on existing `in: path` parameters that omit it |
+| `FixTypeNullableReplaced` | ✅ Enabled | In OAS 3.1 and later, writes `nullable: true` beside a `type` as `"null"` in that type |
 | `FixTypeRenamedGenericSchema` | ❌ Disabled | Renames schemas containing URL-unsafe characters |
 | `FixTypePrunedUnusedSchema` | ❌ Disabled | Removes unreferenced schema definitions |
 | `FixTypePrunedEmptyPath` | ❌ Disabled | Removes paths with no HTTP operations |
@@ -93,6 +94,28 @@ validator, so `fix` repairs everything `validate` reports. (In a document below 
 operations there, which `validate` passes over.) A parity test
 validates a defective spec, fixes it, and re-validates to assert no
 `required: true` error survives.
+
+**What `FixTypeNullableReplaced` changes**
+
+OAS 3.1 removed `nullable`. A schema that still has it is valid, since JSON Schema
+ignores a keyword it does not know, and it refuses the null its author meant to
+admit. In a document of OAS 3.1 or later the fix gives the keyword its 3.1
+spelling, wherever a schema stands:
+
+| Before | After |
+|---|---|
+| `{type: string, nullable: true}` | `{type: [string, "null"]}` |
+| `{type: [string, integer], nullable: true}` | `{type: [string, integer, "null"]}` |
+| `{type: [string, "null"], nullable: true}` | `{type: [string, "null"]}` |
+| `{type: string, enum: [a], nullable: true}` | `{type: [string, "null"], enum: [a]}`, and the fix says that null is still not accepted |
+| `{$ref: ..., nullable: true}`, or any other with no `type` | left as written |
+
+The result accepts what the same schema accepts in an OAS 3.0 document, and it is
+what `convert` writes for a 3.0 source. OAS 3.0 applies `nullable` only beside a
+`type` in the same Schema Object, so with no type there is nothing to carry over:
+`validate` goes on warning about that one, and an `anyOf` with
+`{type: "null"}` is the way to admit null there. The fix reads the document's
+version and, like the validator's schema rules, not its `jsonSchemaDialect`.
 
 **Where `FixTypeEnumCSVExpanded` applies**
 
@@ -558,7 +581,7 @@ This enables workflows like: `parse → fix → validate → convert → join`
 
 ## Best Practices
 
-1. **Start with defaults** - `DefaultEnabledFixes()` (`FixTypeMissingPathParameter`, `FixTypePathParameterNotRequired`) handles the most common issues
+1. **Start with defaults** - `DefaultEnabledFixes()` (`FixTypeMissingPathParameter`, `FixTypePathParameterNotRequired`, `FixTypeNullableReplaced`) handles the most common issues
 2. **Enable expensive fixes only when needed** - Schema pruning/renaming can be slow on large specs
 3. **Use dry-run in CI** - Verify what would change before applying
 4. **Validate after fixing** - Ensure the fixed document is valid

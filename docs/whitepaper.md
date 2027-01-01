@@ -385,6 +385,7 @@ The validator checks a document against the OAS version it declares and returns 
 ### 5.2 What It Checks
 
 - **Structure.** Required fields, field types, URL, email and media type formats, status code keys, path templates (unclosed braces, reserved characters, consecutive slashes) and parameter consistency. Schemas are checked wherever they appear, not only under `components`, and under every keyword that holds one.
+- **`nullable` from OAS 3.1.** OAS 3.1 removed the keyword, so `nullable: true` there is a warning that says how to admit null instead. `fix` rewrites it where the schema has a `type`.
 - **Type names.** `type` must name a type the version has, and at 2.0 and from 3.1 may be a list of one or more of them without repeats. OAS 2.0 parameters, headers and `items` take fewer names (no `object`), and `file` only for a `formData` parameter, the root of a response's schema, and the root of a definition, which a response can reach through a `$ref`.
 - **Parameters, headers and responses.** The fields each must have are checked in every position the object has: `name` and an `in` the version defines, `schema` or `content` and not both, one `content` entry, and a response's `description` before 3.2 (`""` is one). A parameter `style` its location does not take is an error from 3.2 and a warning before that, and a header `style` other than `simple` is an error at every 3.x version. A component is checked where it is declared, not at each `$ref` to it (parsing with `WithResolveRefs(true)` puts a copy at each). What the specification says SHALL be ignored, such as the fields beside a `$ref`, a header parameter named `Accept`, or the `requestBody` of a GET at 3.0, is not held to these rules or to the one for type names.
 - **References.** Every local `$ref` is read as a JSON Pointer by `pathutil.ResolvePointer`, as written first and then percent-decoded, so `#/components/schemas/P%65t` resolves and a dangling reference is an error in every spelling.
@@ -454,6 +455,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 |----------|--------------|---------------|
 | `FixTypeMissingPathParameter` | Adds a parameter for a path template variable (`/users/{id}`) the operation never declares | yes |
 | `FixTypePathParameterNotRequired` | Sets `required: true` on an `in: path` parameter that omits it, the only value every OAS version allows. A `$ref` is fixed in the definition it names, not at each use | yes |
+| `FixTypeNullableReplaced` | In OAS 3.1 and later, writes `nullable: true` beside a `type` as `"null"` in that type. OAS 3.1 removed the keyword, so as written it admits nothing | yes |
 | `FixTypeRenamedGenericSchema` | Renames a schema whose name is illegal for the document's version (`Response[User]`) and rewrites the references to it | no |
 | `FixTypePrunedUnusedSchema` | Removes schemas nothing outside the schema definitions reaches, directly or through other schemas | no |
 | `FixTypePrunedEmptyPath` | Removes path items that hold no operation | no |
@@ -461,7 +463,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 | `FixTypeDuplicateOperationId` | Renames a repeated `operationId`, across `paths`, `webhooks` (from OAS 3.1), `components.pathItems` and callbacks | no |
 | `FixTypeStubMissingRef` | Creates an empty schema or a response with a description for a local `$ref` that names nothing | no |
 
-`DefaultEnabledFixes()` returns the two path parameter fixes: each repairs a defect the specification leaves no room to interpret, and both are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. The CSV enum expansion has no CLI flag; the other opt-in fixes each have one (see the [CLI reference](cli-reference.md)).
+`DefaultEnabledFixes()` returns the two path parameter fixes, each of which repairs a defect the specification leaves no room to interpret, and the `nullable` fix, which gives a removed keyword its OAS 3.1 spelling. All three are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. The CSV enum expansion has no CLI flag; the other opt-in fixes each have one (see the [CLI reference](cli-reference.md)).
 
 ### 6.2 What the Fixer Guarantees
 

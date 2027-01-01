@@ -23,7 +23,7 @@ Include any specific fix flags the user requested:
 - `prune` -- Remove empty paths and unused schemas
 - `stub_missing_refs` -- Create stub schemas and responses for missing `$ref` targets
 
-If no specific flags are given, the tool applies the default fixes: adding missing path parameters, and setting `required: true` on path parameters that omit it.
+If no specific flags are given, the tool applies the default fixes: adding missing path parameters, setting `required: true` on path parameters that omit it, and, in OAS 3.1 and later, writing `nullable: true` beside a `type` as `"null"` in that type.
 
 A document whose fixes would make it far larger than its source is refused with a `resource limit exceeded` error, in a dry run as well. The error names the fix that reached the limit, or says that the source alone is over it. The tool has no setting for the limit. When the named fix is one the user asked for, run again without its flag.
 
