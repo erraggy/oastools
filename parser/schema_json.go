@@ -39,7 +39,7 @@ func (s *Schema) MarshalJSON() ([]byte, error) {
 	jsonhelpers.SetIfNotNil(m, jsonKeyDefault, s.Default)
 	jsonhelpers.SetIfSliceNotEmpty(m, "examples", s.Examples)
 	jsonhelpers.SetIfNotNil(m, jsonKeyType, s.Type)
-	jsonhelpers.SetIfNotNil(m, "enum", s.Enum)
+	jsonhelpers.SetIfNotNil(m, jsonKeyEnum, s.Enum)
 	jsonhelpers.SetIfNotNil(m, "const", s.Const)
 	jsonhelpers.SetIfNotNil(m, "multipleOf", s.MultipleOf)
 	jsonhelpers.SetIfNotNil(m, "maximum", s.Maximum)
