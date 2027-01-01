@@ -102,6 +102,21 @@ webhooks:
       responses:
         '200': {description: d, content: {application/json: {schema: {$ref: '#/components/schemas/Page[Pet]'}}}}
 components:
+  pathItems:
+    Item:
+      parameters:
+        - {name: i, in: path, schema: {type: string}}
+      get:
+        operationId: same
+        responses: {'200': {description: d}}
+  callbacks:
+    Event:
+      http://h/x:
+        post:
+          operationId: same
+          parameters:
+            - {name: c, in: path, schema: {type: string}}
+          responses: {'200': {description: d}}
   schemas:
     Page[Pet]: {type: object, properties: {size: {type: integer, enum: ['4,5']}}}
     Unused[Pet]: {type: object}
