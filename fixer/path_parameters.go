@@ -78,10 +78,11 @@ func (t templateParams) accountedFor(name string, declared map[string]bool) bool
 
 // bareTemplateName returns the parameter name within a template expression that
 // is written with the syntax of another template language, and a name without any
-// as it is. Spaces around the name go too. It knows the operators and modifiers of RFC 6570 ({+name}, {name*},
+// as it is. It knows the operators and modifiers of RFC 6570 ({+name}, {name*},
 // {name:3}) and what routers add to a name ({proxy+}, {*path}, {path...}, {id?},
-// {id:[0-9]+}, {name=projects/*}). A list ({x,y}, {x:3,y}) has no one name and is
-// returned as it is, which a comma in a constraint ({id:[a,b]}) does not make it.
+// {id:[0-9]+}, {name=projects/*}), and it leaves out spaces around the name. A
+// list ({x,y}, {x:3,y}) has no one name and is returned as it is, which a comma in
+// a constraint ({id:[a,b]}) does not make it.
 func bareTemplateName(expression string) string {
 	name := expression
 	if i := strings.IndexAny(name, ":="); i >= 0 {
@@ -93,9 +94,9 @@ func bareTemplateName(expression string) string {
 	if strings.Contains(name, ",") {
 		return expression
 	}
-	name = strings.TrimLeft(strings.TrimSpace(name), "+#./;?&*")
+	name = strings.TrimRight(strings.TrimLeft(name, " +#./;?&*"), " ")
 	// A dot is no modifier, and one at the end belongs to the name.
-	return strings.TrimRight(strings.TrimSuffix(name, "..."), "*+?")
+	return strings.TrimRight(strings.TrimSuffix(name, "..."), " *+?")
 }
 
 // inferParameterType returns the inferred type and format for a parameter name.

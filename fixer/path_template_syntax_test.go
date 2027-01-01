@@ -233,6 +233,10 @@ func TestBareTemplateName(t *testing.T) {
 		{"list with a prefix first", "x:30,y", "x:30,y"},
 		{"list with a prefix last", "x,y:3", "x,y:3"},
 		{"spaces", " id ", "id"},
+		{"space after an operator", "+ name", "name"},
+		{"space before a modifier", "id ?", "id"},
+		{"space before the dots", "path ...", "path"},
+		{"space after the dots", "path... ", "path"},
 		{"syntax alone", "+", ""},
 		{"no name before a constraint", ":id", ""},
 	}
