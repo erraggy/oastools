@@ -513,7 +513,7 @@ A `$ref` is a way of writing, so it is not reported for its own sake. Moving a d
 | The same, and the two are alike | nothing at the place |
 | A `$ref` that cannot be followed changes (another document, a pointer into a component, an anchor, an undefined name) | an ERROR at `<place>.$ref`, or a WARNING for a link |
 
-Where both sides are references, what is written beside each is compared as written, apart from the targets. From OAS 3.1 a constraint beside a schema's `$ref` applies along with its target, so a `$ref` with one cannot be compared with a schema written in place: that change says so and is an ERROR. A description beside a schema's `$ref` is carried over to its target.
+Where both sides are references, what is written beside each is compared as written, apart from the targets. OAS 2.0 and 3.0 ignore what stands beside a schema's `$ref`, so between two such documents a change to it is an INFO that says so. From OAS 3.1 a constraint beside a schema's `$ref` applies along with its target, so a `$ref` with one cannot be compared with a schema written in place: that change says so and is an ERROR. A description beside a schema's `$ref` is carried over to its target.
 
 The order of `allOf`, `anyOf` and `oneOf` means nothing, so entries naming one component are compared with each other wherever they stand, and the rest in the order they come.
 

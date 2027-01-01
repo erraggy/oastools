@@ -2,6 +2,7 @@ package differ
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
@@ -50,6 +51,31 @@ func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path 
 	d.at.scopes, d.at.whole, d.at.rooted = scopes, whole, rooted
 }
 
+// ignoredBesideRef ends the message of a change to a keyword that a document ignores.
+const ignoredBesideRef = "; before OAS 3.1 what is written beside a $ref is ignored"
+
+// gradeIgnored makes every change to what the schemas at path write beside their $refs
+// INFO, where both documents ignore it. changes and refs count what was found before those
+// were compared. A $ref inside such a keyword is reported without reading what it names.
+func (d *Differ) gradeIgnored(path string, changes, refs int, result *DiffResult) {
+	for _, site := range d.refChanges[refs:] {
+		d.addChange(result, site.path+".$ref", refChangeType(site.from, site.to), site.category, SeverityInfo,
+			orNil(site.from), orNil(site.to), refChangeMessage(site.label, site.from, site.to))
+	}
+	d.refChanges = d.refChanges[:refs]
+	for i := range result.Changes[changes:] {
+		change := &result.Changes[changes+i]
+		switch strings.TrimPrefix(change.Path, path) {
+		case ".title", ".description", ".deprecated":
+			continue
+		}
+		if change.Category != CategoryExtension {
+			change.Severity = SeverityInfo
+			change.Message += ignoredBesideRef
+		}
+	}
+}
+
 // diffSchemaInPlaceUnified performs recursive schema comparison with cycle
 // detection, for schemas that apply where d.at stands. Where the version decides whether
 // what is written beside a $ref applies, each schema is compared by what it asks in its own
@@ -77,7 +103,7 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 			defer func() {
 				for i := range result.Changes[start:] {
 					if change := &result.Changes[start+i]; leavesOut(written[inSource], before, change, path) || leavesOut(written[inTarget], after, change, path) {
-						change.Message += "; before OAS 3.1 what is written beside a $ref is ignored"
+						change.Message += ignoredBesideRef
 					}
 				}
 			}()
@@ -93,6 +119,9 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	// The string comparison is all that references spelled alike cost.
 	if source.Ref != target.Ref && !diffRefs(d, d.schemaRefs(), source, target, path, result, d.diffSchemaUnified) {
 		return
+	}
+	if d.Mode == ModeBreaking && d.sourceRefs.onlyRef(source) && d.targetRefs.onlyRef(target) {
+		defer d.gradeIgnored(path, len(result.Changes), len(d.refChanges), result)
 	}
 
 	if d.diffBoolSchemaUnified(source, target, path, result) {
