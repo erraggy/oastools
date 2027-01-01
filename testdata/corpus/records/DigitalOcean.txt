@@ -127,7 +127,7 @@ issues: critical 0  warning 0  info 9
   info components.schemas.messages_tool_choice_param: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.partner_attachment_updatable: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.reserved_ip_create: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 191  sha256 6c0fc651025f626e7279ab1a67e7a8277e9383ab83b0c6ed3e09d8cec99d52a3
+go files 191  sha256 c8082af64f1d88306300e49948d8dc3abbe479563572592ff99c92b070c85732
 other files (not hashed): README.md
 
 == diff with itself

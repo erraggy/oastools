@@ -142,7 +142,7 @@ issues: critical 0  warning 0  info 5
   info components.schemas.webhook-config-insecure-ssl: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.webhook-pull-request-review-request-removed: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.webhook-pull-request-review-requested: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 133  sha256 13c0538d5ec8c9d6b8a8fdc201d7be5780178370b8d69ec624d86476cf90025c
+go files 133  sha256 c59dc2124763612150bf6bfafdc4a6290e7196525fc48a2149757d17ec34f8e9
 other files (not hashed): README.md
 
 == diff with itself

@@ -802,21 +802,43 @@ func TestQueryMethodValidation(t *testing.T) {
 	tests := []struct {
 		name        string
 		version     parser.OASVersion
+		docVersion  parser.OASVersion
 		shouldError bool
 	}{
 		{
 			name:        "QUERY in OAS 3.2.0 - valid",
 			version:     parser.OASVersion320,
+			docVersion:  parser.OASVersion320,
 			shouldError: false,
 		},
 		{
 			name:        "QUERY in OAS 3.1.0 - error",
 			version:     parser.OASVersion310,
+			docVersion:  parser.OASVersion310,
 			shouldError: true,
 		},
 		{
 			name:        "QUERY in OAS 3.0.3 - error",
 			version:     parser.OASVersion303,
+			docVersion:  parser.OASVersion303,
+			shouldError: true,
+		},
+		{
+			name:        "OAS 3.2 result with no version on the document",
+			version:     parser.OASVersion320,
+			docVersion:  parser.Unknown,
+			shouldError: false,
+		},
+		{
+			name:        "OAS 3.2 result with a stale 3.1 document version",
+			version:     parser.OASVersion320,
+			docVersion:  parser.OASVersion310,
+			shouldError: false,
+		},
+		{
+			name:        "OAS 3.1 result with a stale 3.2 document version",
+			version:     parser.OASVersion310,
+			docVersion:  parser.OASVersion320,
 			shouldError: true,
 		},
 		{
@@ -852,7 +874,7 @@ func TestQueryMethodValidation(t *testing.T) {
 				}
 			} else {
 				doc = &parser.OAS3Document{
-					OASVersion: tt.version,
+					OASVersion: tt.docVersion,
 					OpenAPI:    tt.version.String(),
 					Info: &parser.Info{
 						Title:   "Test API",
@@ -881,6 +903,10 @@ func TestQueryMethodValidation(t *testing.T) {
 			v := New()
 			result, err := v.ValidateParsed(*parseResult)
 			require.NoError(t, err)
+			assert.Same(t, doc, result.Document)
+			if original, ok := doc.(*parser.OAS3Document); ok {
+				assert.Equal(t, tt.docVersion, original.OASVersion, "validation changed the caller's document")
+			}
 
 			if tt.shouldError {
 				assert.False(t, result.Valid, "Document should be invalid when QUERY used in %s", tt.version)
@@ -896,15 +922,7 @@ func TestQueryMethodValidation(t *testing.T) {
 				}
 				assert.True(t, foundQueryError, "Should have error about QUERY method not being supported in %s", tt.version)
 			} else {
-				// In OAS 3.2, QUERY should be valid
-				hasQueryError := false
-				for _, e := range result.Errors {
-					if strings.Contains(e.Path, ".query") && strings.Contains(e.Message, "QUERY method") {
-						hasQueryError = true
-						break
-					}
-				}
-				assert.False(t, hasQueryError, "Should not have QUERY method error in OAS 3.2")
+				assert.True(t, result.Valid, "unexpected errors: %v", result.Errors)
 			}
 		})
 	}

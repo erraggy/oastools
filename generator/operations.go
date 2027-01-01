@@ -86,6 +86,19 @@ func (l operationList) named() iter.Seq[*documentOperation] {
 	}
 }
 
+// fillPaths reports whether the path of a named operation holds the {name} of
+// one of the operation's path parameters.
+func (l operationList) fillPaths() bool {
+	for o := range l.named() {
+		for _, param := range o.op.Parameters {
+			if param != nil && param.In == parser.ParamInPath && strings.Contains(o.path, "{"+param.Name+"}") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // count returns the number of operations seq yields.
 func count(seq iter.Seq[*documentOperation]) int {
 	n := 0

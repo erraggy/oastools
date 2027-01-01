@@ -7,7 +7,7 @@ description: A visual tour of oastools. Three ways in, one engine, and a worked 
 
 <div class="tour-facts">
   <span>OpenAPI <strong>2.0 to 3.2</strong></span>
-  <span>Current as of <strong>v1.78.0</strong></span>
+  <span>Current as of <strong>v1.78.1</strong></span>
   <span><strong>MIT</strong> license</span>
   <span>Go <strong>1.26</strong> or later</span>
 </div>
@@ -34,8 +34,8 @@ oastools replaces that patchwork with one Go engine that ships three ways: a com
   </div>
   <div class="tour-kpi">
     <span class="tour-kpi__label">Releases</span>
-    <span class="tour-kpi__value">152</span>
-    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.78.0 on December 29, 2026.</span>
+    <span class="tour-kpi__value">153</span>
+    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.78.1 on December 30, 2026.</span>
   </div>
 </div>
 
@@ -313,7 +313,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
     Generated Files (4):
       - ./gen/types.go (649 bytes)
-      - ./gen/client.go (5701 bytes)
+      - ./gen/client.go (7480 bytes)
       - ./gen/server.go (1726 bytes)
       - ./gen/README.md (929 bytes)
 
@@ -913,6 +913,7 @@ The repository was created on November 9, 2025, and v1.0.0 shipped a day later. 
     | Dec 27, 2026 | v1.76.0 | Stricter validation, conversions the target version can read, and numbers that keep their digits |
     | Dec 28, 2026 | v1.77.0 | Limits on what a document or a request can cost, on by default |
     | Dec 29, 2026 | v1.78.0 | Breaking changes graded by the direction a schema travels, a limit on what fixes can add, and builds beside yaml v4.0.0 again |
+    | Dec 30, 2026 | v1.78.1 | Generated clients encode path values, and fixes read a reference that goes on past a schema |
 
 Two rules come up again and again in the release notes.
 
