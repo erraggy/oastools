@@ -124,6 +124,9 @@ func (f *yamlAnyFields) restoreMergeText(node *yaml.Node, out any) {
 	for _, entry := range entries {
 		if i, ok := f.byKey[entry.key]; ok {
 			field := target.Field(i)
+			if field.Kind() != reflect.Interface && field.IsNil() {
+				continue // a list of nothing but `<<` is built empty, so this one was not
+			}
 			if value := restored(entry, field.Interface()); value != nil {
 				field.Set(reflect.ValueOf(value))
 			}

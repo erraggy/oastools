@@ -348,6 +348,10 @@ func TestYAMLMergeMarkLeavesWhatItCannotTell(t *testing.T) {
 			`{x-a: <<, <<: {x-a: ~}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))},
 			&Schema{Extra: map[string]any{"x-a": nil}},
 		},
+		"a merged null that the last wins over a list": {
+			`{enum: [<<], <<: {enum: ~}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))},
+			&Schema{},
+		},
 		"a merged null behind an alias": {
 			`{x-n: &n ~, default: <<, <<: {default: *n}}`, &Schema{}, []yaml.Option{yaml.WithPlugin(mergekey.New(mergekey.WithConflicts("last")))},
 			&Schema{Extra: map[string]any{"x-n": nil}},
