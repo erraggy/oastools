@@ -8,14 +8,12 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
-	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -32,11 +30,11 @@ type operationLocation struct {
 // fix would be listed and the duplicate would still be there. So a place whose
 // operation is also an earlier place's gets one of its own, under the name the
 // operation had when the pass first met it, and is renamed from that name as a
-// separate operation would be, so the places the pass reads end with the names
-// a copy of the document that gives each place its own operation ends with. An
-// operation that a place the pass does not read holds too, such as a callback,
-// is still renamed there with its first place. No parsed document holds one at
-// two places.
+// separate operation would be, so the document ends with the names a copy of it
+// that gives each place its own operation ends with. The exception is a path
+// item that several callbacks hold: the pass reads it once, so its operations
+// keep one name for all of them, where in such a copy each callback has its own.
+// No parsed document holds one at two places.
 type occurrences struct {
 	items map[*parser.PathItem]bool
 	// operations holds, for each operation met, the operationId it had then.
@@ -98,125 +96,49 @@ func ownOperation(item *parser.PathItem, method string, op *parser.Operation) *p
 
 // fixDuplicateOperationIdsOAS2 fixes duplicate operationIds in an OAS 2.0 document.
 func (f *Fixer) fixDuplicateOperationIdsOAS2(doc *parser.OAS2Document, result *FixResult) {
-	if doc == nil || doc.Paths == nil {
+	if doc == nil {
 		return
 	}
-	f.fixDuplicateOperationIds(doc.Paths, parser.OASVersion20, result)
+	f.fixDuplicateOperationIds(pathItemsOAS2(doc), result)
 }
 
 // fixDuplicateOperationIdsOAS3 fixes duplicate operationIds in an OAS 3.x document.
-// Per the OpenAPI spec, operationId must be unique across ALL operations in the document,
-// including both paths and webhooks (OAS 3.1+).
+// The specification wants an operationId to be unique among all operations
+// described in the API, so the operations of webhooks, components.pathItems and
+// callbacks share one set of names with those of paths.
 func (f *Fixer) fixDuplicateOperationIdsOAS3(doc *parser.OAS3Document, result *FixResult) {
 	if doc == nil {
 		return
 	}
-
-	// Collect all path items (paths + webhooks) into a unified namespace
-	// Per OAS spec: "The id MUST be unique among all operations described in the API"
-	allPathItems := make(map[string]*parser.PathItem)
-	pathTypes := make(map[string]string) // tracks whether key is from "paths" or "webhooks"
-
-	// Add paths
-	if doc.Paths != nil {
-		for path, item := range doc.Paths {
-			key := "paths:" + path
-			allPathItems[key] = item
-			pathTypes[key] = "paths"
-		}
-	}
-
-	// Add webhooks (OAS 3.1+)
-	if doc.OASVersion >= parser.OASVersion310 && len(doc.Webhooks) > 0 {
-		for name, item := range doc.Webhooks {
-			key := "webhooks:" + name
-			allPathItems[key] = item
-			pathTypes[key] = "webhooks"
-		}
-	}
-
-	if len(allPathItems) == 0 {
-		return
-	}
-
-	// A place given a path item of its own has it in the document as well. A
-	// document built in Go can use one map for its paths and its webhooks, and
-	// the webhooks are given a map of their own before one of the two is
-	// written to.
-	oneMap := reflect.ValueOf(doc.Paths).UnsafePointer() == reflect.ValueOf(doc.Webhooks).UnsafePointer()
-	put := func(key string, item *parser.PathItem) {
-		if oneMap {
-			doc.Webhooks, oneMap = maps.Clone(doc.Webhooks), false
-		}
-		if name, isWebhook := strings.CutPrefix(key, "webhooks:"); isWebhook {
-			doc.Webhooks[name] = item
-		} else {
-			doc.Paths[strings.TrimPrefix(key, "paths:")] = item
-		}
-	}
-
-	// Fix duplicates across the unified namespace
-	f.fixDuplicateOperationIdsUnified(allPathItems, pathTypes, put, doc.OASVersion, result)
+	f.fixDuplicateOperationIds(pathItemsOAS3(doc), result)
 }
 
-// fixDuplicateOperationIds is the shared implementation for fixing duplicates in paths (OAS 2.0).
-func (f *Fixer) fixDuplicateOperationIds(paths parser.Paths, version parser.OASVersion, result *FixResult) {
-	f.fixDuplicateOperationIdsInPathItems(paths, version, "paths", result)
-}
-
-// fixDuplicateOperationIdsUnified fixes duplicates across paths and webhooks in a unified namespace.
-// This ensures operationId uniqueness across ALL operations per the OAS spec.
-func (f *Fixer) fixDuplicateOperationIdsUnified(
-	allPathItems map[string]*parser.PathItem,
-	pathTypes map[string]string,
-	put func(key string, item *parser.PathItem),
-	version parser.OASVersion,
-	result *FixResult,
-) {
-	if allPathItems == nil {
-		return
-	}
-
-	seen := make(map[string]operationLocation)
+// fixDuplicateOperationIds renames each operation whose operationId an earlier
+// one of the walk has.
+func (f *Fixer) fixDuplicateOperationIds(walk pathItemWalk, result *FixResult) {
+	// Every operationId is collected first, so that no new name is one a later
+	// operation has.
 	assigned := make(map[string]bool)
-
-	// Sort keys for deterministic output
-	sortedKeys := maputil.SortedKeys(allPathItems)
-
-	// First pass: collect all existing operationIds
-	for _, key := range sortedKeys {
-		pathItem := allPathItems[key]
-		if pathItem == nil {
-			continue
-		}
-
-		operations := parser.GetOperations(pathItem, version)
-		for _, op := range operations {
+	walk.each(func(place pathItemPlace) bool {
+		for _, op := range parser.GetOperations(place.item, walk.version) {
 			if op != nil && op.OperationID != "" {
 				assigned[op.OperationID] = true
 			}
 		}
-	}
+		return true
+	})
 
 	names := f.newOperationIdNamer(assigned)
+	seen := make(map[string]operationLocation)
 	met := newOccurrences()
 
-	// Second pass: find and fix duplicates
-	for _, key := range sortedKeys {
-		pathItem := allPathItems[key]
-		if pathItem == nil {
-			continue
-		}
-		shared := met.meet(pathItem)
+	walk.each(func(place pathItemPlace) bool {
+		pathItem := place.item
+		// The walk visits a path item of a callback at one place only.
+		shared := met.meet(pathItem) && place.holder != nil
 
-		// Extract the actual path/webhook name from the prefixed key
-		pathType := pathTypes[key]
-		actualPath := strings.TrimPrefix(key, pathType+":")
-
-		operations := parser.GetOperations(pathItem, version)
-		methods := getSortedMethods(operations)
-
-		for _, method := range methods {
+		operations := parser.GetOperations(pathItem, walk.version)
+		for _, method := range getSortedMethods(operations) {
 			op := operations[method]
 			if op == nil || op.OperationID == "" {
 				continue
@@ -225,7 +147,7 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 			if first, again := met.operations[op]; again {
 				if shared {
 					pathItem, shared = ownPathItem(pathItem), false
-					put(key, pathItem)
+					place.holder[place.name] = pathItem
 				}
 				op = ownOperation(pathItem, method, op)
 				op.OperationID = first
@@ -234,84 +156,20 @@ func (f *Fixer) fixDuplicateOperationIdsUnified(
 			} else {
 				met.operations[op] = op.OperationID
 			}
-			opId := op.OperationID
 
-			at := operationLocation{path: actualPath, method: method}
-			if loc, exists := seen[opId]; exists {
-				if !f.renameDuplicate(op, names, at, loc,
-					docpath.OperationAt(docpath.Route{}.Child(pathType, actualPath), pathItem.AdditionalOperations, method, op).Field("operationId"), result) {
-					return
+			at := operationLocation{path: place.name, method: method}
+			if first, exists := seen[op.OperationID]; exists {
+				fixPath := docpath.OperationAt(place.route(), pathItem.AdditionalOperations, method, op).Field("operationId")
+				if !f.renameDuplicate(op, names, at, first, fixPath, result) {
+					return false
 				}
 			} else {
 				// First occurrence - record it
-				seen[opId] = at
+				seen[op.OperationID] = at
 			}
 		}
-	}
-}
-
-// fixDuplicateOperationIdsInPathItems is the unified implementation for fixing duplicate
-// operationIds in a map of path items. The pathType parameter ("paths" or "webhooks")
-// determines the JSON path prefix used in fix descriptions.
-func (f *Fixer) fixDuplicateOperationIdsInPathItems(
-	pathItems map[string]*parser.PathItem,
-	version parser.OASVersion,
-	pathType string,
-	result *FixResult,
-) {
-	if pathItems == nil {
-		return
-	}
-
-	// Initialize tracking maps and get sorted keys for deterministic output
-	seen, assigned, sortedKeys := initOperationIdTracking(pathItems, version)
-
-	names := f.newOperationIdNamer(assigned)
-	met := newOccurrences()
-
-	// Find and fix duplicates
-	for _, key := range sortedKeys {
-		pathItem := pathItems[key]
-		if pathItem == nil {
-			continue
-		}
-		shared := met.meet(pathItem)
-
-		operations := parser.GetOperations(pathItem, version)
-		methods := getSortedMethods(operations)
-
-		for _, method := range methods {
-			op := operations[method]
-			if op == nil || op.OperationID == "" {
-				continue
-			}
-
-			if first, again := met.operations[op]; again {
-				if shared {
-					pathItem, shared = ownPathItem(pathItem), false
-					pathItems[key] = pathItem
-				}
-				op = ownOperation(pathItem, method, op)
-				op.OperationID = first
-				// A path item a later place holds too now holds this one.
-				met.operations[op] = first
-			} else {
-				met.operations[op] = op.OperationID
-			}
-			opId := op.OperationID
-
-			at := operationLocation{path: key, method: method}
-			if loc, exists := seen[opId]; exists {
-				if !f.renameDuplicate(op, names, at, loc,
-					docpath.OperationAt(docpath.Route{}.Child(pathType, key), pathItem.AdditionalOperations, method, op).Field("operationId"), result) {
-					return
-				}
-			} else {
-				// First occurrence - record it
-				seen[opId] = at
-			}
-		}
-	}
+		return true
+	})
 }
 
 // renameDuplicate gives the operation at a location a name of its own, since the
@@ -352,43 +210,6 @@ func (f *Fixer) renameDuplicate(op *parser.Operation, names *operationIdNamer, a
 		}
 	})
 	return true
-}
-
-// initOperationIdTracking initializes the tracking maps for duplicate operationId detection.
-// It returns:
-//   - seen: map tracking operationId -> first location (for duplicate detection)
-//   - assigned: map tracking all operationIds (for collision avoidance when renaming)
-//   - sortedKeys: sorted keys from pathItems for deterministic processing order
-func initOperationIdTracking(
-	pathItems map[string]*parser.PathItem,
-	version parser.OASVersion,
-) (seen map[string]operationLocation, assigned map[string]bool, sortedKeys []string) {
-	seen = make(map[string]operationLocation)
-	assigned = make(map[string]bool)
-
-	// Sort keys for deterministic output
-	sortedKeys = maputil.SortedKeys(pathItems)
-
-	// First pass: collect all existing operationIds into the assigned map
-	for _, key := range sortedKeys {
-		pathItem := pathItems[key]
-		if pathItem == nil {
-			continue
-		}
-
-		operations := parser.GetOperations(pathItem, version)
-		methods := getSortedMethods(operations)
-
-		for _, method := range methods {
-			op := operations[method]
-			if op == nil || op.OperationID == "" {
-				continue
-			}
-			assigned[op.OperationID] = true
-		}
-	}
-
-	return seen, assigned, sortedKeys
 }
 
 // operationIdNamer finds new names for operations that share an operationId.

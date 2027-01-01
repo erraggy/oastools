@@ -78,6 +78,9 @@ It runs at the three sites the validator reports the defect:
 | OAS 2.0 root-level `parameters` | `parameters.{name}` |
 | OAS 3.x `components.parameters` | `components.parameters.{name}` |
 | Path item and operation, both versions | `paths.{path}[.{method}].parameters[{i}]` |
+| Webhooks, OAS 3.1 and later | `webhooks.{name}[.{method}].parameters[{i}]` |
+| OAS 3.x reusable path items | `components.pathItems.{name}[.{method}].parameters[{i}]` |
+| OAS 3.x callbacks, nested ones included | `....callbacks.{name}.{expression}[.{method}].parameters[{i}]` |
 
 Parameters that are a `$ref` are skipped. The defect belongs to the definition
 being referenced, not to the reference: writing `required` beside a `$ref` would
@@ -126,6 +129,24 @@ A path item's parameters are visited once, not once per operation it holds. Ever
 map is walked in sorted key order, so the fixes one document produces are
 reported in the same sequence on every run. Under `DryRun` the pass still
 traverses and still records each fix; it writes to a copy the run keeps to itself.
+
+**Which operation keeps a shared operationId**
+
+`FixTypeDuplicateOperationId` holds every operation of the document to one set of
+names, as the specification does. It reads them in this order, and the first
+operation with an operationId keeps it:
+
+1. `paths`
+2. `webhooks`, in OAS 3.1 and later
+3. `components.pathItems`
+4. callbacks: those of the operations above, then `components.callbacks`, then
+   those of operations in a callback
+
+`validate` does not yet report an operationId that only a callback repeats, so
+this fix can list a rename where `validate` lists no error. In a document parsed
+with `ResolveRefs`, a reusable path item or callback stands at each place that
+refers to it, and each of those is an operation of its own with a name of its
+own.
 
 **How a name that is taken gets a number**
 

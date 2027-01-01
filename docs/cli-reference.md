@@ -189,12 +189,12 @@ oastools fix [flags] <file|url|->
 The fix command automatically corrects common validation errors in OpenAPI specifications. Currently supported fixes:
 
 - **Missing path parameters**: Adds missing path parameters (e.g., `{userId}`) that are referenced in the path but not declared in the parameters list
-- **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it, the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters; parameters that are a `$ref` are fixed in the definition they name
+- **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it, the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters, under `paths`, `webhooks`, `components.pathItems` and callbacks; parameters that are a `$ref` are fixed in the definition they name
 - **Invalid schema names** (`--fix-schema-names`): Renames schemas whose names are illegal for the document's OAS version (OAS 3.x allows only `^[a-zA-Z0-9._-]+$` in Components keys, OAS 2.0 has no charset constraint but still gets bracket/special-character names cleaned up) using configurable naming strategies, then rewrites every `$ref` and discriminator mapping value that pointed to the old name
 - **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for local `$ref` pointers to a schema or response the document does not define. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions. A pointer that leads nowhere inside a schema or response that is defined gets no stub, and `validate` still reports it
 - **Prune unused schemas** (`--prune-schemas`): Removes schema definitions that are not referenced anywhere in the document
 - **Prune empty paths** (`--prune-paths`): Removes path items that have no HTTP operations defined
-- **Duplicate operationIds** (`--fix-duplicate-operationids`): Renames duplicate operationId values using a configurable template
+- **Duplicate operationIds** (`--fix-duplicate-operationids`): Renames duplicate operationId values using a configurable template. Operations under `paths` keep their names first, then those under `webhooks`, `components.pathItems` and callbacks
 
 ### Flags
 
@@ -260,7 +260,7 @@ When `--fix-duplicate-operationids` is enabled, duplicate operationId values are
 |-------------|-------------|---------|
 | `{operationId}` | Original operationId | `getUser` |
 | `{method}` | HTTP method (lowercase) | `get` |
-| `{path}` | URL path (sanitized) | `users_id` |
+| `{path}` | URL path, webhook or path item name, or callback expression (sanitized) | `users_id` |
 | `{tag}` | First operation tag | `users` |
 | `{tags}` | All tags joined | `users_admin` |
 | `{n}` | Collision counter (2, 3, ...) | `2` |

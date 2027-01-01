@@ -71,6 +71,40 @@ webhooks:
         - {name: pEACH, in: query, schema: {type: string}}
       responses: {"200": {description: ok}}
 `},
+	{"OAS 3 parameters under a callback", `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /pets:
+    post:
+      callbacks:
+        event:
+          http://h/LONG:
+            post:
+              parameters:
+                - {name: pEACH, in: query, schema: {type: string}}
+              responses: {"200": {description: ok}}
+      responses: {"200": {description: ok}}
+`},
+	{"OAS 3 callbacks under a path", `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /LONG:
+    post:
+      callbacks:
+        cEACH: {"http://h/x": {post: {operationId: opEACH, parameters: [{name: p, in: query, schema: {type: string}}], responses: {"200": {description: ok}}}}}
+      responses: {"200": {description: ok}}
+`},
+	{"OAS 3 parameters under a reusable path item", `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  pathItems:
+    LONG:
+      post:
+        parameters:
+          - {name: pEACH, in: query, schema: {type: string}}
+        responses: {"200": {description: ok}}
+`},
 	{"OAS 3 media types and headers under a response", `openapi: 3.0.3
 info: {title: t, version: "1"}
 paths: {}
