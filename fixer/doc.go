@@ -32,7 +32,10 @@
 //     for path template variables that are not declared in the operation's parameters
 //     list. For example, if a path is "/users/{userId}" but the operation doesn't
 //     declare a "userId" path parameter, the fixer adds one with type "string" (or
-//     inferred type if enabled).
+//     inferred type if enabled). Nothing is added for a variable written in the
+//     syntax of another template language, such as "{+name}", beside a declared
+//     "name" that the template has no other place for: the validator reports it,
+//     and the author decides.
 //
 //   - Path parameters missing required (FixTypePathParameterNotRequired): Sets
 //     required: true on parameters with "in": "path" that omit it. Every OAS version
