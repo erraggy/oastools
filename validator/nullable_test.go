@@ -18,6 +18,7 @@ func TestNullableFromOAS31IsWarnedAbout(t *testing.T) {
 		{"an enum without null", `{type: string, enum: [a], nullable: true}`, `to admit null, make "type" a list and add "null" to it, and add null to "enum"` + around},
 		{"an enum with null", `{type: string, enum: [a, null], nullable: true}`, `to admit null, make "type" a list and add "null" to it` + around},
 		{"a const", `{type: string, const: a, nullable: true}`, `to admit null, make "type" a list and add "null" to it, and remove "const", which refuses null` + around},
+		{"an enum and a const beside an allOf", `{type: string, enum: [a], const: a, allOf: [{}], nullable: true}`, `to admit null, make "type" a list and add "null" to it, and add null to "enum", and remove "const", which refuses null; another keyword beside "type" may refuse null too` + around},
 		{"a list beside an allOf", `{type: [string, integer], allOf: [{type: string}], nullable: true}`, `to admit null, add "null" to the "type" list; another keyword beside "type" may refuse null too` + around},
 		{"a list with null beside an enum", `{type: [string, "null"], enum: [a], nullable: true}`, `"type" already names "null", so remove "nullable"`},
 		{"a list with null", `{type: [string, "null"], nullable: true}`, `"type" already names "null", so remove "nullable"`},

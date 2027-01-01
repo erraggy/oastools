@@ -367,6 +367,13 @@ func TestNullableFixTakesNullFromNoSchema(t *testing.T) {
 		{"oneOf by $anchor", `{oneOf: [{$ref: '#pet'}, {type: "null"}]}`, `Pet: {$anchor: pet, type: object, nullable: true}`, left},
 		{"oneOf by $id", `{oneOf: [{$ref: 'https://e.com/pet'}, {type: "null"}]}`, `Pet: {$id: 'https://e.com/pet', type: object, nullable: true}`, left},
 		{"oneOf by $dynamicAnchor", `{oneOf: [{$dynamicRef: '#pet'}, {type: "null"}]}`, `Pet: {$dynamicAnchor: pet, type: object, nullable: true}`, left},
+		{"oneOf inside an $id", `{$id: 'urn:e:use', $defs: {P: {type: string, nullable: true}}, oneOf: [{$ref: '#/$defs/P'}, {type: "null"}]}`, "", left},
+		{"oneOf inside an $id, by a pointer the document has too", `{$id: 'urn:e:use', components: 1, oneOf: [{type: string, nullable: true}, {$ref: '#/components/schemas/Any'}, {type: "null"}]}`, `Any: {}`, left},
+		{"oneOf by an $id and a pointer", `{oneOf: [{$ref: 'urn:e:pet#/properties/a'}, {type: "null"}]}`, `Pet: {$id: 'urn:e:pet', properties: {a: {type: string, nullable: true}}}`, left},
+		{"oneOf with null and a $ref that names two", `{oneOf: [{type: string, nullable: true}, {$ref: '#/components/schemas/Box/properties/a%20b'}, {type: "null"}]}`, `Box: {properties: {"a b": {type: integer}, "a%20b": {}}}`, left},
+		{"oneOf with a $ref in a document with an $anchor", `{oneOf: [{type: string, nullable: true}, {$ref: '#/components/schemas/N'}]}`, `N: {$anchor: n, type: integer}`, fixed},
+		{"oneOf with a $ref whose written spelling names no schema", `{oneOf: [{type: string, nullable: true}, {$ref: '#/components/schem%61s/N'}]}`, `N: {type: integer}}, "schem%61s": {N: {}`, left},
+		{"oneOf by a $ref that names two", `{oneOf: [{$ref: '#/components/schemas/Box/properties/a%20b'}, {type: "null"}]}`, `Box: {properties: {"a b": {type: string, nullable: true}, "a%20b": {type: integer}}}`, left},
 		{"oneOf by the document's own name", `{oneOf: [{$ref: 'api.yaml#/components/schemas/Pet'}, {type: "null"}]}`, `Pet: {type: object, nullable: true}`, left},
 		{"oneOf with null and an empty enum", `{oneOf: [{type: string, nullable: true}, {type: "null"}, {enum: []}]}`, "", left},
 		{"oneOf of a schema whose type refuses null", `{type: object, oneOf: [{type: object, nullable: true}, {required: [phone]}]}`, "", fixed},
@@ -431,7 +438,7 @@ func TestNullableFixWidensASharedTypeListOnce(t *testing.T) {
 
 // A reference is followed to every place the document has, as the one reader of
 // a pointer follows it in the document as parsed.
-func TestSchemaAtReachesEverySchema(t *testing.T) {
+func TestSchemasAtReachesEverySchema(t *testing.T) {
 	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(nullableEverywhere)))
 	require.NoError(t, err)
 	reached := 0
@@ -441,9 +448,9 @@ func TestSchemaAtReachesEverySchema(t *testing.T) {
 		case map[string]any:
 			if v["nullable"] == true {
 				reached++
-				schema := schemaAt(reflect.ValueOf(parsed.Document), "#"+pointer)
-				if assert.NotNil(t, schema, pointer) {
-					assert.True(t, schema.Nullable, pointer)
+				schemas := schemasAt(reflect.ValueOf(parsed.Document), "#"+pointer)
+				if assert.Len(t, schemas, 1, pointer) {
+					assert.True(t, schemas[0].Nullable, pointer)
 				}
 			}
 			for name, held := range v {

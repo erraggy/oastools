@@ -135,10 +135,11 @@ func nullableToLeave(doc *parser.OAS3Document, choices, named []*parser.Schema) 
 	r := &nullReader{
 		doc:     doc,
 		answers: make(map[*parser.Schema]nullAnswer),
-		targets: make(map[string]*parser.Schema),
+		targets: make(map[string][]*parser.Schema),
 		named:   named,
 		left:    make(map[*parser.Schema]struct{}),
 	}
+	r.nameResources()
 	for _, s := range choices {
 		if r.oneOf(s.OneOf) != nullRefused {
 			for _, member := range s.OneOf {
@@ -171,6 +172,19 @@ func goesOnRefusing(s *parser.Schema, version parser.OASVersion) bool {
 		!s.Nullable && schemautil.ReadNull(s, version) == schemautil.NullRefused
 }
 
+// nameResources adds to the named schemas all that stand below an $id.
+func (r *nullReader) nameResources() {
+	var below []*parser.Schema
+	w := &schemaWalk{visited: make(map[any]struct{}), visit: func(s *parser.Schema) { below = append(below, s) }}
+	for _, s := range r.named {
+		if s.ID != "" {
+			r.ownResource = true
+			w.schema(s)
+		}
+	}
+	r.named = append(r.named, below...)
+}
+
 // nullAnswer says whether a schema admits null. They are in order, so that of
 // several that must all admit it the least is the answer, and of several of
 // which one is enough the greatest.
@@ -187,9 +201,13 @@ const (
 type nullReader struct {
 	doc     *parser.OAS3Document
 	answers map[*parser.Schema]nullAnswer
-	targets map[string]*parser.Schema
+	targets map[string][]*parser.Schema
 	named   []*parser.Schema
-	left    map[*parser.Schema]struct{}
+	// ownResource is true for a document with an $id in it. A reference below one
+	// starts from there and not from the document, so where any reference leads
+	// is then not certain.
+	ownResource bool
+	left        map[*parser.Schema]struct{}
 	// depth is how many schemas are being read, each for the one before it.
 	depth int
 }
@@ -327,28 +345,39 @@ func (r *nullReader) leaveUnlessAdmits(s *parser.Schema) {
 	}
 }
 
-// mayName returns the schemas ref may lead to. Where that is not a place in the
+// mayName returns the schemas ref may lead to. Where that is no place in the
 // document, they are those with a name of their own, an $anchor, $dynamicAnchor
-// or $id, and the one at the same place in this document, which the URL or file
-// name in front of the "#" may be that of.
+// or $id, all that stands below an $id, and the ones at the same place in this
+// document, which the URL or file name in front of the "#" may be that of.
 func (r *nullReader) mayName(ref string) []*parser.Schema {
-	if target := r.target(ref); target != nil {
-		return []*parser.Schema{target}
+	if targets := r.targetsOf(ref); len(targets) > 0 {
+		return targets
 	}
 	may := r.named
 	r.named = nil // all of them are left now
 	if at := strings.IndexByte(ref, '#'); at > 0 {
-		may = append(may, r.target(ref[at:]))
+		may = append(may, r.targetsOf(ref[at:])...)
 	}
 	return may
 }
 
-// target returns the schema of the document that ref leads to, or nil.
+// target returns the schema of the document that ref leads to, or nil where that
+// is not certain.
 func (r *nullReader) target(ref string) *parser.Schema {
+	if r.ownResource {
+		return nil
+	}
+	if targets := r.targetsOf(ref); len(targets) == 1 {
+		return targets[0]
+	}
+	return nil
+}
+
+func (r *nullReader) targetsOf(ref string) []*parser.Schema {
 	if known, ok := r.targets[ref]; ok {
 		return known
 	}
-	target := schemaAt(reflect.ValueOf(r.doc), ref)
-	r.targets[ref] = target
-	return target
+	targets := schemasAt(reflect.ValueOf(r.doc), ref)
+	r.targets[ref] = targets
+	return targets
 }

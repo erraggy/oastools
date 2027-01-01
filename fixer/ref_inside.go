@@ -62,10 +62,11 @@ func inside(at reflect.Value, path string) (reflect.Value, bool) {
 	}
 }
 
-// schemaAt returns the schema below root that ref, a local $ref, leads to, or nil
-// where it leads to none. The fragment is read as written and then
-// percent-decoded, as [pathutil.ResolvePointer] reads it.
-func schemaAt(root reflect.Value, ref string) *parser.Schema {
+// schemasAt returns the schemas below root that ref, a local $ref, may lead to.
+// The fragment is read as written and percent-decoded, the two readings
+// [pathutil.ResolvePointer] tries in turn. There are two where each leads
+// somewhere, and one is nil where it leads to something other than a schema.
+func schemasAt(root reflect.Value, ref string) []*parser.Schema {
 	if !pathutil.IsLocalPointerRef(ref) {
 		return nil
 	}
@@ -73,13 +74,16 @@ func schemaAt(root reflect.Value, ref string) *parser.Schema {
 	if decoded, err := url.PathUnescape(ref[1:]); err == nil && decoded != ref[1:] {
 		spellings = append(spellings, decoded)
 	}
+	var found []*parser.Schema
 	for _, pointer := range spellings {
-		if value, found := inside(root, strings.TrimPrefix(pointer, "/")); found && value.CanInterface() {
-			schema, _ := value.Interface().(*parser.Schema)
-			return schema
+		value, ok := inside(root, strings.TrimPrefix(pointer, "/"))
+		if !ok || !value.CanInterface() {
+			continue
 		}
+		schema, _ := value.Interface().(*parser.Schema)
+		found = append(found, schema)
 	}
-	return nil
+	return found
 }
 
 // maxIndirections is how many pointers and interfaces in a row [member] goes

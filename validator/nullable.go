@@ -31,12 +31,13 @@ func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.
 		advice = `where the schema's other keywords refuse null, move them into an "anyOf" beside {"type": "null"}`
 	}
 	if widensType {
-		switch {
-		case schemautil.EnumRefusesNull(schema):
+		if schemautil.EnumRefusesNull(schema) {
 			advice += `, and add null to "enum"`
-		case schemautil.ConstRefusesNull(schema, v.oasVersion):
+		}
+		if schemautil.ConstRefusesNull(schema, v.oasVersion) {
 			advice += `, and remove "const", which refuses null`
-		case schemautil.LeavesNullUnsettled(schema, v.oasVersion):
+		}
+		if schemautil.LeavesNullUnsettled(schema, v.oasVersion) {
 			advice += `; another keyword beside "type" may refuse null too`
 		}
 		// The fixer finds out whether this is so. The rule sees one schema.

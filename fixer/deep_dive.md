@@ -132,14 +132,22 @@ A schema that accepts null before the fix is not made to refuse it. A `oneOf`
 refuses a value that two of its members admit, so where it accepts null already, a
 member that refuses null keeps its `nullable`, and so does a component that a
 `$ref` in that member leads to. The same goes for a schema under a `not`, or under
-an `if` that has a `then` or an `else`. This is asked of null alone, and not of an
-object or a list with null in it: two `oneOf` members told apart only by whether
-a property may be null can both accept the same object afterwards. `validate` goes on warning about these:
-remove the `nullable` by hand if null is accepted as it should be. Where a
-reference leads out of the document, or is a `$dynamicRef` or the name an
-`$anchor` or `$id` gives, the fix cannot tell, and leaves the schemas beside it
-and those with such a name too. The fix reads the document's
-version and, like the validator's schema rules, not its `jsonSchemaDialect`.
+an `if` that has a `then` or an `else`. `validate` goes on warning
+about these: remove the `nullable` by hand if null is accepted as it should be.
+Where a reference leads out of the document, or is a `$dynamicRef` or
+the name an `$anchor` or `$id` gives, the fix cannot tell, and leaves the schemas
+beside it and those with such a name too. Where a schema of the document has an
+`$id`, it takes no reference as certain.
+
+This is asked of null alone, and not of an object or a list with null in it. Two
+`oneOf` members told apart only by whether a property may be null can both accept
+the same object after the fix, so the `oneOf` refuses it, and `validate` says
+nothing of that. Nor is a schema read that stands under a key the specification
+does not define, such as `definitions` in place of `$defs`: one there is not fixed,
+and a `oneOf` there, or one that reaches a schema through it, is not kept.
+
+The fix reads the document's version and, like the validator's schema rules, not
+its `jsonSchemaDialect`.
 
 **Where `FixTypeEnumCSVExpanded` applies**
 
