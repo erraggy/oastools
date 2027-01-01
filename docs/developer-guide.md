@@ -557,9 +557,9 @@ parameters:
     enum: ["1,2,3"]
 ```
 
-the enum becomes `[1, 2, 3]`, reported at `paths./pets.get.parameters[0]`.
+the enum becomes `[1, 2, 3]`, reported at `paths./pets.get.parameters[0]`. On the command line the fix is `oastools fix --expand-csv-enums`.
 
-Expansion applies only where the type resolves to `integer` or `number`, an OAS 3.1 type array such as `["integer", "null"]` included. A comma inside a `string` enum value is legitimate and is left alone. See the [fixer deep dive](packages/fixer.md) for every location the pass reaches.
+Expansion applies only where the type is `integer` or `number`, and not also `string`. An OAS 3.1 type array such as `["integer", "null"]` counts. A comma inside a `string` enum value is legitimate and is left alone. See the [fixer deep dive](packages/fixer.md) for every location the pass reaches.
 
 **Dry-Run Mode:**
 

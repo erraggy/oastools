@@ -16,6 +16,7 @@ type fixInput struct {
 	Spec                     specInput `json:"spec"                                  jsonschema:"The OAS document to fix"`
 	FixSchemaNames           bool      `json:"fix_schema_names,omitempty"            jsonschema:"Rename schemas whose names are illegal for the document's OAS version (such as Response[User]) and rewrite the $refs to them"`
 	FixDuplicateOperationIds bool      `json:"fix_duplicate_operationids,omitempty"  jsonschema:"Fix duplicate operationId values"`
+	ExpandCSVEnums           bool      `json:"expand_csv_enums,omitempty"            jsonschema:"Split integer and number enums written as one comma-separated string (such as [\"1,2,3\"]) into their values, leaving out any part that is not a number of that type"`
 	Prune                    bool      `json:"prune,omitempty"                       jsonschema:"Remove empty paths and unused schemas"`
 	StubMissingRefs          bool      `json:"stub_missing_refs,omitempty"           jsonschema:"Create stub schemas and responses for missing $ref targets"`
 	DryRun                   bool      `json:"dry_run,omitempty"                     jsonschema:"Preview fixes without applying them"`
@@ -146,6 +147,9 @@ func buildFixerOptions(input fixInput) ([]fixer.Option, error) {
 	}
 	if input.StubMissingRefs {
 		fixes = append(fixes, fixer.FixTypeStubMissingRef)
+	}
+	if input.ExpandCSVEnums {
+		fixes = append(fixes, fixer.FixTypeEnumCSVExpanded)
 	}
 	opts = append(opts, fixer.WithEnabledFixes(fixes...))
 
