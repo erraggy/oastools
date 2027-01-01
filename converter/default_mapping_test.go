@@ -184,3 +184,77 @@ components:
 	assert.Empty(t, reported)
 	assert.Empty(t, refused)
 }
+
+// A required beside a $ref is dropped, and what another $ref points into is kept,
+// so the property is optional in the output where it was not in the source.
+func TestOptionalDiscriminatorAfterRequiredIsDropped(t *testing.T) {
+	const at = "components.schemas.List.discriminator"
+	for source, spec := range map[string]string{
+		"2.0": `
+swagger: "2.0"
+info: {title: t, version: "1"}
+paths: {}
+definitions:
+  Cat: {type: object}
+  List:
+    $ref: '#/definitions/Cat'
+    properties: {kind: {type: string}}
+    required: [kind]
+    discriminator: kind
+  Kind: {type: object, properties: {of: {$ref: '#/definitions/List/properties/kind'}}}
+`,
+		"3.0.3": `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Cat: {type: object}
+    List:
+      $ref: '#/components/schemas/Cat'
+      properties: {kind: {type: string}}
+      required: [kind]
+      discriminator: {propertyName: kind}
+    Kind: {type: object, properties: {of: {$ref: '#/components/schemas/List/properties/kind'}}}
+`,
+	} {
+		reported, refused := defaultMappingIssues(t, spec, "3.2.0")
+		assert.Equal(t, []string{at}, refused, source)
+		assert.Equal(t, []string{at}, reported, source)
+	}
+}
+
+// A discriminator under a keyword that the conversion leaves out is not in the
+// output. Beside a tuple, additionalItems becomes items, and is.
+func TestOptionalDiscriminatorUnderADroppedKeyword(t *testing.T) {
+	const pet = "{type: object, properties: {kind: {type: string}}, discriminator: DISCRIMINATOR}"
+	for _, tt := range []struct {
+		name, schema string
+		kept         bool
+	}{
+		{"no items", "{type: array, additionalItems: PET}", false},
+		{"one schema in items", "{type: array, items: {type: string}, additionalItems: PET}", false},
+		{"nested deeper", "{type: array, additionalItems: {type: array, items: {allOf: [PET]}}}", false},
+		{"beside a tuple", "{type: array, items: [{type: string}], additionalItems: PET}", true},
+		{"a list beside a tuple", "{type: array, items: [{type: string}], additionalItems: [PET]}", false},
+		{"a list in additionalProperties", "{type: object, additionalProperties: [PET]}", false},
+		{"a schema in additionalProperties", "{type: object, additionalProperties: PET}", true},
+	} {
+		for source, doc := range map[string][2]string{
+			"2.0":   {"swagger: '2.0'\ninfo: {title: t, version: '1'}\npaths: {}\ndefinitions: {S: SCHEMA}\n", "kind"},
+			"3.1.0": {"openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths: {}\ncomponents: {schemas: {S: SCHEMA}}\n", "{propertyName: kind}"},
+		} {
+			t.Run(tt.name+" from "+source, func(t *testing.T) {
+				schema := strings.ReplaceAll(tt.schema, "PET", strings.Replace(pet, "DISCRIMINATOR", doc[1], 1))
+				reported, refused := defaultMappingIssues(t, strings.Replace(doc[0], "SCHEMA", schema, 1), "3.2.0")
+				if !tt.kept {
+					assert.Empty(t, reported)
+					assert.Empty(t, refused)
+					return
+				}
+				assert.Len(t, reported, 1)
+				assert.Len(t, refused, 1)
+			})
+		}
+	}
+}

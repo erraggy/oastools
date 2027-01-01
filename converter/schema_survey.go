@@ -31,7 +31,7 @@ type schemaSurvey struct {
 	// for a schema that unevaluatedItemsApply names.
 	unevaluatedItems bool
 	// optionalDiscriminator is set, in a conversion to OAS 3.2 or later from an
-	// earlier version, for a schema that lacksDefaultMapping names.
+	// earlier version, for a schema that mayLackDefaultMapping names.
 	optionalDiscriminator bool
 	// dialects holds the dialect of each schema that a `$schema` names, its own
 	// or the nearest above it, and is nil where none is written.
@@ -71,7 +71,7 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 			held.unevaluatedItems = held.unevaluatedItems || fromOAS31 && unevaluatedItemsApply(s)
 		}
 		if toOAS32 {
-			held.optionalDiscriminator = held.optionalDiscriminator || lacksDefaultMapping(s)
+			held.optionalDiscriminator = held.optionalDiscriminator || mayLackDefaultMapping(s)
 		}
 		if fromOAS2 {
 			held.oas2Extension = held.oas2Extension || holdsOAS2KeywordExtension(s)
