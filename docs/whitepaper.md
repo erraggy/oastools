@@ -194,7 +194,7 @@ The parser's types (`OAS2Document`, `OAS3Document`, `Schema`, `Operation` and th
 | `internal/serverurl` | Expanding a Server Object's URL with its variable defaults, and splitting it into scheme, host and path. |
 | `internal/uriref` | Reading a URI reference by the RFC 3986 grammar. |
 | `internal/pathutil` | Reading a local `$ref` as a JSON Pointer. |
-| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
+| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML text in one place, whose tests hold it to what is read back. |
 
 ### 3.3 Package Chaining
 
@@ -665,7 +665,7 @@ When a strategy refuses paths, every refused path in every document is reported 
 
 **Version and presence.** The joined document declares the first document's version and leaves out what that version does not define (`webhooks` and `jsonSchemaDialect` below 3.1, `$self` below 3.2), with a `WarnFieldNotInVersion` warning per document and field. The `$self` of a later OAS 3.2 document is reported by a `WarnSelfDropped` warning instead. `components.pathItems` and `components.mediaTypes` are kept whatever the version, so a `$ref` to them still resolves, and reported (`WarnFieldBeyondVersion`). `components` is written only when a document wrote one.
 
-**Arrays.** With `MergeArrays`, root `security` (and OAS 2.0 `consumes` and `produces`) are merged. Root `servers` are not: a list at the root applies to every path, so documents served at different places keep their servers on their own path items. Tags are deduplicated by name.
+**Arrays.** With `MergeArrays`, root `security` (and OAS 2.0 `consumes` and `produces`) are merged, and an entry the list already holds is not added again. Root `servers` are not: a list at the root applies to every path, so documents served at different places keep their servers on their own path items. Tags are deduplicated by name.
 
 **Inputs are not changed.** Anything whose references change is copied before it is rewritten. Entries the join does not rewrite are shared with the input they came from, so edit the result in place only when the inputs are no longer in use. External `$ref` values are kept as written and not resolved.
 

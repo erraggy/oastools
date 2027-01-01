@@ -124,7 +124,8 @@ type JoinerConfig struct {
 	// DeduplicateTags removes duplicate tags by name
 	DeduplicateTags bool
 	// MergeArrays determines whether to merge array fields: security, and the
-	// consumes and produces of OAS 2.0. Servers and schemes are not merged: see
+	// consumes and produces of OAS 2.0. An entry the list already holds is not
+	// added again. Servers and schemes are not merged: see
 	// "Where Paths Are Served" in the package documentation.
 	MergeArrays bool
 

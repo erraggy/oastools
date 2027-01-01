@@ -217,7 +217,7 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult, opening JoinWarnin
 
 		// Merge security requirements (if configured)
 		if j.config.MergeArrays && i > 0 {
-			joined.Security = append(joined.Security, copySecurityRequirements(oas3Doc.Security)...)
+			joined.Security = mergeSecurityRequirements(joined.Security, oas3Doc.Security)
 		}
 
 		// Merge tags. The first document's are copied with the joined document.
