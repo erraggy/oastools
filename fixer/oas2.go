@@ -207,7 +207,6 @@ func (f *Fixer) pruneUnusedSchemasOAS2(doc *parser.OAS2Document, result *FixResu
 	// Collect all refs in the document
 	collector := newPassCollector(parser.OASVersion20)
 	collector.CollectOAS2(doc)
-	collector.logWarnings()
 
 	// Prune unreferenced schemas
 	f.pruneSchemas(doc.Definitions, collector, doc, result)

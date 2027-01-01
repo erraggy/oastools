@@ -6,7 +6,6 @@ package fixer
 
 import (
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
@@ -17,21 +16,21 @@ import (
 )
 
 // collectParamOrHeaderRefs collects refs from *parser.Parameter or *parser.Header,
-// which share identical ref field structures (Ref, Schema, Content, Examples, Items).
-func (c *RefCollector) collectParamOrHeaderRefs(source any, path docpath.Route, refType RefType, version parser.OASVersion) {
+// which share identical ref field structures (Ref, Schema, Content, Examples). The
+// Items Object of OAS 2.0, which both hold too, has no reference in it.
+func (c *RefCollector) collectParamOrHeaderRefs(source any, path docpath.Route, refType RefType) {
 	var (
 		ref      string
 		schema   *parser.Schema
 		content  map[string]*parser.MediaType
 		examples map[string]*parser.Example
-		items    *parser.Items
 	)
 
 	switch v := source.(type) {
 	case *parser.Parameter:
-		ref, schema, content, examples, items = v.Ref, v.Schema, v.Content, v.Examples, v.Items
+		ref, schema, content, examples = v.Ref, v.Schema, v.Content, v.Examples
 	case *parser.Header:
-		ref, schema, content, examples, items = v.Ref, v.Schema, v.Content, v.Examples, v.Items
+		ref, schema, content, examples = v.Ref, v.Schema, v.Content, v.Examples
 	default:
 		panic(fmt.Sprintf("collectParamOrHeaderRefs: unexpected type %T", source))
 	}
@@ -55,13 +54,6 @@ func (c *RefCollector) collectParamOrHeaderRefs(source any, path docpath.Route, 
 	for name, example := range examples {
 		if example != nil && example.Ref != "" {
 			c.addRefAt(example.Ref, path.Child("examples", name), RefTypeExample)
-		}
-	}
-
-	// Items for OAS 2.0
-	if version == parser.OASVersion20 {
-		if items != nil {
-			c.collectItemsRefs(items, path.Field("items"))
 		}
 	}
 }
@@ -136,6 +128,11 @@ type RefCollector struct {
 	//
 	// Each place is held as its whole text, so a document with many references
 	// under one long name holds that name once for each of them.
+	//
+	// A place that leads through an object already on the way to it is left out,
+	// which only a document built in Go has. Objects that all hold each other
+	// have as many places as there are orders to go through them in, too many
+	// to list from about a dozen on.
 	Refs map[string][]string
 
 	// RefsByType categorizes references by their target type.
@@ -143,8 +140,9 @@ type RefCollector struct {
 	// Value: set of reference paths of that type
 	RefsByType map[RefType]map[string]bool
 
-	// visited tracks processed schemas for circular reference handling.
-	visited map[*parser.Schema]bool
+	// visited tracks the objects that can lead back to themselves (schemas,
+	// those written as a map included, headers and path items). See enter.
+	visited map[any]visitState
 
 	// Warnings contains non-fatal issues encountered during collection,
 	// such as depth limit truncation, sorted. It holds the first 100,000, and
@@ -176,7 +174,7 @@ func NewRefCollector() *RefCollector {
 	return &RefCollector{
 		Refs:       make(map[string][]string),
 		RefsByType: make(map[RefType]map[string]bool),
-		visited:    make(map[*parser.Schema]bool),
+		visited:    make(map[any]visitState),
 		warnings: issuecap.Keeper[string]{
 			// Each one is short, so a limit on their number is one on their size.
 			Max: issuecap.DefaultMax,
@@ -190,7 +188,8 @@ func NewRefCollector() *RefCollector {
 // which references there are and whether one is written outside the reusable
 // schemas, never where. A list of every location is the number of references
 // times the length of a path, both chosen by the document's author, so this
-// collector leaves Refs empty and keeps only the answer.
+// collector leaves Refs empty and keeps only the answer. It follows a schema
+// written as a map however deep it goes, and so never has a warning.
 func newPassCollector(version parser.OASVersion) *RefCollector {
 	c := NewRefCollector()
 	c.poolPrefix = schemaPathPrefix(version) + "."
@@ -198,13 +197,41 @@ func newPassCollector(version parser.OASVersion) *RefCollector {
 	return c
 }
 
-// logWarnings logs what a pass's collection could not follow.
-func (c *RefCollector) logWarnings() {
-	for _, w := range c.Warnings {
-		slog.Warn("ref collection warning", "detail", w)
+// visitState says where a collector has come across an object.
+type visitState uint8
+
+const (
+	// visitedInPool is set for an object met below a reusable schema, as
+	// RefCollector.inPool says.
+	visitedInPool visitState = 1 << iota
+	// visitedOutside is set for one met anywhere else.
+	visitedOutside
+)
+
+// enter reports whether to collect from object, a pointer, and leave is called
+// when that is done.
+//
+// A collector that lists every place a reference is written has to go into an
+// object again at each place that holds it, so it turns back only at one it is
+// inside of. One made by newPassCollector goes into an object once below the
+// reusable schemas and once outside them, since which of the two a reference is
+// written in is all it keeps of a place.
+func (c *RefCollector) enter(object any) bool {
+	here := visitedOutside
+	if c.inPool {
+		here = visitedInPool
 	}
-	if c.OmittedWarnings > 0 {
-		slog.Warn("ref collection warnings not logged", "count", c.OmittedWarnings)
+	before := c.visited[object]
+	if before&here != 0 {
+		return false
+	}
+	c.visited[object] = before | here
+	return true
+}
+
+func (c *RefCollector) leave(object any) {
+	if c.poolPrefix == "" {
+		delete(c.visited, object)
 	}
 }
 
@@ -261,12 +288,12 @@ func (c *RefCollector) CollectOAS2(doc *parser.OAS2Document) {
 
 	// Collect from global parameters
 	for name, param := range doc.Parameters {
-		c.collectParameterRefs(param, docpath.Route{}.Child("parameters", name), parser.OASVersion20)
+		c.collectParameterRefs(param, docpath.Route{}.Child("parameters", name))
 	}
 
 	// Collect from global responses
 	for name, resp := range doc.Responses {
-		c.collectResponseRefs(resp, docpath.Route{}.Child("responses", name), parser.OASVersion20)
+		c.collectResponseRefs(resp, docpath.Route{}.Child("responses", name))
 	}
 
 	// Collect from security definitions
@@ -311,12 +338,12 @@ func (c *RefCollector) collectComponentsRefs(comp *parser.Components, version pa
 
 	// Parameters
 	for name, param := range comp.Parameters {
-		c.collectParameterRefs(param, docpath.Route{}.Child("components.parameters", name), version)
+		c.collectParameterRefs(param, docpath.Route{}.Child("components.parameters", name))
 	}
 
 	// Responses
 	for name, resp := range comp.Responses {
-		c.collectResponseRefs(resp, docpath.Route{}.Child("components.responses", name), version)
+		c.collectResponseRefs(resp, docpath.Route{}.Child("components.responses", name))
 	}
 
 	// Request bodies
@@ -326,7 +353,7 @@ func (c *RefCollector) collectComponentsRefs(comp *parser.Components, version pa
 
 	// Headers
 	for name, header := range comp.Headers {
-		c.collectHeaderRefs(header, docpath.Route{}.Child("components.headers", name), version)
+		c.collectHeaderRefs(header, docpath.Route{}.Child("components.headers", name))
 	}
 
 	// Security schemes
@@ -373,9 +400,10 @@ func (c *RefCollector) collectComponentsRefs(comp *parser.Components, version pa
 
 // collectPathItemRefs collects references from a path item and its operations.
 func (c *RefCollector) collectPathItemRefs(pathItem *parser.PathItem, path docpath.Route, version parser.OASVersion) {
-	if pathItem == nil {
+	if pathItem == nil || !c.enter(pathItem) {
 		return
 	}
+	defer c.leave(pathItem)
 
 	// PathItem can have its own $ref
 	if pathItem.Ref != "" {
@@ -384,7 +412,7 @@ func (c *RefCollector) collectPathItemRefs(pathItem *parser.PathItem, path docpa
 
 	// Collect from path-level parameters
 	for i, param := range pathItem.Parameters {
-		c.collectParameterRefs(param, path.At("parameters", i), version)
+		c.collectParameterRefs(param, path.At("parameters", i))
 	}
 
 	// Collect from all operations
@@ -404,7 +432,7 @@ func (c *RefCollector) collectOperationRefs(op *parser.Operation, path docpath.R
 
 	// Collect from parameters
 	for i, param := range op.Parameters {
-		c.collectParameterRefs(param, path.At("parameters", i), version)
+		c.collectParameterRefs(param, path.At("parameters", i))
 	}
 
 	// Collect from request body (OAS 3.x)
@@ -414,7 +442,7 @@ func (c *RefCollector) collectOperationRefs(op *parser.Operation, path docpath.R
 
 	// Collect from responses
 	if op.Responses != nil {
-		c.collectResponsesRefs(op.Responses, path.Field("responses"), version)
+		c.collectResponsesRefs(op.Responses, path.Field("responses"))
 	}
 
 	// Collect from callbacks (OAS 3.x), in both the forms an entry may take
@@ -429,24 +457,24 @@ func (c *RefCollector) collectOperationRefs(op *parser.Operation, path docpath.R
 }
 
 // collectResponsesRefs collects references from a responses container.
-func (c *RefCollector) collectResponsesRefs(responses *parser.Responses, path docpath.Route, version parser.OASVersion) {
+func (c *RefCollector) collectResponsesRefs(responses *parser.Responses, path docpath.Route) {
 	if responses == nil {
 		return
 	}
 
 	// Default response
 	if responses.Default != nil {
-		c.collectResponseRefs(responses.Default, path.Field("default"), version)
+		c.collectResponseRefs(responses.Default, path.Field("default"))
 	}
 
 	// Status code responses
 	for code, resp := range responses.Codes {
-		c.collectResponseRefs(resp, path.Key(code), version)
+		c.collectResponseRefs(resp, path.Key(code))
 	}
 }
 
 // collectResponseRefs collects references from a response.
-func (c *RefCollector) collectResponseRefs(resp *parser.Response, path docpath.Route, version parser.OASVersion) {
+func (c *RefCollector) collectResponseRefs(resp *parser.Response, path docpath.Route) {
 	if resp == nil {
 		return
 	}
@@ -458,7 +486,7 @@ func (c *RefCollector) collectResponseRefs(resp *parser.Response, path docpath.R
 
 	// Headers
 	for name, header := range resp.Headers {
-		c.collectHeaderRefs(header, path.Child("headers", name), version)
+		c.collectHeaderRefs(header, path.Child("headers", name))
 	}
 
 	// Content (OAS 3.x)
@@ -478,22 +506,11 @@ func (c *RefCollector) collectResponseRefs(resp *parser.Response, path docpath.R
 }
 
 // collectParameterRefs collects references from a parameter.
-func (c *RefCollector) collectParameterRefs(param *parser.Parameter, path docpath.Route, version parser.OASVersion) {
+func (c *RefCollector) collectParameterRefs(param *parser.Parameter, path docpath.Route) {
 	if param == nil {
 		return
 	}
-	c.collectParamOrHeaderRefs(param, path, RefTypeParameter, version)
-}
-
-// collectItemsRefs collects references from OAS 2.0 Items.
-func (c *RefCollector) collectItemsRefs(items *parser.Items, path docpath.Route) {
-	if items == nil {
-		return
-	}
-	// Items can contain nested items for array of arrays
-	if items.Items != nil {
-		c.collectItemsRefs(items.Items, path.Field("items"))
-	}
+	c.collectParamOrHeaderRefs(param, path, RefTypeParameter)
 }
 
 // collectRequestBodyRefs collects references from a request body.
@@ -514,11 +531,12 @@ func (c *RefCollector) collectRequestBodyRefs(reqBody *parser.RequestBody, path 
 }
 
 // collectHeaderRefs collects references from a header.
-func (c *RefCollector) collectHeaderRefs(header *parser.Header, path docpath.Route, version parser.OASVersion) {
-	if header == nil {
+func (c *RefCollector) collectHeaderRefs(header *parser.Header, path docpath.Route) {
+	if header == nil || !c.enter(header) {
 		return
 	}
-	c.collectParamOrHeaderRefs(header, path, RefTypeHeader, version)
+	defer c.leave(header)
+	c.collectParamOrHeaderRefs(header, path, RefTypeHeader)
 }
 
 // routeSteps is how [schemautil.EncodingHeadersAt] takes the steps of a Route.
@@ -556,7 +574,7 @@ func (c *RefCollector) collectMediaTypeRefs(mt *parser.MediaType, path docpath.R
 	// Encoding headers
 	for headersPath, headers := range schemautil.EncodingHeadersAt(mt, path, routeSteps{}) {
 		for name, header := range headers {
-			c.collectHeaderRefs(header, headersPath.Key(name), parser.OASVersion300)
+			c.collectHeaderRefs(header, headersPath.Key(name))
 		}
 	}
 }
@@ -610,11 +628,10 @@ func (c *RefCollector) collectSchemaRefs(schema *parser.Schema, path docpath.Rou
 	}
 
 	// Circular reference protection
-	if c.visited[schema] {
+	if !c.enter(schema) {
 		return
 	}
-	c.visited[schema] = true
-	defer delete(c.visited, schema)
+	defer c.leave(schema)
 
 	// Schema can have $ref
 	if schema.Ref != "" {
@@ -701,7 +718,8 @@ func (c *RefCollector) collectSchemaRefs(schema *parser.Schema, path docpath.Rou
 }
 
 // maxRefCollectionDepth is the maximum recursion depth for collectRefsFromMapWithDepth.
-// This prevents stack overflow from malformed or circular map structures.
+// A location is written for each level, so this bounds what a deep map costs a
+// collector that keeps locations. One made by newPassCollector has no such limit.
 const maxRefCollectionDepth = 100
 
 // collectRefsFromMapWithDepth extracts schema references from a raw map[string]any.
@@ -710,10 +728,15 @@ const maxRefCollectionDepth = 100
 // `any` in parser.Schema to support both *Schema and bool values per the OAS spec.
 // depth is how many maps hold m.
 func (c *RefCollector) collectRefsFromMapWithDepth(m map[string]any, path docpath.Route, depth int) {
-	if depth > maxRefCollectionDepth {
+	if c.poolPrefix == "" && depth > maxRefCollectionDepth {
 		c.warnings.Offer(&c.Warnings, fmt.Sprintf("ref collection truncated at depth %d (path: %s): possible circular structure", depth, path.Quoted()))
 		return
 	}
+	object := mapAsObject(m)
+	if !c.enter(object) {
+		return
+	}
+	defer c.leave(object)
 
 	// Check for direct $ref
 	if refStr, ok := m["$ref"].(string); ok && refStr != "" {

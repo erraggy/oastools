@@ -948,27 +948,9 @@ func lookupSchemaRef(ref string, renames refRenameMap) (newRef string, held bool
 //   - dependentSchemas, if/then/else, $defs
 //   - discriminator.mapping values
 func rewriteSchemaRefs(schema *parser.Schema, renames refRenameMap) {
-	if schema == nil || len(renames.refs) == 0 {
+	if schema == nil || len(renames.refs) == 0 || !renames.visited.first(schema) {
 		return
 	}
-
-	// Track visited schemas to handle circular references
-	visited := make(map[*parser.Schema]bool)
-	rewriteSchemaRefsRecursive(schema, renames, visited)
-}
-
-// rewriteSchemaRefsRecursive is the internal recursive implementation.
-func rewriteSchemaRefsRecursive(schema *parser.Schema, renames refRenameMap, visited map[*parser.Schema]bool) {
-	if schema == nil {
-		return
-	}
-
-	// Circular reference protection
-	if visited[schema] {
-		return
-	}
-	visited[schema] = true
-	defer delete(visited, schema)
 
 	// Rewrite direct $ref
 	if schema.Ref != "" {
@@ -979,7 +961,7 @@ func rewriteSchemaRefsRecursive(schema *parser.Schema, renames refRenameMap, vis
 
 	// Properties
 	for _, propSchema := range schema.Properties {
-		rewriteSchemaRefsRecursive(propSchema, renames, visited)
+		rewriteSchemaRefs(propSchema, renames)
 	}
 
 	// Schema-or-bool fields
@@ -991,62 +973,62 @@ func rewriteSchemaRefsRecursive(schema *parser.Schema, renames refRenameMap, vis
 		schema.UnevaluatedItems,
 	} {
 		for _, s := range schemautil.SchemaOrBoolSchemas(field) {
-			rewriteSchemaRefsRecursive(s, renames, visited)
+			rewriteSchemaRefs(s, renames)
 		}
 	}
 
 	// Schema composition
 	for _, s := range schema.AllOf {
-		rewriteSchemaRefsRecursive(s, renames, visited)
+		rewriteSchemaRefs(s, renames)
 	}
 	for _, s := range schema.AnyOf {
-		rewriteSchemaRefsRecursive(s, renames, visited)
+		rewriteSchemaRefs(s, renames)
 	}
 	for _, s := range schema.OneOf {
-		rewriteSchemaRefsRecursive(s, renames, visited)
+		rewriteSchemaRefs(s, renames)
 	}
 	if schema.Not != nil {
-		rewriteSchemaRefsRecursive(schema.Not, renames, visited)
+		rewriteSchemaRefs(schema.Not, renames)
 	}
 
 	// OAS 3.1+ / JSON Schema Draft 2020-12 fields
 	for _, s := range schema.PrefixItems {
-		rewriteSchemaRefsRecursive(s, renames, visited)
+		rewriteSchemaRefs(s, renames)
 	}
 	if schema.Contains != nil {
-		rewriteSchemaRefsRecursive(schema.Contains, renames, visited)
+		rewriteSchemaRefs(schema.Contains, renames)
 	}
 	if schema.PropertyNames != nil {
-		rewriteSchemaRefsRecursive(schema.PropertyNames, renames, visited)
+		rewriteSchemaRefs(schema.PropertyNames, renames)
 	}
 	for _, depSchema := range schema.DependentSchemas {
-		rewriteSchemaRefsRecursive(depSchema, renames, visited)
+		rewriteSchemaRefs(depSchema, renames)
 	}
 
 	// Conditional schemas (OAS 3.1+)
 	if schema.If != nil {
-		rewriteSchemaRefsRecursive(schema.If, renames, visited)
+		rewriteSchemaRefs(schema.If, renames)
 	}
 	if schema.Then != nil {
-		rewriteSchemaRefsRecursive(schema.Then, renames, visited)
+		rewriteSchemaRefs(schema.Then, renames)
 	}
 	if schema.Else != nil {
-		rewriteSchemaRefsRecursive(schema.Else, renames, visited)
+		rewriteSchemaRefs(schema.Else, renames)
 	}
 
 	// $defs (OAS 3.1+)
 	for _, defSchema := range schema.Defs {
-		rewriteSchemaRefsRecursive(defSchema, renames, visited)
+		rewriteSchemaRefs(defSchema, renames)
 	}
 
 	// JSON Schema 2020-12 content keywords
 	if schema.ContentSchema != nil {
-		rewriteSchemaRefsRecursive(schema.ContentSchema, renames, visited)
+		rewriteSchemaRefs(schema.ContentSchema, renames)
 	}
 
 	// Pattern properties
 	for _, propSchema := range schema.PatternProperties {
-		rewriteSchemaRefsRecursive(propSchema, renames, visited)
+		rewriteSchemaRefs(propSchema, renames)
 	}
 
 	// Discriminator mapping values

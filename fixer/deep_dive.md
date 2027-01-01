@@ -401,12 +401,8 @@ It is a tree, like the copy a run without `WithMutableInput(true)` makes: for a
 document built in Go that holds one object at several places, a dry run lists a
 fix at each place. One that holds itself is copied as it is shaped: the copy
 holds itself as it does, and an object it holds at several places is one object
-in the copy. A pass that keeps no memory of what it has visited still
-follows such a document without end, on a copy or not. The CSV enum pass keeps
-none. The schema rename and the passes that collect references (stubs, the
-schema prune) keep it for a schema, and not for everything else that can hold
-itself, such as a path item reached again through its own callback. No parsed
-document holds itself.
+in the copy. So a schema is fixed once there, at the first place it has. No
+parsed document holds itself.
 
 ### Generic Schema Renaming
 
