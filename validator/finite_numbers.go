@@ -23,40 +23,74 @@ const numbersSpecRef = "https://www.rfc-editor.org/rfc/rfc8259#section-6"
 // A document without one, which is nearly all of them, is read once and no path is
 // made for it.
 func (v *Validator) validateNumbersAreFinite(data map[string]any, result *ValidationResult) {
-	if (heldValues{}).anyNonFinite(data) {
-		v.reportNonFinite(data, docpath.Route{}, heldValues{}, result)
+	if (&heldValues{}).anyNonFinite(data) {
+		// The report remembers from the start, so that a value many places hold is
+		// reported once.
+		v.reportNonFinite(data, docpath.Route{}, &heldValues{read: map[heldValue]struct{}{}}, result)
 	}
 }
+
+// rememberAfter is how many maps and lists a walk reads before it starts to
+// remember them. Few documents hold more, and remembering costs an entry for each.
+const rememberAfter = 1 << 18
 
 // heldValues are the maps and lists already read. Resolving references puts one
 // value at every place that names it, so reading it again at each could take far
 // longer than the document is large.
-type heldValues map[heldValue]struct{}
-
-type heldValue struct {
-	at  uintptr
-	len int
+type heldValues struct {
+	visits int
+	read   map[heldValue]struct{} // nil until rememberAfter values are read
 }
 
-// enter records val, a map or a list, and reports whether it is still to be read.
-func (h heldValues) enter(val any) bool {
+// heldValue is a map or a list that is not empty, by the memory it names.
+type heldValue struct {
+	entries uintptr // of a map
+	first   *any    // of a list
+	len     int
+}
+
+// remembers counts a value about to be read, and reports whether to remember it.
+func (h *heldValues) remembers() bool {
+	if h.read == nil {
+		if h.visits++; h.visits <= rememberAfter {
+			return false
+		}
+		h.read = make(map[heldValue]struct{})
+	}
+	return true
+}
+
+// enterMap records val, a map, and reports whether it is still to be read.
+func (h *heldValues) enterMap(val any) bool {
+	if !h.remembers() {
+		return true
+	}
 	held := reflect.ValueOf(val)
-	if held.Len() == 0 {
+	return h.add(heldValue{entries: held.Pointer(), len: held.Len()})
+}
+
+// enterList is enterMap for a list, which would be copied to the heap as an any.
+func (h *heldValues) enterList(val []any) bool {
+	if !h.remembers() || len(val) == 0 {
+		return true
+	}
+	return h.add(heldValue{first: &val[0], len: len(val)})
+}
+
+// add records id, and reports whether it is new.
+func (h *heldValues) add(id heldValue) bool {
+	if _, ok := h.read[id]; ok {
 		return false
 	}
-	id := heldValue{held.Pointer(), held.Len()}
-	if _, ok := h[id]; ok {
-		return false
-	}
-	h[id] = struct{}{}
+	h.read[id] = struct{}{}
 	return true
 }
 
 // anyNonFinite reports whether val is, or holds, a number that is not finite.
-func (h heldValues) anyNonFinite(val any) bool {
+func (h *heldValues) anyNonFinite(val any) bool {
 	switch val := val.(type) {
 	case map[string]any:
-		if h.enter(val) {
+		if h.enterMap(val) {
 			for _, entry := range val {
 				if h.anyNonFinite(entry) {
 					return true
@@ -64,7 +98,7 @@ func (h heldValues) anyNonFinite(val any) bool {
 			}
 		}
 	case map[any]any:
-		if h.enter(val) {
+		if h.enterMap(val) {
 			for _, entry := range val {
 				if h.anyNonFinite(entry) {
 					return true
@@ -72,7 +106,7 @@ func (h heldValues) anyNonFinite(val any) bool {
 			}
 		}
 	case []any:
-		return h.enter(val) && slices.ContainsFunc(val, h.anyNonFinite)
+		return h.enterList(val) && slices.ContainsFunc(val, h.anyNonFinite)
 	default:
 		return isNonFiniteFloat(val)
 	}
@@ -83,22 +117,22 @@ func (h heldValues) anyNonFinite(val any) bool {
 // places hold is reported at the first of them, in the order of the keys, so that
 // each run names the same one. What the parser already reported as no value of its
 // field is not reported again.
-func (v *Validator) reportNonFinite(val any, path docpath.Route, held heldValues, result *ValidationResult) {
+func (v *Validator) reportNonFinite(val any, path docpath.Route, held *heldValues, result *ValidationResult) {
 	switch val := val.(type) {
 	case map[string]any:
-		if held.enter(val) {
+		if held.enterMap(val) {
 			for _, key := range slices.Sorted(maps.Keys(val)) {
 				v.reportNonFinite(val[key], path.Key(key), held, result)
 			}
 		}
 	case map[any]any:
-		if held.enter(val) {
+		if held.enterMap(val) {
 			for _, entry := range sortedEntries(val) {
 				v.reportNonFinite(entry.value, path.Key(entry.name), held, result)
 			}
 		}
 	case []any:
-		if held.enter(val) {
+		if held.enterList(val) {
 			for i := range val {
 				v.reportNonFinite(val[i], path.Index(i), held, result)
 			}

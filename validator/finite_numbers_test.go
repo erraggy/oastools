@@ -2,6 +2,7 @@ package validator
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -11,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -130,16 +130,31 @@ func TestSharedValueIsSearchedForNumbersOnce(t *testing.T) {
 	for range 60 {
 		shared = map[string]any{"a": shared, "b": []any{shared}}
 	}
-	assert.True(t, heldValues{}.anyNonFinite(shared))
+	assert.True(t, (&heldValues{}).anyNonFinite(shared))
 
 	v, result := New(), &ValidationResult{}
 	v.errs, v.warns = v.newKeeper(), v.newKeeper()
-	v.reportNonFinite(shared, docpath.Route{}, heldValues{}, result)
+	v.validateNumbersAreFinite(shared, result)
 	require.Len(t, result.Errors, 1)
 	assert.Equal(t, strings.Repeat("a.", 60)+"maximum", result.Errors[0].Path)
 
 	for holder := shared; holder != nil; holder, _ = holder["a"].(map[string]any) {
 		delete(holder, "maximum")
 	}
-	assert.False(t, heldValues{}.anyNonFinite(shared))
+	assert.False(t, (&heldValues{}).anyNonFinite(shared))
+}
+
+// Nearly every document has no such number, so finding that out allocates nothing.
+// Empty lists and maps, and lists of lists, are in the document on purpose.
+func TestSearchingADocumentForNumbersAllocatesNothing(t *testing.T) {
+	data := map[string]any{}
+	for i := range 500 {
+		data[fmt.Sprint(i)] = map[string]any{
+			"maximum": float64(i), "enum": []any{1, "a", nil, []any{}},
+			"responses": map[any]any{200: []any{[]any{2.5}, map[string]any{}}},
+		}
+	}
+	v, result := New(), &ValidationResult{}
+	assert.Zero(t, testing.AllocsPerRun(10, func() { v.validateNumbersAreFinite(data, result) }))
+	assert.Empty(t, result.Errors)
 }
