@@ -33,4 +33,4 @@ refused: generator: source document has a value of the wrong type: parser: inval
 changes: refused: differ: source document has a value of the wrong type: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
 
 == join with itself (accept-left)
-refused: joiner: parsedDocs[0].Errors is not empty: 1 errors found
+refused: joiner: <corpus>/vendored/petstore-v31.json has 1 parse error(s), the first: parser: invalid type at 'components.schemas.PetDetails.$vocabulary': expected object, got string
