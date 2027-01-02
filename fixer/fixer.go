@@ -251,8 +251,9 @@ type Fixer struct {
 	// parameter's schema. One that comes to more is refused with an
 	// [oaserrors.ResourceLimitError], and so is a source over the limit that
 	// needs no fix. A dry run of a parsed document counts as the real run does
-	// (one of a document built in Go that holds an object at several places
-	// counts it at each, where the real run fixes it once). An enum that lists
+	// (one of a document built in Go that holds an object at several places,
+	// and does not hold itself, counts it at each, where the real run fixes it
+	// once). An enum that lists
 	// a CSV text many times, and the tags a naming template joins with {tags},
 	// are held to what is left before they are put together. The tags are
 	// measured as written, so a modifier that takes characters out, as
