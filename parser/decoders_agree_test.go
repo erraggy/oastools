@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/stretchr/testify/assert"
@@ -96,6 +97,25 @@ func (d *valueDiff) add(path, format string, args ...any) {
 	}
 }
 
+// isDateAndItsText reports whether a is the time the library reads from the
+// unquoted date b holds the text of. A parse reads such a date as its text, and
+// an unmarshal method, which cannot change how the library reads it, as a time.
+func isDateAndItsText(a, b reflect.Value) bool {
+	if !a.CanInterface() || b.Kind() != reflect.String {
+		return false
+	}
+	date, ok := a.Interface().(time.Time)
+	if !ok {
+		return false
+	}
+	var read any
+	if yaml.Unmarshal([]byte(b.String()), &read) != nil {
+		return false
+	}
+	want, ok := read.(time.Time)
+	return ok && want.Equal(date)
+}
+
 func (d *valueDiff) walk(a, b reflect.Value, path string) {
 	if len(d.found) >= d.limit {
 		return
@@ -105,6 +125,9 @@ func (d *valueDiff) walk(a, b reflect.Value, path string) {
 		return
 	}
 	if !a.IsValid() {
+		return
+	}
+	if isDateAndItsText(a, b) {
 		return
 	}
 	if a.Type() != b.Type() {
@@ -276,6 +299,7 @@ func TestDecodersAgreeOnEveryCommittedDocument(t *testing.T) {
 // comparison that reports nothing would let every document pass.
 func TestDifferencesReportsWhatDiffers(t *testing.T) {
 	one, two := 1, 2
+	date := time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
 		name string
 		a, b any
@@ -286,6 +310,8 @@ func TestDifferencesReportsWhatDiffers(t *testing.T) {
 		{"a key one side lacks", &Schema{Extra: map[string]any{"optional": true}}, &Schema{Extra: map[string]any{}}, []string{`.Extra[optional]: key held by one side only (true against absent)`}},
 		{"a nil map against an empty one", &Schema{Extra: map[string]any{}}, &Schema{}, []string{`.Extra: map of 0 against nil map`}},
 		{"a number behind a pointer", &Schema{MaxLength: &one}, &Schema{MaxLength: &two}, []string{`.MaxLength: int 1 against int 2`}},
+		{"a date and its text", &Schema{Default: date}, &Schema{Default: "2024-01-02"}, nil},
+		{"a date and another", &Schema{Default: date}, &Schema{Default: "2024-01-03"}, []string{`.Default: type time.Time against string`}},
 		{"a number's Go type", &Schema{Default: 1}, &Schema{Default: 1.0}, []string{`.Default: type int against float64`}},
 		{"an unexported field", &ParseResult{sourceNode: &yaml.Node{Value: "a"}}, &ParseResult{sourceNode: &yaml.Node{Value: "b"}}, []string{`.sourceNode.Value: "a" against "b"`}},
 	}
