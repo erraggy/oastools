@@ -33,6 +33,17 @@ The generator supports three complementary modes that can be combined:
 
 **Client Mode** generates an HTTP client with methods for each API operation. Each method has strongly-typed parameters and return types, handles request/response serialization, and supports authentication via ClientOptions.
 
+A method whose operation has no JSON response schema (a `text/plain` or binary response, or only a `204`) returns the `*http.Response`, and its caller closes the body:
+
+```go
+resp, err := client.GetNote(ctx, "1")
+if err != nil {
+    return err // the client has closed the body of an error response
+}
+defer resp.Body.Close()
+text, err := io.ReadAll(resp.Body)
+```
+
 **Server Mode** generates interface definitions that your server code must implement. This provides a clean contract between your API specification and your implementation, ensuring type safety at compile time.
 
 **Types Mode** generates Go structs from your schema definitions. This mode is automatically enabled when generating clients or servers, but can be used standalone when you only need the model types.
@@ -438,6 +449,41 @@ func (t *Pair) UnmarshalJSON(data []byte) error
 > **`additionalItems` and `items: []` are draft 4, not OAS 2.0.** The published [Swagger 2.0 JSON Schema](https://github.com/OAI/OpenAPI-Specification/blob/main/_archive_/schemas/v2.0/schema.json) does not list `additionalItems` among a Schema Object's properties and sets `additionalProperties: false`, and it requires the tuple form of `items` to hold at least one schema. The parser accepts both, so the generator handles them rather than producing broken output, but a document using either is not valid OAS 2.0.
 
 OAS 3.0 forbids an array-valued `items`, so a tuple there still generates as `[]any`. OAS 3.1 spells a tuple as `prefixItems`, which the generator does not yet read.
+
+### Unions (`oneOf` and `anyOf`)
+
+A component schema made of `oneOf` or `anyOf` becomes a struct with one pointer per variant, named after the variant's schema. Set one of them:
+
+```yaml
+components:
+  schemas:
+    Pet:
+      oneOf: [{$ref: '#/components/schemas/Cat'}, {$ref: '#/components/schemas/Dog'}]
+      discriminator: {propertyName: kind, mapping: {c: '#/components/schemas/Cat'}}
+```
+
+```go
+meow := true
+data, err := json.Marshal(api.Pet{Cat: &api.Cat{Meow: &meow}}) // {"kind":"c","meow":true}
+
+var pet api.Pet
+err = json.Unmarshal([]byte(`{"kind":"Dog","bark":true}`), &pet) // pet.Kind is "Dog" and pet.Dog is set
+```
+
+**Writing** gives the JSON of the variant that is set. The discriminator is the value of the union's own field, else the one the variant holds, else the one that names the variant's schema: its `mapping` value, else the one value its own `enum` or `const` lists, else its schema name (but no schema name for the variant of a `defaultMapping`, which is read without one). With no variant set, the discriminator is written alone, or `null` when it is empty too. It is an error when two variants are set, when the union and its variant hold two different values, when the value names another variant or none, and when there is no value for a variant that several values name. A variant that no value names (an inline one that lists none) and the variant of a `defaultMapping` are written with whatever value is set, or with none. A variant that the empty value names is written with it.
+
+**Reading** sets the variant the discriminator names: by `mapping`, else by schema name, else by `defaultMapping` (OAS 3.2). Without a `defaultMapping`, a value left over names the one variant that lists it in the `enum` or `const` of that property. That rule goes beyond the specification, for the many documents that have neither a `mapping` nor schemas named after the values. A missing discriminator is read as the empty value. Without a `defaultMapping`, a value that names no variant is an error. With a `defaultMapping`, it is read as that variant. `null` changes nothing.
+
+- A union with no `discriminator` is written the same way, but reading sets none of its fields, since nothing says which variant the JSON holds. An info message names each such union.
+- With a `type`, `properties`, `items` or `enum` beside the `oneOf` or `anyOf`, the type is made from those and has no variants, and with an `allOf` beside it, from the `allOf`. A `oneOf` or `anyOf` written inline in an `allOf` is left out. A schema with both `oneOf` and `anyOf` has the variants of `oneOf`.
+- The discriminator is a string. A property of type `integer` or `boolean` cannot be read as one, nor written once it is set, which is an error at run time.
+- A variant written inline is a field `Variant<index>` of type `any`. It is read only by a value that its `enum` or `const` lists, since it has no schema name.
+- An `allOf` type that embeds a union reads and writes the union together with its other fields. A property that two of its schemas have is read into each, except as the next point says, and written from the last that writes one other than null, so an optional field cleared in Go is written from another schema that still holds it. The same goes for the discriminator, but an empty one never replaces a value: when two schemas hold different values for it, the last is written, and the value may then read back as another variant. An `allOf` of one schema and nothing else is written as that schema is, which need not be an object, and as `{}` when that is a union with nothing set. Where the union lists that type as a variant, directly or through other schemas, only the union's discriminator is read and written for the embedded part, so the data of its other variants is not kept there.
+- When an `allOf` type and a union it embeds have a property of one name that can hold the type again, the value is read into the type's own field and not into the variant's too. Reading both would double the work at each level of nested data. Of two embedded types one has it, which a warning says: the first that always has the property, else the first that has it in a variant. In that last case the property is lost when the JSON holds another variant.
+- A value built in Go that holds itself (`l.Next = l`) cannot be written: `json.Marshal` does not see the loop through these methods, and the process ends with a stack overflow.
+- With `WithPointers(false)`, an optional property with such a type is left out when it is not set, by the `omitzero` tag option (Go 1.24 or later).
+- A value that two variants list, and no `mapping`, schema name or `defaultMapping` settles, is reported as a warning. Reading it is an error, and a variant that holds it is still written.
+- A `mapping` or `defaultMapping` to a schema that is not one of the variants, and a variant that leads back to its own union with no property between them, are reported as warnings. A value that names one counts as a value that names no variant.
 
 ### Parameters and their Go names
 

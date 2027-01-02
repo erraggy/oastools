@@ -1,16 +1,26 @@
-// UnmarshalJSON implements json.Unmarshaler for {{.TypeName | comment}}.
-func (u *{{.TypeName}}) UnmarshalJSON(data []byte) error {
+// UnmarshalJSON reads the variant that the discriminator names. {{if .DefaultVariant}}Any other
+// value, or none, is read as {{.DefaultVariant | comment}}, and null changes nothing.
+{{else}}A value that
+// names none is an error, and null changes nothing.
+{{end}}func (u *{{.TypeName}}) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
 	var disc struct {
 		{{.DiscriminatorField}} string {{tagLiteral (printf "json:%s" (quote .DiscriminatorJSONName))}}
 	}
 	if err := json.Unmarshal(data, &disc); err != nil {
 		return err
 	}
-	u.{{.DiscriminatorField}} = disc.{{.DiscriminatorField}}
+	*u = {{.TypeName}}{ {{- .DiscriminatorField}}: disc.{{.DiscriminatorField}}}
 	switch disc.{{.DiscriminatorField}} {
 {{range .UnmarshalCases}}	case {{.Value | quote}}:
-		u.{{.TypeName}} = new({{.TypeName}})
-		return json.Unmarshal(data, u.{{.TypeName}})
+{{if .Inline}}		return json.Unmarshal(data, &u.{{$.FieldName .TypeName}})
+{{else}}		u.{{$.FieldName .TypeName}} = new({{.TypeName}})
+		return json.Unmarshal(data, u.{{$.FieldName .TypeName}})
+{{end}}{{end}}	default:
+{{if .DefaultVariant}}		u.{{.FieldName .DefaultVariant}} = new({{.DefaultVariant}})
+		return json.Unmarshal(data, u.{{.FieldName .DefaultVariant}})
+{{else}}		return fmt.Errorf("{{.TypeName}}: %q is %q, which names no variant", {{.DiscriminatorJSONName | quote}}, disc.{{.DiscriminatorField}})
 {{end}}	}
-	return nil
 }

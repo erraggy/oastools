@@ -166,13 +166,14 @@ func alignment(source []byte) int {
 		line, rest, _ := bytes.Cut(source, []byte{'\n'})
 		source = rest
 		if !inBlock {
-			inBlock = bytes.Equal(line, constBlock) || bytes.HasPrefix(line, typeKeyword) && bytes.HasSuffix(line, structEnd)
+			inBlock = bytes.Equal(line, constBlock) ||
+				bytes.HasPrefix(bytes.TrimLeft(line, "\t"), typeKeyword) && bytes.HasSuffix(line, structEnd)
 			continue
 		}
 		fields := bytes.TrimLeft(line, "\t")
-		if len(fields) == 0 || len(fields) == len(line) {
-			// A blank line starts a new column, and a line that is not indented
-			// ends the block.
+		if len(fields) == 0 || len(fields) == len(line) || fields[0] == '}' {
+			// A blank line starts a new column. A line that is not indented ends
+			// the block, as does the brace of a type in a function.
 			total += lines*(longestName+longestType) - names - types
 			lines, names, types, longestName, longestType = 0, 0, 0, 0, 0
 			inBlock = len(line) == 0
