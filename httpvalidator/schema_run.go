@@ -38,15 +38,7 @@ const (
 // It has no pointer to the SchemaValidator, whose cache is on the heap: what a
 // run points to would be put there with it, for a value that passes as well.
 type schemaRun struct {
-	// kept decides which errors go to list.
-	kept *keptIssues
-	list *[]ValidationError
-
-	// in is the message the value belongs to, and whole the schema the value now
-	// being validated was handed over with: the schemas its composition leads to
-	// apply to that value too (see SchemaValidator.notAsked).
-	in    message
-	whole *parser.Schema
+	schemaIssues
 
 	report reporting
 	// failed is set once an error was found that says the value does not match.
@@ -64,28 +56,40 @@ type schemaRun struct {
 	paths *pathWriter
 }
 
+// schemaIssues is where a value comes from and where what is found in it goes.
+type schemaIssues struct {
+	// in is the message the value belongs to.
+	in message
+	// kept decides which errors go to list.
+	kept *keptIssues
+	list *[]ValidationError
+	// warns does so for warnings, and is nil where none are wanted.
+	warns    *keptIssues
+	warnings *[]ValidationError
+}
+
 // fails notes that the value at a path does not match, and reports whether the
 // error is to be written. An error that is counted and not kept is one no
 // message is built for.
 func (r *schemaRun) fails(at *valuePath) (write bool) {
 	r.failed = true
-	return r.report == reportAll && !r.pastLast(at)
+	return r.report == reportAll && !r.pastLast(r.kept, at)
 }
 
-// pastLast reports whether an error at a path comes after every error still
-// kept, whatever its message, and counts it when it does.
-func (r *schemaRun) pastLast(at *valuePath) bool {
-	if r.kept.keeper == nil {
+// pastLast reports whether an issue at a path comes after every issue kept
+// still holds, whatever its message, and counts it when it does.
+func (r *schemaRun) pastLast(kept *keptIssues, at *valuePath) bool {
+	if kept.keeper == nil {
 		return false
 	}
-	last, cut := r.kept.keeper.Last()
+	last, cut := kept.keeper.Last()
 	if !cut {
 		return false
 	}
 	if !r.paths.after(at, last.Path) {
 		return false
 	}
-	r.kept.keeper.Omit()
+	kept.keeper.Omit()
 	return true
 }
 
@@ -115,7 +119,7 @@ func (r *schemaRun) addUnapplied(at *valuePath, message string) {
 		r.reported = make(map[[sha256.Size]byte]struct{})
 	}
 	r.reported[key] = struct{}{}
-	if !r.pastLast(at) {
+	if !r.pastLast(r.kept, at) {
 		r.add(at, SeverityCritical, message)
 	}
 }
@@ -138,6 +142,9 @@ func (v *SchemaValidator) branch(r *schemaRun, data any, schema *parser.Schema, 
 type valuePath struct {
 	// parent is nil for the path a validation starts at.
 	parent *valuePath
+	// schema is the one the value was handed over with. The schemas its
+	// composition leads to apply to the value too (see SchemaValidator.notAsked).
+	schema *parser.Schema
 	// depth is how many steps lead here.
 	depth int
 	// name is a property of the parent, or index an item of it when isItem.
@@ -339,9 +346,9 @@ func typeNames(types []string) string {
 	return stringutil.Quoted(string(buf))
 }
 
-// check validates data against schema, adding what it finds to list as kept
-// allows, and reports whether it found nothing.
-func (v *SchemaValidator) check(data any, schema *parser.Schema, path string, in message, kept *keptIssues, list *[]ValidationError) (valid bool) {
+// check validates data against schema, adding what it finds to the lists of to as
+// their limits allow, and reports whether it found nothing.
+func (v *SchemaValidator) check(data any, schema *parser.Schema, path string, to schemaIssues) (valid bool) {
 	if schema == nil {
 		return true
 	}
@@ -358,10 +365,10 @@ func (v *SchemaValidator) check(data any, schema *parser.Schema, path string, in
 			}
 			path = string(where)
 		}
-		kept.offer(list, ValidationError{Path: path, Message: v.unreadNumberMessage(n), Severity: SeverityError})
+		to.kept.offer(to.list, ValidationError{Path: path, Message: v.unreadNumberMessage(n), Severity: SeverityError})
 		return false
 	}
-	run := schemaRun{kept: kept, list: list, in: in, whole: schema, report: reportAll, paths: &pathWriter{base: path}}
-	v.validate(&run, data, schema, &valuePath{})
+	run := schemaRun{schemaIssues: to, report: reportAll, paths: &pathWriter{base: path}}
+	v.validate(&run, data, schema, &valuePath{schema: schema})
 	return !run.failed && !run.unapplied
 }

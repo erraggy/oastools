@@ -2,6 +2,7 @@ package httpvalidator
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -81,7 +82,10 @@ func responseErrors(t *testing.T, v *Validator, body string) []string {
 }
 
 func issueTexts(issues []ValidationError) []string {
-	var texts []string
+	if len(issues) == 0 {
+		return nil
+	}
+	texts := make([]string, 0, len(issues))
 	for _, issue := range issues {
 		texts = append(texts, issue.Path+": "+issue.Message)
 	}
@@ -166,6 +170,124 @@ func TestReadOnlyPropertySentInOAS2Request(t *testing.T) {
 	})
 }
 
+// TestPropertySentTheWrongWayWarnsInOAS30: OAS 3.0 says a readOnly property
+// SHOULD NOT be sent in a request, nor a writeOnly one in a response.
+func TestPropertySentTheWrongWayWarnsInOAS30(t *testing.T) {
+	const body = `{"id": "u1", "name": "ada", "password": "pw"}`
+	const (
+		sent     = "requestBody.id: a readOnly property should not be sent in a request"
+		returned = "response.body.password: a writeOnly property should not be sent in a response"
+	)
+	warnings := func(t *testing.T, v *Validator, body string) (request, response []string) {
+		t.Helper()
+		req := jsonRequest(http.MethodPost, "/users", body)
+		sentResult, err := v.ValidateRequest(req)
+		require.NoError(t, err)
+		returnedResult, err := v.ValidateResponseData(req, http.StatusOK, http.Header{"Content-Type": {"application/json"}}, []byte(body))
+		require.NoError(t, err)
+		whole, err := v.ValidateResponse(req, &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, returnedResult.Warnings, whole.Warnings)
+		assert.True(t, sentResult.Valid && returnedResult.Valid, "a warning does not fail the message")
+		return issueTexts(sentResult.Warnings), issueTexts(returnedResult.Warnings)
+	}
+
+	for _, version := range []string{"3.0.0", "3.0.4"} {
+		t.Run(version, func(t *testing.T) {
+			v := newTestValidator(t, readWriteSpec(version, userSchema))
+			request, response := warnings(t, v, body)
+			assert.Equal(t, []string{sent}, request)
+			assert.Equal(t, []string{returned}, response)
+
+			v.IncludeWarnings = false
+			request, response = warnings(t, v, body)
+			assert.Empty(t, request)
+			assert.Empty(t, response)
+		})
+	}
+	for _, version := range []string{"3.1.0", "3.2.0"} {
+		t.Run(version, func(t *testing.T) {
+			request, response := warnings(t, newTestValidator(t, readWriteSpec(version, userSchema)), body)
+			assert.Empty(t, request)
+			assert.Empty(t, response)
+		})
+	}
+
+	t.Run("functional option", func(t *testing.T) {
+		parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(readWriteSpec("3.0.3", userSchema))))
+		require.NoError(t, err)
+		for include, want := range map[bool][]string{true: {sent}, false: nil} {
+			result, err := ValidateRequestWithOptions(jsonRequest(http.MethodPost, "/users", body),
+				WithParsed(parsed), WithIncludeWarnings(include))
+			require.NoError(t, err)
+			assert.Equal(t, want, issueTexts(result.Warnings))
+
+			// Leaving out a part of the validation takes a way of its own.
+			result, err = ValidateRequestWithOptions(jsonRequest(http.MethodPost, "/users", body),
+				WithParsed(parsed), WithIncludeWarnings(include), WithSkipQueryValidation(true))
+			require.NoError(t, err)
+			assert.Equal(t, want, issueTexts(result.Warnings))
+		}
+	})
+
+	t.Run("in an allOf member and not in a oneOf member", func(t *testing.T) {
+		v := newTestValidator(t, readWriteSpec("3.0.3", `{
+  allOf: [{properties: {id: {readOnly: true}}}],
+  oneOf: [{properties: {other: {readOnly: true}}}]
+}`))
+		request, _ := warnings(t, v, `{"id": 1, "other": 2}`)
+		assert.Equal(t, []string{sent}, request)
+	})
+
+	t.Run("within the limits", func(t *testing.T) {
+		v := newTestValidator(t, readWriteSpec("3.0.3", `{type: array, items: {properties: {id: {readOnly: true}}}}`))
+		v.MaxIssues = 2
+		body := "[" + strings.TrimSuffix(strings.Repeat(`{"id": 1},`, 12), ",") + "]"
+		result, err := v.ValidateRequest(jsonRequest(http.MethodPost, "/users", body))
+		require.NoError(t, err)
+		assert.Equal(t, []string{"requestBody[0].id", "requestBody[1].id"}, paths(result.Warnings))
+		assert.Equal(t, 10, result.OmittedWarnings)
+		assert.True(t, result.Valid)
+	})
+}
+
+// TestReadOnlyBesideARef: OAS 3.0 ignores what is written beside a $ref, so only
+// the schema the $ref names can mark the property.
+func TestReadOnlyBesideARef(t *testing.T) {
+	const components = `
+components:
+  schemas:
+    Plain: {type: string}
+    Marked: {type: string, readOnly: true}
+`
+	const schema = `{
+  type: object,
+  required: [beside, named],
+  properties: {
+    beside: {$ref: '#/components/schemas/Plain', readOnly: true},
+    named: {$ref: '#/components/schemas/Marked'}
+  }
+}`
+	for _, resolve := range []bool{false, true} {
+		t.Run(fmt.Sprintf("resolve=%t", resolve), func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(
+				parser.WithBytes([]byte(readWriteSpec("3.0.3", schema)+components)), parser.WithResolveRefs(resolve))
+			require.NoError(t, err)
+			v, err := New(parsed)
+			require.NoError(t, err)
+			errs := requestErrors(t, v, `{}`)
+			assert.Contains(t, errs, `requestBody.beside: required property "beside" is missing`)
+			if resolve {
+				assert.Len(t, errs, 1)
+			}
+		})
+	}
+}
+
 // TestRequiredReadOnlyWherePropertyAndRequiredAreApart covers the schemas that
 // apply to one value together: the property can be marked in one and required
 // in another.
@@ -203,6 +325,17 @@ func TestRequiredReadOnlyWherePropertyAndRequiredAreApart(t *testing.T) {
 }`,
 			body: `{"name": "ada"}`,
 			want: []string{"requestBody: value matches 2 oneOf schemas, expected exactly 1"},
+		},
+		{
+			name: "required in an allOf member, marked in another, below the body",
+			schema: `{
+  type: object,
+  properties: {
+    owner: {allOf: [{properties: {id: {readOnly: true}}}, {required: [id]}]},
+    pets: {type: array, items: {allOf: [{properties: {id: {readOnly: true}}}, {required: [id]}]}}
+  }
+}`,
+			body: `{"owner": {}, "pets": [{}, {}]}`,
 		},
 		{
 			name:   "marked in an allOf member of the property",
@@ -264,6 +397,29 @@ func TestRequiredReadOnlyInAFormBody(t *testing.T) {
 	result, err := v.ValidateRequest(req)
 	require.NoError(t, err)
 	assert.Equal(t, []string{`requestBody.password: required property "password" is missing`}, issueTexts(result.Errors))
+}
+
+// TestRequiredReadOnlyInAHeader: headers are read by a validator of
+// their own, which follows the same rule.
+func TestRequiredReadOnlyInAHeader(t *testing.T) {
+	v := newTestValidator(t, `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /users:
+    post:
+      parameters:
+        - name: X-User
+          in: header
+          schema: {type: object, required: [id, name], properties: {id: {type: string, readOnly: true}, name: {type: string}}}
+      responses:
+        "200": {description: ok}
+`)
+	req := httptest.NewRequest(http.MethodPost, "/users", nil)
+	req.Header.Set("X-User", "name,ada")
+	result, err := v.ValidateRequest(req)
+	require.NoError(t, err)
+	assert.Empty(t, result.Errors)
 }
 
 // TestRequiredReadOnlyLookupEnds: a schema built in Go can hold itself in an

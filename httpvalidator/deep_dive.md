@@ -808,6 +808,26 @@ or `true` leaves them unconstrained.
 - `properties` (property schemas)
 - `additionalProperties` (schema for undeclared properties, or boolean to allow/disallow)
 - `minProperties`, `maxProperties`
+- `readOnly`, `writeOnly` (see below)
+
+What `readOnly` and `writeOnly` do depends on the version the document declares:
+
+| Version | A property in `required` | A property sent the wrong way |
+|---------|--------------------------|-------------------------------|
+| 2.0 | A request may leave out a `readOnly` one (there is no `writeOnly`) | A `readOnly` property in a request is an error |
+| 3.0 | A request may leave out a `readOnly` one, and a response a `writeOnly` one | A `readOnly` property in a request, or a `writeOnly` one in a response, is a warning |
+| 3.1, 3.2 | Required in both directions | Accepted |
+
+OAS 3.1 and 3.2 call both keywords annotations and say that this differs from 3.0,
+so a document moved from 3.0 to 3.1 can start to have its requests rejected for a
+server-assigned `id`. Leave the property out of `required`, or give requests and
+responses a schema each.
+
+The keyword may be on the property or on a schema its `allOf` names, and the
+property may be marked in one `allOf` member and required in another. In an
+`anyOf` or `oneOf` member, the keyword changes only what that member requires,
+and gives no warning. A `SchemaValidator` used by itself knows neither the version
+nor the direction, so it applies `required` as written.
 
 **Composition:**
 

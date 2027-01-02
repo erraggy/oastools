@@ -433,6 +433,7 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 
 	result := newRequestResult()
 	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	result.schemaWarnings = flags.includeWarnings
 	defer result.finish()
 
 	// 1. Find matching path
@@ -496,6 +497,7 @@ func (v *Validator) ValidateResponse(req *http.Request, resp *http.Response) (*R
 
 	result := newResponseResult()
 	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	result.schemaWarnings = flags.includeWarnings
 	defer result.finish()
 	result.StatusCode = resp.StatusCode
 	result.ContentType = resp.Header.Get("Content-Type")

@@ -37,6 +37,7 @@ func (v *Validator) ValidateResponseData(req *http.Request, statusCode int, head
 
 	result := newResponseResult()
 	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	result.schemaWarnings = flags.includeWarnings
 	defer result.finish()
 	result.StatusCode = statusCode
 	result.ContentType = headers.Get("Content-Type")
