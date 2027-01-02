@@ -124,6 +124,15 @@ func TestResponseExamplesInAnotherCaseAreFoundCheaply(t *testing.T) {
 	assert.Less(t, allocated, float64(20*count), "allocations for %d examples", count)
 }
 
+// Most responses have no examples, so one without them costs nothing.
+func TestAResponseWithoutExamplesAllocatesNothingForThem(t *testing.T) {
+	content := map[string]*parser.MediaType{"application/json": {}}
+	c, result := New(), &ConversionResult{}
+	assert.Zero(t, testing.AllocsPerRun(100, func() {
+		c.responseExamplesToContent(nil, content, result, docpath.Route{})
+	}))
+}
+
 func TestConvertResponseExamplesToOAS2(t *testing.T) {
 	const at = "content.application/json.examples: "
 	for _, tt := range []struct {
