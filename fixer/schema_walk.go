@@ -27,8 +27,10 @@ type schemaWalk struct {
 	// base and trail are where the walk stands.
 	base  docpath.Route
 	trail docpath.Path
-	// visited holds the schemas and encodings the walk has been to. Every loop
-	// below a path item goes through one of them.
+	// visited holds the schemas, headers and encodings the walk has been to.
+	// Every loop below a path item goes through one of them, and a header
+	// that many ways lead to would otherwise cost a walk of its content for
+	// each of them.
 	visited map[any]struct{}
 	// defined is the version whose keywords and fields alone are walked, or the
 	// zero value to walk all that the parser reads.
@@ -157,7 +159,7 @@ func (w *schemaWalk) parameter(param *parser.Parameter) {
 }
 
 func (w *schemaWalk) header(header *parser.Header) {
-	if header != nil {
+	if header != nil && w.first(header) {
 		walkField(w, "schema", header.Schema, w.schema)
 		walkHeld(w, "content", header.Content, w.mediaType)
 	}
