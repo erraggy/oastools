@@ -33,6 +33,17 @@ The generator supports three complementary modes that can be combined:
 
 **Client Mode** generates an HTTP client with methods for each API operation. Each method has strongly-typed parameters and return types, handles request/response serialization, and supports authentication via ClientOptions.
 
+A method whose operation has no JSON response schema (a `text/plain` or binary response, or only a `204`) returns the `*http.Response`, and its caller closes the body:
+
+```go
+resp, err := client.GetNote(ctx, "1")
+if err != nil {
+    return err // the client has closed the body of an error response
+}
+defer resp.Body.Close()
+text, err := io.ReadAll(resp.Body)
+```
+
 **Server Mode** generates interface definitions that your server code must implement. This provides a clean contract between your API specification and your implementation, ensuring type safety at compile time.
 
 **Types Mode** generates Go structs from your schema definitions. This mode is automatically enabled when generating clients or servers, but can be used standalone when you only need the model types.

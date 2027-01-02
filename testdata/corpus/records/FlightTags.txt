@@ -104,7 +104,7 @@ order sha256 3635b4973909101176eda3920434878eb93f1b21707163360e5d580edae3b341
 == generate (client, server, types)
 files 4  types 0  operations 4
 issues: critical 0  warning 0  info 0
-go files 3  sha256 bab1581f951b26a941bfbded291cae7a1f4b3598b278794025a3e8657b7931b3
+go files 3  sha256 b46a29a771876bca1510aa627cfaf53c65b919202988d3625edd3345582908a3
 other files (not hashed): README.md
 
 == diff with itself
