@@ -5,8 +5,10 @@ package converter
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/erraggy/oastools/internal/docpath"
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -35,15 +37,46 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 	} else {
 		// Before the tuple rewrite, so paths name what was written.
 		types := c.typesForOAS30(schema, held, result, path)
+		var consts []placedSchema
+		if held.constForOAS30 {
+			consts = schemasHolding(schema, path, func(s *parser.Schema) bool { return s.Const != nil })
+		}
 		holders := findUnevaluatedItems(schema, held, path)
 		c.wrapRefsBesideKeywords(schema, held, result, path)
 		// After the wrap, since OAS 3.0 ignores the pair beside a $ref left there,
 		// and before the types, which move a schema.
 		c.reportReadOnlyAndWriteOnly(readAndWriteOnlySchemas(schema, held, path), result)
 		c.spellTypesForOAS30(types, held, holders, result)
+		// After the types, which read the const.
+		c.constsToEnums(consts, held, result)
 		c.fixSchemaExclusiveMinMaxForOAS30(schema, result, path)
 		prefixItemsForOAS30(c, schema, holders, result, path)
 	}
+}
+
+// constsToEnums writes the const of each schema of found as an enum of that one
+// value, since OAS 3.0 has no const. An enum beside it that allows the value is
+// replaced, as inlineEnum replaces it. One that does not is kept, with the value
+// under allOf, so that the schema still accepts nothing.
+func (c *Converter) constsToEnums(found []placedSchema, held schemaSurvey, result *ConversionResult) {
+	c.eachBackward(found, result, func(p placedSchema) {
+		s, value := p.schema, p.schema.Const
+		s.Const = nil
+		if dialect := c.dialectOf(s, held); draftOf(dialect) == draft04 {
+			c.addInfoWithContext(result, p.at, "'const' dropped, where it had no effect",
+				fmt.Sprintf("The dialect '%s' has no 'const', and neither has OAS %s. Write it as an 'enum' of one value if it is meant to apply", dialect, result.TargetVersion))
+			return
+		}
+		allows := func(member any) bool { return equalutil.JSONEqual(member, value) }
+		if s.Enum != nil && !slices.ContainsFunc(s.Enum, allows) {
+			s.AllOf = append(s.AllOf, &parser.Schema{Enum: []any{value}})
+			c.addInfoWithContext(result, p.at,
+				"'const' replaced by an 'allOf' member with an 'enum' of its value, beside an 'enum' that does not allow it",
+				"No value satisfies both, in the source or in the output")
+			return
+		}
+		s.Enum = []any{value}
+	})
 }
 
 // prefixItemsForOAS30 rewrites a 2020-12 tuple into what OAS 3.0 can spell.
