@@ -19,6 +19,8 @@ import (
 type oas3CodeGenerator struct {
 	baseCodeGenerator
 	doc *parser.OAS3Document
+	// unions says which types are unions. collectSchemas fills it in.
+	unions *unionTypes
 }
 
 func newOAS3CodeGenerator(g *Generator, doc *parser.OAS3Document, behindRef map[operationKey]bool, result *GenerateResult) *oas3CodeGenerator {
@@ -149,23 +151,11 @@ func (cg *oas3CodeGenerator) generateTypesFile(fileName, comment string, allSche
 func (cg *oas3CodeGenerator) buildTypesFileDataForSchemas(schemas []schemaEntry, comment string) *TypesFileData {
 	data := &TypesFileData{}
 
-	// Build header
 	imports := make(map[string]bool)
 	for _, entry := range schemas {
 		if needsTimeImport(entry.schema) {
 			imports["time"] = true
 		}
-		if hasDiscriminator(entry.schema) {
-			imports["encoding/json"] = true
-		}
-	}
-
-	importList := maputil.SortedKeys(imports)
-
-	data.Header = HeaderData{
-		PackageName: cg.result.PackageName,
-		Imports:     importList,
-		Comment:     comment,
 	}
 
 	// Build type definitions
@@ -173,6 +163,13 @@ func (cg *oas3CodeGenerator) buildTypesFileDataForSchemas(schemas []schemaEntry,
 		typeDef := cg.buildTypeDefinition(entry.name, entry.schema)
 		data.Types = append(data.Types, typeDef)
 		cg.result.GeneratedTypes++
+	}
+	addJSONImports(data.Types, imports)
+
+	data.Header = HeaderData{
+		PackageName: cg.result.PackageName,
+		Imports:     maputil.SortedKeys(imports),
+		Comment:     comment,
 	}
 
 	return data
@@ -214,6 +211,7 @@ func (cg *oas3CodeGenerator) collectSchemas() []schemaEntry {
 		schemas = append(schemas, schemaEntry{name: name, schema: schema})
 	}
 	cg.reportSelfTypes(schemas, skipped, "components.schemas", pathutil.SchemaRef, false)
+	cg.unions = cg.newUnionTypes(schemas)
 
 	return schemas
 }
