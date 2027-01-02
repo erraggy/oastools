@@ -22,16 +22,18 @@ output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == convert 2.0
-issues: critical 3  warning 55  info 34
-  messages 92  kinds 20
+issues: critical 3  warning 55  info 47
+  messages 105  kinds 23
   17 x warning components: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is left out of the output; keep the target at 3.2 if you need it)
   13 x warning tags[]: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
   9 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
   9 x warning paths: '_' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is left out of the output; keep the target at 3.2 if you need it)
   7 x info components: Inlined component header ref #/components/headers/RateLimit
+  7 x info components: The one named example '_' is kept without its summary and description (context: An OAS 2.0 response has one example for each media type, without a name)
   7 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   5 x info paths: Inlined component header ref #/components/headers/Cache-Control
   5 x info paths: Inlined component header ref #/components/headers/RateLimit
+  5 x info paths: Response examples are dropped: none holds its value in the document (context: An OAS 2.0 response has one example for each media type, without a name)
   5 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   3 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   2 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
@@ -40,12 +42,13 @@ issues: critical 3  warning 55  info 34
   1 x critical paths: QUERY method is OAS 3.2+ only and cannot be converted to OAS 2.0
   1 x critical webhooks: Webhooks are OAS 3.1+ only and cannot be converted to OAS 2.0
   1 x info components: Inlined component header ref #/components/headers/Retry-After
+  1 x info paths: Response has 2 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   1 x warning components: '_' dropped, with 2 named example(s): an OAS 2.0 header has no field for them (context: Give it an '_' to keep one value, which is written as '_')
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 2.0; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
-  sha256 of all 92 lines 61e14dc5999db3262a21dc4a045f853e64fc2aa1837964fcb8a8824d3e7a3816
-output sha256 88d4396def9c4515ac5ce5a72f1fd53be3f2180ea41db9f02c52bc06cd3f1a7d
+  sha256 of all 105 lines 1c87ad078cbd542da0e77bae705163158042aac610e09dafeaf4f48684a20da7
+output sha256 7f30acc1476fc7a2183594e3036456f75e85442f1a5f151a43a4e0412cc0bbf2
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

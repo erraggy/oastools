@@ -52,9 +52,10 @@ output validate (not strict): errors 2  warnings 1
 order sha256 f108480e74059a822fff3a8fa41b7cfc2a14bbdae7f8c4cb259c7fab6af5f947
 
 == convert 2.0
-issues: critical 1  warning 122  info 4934
-  messages 5057  kinds 31
+issues: critical 1  warning 122  info 5844
+  messages 5967  kinds 37
   3743 x info components: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
+  859 x info paths: Response examples are dropped: none holds its value in the document (context: An OAS 2.0 response has one example for each media type, without a name)
   376 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   262 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
   220 x info components: An '_' of a schema and null written as '_' with '_' (context: OAS 2.0 has no keyword for null)
@@ -62,9 +63,13 @@ issues: critical 1  warning 122  info 4934
   88 x info paths: '_' in '_' written as '_' (context: OAS 2.0 has no keyword for null)
   86 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
   19 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
+  16 x info components: Response examples are dropped: none holds its value in the document (context: An OAS 2.0 response has one example for each media type, without a name)
+  16 x info paths: The one named example '_' is kept without its summary and description (context: An OAS 2.0 response has one example for each media type, without a name)
   13 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
+  12 x info paths: Response has 2 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   8 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   8 x warning paths: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
+  6 x info paths: Response has 3 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   4 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   4 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   4 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
@@ -77,6 +82,7 @@ issues: critical 1  warning 122  info 4934
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-limit
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-remaining
   1 x info paths: Inlined component header ref #/components/headers/x-rate-limit-reset
+  1 x info paths: Response has 4 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   1 x warning components: '_' dropped, with 3 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
   1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
@@ -85,8 +91,8 @@ issues: critical 1  warning 122  info 4934
   1 x warning paths: RequestBody has no schema, which an OAS 2.0 body parameter requires; recorded as the empty schema (context: A Swagger 2.0 body parameter must carry '_'. Describe the body in the request body's content to keep the constraint)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 5057 lines 85d3e6d93209f93558573fa8b685dab34ea5c3d2b985408e0b4498d64739564c
-output sha256 fbcee6f37d7057f8e630f247d1c5a13913e0cd170f9570bd9bff2c902d50d47c
+  sha256 of all 5967 lines e4c3defeb954ec77fcf9fcbf3c57fa573e62092f80d5ec73ea6b24d1f14d6caa
+output sha256 124825f1f5a0b2b7190a2ccedd7065f5181e3e4be276976eacf5f28ff0fb01f4
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 2  warnings 0
   error paths./orgs/{org}/attestations/{subject_digest}: Equivalent templated path '/orgs/{org}/attestations/{subject_digest}' conflicts with '/orgs/{org}/attestations/{attestation_id}' [value "/orgs/{org}/attestations/{subject_digest}"] [op path: /orgs/{org}/attestations/{subject_digest}] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
