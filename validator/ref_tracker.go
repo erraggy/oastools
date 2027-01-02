@@ -56,10 +56,18 @@ type refTracker struct {
 	// uses maps a normalized component path ("components.schemas.User") to what
 	// uses it.
 	uses map[string]*componentUses
+	// used indexes the keys of uses. See [refTracker.usedPaths].
+	used nameIndex
 	// refs holds one entry per distinct $ref string an operation reaches, indexed
 	// by its id, and refIDs finds the id of a $ref string.
 	refs   []heldRef
 	refIDs map[refKey]int
+
+	// pathNames and webhookNames index the names a document holds path items under,
+	// and methodNames the keys of a path item's additionalOperations. Each is made
+	// for the first issue that needs it.
+	pathNames, webhookNames map[any]nameIndex
+	methodNames             map[*parser.PathItem]nameIndex
 
 	// Scratch for lookups. An entry equal to gen was reached by the current one.
 	gen     uint32
@@ -690,28 +698,48 @@ func (rt *refTracker) usesOf(normalized string) *componentUses {
 // Where each of them ends is read from the $ref strings that name the value, since
 // a dot in the joined path may be part of a name. Two strings can divide one path
 // differently, and every division counts, so the answer does not depend on which
-// was read first. Each path is a slice of the value's own and is never written out.
+// was read first.
 func (rt *refTracker) visitAround(uses *componentUses, visit func(around *componentUses)) {
 	if !isReusableComponentPath(uses.path) {
 		return
 	}
-	visited := make(map[int]bool)
+	// Only a path something is recorded at matters, so those are found first, and
+	// most values have none.
+	var around map[int]string // by length
+	for path := range rt.usedPaths().leading(uses.path) {
+		if path == uses.path {
+			continue
+		}
+		if around == nil {
+			around = make(map[int]string)
+		}
+		around[len(path)] = path
+	}
+	if around == nil {
+		return
+	}
 	for _, id := range uses.refs {
 		for _, body := range pointerBodies(rt.refs[id].ref) {
 			if unescapeRefBody(body) != uses.path {
 				continue // the other reading of the reference names this value
 			}
 			for end := range endsAround(body) {
-				if visited[end] {
-					continue
-				}
-				visited[end] = true
-				if around := rt.uses[uses.path[:end]]; around != nil {
-					visit(around)
+				if path, ok := around[end]; ok {
+					delete(around, end)
+					visit(rt.uses[path])
 				}
 			}
 		}
 	}
+}
+
+// usedPaths returns the index of the keys of uses. Entries are only ever added, so
+// the index is out of date when it holds fewer.
+func (rt *refTracker) usedPaths() nameIndex {
+	if len(rt.used.names) != len(rt.uses) {
+		rt.used = indexNames(rt.uses)
+	}
+	return rt.used
 }
 
 // pointerBodies returns what follows "#/" in the readings [refTracker.recordRef]
@@ -877,26 +905,19 @@ func unescapeRefBody(body string) string {
 // specs), so the boundary between the name and the nesting after it cannot be
 // recovered from the path alone.
 //
-// Trying successively shorter prefixes yields the longest match first in one map
-// lookup per dot. Longest-first matters beyond dotted names: it keeps a
-// component named "User" from claiming an issue path under "UserProfile".
+// The longest match wins, and a match ends at a dot: that keeps a component named
+// "User" from claiming an issue path under "User.Profile" or "UserProfile".
 //
 // Every key recorded is reached from at least one operation, so no match means
 // the walk found no operation using this component, rather than a failure to
 // resolve.
 func (rt *refTracker) componentUsesFor(issuePath string) *componentUses {
 	rt.build()
-	for path := issuePath; path != ""; {
-		if uses, ok := rt.uses[path]; ok {
-			return uses
-		}
-		i := strings.LastIndex(path, ".")
-		if i < 0 {
-			break
-		}
-		path = path[:i]
+	path, _, _, ok := rt.usedPaths().cut(issuePath, nil)
+	if !ok {
+		return nil
 	}
-	return nil
+	return rt.uses[path]
 }
 
 // visitOperations calls visit once for each operation that uses the component
@@ -1000,21 +1021,16 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 	// The path or webhook name is read against the document's own keys, since a
 	// name may hold dots ("/v1.0/users", "order.created").
 	name := strings.TrimPrefix(issuePath, prefix)
-	holds := func(key string) bool {
-		_, held := pathItemFor(doc, key, isWebhook)
-		return held
-	}
+	names := rt.itemNames(doc, isWebhook)
 	// A reading that lands on an operation wins over one that does not, then the
 	// longer key wins: a path "/v2/users.get" must not take the operation GET of
 	// "/v2/users" away from an issue under it.
-	pathOrName, remainder, hasRemainder, found := cutKey(name, func(key, rest string) bool {
-		if !holds(key) {
-			return false
-		}
-		return operationAt(doc, key, isWebhook, rest) != nil
+	pathOrName, remainder, hasRemainder, found := names.cut(name, func(key, rest string) bool {
+		_, op := rt.methodAt(doc, key, isWebhook, rest)
+		return op != nil
 	})
 	if !found {
-		pathOrName, remainder, hasRemainder, found = cutKey(name, func(key, _ string) bool { return holds(key) })
+		pathOrName, remainder, hasRemainder, found = names.cut(name, nil)
 	}
 	if !found {
 		// The document holds no such name: read up to the first dot.
@@ -1025,7 +1041,7 @@ func (rt *refTracker) getPathOrWebhookOperationContext(issuePath, prefix string,
 		return &issues.OperationContext{Path: pathOrName, IsWebhook: isWebhook}
 	}
 
-	method, op := methodAt(doc, pathOrName, isWebhook, remainder)
+	method, op := rt.methodAt(doc, pathOrName, isWebhook, remainder)
 	if method == "" {
 		// Path-level (e.g., paths./users.parameters, webhooks.orderCreated.parameters)
 		return &issues.OperationContext{Path: pathOrName, IsWebhook: isWebhook}
@@ -1155,62 +1171,73 @@ func pathItemFor(doc any, key string, isWebhook bool) (item *parser.PathItem, he
 	return item, held
 }
 
-// operationAt returns the operation rest begins with under the path item held at
-// pathOrName, or nil when rest begins with no method that has an operation.
-func operationAt(doc any, pathOrName string, isWebhook bool, rest string) *parser.Operation {
-	_, op := methodAt(doc, pathOrName, isWebhook, rest)
-	return op
-}
-
 // methodAt returns the method rest begins with and its operation: a standard one
 // from the path item, or a custom OAS 3.2 one from additionalOperations. A custom
 // method may be spelled like a standard one and may hold no operation, so its
 // operation is never looked up as the standard one's. The method is "" when rest
 // begins with neither.
-func methodAt(doc any, pathOrName string, isWebhook bool, rest string) (method string, op *parser.Operation) {
+func (rt *refTracker) methodAt(doc any, pathOrName string, isWebhook bool, rest string) (method string, op *parser.Operation) {
 	if method = parseMethod(strings.SplitN(rest, ".", 2)[0]); method != "" {
 		if item, _ := pathItemFor(doc, pathOrName, isWebhook); item != nil {
 			op = operationFor(item, method)
 		}
 		return method, op
 	}
-	return customMethodAt(doc, pathOrName, isWebhook, rest)
+	return rt.customMethodAt(doc, pathOrName, isWebhook, rest)
 }
 
-// cutKey reads the key a dot-joined path begins with, since a key may hold dots
-// and the path alone cannot say where it ends. It tries each leading run of s
-// that ends at a dot or at the end of s, longest first, and returns the first one
-// accept takes, with what follows its dot (more is false when nothing does). A
-// longest-first order keeps a path "/v1" from claiming an issue under "/v1.0".
-// ok is false when accept takes none.
-func cutKey(s string, accept func(key, rest string) bool) (key, rest string, more, ok bool) {
-	for end := len(s); end > 0; {
-		if end == len(s) {
-			if accept(s, "") {
-				return s, "", false, true
-			}
-		} else if accept(s[:end], s[end+1:]) {
-			return s[:end], s[end+1:], true, true
+// itemNames returns the index of the names doc holds path items under: its webhooks
+// when isWebhook, its paths otherwise.
+func (rt *refTracker) itemNames(doc any, isWebhook bool) nameIndex {
+	var items map[string]*parser.PathItem
+	switch d := doc.(type) {
+	case *parser.OAS3Document:
+		items = d.Paths
+		if isWebhook {
+			items = d.Webhooks
 		}
-		end = strings.LastIndex(s[:end], ".")
+	case *parser.OAS2Document:
+		if !isWebhook {
+			items = d.Paths
+		}
 	}
-	return "", "", false, false
+	if len(items) == 0 {
+		return nameIndex{}
+	}
+	byDoc := &rt.pathNames
+	if isWebhook {
+		byDoc = &rt.webhookNames
+	}
+	names, ok := (*byDoc)[doc]
+	if !ok {
+		names = indexNames(items)
+		if *byDoc == nil {
+			*byDoc = make(map[any]nameIndex)
+		}
+		(*byDoc)[doc] = names
+	}
+	return names
 }
 
 // customMethodAt returns the custom OAS 3.2 method that rest begins with, and its
 // operation, when rest is "additionalOperations." followed by a method the path
 // item holds. It returns "" and nil when it is not. The method is read against
 // the item's own keys, not up to the next dot, since a method name may hold one.
-func customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (string, *parser.Operation) {
+func (rt *refTracker) customMethodAt(doc any, pathOrName string, isWebhook bool, rest string) (string, *parser.Operation) {
 	item, _ := pathItemFor(doc, pathOrName, isWebhook)
 	after, ok := strings.CutPrefix(rest, "additionalOperations.")
 	if item == nil || !ok {
 		return "", nil
 	}
-	method, _, _, found := cutKey(after, func(key, _ string) bool {
-		_, held := item.AdditionalOperations[key]
-		return held
-	})
+	names, ok := rt.methodNames[item]
+	if !ok {
+		names = indexNames(item.AdditionalOperations)
+		if rt.methodNames == nil {
+			rt.methodNames = make(map[*parser.PathItem]nameIndex)
+		}
+		rt.methodNames[item] = names
+	}
+	method, _, _, found := names.cut(after, nil)
 	if !found {
 		return "", nil
 	}
