@@ -177,6 +177,9 @@ func refuseInvalidTypes(spec *parser.ParseResult) error {
 	return nil
 }
 
+// maxMatchedPaths is how many matched locations a ProposedChange lists.
+const maxMatchedPaths = 10
+
 // previewAction previews what a single action would do to the document as it
 // is, and returns a warning for each null in its update that would leave the
 // target's value as it is.
@@ -199,6 +202,7 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	// Get matches
 	matches := path.Get(doc)
 	change.MatchCount = len(matches)
+	change.MatchedPaths = path.Locations(doc, min(len(matches), maxMatchedPaths))
 
 	// Determine operation type
 	var kept []*ApplyWarning
