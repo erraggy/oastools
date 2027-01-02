@@ -1081,7 +1081,7 @@ func TestEmptyWebhooksJSON(t *testing.T) {
 		{
 			name:  "with a root extension",
 			extra: map[string]any{"x-a": true},
-			want:  `{"info":{"title":"T","version":"1"},"openapi":"3.1.0","webhooks":{},"x-a":true}`,
+			want:  `{"openapi":"3.1.0","info":{"title":"T","version":"1"},"webhooks":{},"x-a":true}`,
 		},
 	}
 	for _, tt := range tests {
@@ -1177,7 +1177,7 @@ x-a: true
 			name:  "json with a root extension",
 			extra: map[string]any{"x-a": true},
 			write: json.Marshal,
-			want:  `{"info":{"title":"T","version":"1"},"openapi":"3.1.0","webhooks":{"event":{"post":{"responses":{"200":{"description":"ok"}}}}},"x-a":true}`,
+			want:  `{"openapi":"3.1.0","info":{"title":"T","version":"1"},"webhooks":{"event":{"post":{"responses":{"200":{"description":"ok"}}}}},"x-a":true}`,
 		},
 	}
 	for _, tt := range tests {

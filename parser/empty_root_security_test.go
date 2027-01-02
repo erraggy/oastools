@@ -39,7 +39,7 @@ info:
 paths: {}
 security: []
 x-a: 1
-`, `{"info":{"title":"t","version":"1"},"paths":{},"security":[],"swagger":"2.0","x-a":1}`,
+`, `{"swagger":"2.0","info":{"title":"t","version":"1"},"paths":{},"security":[],"x-a":1}`,
 		},
 		{
 			"3.1", `openapi: 3.1.0
@@ -62,7 +62,7 @@ info:
 paths: {}
 security: []
 x-a: 1
-`, `{"info":{"title":"t","version":"1"},"openapi":"3.0.3","paths":{},"security":[],"x-a":1}`,
+`, `{"openapi":"3.0.3","info":{"title":"t","version":"1"},"paths":{},"security":[],"x-a":1}`,
 		},
 	}
 	for _, tt := range tests {
