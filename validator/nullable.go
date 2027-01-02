@@ -17,9 +17,10 @@ func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.
 		return
 	}
 	var advice string
-	widensType := false
+	named, widensType := false, false
 	switch types := schemautil.GetSchemaTypes(schema); {
 	case schemautil.IsNullable(schema):
+		named = true
 		advice = `"type" already names "null", so remove "nullable"`
 	case len(types) == 1:
 		widensType = true
@@ -31,7 +32,7 @@ func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.
 		advice = `where the schema's other keywords refuse null, move them into an "anyOf" beside {"type": "null"}`
 	}
 	if widensType {
-		if schemautil.EnumRefusesNull(schema) {
+		if schemautil.EnumIsEmpty(schema) || schemautil.EnumRefusesNull(schema) {
 			advice += `, and add null to "enum"`
 		}
 		if schemautil.ConstRefusesNull(schema, v.oasVersion) {
@@ -40,6 +41,8 @@ func (v *Validator) validateNullableRemoved(schema *parser.Schema, path docpath.
 		if schemautil.LeavesNullUnsettled(schema, v.oasVersion) {
 			advice += `; another keyword beside "type" may refuse null too`
 		}
+	}
+	if !named {
 		// The fixer finds out whether this is so. The rule sees one schema.
 		advice += `; if a oneOf, not or if around it accepts null already, remove "nullable" instead`
 	}

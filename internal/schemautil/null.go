@@ -156,7 +156,12 @@ func LeavesNullUnsettled(s *parser.Schema, version parser.OASVersion) bool {
 		version >= parser.OASVersion310 && (s.DynamicRef != "" || s.If != nil)
 }
 
-// EnumRefusesNull reports whether s has an enum that leaves null out.
+// EnumIsEmpty reports whether s has an enum with no member, which admits nothing,
+// null included.
+func EnumIsEmpty(s *parser.Schema) bool { return s.Enum != nil && len(s.Enum) == 0 }
+
+// EnumRefusesNull reports whether s has an enum with members that leaves null
+// out. [EnumIsEmpty] answers for one with none.
 func EnumRefusesNull(s *parser.Schema) bool {
 	return len(s.Enum) > 0 && !slices.Contains(s.Enum, nil)
 }

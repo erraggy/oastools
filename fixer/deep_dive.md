@@ -145,6 +145,8 @@ the same object after the fix, so the `oneOf` refuses it, and `validate` says
 nothing of that. Nor is a schema read that stands under a key the specification
 does not define, such as `definitions` in place of `$defs`: one there is not fixed,
 and a `oneOf` there, or one that reaches a schema through it, is not kept.
+A schema under `additionalItems`, which OAS 3.1 dropped, or under a field that only
+OAS 3.2 has, such as `itemSchema` in an OAS 3.1 document, is not fixed either.
 
 The fix reads the document's version and, like the validator's schema rules, not
 its `jsonSchemaDialect`.

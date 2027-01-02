@@ -17,7 +17,8 @@ import (
 //
 // It visits what stands where the specification says to ignore it as well, such
 // as beside a $ref in a parameter, which the validator says nothing about: what
-// a fix writes there is ignored as what it replaced was.
+// a fix writes there is ignored as what it replaced was. [walkDefinedSchemas]
+// leaves out the keywords and fields that the version of the document lacks.
 //
 // It hands on no path, since most schemas need no fix: a visit that reports
 // something asks [schemaWalk.at] where it stands.
@@ -29,12 +30,25 @@ type schemaWalk struct {
 	// visited holds the schemas and encodings the walk has been to. Every loop
 	// below a path item goes through one of them.
 	visited map[any]struct{}
+	// defined is the version whose keywords and fields alone are walked, or the
+	// zero value to walk all that the parser reads.
+	defined parser.OASVersion
 }
 
 // walkSchemas calls visit for every schema of doc. While visit runs, the walk it
 // is given says where the schema is.
 func walkSchemas(doc *parser.OAS3Document, visit func(*schemaWalk, *parser.Schema)) {
-	w := &schemaWalk{visited: make(map[any]struct{})}
+	(&schemaWalk{}).document(doc, visit)
+}
+
+// walkDefinedSchemas is walkSchemas without the schemas under a keyword or field
+// that the version of doc does not define, so that a fix reports nothing there.
+func walkDefinedSchemas(doc *parser.OAS3Document, visit func(*schemaWalk, *parser.Schema)) {
+	(&schemaWalk{defined: doc.OASVersion}).document(doc, visit)
+}
+
+func (w *schemaWalk) document(doc *parser.OAS3Document, visit func(*schemaWalk, *parser.Schema)) {
+	w.visited = make(map[any]struct{})
 	w.visit = func(s *parser.Schema) { visit(w, s) }
 
 	if comp := doc.Components; comp != nil {
@@ -43,7 +57,9 @@ func walkSchemas(doc *parser.OAS3Document, visit func(*schemaWalk, *parser.Schem
 		walkHeld(w, "components.headers", comp.Headers, w.header)
 		walkHeld(w, "components.requestBodies", comp.RequestBodies, w.requestBody)
 		walkHeld(w, "components.responses", comp.Responses, w.response)
-		walkHeld(w, "components.mediaTypes", comp.MediaTypes, w.mediaType)
+		if w.hasOAS32Fields() {
+			walkHeld(w, "components.mediaTypes", comp.MediaTypes, w.mediaType)
+		}
 	}
 	pathItemsOAS3(doc).each(func(place pathItemPlace) bool {
 		w.base = place.under
@@ -56,6 +72,11 @@ func walkSchemas(doc *parser.OAS3Document, visit func(*schemaWalk, *parser.Schem
 
 // at is the place of the schema being visited.
 func (w *schemaWalk) at() docpath.Route { return w.trail.RouteUnder(w.base) }
+
+// hasOAS32Fields reports whether the fields that OAS 3.2 added are walked.
+func (w *schemaWalk) hasOAS32Fields() bool {
+	return w.defined == parser.Unknown || w.defined >= parser.OASVersion320
+}
 
 // first reports whether the walk comes to object, a pointer, for the first time.
 func (w *schemaWalk) first(object any) bool {
@@ -156,10 +177,12 @@ func (w *schemaWalk) mediaType(mt *parser.MediaType) {
 		return
 	}
 	walkField(w, "schema", mt.Schema, w.schema)
-	walkField(w, "itemSchema", mt.ItemSchema, w.schema)
 	walkHeld(w, "encoding", mt.Encoding, w.encoding)
-	walkField(w, "itemEncoding", mt.ItemEncoding, w.encoding)
-	walkListed(w, "prefixEncoding", mt.PrefixEncoding, w.encoding)
+	if w.hasOAS32Fields() {
+		walkField(w, "itemSchema", mt.ItemSchema, w.schema)
+		walkField(w, "itemEncoding", mt.ItemEncoding, w.encoding)
+		walkListed(w, "prefixEncoding", mt.PrefixEncoding, w.encoding)
+	}
 }
 
 func (w *schemaWalk) encoding(enc *parser.Encoding) {
@@ -167,9 +190,11 @@ func (w *schemaWalk) encoding(enc *parser.Encoding) {
 		return
 	}
 	walkHeld(w, "headers", enc.Headers, w.header)
-	walkHeld(w, "encoding", enc.Encoding, w.encoding)
-	walkField(w, "itemEncoding", enc.ItemEncoding, w.encoding)
-	walkListed(w, "prefixEncoding", enc.PrefixEncoding, w.encoding)
+	if w.hasOAS32Fields() {
+		walkHeld(w, "encoding", enc.Encoding, w.encoding)
+		walkField(w, "itemEncoding", enc.ItemEncoding, w.encoding)
+		walkListed(w, "prefixEncoding", enc.PrefixEncoding, w.encoding)
+	}
 }
 
 // schema visits s and every schema nested in it.
@@ -188,7 +213,9 @@ func (w *schemaWalk) schema(s *parser.Schema) {
 
 	w.schemaOrBool("items", s.Items)
 	walkListed(w, "prefixItems", s.PrefixItems, w.schema)
-	w.schemaOrBool("additionalItems", s.AdditionalItems)
+	if w.defined < parser.OASVersion310 { // JSON Schema 2020-12 dropped it
+		w.schemaOrBool("additionalItems", s.AdditionalItems)
+	}
 	w.schemaOrBool("unevaluatedItems", s.UnevaluatedItems)
 	walkField(w, "contains", s.Contains, w.schema)
 

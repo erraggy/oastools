@@ -40,7 +40,7 @@ func (f *Fixer) fixNullable(doc *parser.OAS3Document, result *FixResult) {
 	leave := nullableToLeave(doc, choices, named)
 	var lists widenedLists
 
-	walkSchemas(doc, func(w *schemaWalk, s *parser.Schema) {
+	walkDefinedSchemas(doc, func(w *schemaWalk, s *parser.Schema) {
 		if !s.Nullable {
 			return
 		}
@@ -61,7 +61,7 @@ func (f *Fixer) fixNullable(doc *parser.OAS3Document, result *FixResult) {
 				description = "removed 'nullable: true' beside a 'type' that has 'null' already"
 			}
 			switch {
-			case schemautil.EnumRefusesNull(s) || schemautil.ConstRefusesNull(s, doc.OASVersion):
+			case refusesWhateverType(s, doc.OASVersion):
 				description += "; null is still not accepted, since 'enum' or 'const' leaves it out"
 			case schemautil.LeavesNullUnsettled(s, doc.OASVersion):
 				description += "; another keyword beside 'type' may still refuse null"
@@ -158,10 +158,9 @@ func nullableToLeave(doc *parser.OAS3Document, choices, named []*parser.Schema) 
 func decides(s *parser.Schema) bool { return s.If != nil && (s.Then != nil || s.Else != nil) }
 
 // refusesWhateverType reports whether an enum or a const of s refuses null, so
-// that it does whatever its type becomes. An empty enum admits nothing.
+// that it does whatever its type becomes.
 func refusesWhateverType(s *parser.Schema, version parser.OASVersion) bool {
-	return s.Enum != nil && len(s.Enum) == 0 ||
-		schemautil.EnumRefusesNull(s) || schemautil.ConstRefusesNull(s, version)
+	return schemautil.EnumIsEmpty(s) || schemautil.EnumRefusesNull(s) || schemautil.ConstRefusesNull(s, version)
 }
 
 // goesOnRefusing reports whether the keywords of s alone refuse null, and will

@@ -36,6 +36,7 @@ func TestNullableReplaced(t *testing.T) {
 		{"a list with null", `{type: [string, "null"], nullable: true}`, []any{"string", "null"}, removed},
 		{"null alone", `{type: "null", nullable: true}`, "null", removed},
 		{"an enum without null", `{type: string, enum: [a], nullable: true}`, []any{"string", "null"}, replaced + notAccepted},
+		{"an empty enum", `{type: string, enum: [], nullable: true}`, []any{"string", "null"}, replaced + notAccepted},
 		{"an enum with null", `{type: string, enum: [a, null], nullable: true}`, []any{"string", "null"}, replaced},
 		{"a const", `{type: string, const: a, nullable: true}`, []any{"string", "null"}, replaced + notAccepted},
 		{"a type beside a $ref", `{$ref: '#/components/schemas/Other', type: string, nullable: true}`, []any{"string", "null"}, replaced + unsettled},
@@ -191,6 +192,32 @@ func TestNullableFixedWhereverTheValidatorWarns(t *testing.T) {
 	}
 }
 
+// At 3.1 the same document holds fields that only 3.2 defines, and the fix says
+// nothing of a schema there either.
+func TestNullableLeftUnderAFieldTheVersionLacks(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(strings.Replace(nullableEverywhere, "3.2.0", "3.1.0", 1))))
+	require.NoError(t, err)
+	warned := nullableWarnings(t, parsed)
+	require.NotEmpty(t, warned)
+	result, err := New().FixParsed(*parsed)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, warned, fixPaths(result))
+	assert.NotContains(t, strings.Join(fixPaths(result), "\n"), "itemSchema")
+}
+
+// A schema a field the version lacks holds is fixed where it stands elsewhere too.
+func TestNullableFixedAtItsDefinedPlace(t *testing.T) {
+	shared := &parser.Schema{Type: "string", Nullable: true}
+	result, err := New().FixParsed(parser.ParseResult{Version: "3.1.0", OASVersion: parser.OASVersion310, Document: &parser.OAS3Document{
+		OpenAPI: "3.1.0", OASVersion: parser.OASVersion310, Info: &parser.Info{Title: "t", Version: "1"},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{
+			"A": {AdditionalItems: shared}, "B": {Properties: map[string]*parser.Schema{"p": shared}},
+		}},
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"components.schemas.B.properties.p"}, fixPaths(result))
+}
+
 // Every field of a schema that can hold another is walked, one the parser gains
 // later included, and by the validator too.
 func TestNullableFixedUnderEverySchemaKeyword(t *testing.T) {
@@ -226,16 +253,16 @@ func TestNullableFixedUnderEverySchemaKeyword(t *testing.T) {
 			if field.Name == "AdditionalItems" {
 				// JSON Schema 2020-12 has no such keyword, so nothing is said of it.
 				require.Empty(t, warned)
-				warned = nil
-			} else {
-				require.Len(t, warned, 1, field.Name)
+				result, err := New().FixParsed(doc)
+				require.NoError(t, err)
+				assert.Empty(t, result.Fixes)
+				continue
 			}
+			require.Len(t, warned, 1, field.Name)
 			result, err := New().FixParsed(doc)
 			require.NoError(t, err)
 			require.Len(t, result.Fixes, 1, field.Name)
-			if warned != nil {
-				assert.Equal(t, warned[0], result.Fixes[0].Path)
-			}
+			assert.Equal(t, warned[0], result.Fixes[0].Path)
 			assert.Empty(t, nullableWarnings(t, result.ToParseResult()), field.Name)
 		}
 	}
