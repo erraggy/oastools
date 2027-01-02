@@ -913,15 +913,20 @@ func heldSchemaRef(ref, prefix, token, name string, renames refRenameMap) (newRe
 }
 
 // lookupSchemaRef resolves a reference to a schema by name against the rename
-// map, trying its exact spelling before the decoded fallback. held reports that
-// the document holds a schema of that name, and newRef is empty for one that
-// keeps its name (see [buildRefRenameMap]).
-func lookupSchemaRef(ref string, renames refRenameMap) (newRef string, held bool) {
-	if newRef, held, _ = schemaEntry(renames, ref); held {
-		return newRef, true
+// map: a schema called what the reference spells, then one called what the
+// reference decodes to, then one whose own name decodes to what the reference
+// decodes to or, last, to what it spells. newRef is empty where the document
+// holds no such schema, and for one that keeps its name (see
+// [buildRefRenameMap]).
+func lookupSchemaRef(ref string, renames refRenameMap) (newRef string) {
+	spelled, held, decoded := schemaEntry(renames, ref)
+	if held && !decoded {
+		return spelled
 	}
-	newRef, held, _ = schemaEntry(renames, canonicalSchemaRefKey(ref))
-	return newRef, held
+	if newRef, held, _ = schemaEntry(renames, canonicalSchemaRefKey(ref)); held {
+		return newRef
+	}
+	return spelled
 }
 
 // rewriteSchemaRefs recursively rewrites $ref values in a schema using the rename map.
@@ -1070,22 +1075,38 @@ func rewriteSchemaRefs(schema *parser.Schema, renames refRenameMap) {
 //
 // Both prefixes are tried because a rename map is built for one OAS version, so
 // the other simply matches nothing.
+//
+// The answer is remembered, as [lookupRenamedRef] remembers its own, and apart
+// from those: a value can have the spelling of a reference and another answer.
 func lookupRenamedMappingValue(ref string, renames refRenameMap) (string, bool) {
+	answer, known := renames.mappings[ref]
+	if !known {
+		answer = renamedMappingValue(ref, renames)
+		if renames.mappings != nil {
+			renames.mappings[ref] = answer
+		}
+	}
+	return answer, answer != ""
+}
+
+// renamedMappingValue works out what replaces a discriminator mapping value, or
+// "" where the value stands.
+func renamedMappingValue(ref string, renames refRenameMap) string {
 	if newRef, ok := lookupRenamedRef(ref, renames); ok {
-		return newRef, true
+		return newRef
 	}
 
 	for _, prefix := range [2]string{pathutil.RefPrefixSchemas, pathutil.RefPrefixDefinitions} {
 		// A bare name is one name whatever it holds, so it is never read as a
 		// pointer into a schema.
-		if newRef, _ := lookupSchemaRef(prefix+ref, renames); newRef != "" {
+		if newRef := lookupSchemaRef(prefix+ref, renames); newRef != "" {
 			// Values are escaped for a pointer, so the escaping is reversed
 			// before the name goes back as a bare value.
-			return pathutil.UnescapeRefToken(extractSchemaNameFromRefPath(newRef)), true
+			return pathutil.UnescapeRefToken(extractSchemaNameFromRefPath(newRef))
 		}
 	}
 
-	return "", false
+	return ""
 }
 
 // extractSchemaNameFromRefPath extracts the schema name from a $ref path.

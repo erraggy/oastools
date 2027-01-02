@@ -83,7 +83,13 @@ func buildRefRenameMap(renames map[string]string, kept []string, accessor parser
 		}
 	}
 
-	return refRenameMap{refs: refs, answers: make(map[string]string), schemas: schemas, visited: new(visited)}
+	return refRenameMap{
+		refs:     refs,
+		answers:  make(map[string]string),
+		mappings: make(map[string]string),
+		schemas:  schemas,
+		visited:  new(visited),
+	}
 }
 
 // quotedName returns a name out of the document as a description quotes it. A

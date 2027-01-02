@@ -238,6 +238,10 @@ type refNames struct {
 	// cost of one, as a YAML alias does, so its names are made once.
 	decoded map[string][]string
 
+	// bare holds the spellings of each discriminator mapping value that is a
+	// name with an escape in it, for the same reason.
+	bare map[string][]string
+
 	// visited holds the schemas the pass has collected from, those written as
 	// a map included. What they refer to is known, so none is read again, for
 	// another schema that holds it either.
@@ -421,9 +425,10 @@ func collectSchemaRefsRecursive(refs *[]string, schema *parser.Schema, names *re
 // [refNames.append] alone only recognizes the pointer spelling, because it also
 // serves real $ref values where a bare name must not match. Used on its own here
 // it made pruning delete a schema referenced only by a bare mapping value, which
-// is a legal document losing content. The bare value is appended as one more
-// candidate rather than resolved: every caller looks each name up in the schemas
-// map before acting, so a value that names no schema costs a lookup and no more —
+// is a legal document losing content. The bare value is appended as a candidate,
+// in each spelling [appendNameSpellings] gives, rather than resolved: every
+// caller looks each name up in the schemas map before acting, so a value that
+// names no schema costs a lookup and no more —
 // the same contract [refNames.append] documents for its own candidates.
 func appendDiscriminatorTargetNames(dst []string, value string, names *refNames) []string {
 	if value == "" {
@@ -436,10 +441,28 @@ func appendDiscriminatorTargetNames(dst []string, value string, names *refNames)
 	// legitimately contain "/", and this repo's own generic-name fixer produces
 	// exactly that shape, e.g. "Dog[example.com/pkg.Breed]". Excluding "/" here
 	// made pruning delete schemas referenced only by such a name.
-	if !strings.Contains(value, "#") && !slices.Contains(dst, value) {
-		dst = append(dst, value)
+	if strings.Contains(value, "#") {
+		return dst
 	}
-	return dst
+	// Two searches for one byte each, and not one for either, which reads a long
+	// value a byte at a time at every place it is written.
+	if strings.IndexByte(value, '%') < 0 && strings.IndexByte(value, '~') < 0 {
+		if !slices.Contains(dst, value) {
+			dst = append(dst, value)
+		}
+		return dst
+	}
+	// A rename follows a bare value to the schema it decodes to where none is
+	// called what it spells (see [lookupSchemaRef]), so that schema is kept too.
+	spellings, known := names.bare[value]
+	if !known {
+		spellings = appendNameSpellings(nil, value)
+		if names.bare == nil {
+			names.bare = make(map[string][]string)
+		}
+		names.bare[value] = spellings
+	}
+	return append(dst, spellings...)
 }
 
 // isPathItemEmpty returns true if the path item has no operations defined.

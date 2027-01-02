@@ -17,6 +17,9 @@ type refRenameMap struct {
 	refs map[string]string
 	// answers remembers the result for each reference spelled as it was seen.
 	answers map[string]string
+	// mappings remembers the result for each discriminator mapping value, where
+	// a bare name is a schema's and no reference.
+	mappings map[string]string
 	// schemas holds every schema of the document under the name it had before
 	// the pass, so that a pointer that goes on past a name can be followed.
 	schemas map[string]*parser.Schema
