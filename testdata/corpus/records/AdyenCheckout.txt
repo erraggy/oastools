@@ -92,7 +92,7 @@ order sha256 891938f2b5be1df7231ba1bada83f62d0edb52a5bfe65d746fea4d3c429d5114
 == generate (client, server, types)
 files 26  types 264  operations 28
 issues: critical 0  warning 0  info 0
-go files 25  sha256 01d556f87cf685a854bd1efd6719fa84a5b2936e722893d44db7dd7e48308ef0
+go files 25  sha256 89142068730919e027d3fb2c5fcab9d65711c9f2cc966b6e8d6bd57537e18952
 other files (not hashed): README.md
 
 == diff with itself

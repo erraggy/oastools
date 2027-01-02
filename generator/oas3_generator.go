@@ -342,6 +342,7 @@ func (cg *oas3CodeGenerator) generateSingleClient() error {
 	buf.WriteString("\t\"net/http\"\n")
 	buf.WriteString("\t\"net/url\"\n")
 	buf.WriteString("\t\"strings\"\n")
+	writeQueryHelperImports(&buf)
 	// time is always needed: writeClientBoilerplate emits a default HTTP timeout using time.Second.
 	buf.WriteString("\t\"time\"\n")
 	buf.WriteString(")\n\n")
@@ -531,7 +532,7 @@ func (cg *oas3CodeGenerator) generateClientMethod(methodName, path, method strin
 	responseType := cg.getResponseType(op)
 
 	writeClientMethod(&buf, op, methodName, method, path, params, pathParams, queryParams,
-		hasBody, contentType, responseType, cg.paramToGoType, cg.result.limit)
+		hasBody, contentType, responseType, cg.paramToGoType, cg.querySerial, cg.result.limit)
 
 	return buf.String(), nil
 }
