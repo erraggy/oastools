@@ -2,6 +2,7 @@ package converter
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/httputil"
@@ -17,34 +18,39 @@ import (
 // response at path, as the example of its media type in content. It reports each
 // whose media type content does not have.
 func (c *Converter) responseExamplesToContent(examples map[string]any, content map[string]*parser.MediaType, result *ConversionResult, path docpath.Route) {
+	byKey := sync.OnceValue(func() map[string]*parser.MediaType { return mediaTypesByKey(content) })
 	for _, name := range maputil.SortedKeys(examples) {
 		at := path.Child("examples", name)
-		media := mediaTypeNamed(content, name)
+		media := content[name]
+		if media == nil { // it may be written in another case
+			media = byKey()[httputil.MediaTypeKey(name)]
+		}
 		switch {
 		case examples[name] == nil:
 			c.addInfoWithContext(result, at, "Response example is dropped: it is null", "An example written as null cannot be told from none")
-		case media == nil || media.Example != nil:
+		case media == nil:
 			c.addInfoWithContext(result, at, "Response example is dropped: the response has no such media type",
 				"OAS 2.0 requires the media type of an example to be one the operation produces. Add it to 'produces' to keep the example")
+		case media.Example != nil:
+			c.addInfoWithContext(result, at, "Response example is dropped: another spelling of its media type has one",
+				"Media types are compared without regard to case, and each has one example")
 		default:
 			media.Example = parser.DeepCopyExtensionValue(examples[name])
 		}
 	}
 }
 
-// mediaTypeNamed returns the entry of content for the media type name, which is
-// written in any case, or nil.
-func mediaTypeNamed(content map[string]*parser.MediaType, name string) *parser.MediaType {
-	if media := content[name]; media != nil {
-		return media
-	}
-	key := httputil.MediaTypeKey(name)
+// mediaTypesByKey returns the entries of content by the form under which media types
+// are compared. Of two that share one, the first by name is taken.
+func mediaTypesByKey(content map[string]*parser.MediaType) map[string]*parser.MediaType {
+	byKey := make(map[string]*parser.MediaType, len(content))
 	for _, mediaType := range maputil.SortedKeys(content) {
-		if httputil.MediaTypeKey(mediaType) == key {
-			return content[mediaType]
+		key := httputil.MediaTypeKey(mediaType)
+		if byKey[key] == nil {
+			byKey[key] = content[mediaType]
 		}
 	}
-	return nil
+	return byKey
 }
 
 // contentToResponseExamples returns the examples field of an OAS 2.0 response for

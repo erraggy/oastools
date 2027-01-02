@@ -2,12 +2,14 @@ package converter
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -79,6 +81,9 @@ func TestConvertResponseExamplesFromOAS2(t *testing.T) {
 			`{"description":"d","content":{"application/json":{"schema":{"type":"integer"},"example":0}}}`, nil},
 		{"another case", "[application/json]", `{description: d, schema: {type: integer}, examples: {Application/JSON: 1}}`,
 			`{"description":"d","content":{"application/json":{"schema":{"type":"integer"},"example":1}}}`, nil},
+		{"two spellings", "[application/json]", `{description: d, schema: {type: integer}, examples: {application/json: 2, Application/JSON: 1}}`,
+			`{"description":"d","content":{"application/json":{"schema":{"type":"integer"},"example":1}}}`,
+			[]string{"examples.application/json: Response example is dropped: another spelling of its media type has one"}},
 		{"a media type not produced", "[application/json]", `{description: d, schema: {type: integer}, examples: {text/csv: "1"}}`,
 			`{"description":"d","content":{"application/json":{"schema":{"type":"integer"}}}}`,
 			[]string{"examples.text/csv: Response example is dropped: the response has no such media type"}},
@@ -95,6 +100,28 @@ func TestConvertResponseExamplesFromOAS2(t *testing.T) {
 			assert.Equal(t, tt.issues, issues, "%s to %s", tt.name, target)
 		}
 	}
+}
+
+// The media types are read once for all the examples whose names are written in
+// another case, and not once for each.
+func TestResponseExamplesInAnotherCaseAreFoundCheaply(t *testing.T) {
+	const count = 300
+	examples := make(map[string]any, count)
+	content := make(map[string]*parser.MediaType, count)
+	for i := range count {
+		examples[fmt.Sprintf("Application/X%d", i)] = i
+		content[fmt.Sprintf("application/x%d", i)] = &parser.MediaType{}
+	}
+	c, result := New(), &ConversionResult{}
+	allocated := testing.AllocsPerRun(3, func() {
+		for _, media := range content {
+			media.Example = nil
+		}
+		c.responseExamplesToContent(examples, content, result, docpath.RouteOf("responses"))
+	})
+	assert.Empty(t, result.Issues)
+	assert.Equal(t, 7, content["application/x7"].Example)
+	assert.Less(t, allocated, float64(20*count), "allocations for %d examples", count)
 }
 
 func TestConvertResponseExamplesToOAS2(t *testing.T) {
