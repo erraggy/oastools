@@ -6,6 +6,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,7 +29,7 @@ type dispatcher struct {
 // When validator is non-nil, each operation's chain validates the request
 // before invoking the handler, so validation runs only for a request whose
 // path and method already matched an operation.
-func (s *ServerBuilder) buildDispatcher(routes []operationRoute, validator *httpvalidator.Validator) http.Handler {
+func (s *ServerBuilder) buildDispatcher(routes []operationRoute, validator *httpvalidator.Validator, matcher *httpvalidator.RequestMatcher) http.Handler {
 	d := &dispatcher{
 		routes:           make(map[string]map[string]operationRoute),
 		chains:           make(map[string]map[string]http.Handler),
@@ -62,21 +63,21 @@ func (s *ServerBuilder) buildDispatcher(routes []operationRoute, validator *http
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Get matched path from context
-		matchedPath, _ := r.Context().Value(matchedPathKey{}).(string)
-		if matchedPath == "" {
+		matched, _ := r.Context().Value(matchedPathKey{}).(matchedRoute)
+		if matched.template == "" {
 			d.serveNotFound(w, r)
 			return
 		}
 
 		// Find route
-		methods, ok := d.routes[matchedPath]
+		methods, ok := d.routes[matched.template]
 		if !ok {
 			d.serveNotFound(w, r)
 			return
 		}
 
 		if _, ok := methods[r.Method]; !ok {
-			w.Header().Set("Allow", strings.Join(d.allowedMethods(methods), ", "))
+			w.Header().Set("Allow", strings.Join(d.allowedMethods(methods, matcher, matched), ", "))
 			if d.methodNotAllowed != nil {
 				d.methodNotAllowed.ServeHTTP(w, r)
 				return
@@ -85,7 +86,7 @@ func (s *ServerBuilder) buildDispatcher(routes []operationRoute, validator *http
 			return
 		}
 
-		d.chains[matchedPath][r.Method].ServeHTTP(w, r)
+		d.chains[matched.template][r.Method].ServeHTTP(w, r)
 	})
 }
 
@@ -206,9 +207,16 @@ func (d *dispatcher) buildRequest(r *http.Request, route operationRoute) *Reques
 	return req
 }
 
-// allowedMethods returns a sorted list of allowed methods for a path.
-func (d *dispatcher) allowedMethods(methods map[string]operationRoute) []string {
+// allowedMethods returns a sorted list of the route's methods that are
+// served under the matched base path, or every method when no matcher is
+// provided. Only methods with a route can appear in Allow.
+func (d *dispatcher) allowedMethods(methods map[string]operationRoute, matcher *httpvalidator.RequestMatcher, matched matchedRoute) []string {
 	result := maputil.SortedKeys(methods)
+	if matcher != nil {
+		result = slices.DeleteFunc(result, func(method string) bool {
+			return !matcher.ServesMethod(matched.template, matched.base, method)
+		})
+	}
 	return result
 }
 
