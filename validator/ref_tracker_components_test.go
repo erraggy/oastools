@@ -292,6 +292,116 @@ definitions:
 	}
 }
 
+// TestRefTrackerReferenceIntoAComponent checks that a $ref to a value inside a
+// component leaves the operations that use the whole component on its label, and
+// that one to another value inside it adds nothing.
+func TestRefTrackerReferenceIntoAComponent(t *testing.T) {
+	tracker, doc := trackerFor(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/R.1'}
+  /b:
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/S'}
+  /c:
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/R'}
+  /d:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {$ref: '#/components/schemas/User/properties/home'}}
+        - {name: b, in: query, schema: {$ref: '#/components/schemas/User/properties/%6Cast'}}
+      responses:
+        '200': {description: ok}
+  /e:
+    get:
+      parameters:
+        - {name: a, in: query, schema: {$ref: '#/components/schemas/User/properties/home/properties/city'}}
+      responses:
+        '200': {description: ok}
+components:
+  responses:
+    R: {description: a name that R.1 begins with}
+    R.1:
+      description: ok
+      headers:
+        H: {schema: {type: string}}
+    S:
+      description: ok
+      headers:
+        H: {$ref: '#/components/responses/R.1/headers/H'}
+  schemas:
+    User:
+      type: object
+      properties:
+        last: {type: string}
+        home: {type: object, properties: {city: {type: string}}}
+`)
+	for path, want := range map[string]issues.OperationContext{
+		"components.responses.R.1.headers.H.schema":                 {Method: "GET", Path: "/a", IsReusableComponent: true, AdditionalRefs: 1},
+		"components.responses.R":                                    {Method: "GET", Path: "/c", IsReusableComponent: true},
+		"components.schemas.User.properties.home.properties.city.x": {Method: "GET", Path: "/d", IsReusableComponent: true, AdditionalRefs: 1},
+		"components.schemas.User.properties.home.type":              {Method: "GET", Path: "/d", IsReusableComponent: true},
+		"components.schemas.User.properties.last":                   {Method: "GET", Path: "/d", IsReusableComponent: true},
+		"components.schemas.User.type":                              {Method: "GET", Path: "/d", IsReusableComponent: true, AdditionalRefs: 1},
+	} {
+		ctx := tracker.getOperationContext(path, doc)
+		require.NotNil(t, ctx, path)
+		assert.Equal(t, want, *ctx, path)
+	}
+}
+
+// TestRefTrackerIgnoresWhatIsBesideAReference checks that a schema named only in
+// what the validator ignores, beside the $ref of a response, parameter, request
+// body or header, is used by nothing.
+func TestRefTrackerIgnoresWhatIsBesideAReference(t *testing.T) {
+	ghost := map[string]*parser.MediaType{"application/json": {Schema: &parser.Schema{Ref: "#/components/schemas/Ghost"}}}
+	for name, op := range map[string]*parser.Operation{
+		"response":     {Responses: &parser.Responses{Default: &parser.Response{Ref: "#/components/responses/Alias"}}},
+		"parameter":    {Parameters: []*parser.Parameter{{Ref: "#/components/parameters/Alias"}}},
+		"request body": {RequestBody: &parser.RequestBody{Ref: "#/components/requestBodies/Alias"}},
+		"header": {Responses: &parser.Responses{Default: &parser.Response{
+			Headers: map[string]*parser.Header{"X": {Ref: "#/components/headers/Alias"}},
+		}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tracker := newRefTrackerOAS3(&parser.OAS3Document{
+				Paths: parser.Paths{"/a": {Get: op}},
+				Components: &parser.Components{
+					Responses:     map[string]*parser.Response{"Alias": {Ref: "#/components/responses/To", Content: ghost}, "To": {}},
+					Parameters:    map[string]*parser.Parameter{"Alias": {Ref: "#/components/parameters/To", Content: ghost}, "To": {}},
+					RequestBodies: map[string]*parser.RequestBody{"Alias": {Ref: "#/components/requestBodies/To", Content: ghost}, "To": {}},
+					Headers:       map[string]*parser.Header{"Alias": {Ref: "#/components/headers/To", Content: ghost}, "To": {}},
+					Schemas:       map[string]*parser.Schema{"Ghost": {Type: "string"}},
+				},
+			})
+			count, _ := tracker.operationsUsing("components.schemas.Ghost")
+			assert.Zero(t, count)
+			used := 0
+			for _, kind := range []string{"responses", "parameters", "requestBodies", "headers"} {
+				n, _ := tracker.operationsUsing("components." + kind + ".To")
+				used += n
+			}
+			assert.Equal(t, 1, used)
+		})
+	}
+
+	oas2 := newRefTrackerOAS2(&parser.OAS2Document{
+		Paths: parser.Paths{"/a": {Get: &parser.Operation{
+			Parameters: []*parser.Parameter{{Ref: "#/parameters/To", Schema: &parser.Schema{Ref: "#/definitions/Ghost"}}},
+			Responses:  &parser.Responses{Default: &parser.Response{Ref: "#/responses/To", Schema: &parser.Schema{Ref: "#/definitions/Ghost"}}},
+		}}},
+		Definitions: map[string]*parser.Schema{"Ghost": {Type: "string"}},
+	})
+	count, _ := oas2.operationsUsing("definitions.Ghost")
+	assert.Zero(t, count)
+}
+
 // TestRefTrackerCountsOperationsSharingAComponent checks the number of other
 // operations a label gives for a schema some hold directly and others share
 // through a response.

@@ -67,9 +67,15 @@ type refTracker struct {
 	stack   []int
 }
 
-// componentUses is what uses one component: the $ref strings that name it.
+// componentUses is what uses one component, or one value inside a component that
+// a $ref names directly.
 type componentUses struct {
-	refs []int
+	// refs are the $ref strings that name it, and inside those that name a value
+	// inside it.
+	refs, inside []int
+	// within holds the paths of the component and of the values this one is inside
+	// of, whose refs use it as well. It is empty for a component.
+	within []string
 
 	// counted is set once count and lowest hold the answer for this component.
 	counted bool
@@ -292,9 +298,14 @@ func (rt *refTracker) trackMessageRefs(op *parser.Operation, from referrer) {
 	}
 }
 
-// trackRequestBodyRefs tracks the refs in a request body.
+// trackRequestBodyRefs tracks the refs in a request body. Here and in a response,
+// a parameter and a header, what is written beside a $ref is ignored by the
+// validator, so it uses nothing.
 func (rt *refTracker) trackRequestBodyRefs(body *parser.RequestBody, from referrer) {
-	rt.refer(toRequestBody, body.Ref, from)
+	if body.Ref != "" {
+		rt.refer(toRequestBody, body.Ref, from)
+		return
+	}
 	rt.trackContentRefs(body.Content, from)
 }
 
@@ -378,14 +389,20 @@ func (rt *refTracker) trackOperationRefsOAS2(op *parser.Operation, from referrer
 // trackResponseRefsOAS2 tracks refs in an OAS 2.0 response, which holds its schema
 // directly.
 func (rt *refTracker) trackResponseRefsOAS2(resp *parser.Response, from referrer) {
-	rt.refer(toResponse, resp.Ref, from)
+	if resp.Ref != "" {
+		rt.refer(toResponse, resp.Ref, from)
+		return
+	}
 	rt.trackSchemaRefs(resp.Schema, from)
 }
 
 // trackParameterRefs tracks refs in a parameter. An OAS 2.0 parameter has no
 // content.
 func (rt *refTracker) trackParameterRefs(param *parser.Parameter, from referrer) {
-	rt.refer(toParameter, param.Ref, from)
+	if param.Ref != "" {
+		rt.refer(toParameter, param.Ref, from)
+		return
+	}
 	rt.trackSchemaRefs(param.Schema, from)
 	if rt.oas2 == nil {
 		rt.trackContentRefs(param.Content, from)
@@ -394,7 +411,10 @@ func (rt *refTracker) trackParameterRefs(param *parser.Parameter, from referrer)
 
 // trackResponseRefs tracks refs in an OAS 3.x response.
 func (rt *refTracker) trackResponseRefs(resp *parser.Response, from referrer) {
-	rt.refer(toResponse, resp.Ref, from)
+	if resp.Ref != "" {
+		rt.refer(toResponse, resp.Ref, from)
+		return
+	}
 	for _, link := range resp.Links {
 		if link != nil {
 			rt.refer(toLink, link.Ref, from)
@@ -411,7 +431,10 @@ func (rt *refTracker) trackHeaderRefs(header *parser.Header, from referrer) {
 	if header == nil {
 		return
 	}
-	rt.refer(toHeader, header.Ref, from)
+	if header.Ref != "" {
+		rt.refer(toHeader, header.Ref, from)
+		return
+	}
 	rt.trackSchemaRefs(header.Schema, from)
 	rt.trackContentRefs(header.Content, from)
 }
@@ -588,11 +611,17 @@ func (rt *refTracker) expandRefOAS2(kind refKind, ref string, from referrer) {
 }
 
 // lookupUsed returns the entries of a components map that ref leads into, and
-// records each of them as used by from.
+// records each of them as used by from: whole, or a value inside it.
 func lookupUsed[T any](rt *refTracker, components map[string]T, ref, prefix string, from referrer) []heldComponent[T] {
 	held := lookupComponents(components, ref, prefix)
 	for _, component := range held {
-		rt.addUse(normalizeRef(prefix+pathutil.EscapeRefToken(component.name)), from.ref)
+		entry := normalizeRef(prefix + pathutil.EscapeRefToken(component.name))
+		uses := rt.usesOf(entry)
+		if entry == normalizeRef(ref) || entry == normalizeDecodedRef(ref) {
+			uses.refs = appendID(uses.refs, from.ref)
+		} else {
+			uses.inside = appendID(uses.inside, from.ref)
+		}
 	}
 	return held
 }
@@ -622,23 +651,33 @@ func (rt *refTracker) recordRef(ref string, by int) {
 		return
 	}
 	decoded := normalizeDecodedRef(ref)
-	if !strings.HasPrefix(ref, "#/") {
-		// The fragment as written does not open with "/", so it names nothing as
-		// written, and only the decoded spelling is read.
-		if decoded != "" {
-			rt.addUse(decoded, by)
+	if strings.HasPrefix(ref, "#/") {
+		rt.addUse(normalized, strings.TrimPrefix(ref, "#/"), by)
+		if decoded == "" || decoded == normalized || rt.exact[ref] {
+			return
 		}
-		return
 	}
-	rt.addUse(normalized, by)
-	if decoded != "" && decoded != normalized && !rt.exact[ref] {
-		rt.addUse(decoded, by)
+	// A fragment as written that does not open with "/" names nothing as written,
+	// and only the decoded spelling is read.
+	if decoded != "" {
+		// normalizeDecodedRef has decoded ref already, so this cannot fail.
+		body, _ := url.PathUnescape(ref[1:])
+		rt.addUse(decoded, strings.TrimPrefix(body, "/"), by)
 	}
 }
 
-// addUse records the $ref string with the id by as using the component at the
-// normalized path.
-func (rt *refTracker) addUse(normalized string, by int) {
+// addUse records the $ref string with the id by as using what is at the normalized
+// path, which the pointer body names.
+func (rt *refTracker) addUse(normalized, body string, by int) {
+	uses := rt.usesOf(normalized)
+	uses.refs = appendID(uses.refs, by)
+	if uses.within == nil && isReusableComponentPath(normalized) {
+		uses.within = pathsAround(body)
+	}
+}
+
+// usesOf returns the entry for a normalized path, adding one when there is none.
+func (rt *refTracker) usesOf(normalized string) *componentUses {
 	uses := rt.uses[normalized]
 	if uses == nil {
 		if rt.uses == nil {
@@ -647,7 +686,27 @@ func (rt *refTracker) addUse(normalized string, by int) {
 		uses = &componentUses{}
 		rt.uses[normalized] = uses
 	}
-	uses.refs = appendID(uses.refs, by)
+	return uses
+}
+
+// pathsAround returns the normalized paths of the component the pointer body leads
+// into and of each value between it and the one the pointer names. They are read
+// from the pointer's tokens, since a dot in the joined path may be part of a name.
+func pathsAround(body string) []string {
+	name := 1
+	if strings.HasPrefix(body, "components/") {
+		name = 2
+	}
+	var paths []string
+	for i := range len(body) {
+		if body[i] != '/' {
+			continue
+		}
+		if name--; name < 0 {
+			paths = append(paths, unescapeRefBody(body[:i]))
+		}
+	}
+	return paths
 }
 
 // heldComponent is an entry of a components map a reference leads into.
@@ -797,7 +856,8 @@ func (rt *refTracker) componentUsesFor(issuePath string) *componentUses {
 
 // visitOperations calls visit once for each operation that uses the component
 // uses describes: those that hold a $ref string that names it, or that reaches one
-// that does through the components in between.
+// that does through the components in between. An operation that uses all of what
+// the value is inside of uses it too.
 func (rt *refTracker) visitOperations(uses *componentUses, visit func(op int)) {
 	rt.gen++
 	// gen wrapped around, so a mark left by an earlier search could equal it.
@@ -833,6 +893,12 @@ func (rt *refTracker) visitOperations(uses *componentUses, visit func(op int)) {
 	}
 
 	push(uses.refs)
+	push(uses.inside)
+	for _, path := range uses.within {
+		if around := rt.uses[path]; around != nil {
+			push(around.refs)
+		}
+	}
 	for len(stack) > 0 {
 		ref := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
