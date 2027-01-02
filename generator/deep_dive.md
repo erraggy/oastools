@@ -496,6 +496,24 @@ When two names would collide in Go, one gets a suffix and the name on the wire d
 
 A path parameter is never a pointer, even when its schema is `nullable`, since a path segment cannot be absent. A client sends a pointer query field as the value it points to, and leaves it out when it is nil.
 
+A client writes each query parameter as its `style` and `explode` say (OAS 3.x; `form` and exploded when neither is written) or as its `collectionFormat` says (OAS 2.0; `csv` when none is written):
+
+| Value | Sent as |
+|-------|---------|
+| text, number, boolean, under any style | `name=value` |
+| `date-time` | `name=2024-01-02T03:04:05Z` (RFC 3339, with the zone and any fraction of a second the value has) |
+| `byte` | base64; `binary` is sent as the bytes themselves |
+| list, exploded (`form` default, `multi`) | `name=a&name=b` |
+| list, not exploded (`form`, `csv`) | `name=a,b` |
+| list, `spaceDelimited` / `ssv`, `pipeDelimited` / `pipes`, `tsv` | `name=a%20b`, `name=a%7Cb`, `name=a%09b` |
+| object, `form` exploded | `property=value` for each property |
+| object, `form` not exploded | `name=property,value,property,value` |
+| object, `deepObject` | `name%5Bproperty%5D=value` for each property |
+
+Every name and value is percent-encoded, so a value stays the value of its own parameter; only the comma that joins a `form` or `csv` list is written as it is. A `style` a query does not take is read as `form`. A `date` is a string and is sent as given. A nil pointer, an empty list and an empty object are not sent, and neither is a property that is null; an empty text is sent as `name=`. The pairs are sent in the order of their names, and those of one name in the order of the list. An exploded `form` object is sent under its property names alone, as the style says, so those names share the query with the other parameters: give such a parameter only names you chose. A value the styles give no form, such as a list or an object inside an object, a list inside a list, a list under `deepObject`, a number that is NaN or infinite, or a value that holds itself, makes the method return an error before anything is sent.
+
+Not read yet: `allowReserved` (a value is always fully encoded, which a server decodes to the same value), the `in: querystring` parameter of OAS 3.2, the `content` of a parameter that has one in place of a `schema` (its value is written as a `form` one, not as that media type), and the `items` type and `collectionFormat` of an OAS 2.0 array parameter's items, whose field is a `[]string`.
+
 A client percent-encodes each path value, so that whatever it holds is sent as the value of that one parameter and cannot change the rest of the request. Every character except ASCII letters, digits, `-`, `.`, `_` and `~` is encoded, as the default `simple` style requires (RFC 6570). Pass the value itself: one that is already encoded is encoded again.
 
 ```go

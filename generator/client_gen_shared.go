@@ -61,12 +61,15 @@ func writeURLBuilding(buf *bytes.Buffer, path string, pathParams []pathParam, re
 }
 
 // writeClientHelpers writes the declarations the client methods use beside the
-// client itself. Those for a path with parameters are left out when no method
-// has one.
+// client itself. Those for a path with parameters, and those for a query, are
+// left out when no method has one.
 func writeClientHelpers(buf *bytes.Buffer, operations operationList) {
 	buf.WriteString(clientHelpers)
 	if operations.fillPaths() {
 		buf.WriteString(requestPathHelpers)
+	}
+	if operations.sendQueries() {
+		buf.WriteString(queryHelpers)
 	}
 }
 
@@ -148,36 +151,6 @@ func queryFieldType(param *parser.Parameter, goType string) string {
 		return "*" + goType
 	}
 	return goType
-}
-
-// writeQueryStringBuilding writes the query string construction code. A pointer
-// is sent as what it points to, and not at all when it is nil.
-func writeQueryStringBuilding(buf *bytes.Buffer, queryParams []*parser.Parameter, fields map[*parser.Parameter]string, paramToGoType func(*parser.Parameter) string, limit *outputLimit) {
-	if len(queryParams) == 0 {
-		return
-	}
-	buf.WriteString("\tquery := make(url.Values)\n")
-	buf.WriteString("\tif params != nil {\n")
-	types := 0
-	for _, param := range queryParams {
-		paramName := fields[param]
-		goType := queryFieldType(param, paramToGoType(param))
-		// writeParamsStruct, which has no limit of its own, writes each of
-		// these types.
-		types += len(goType)
-		limit.hold(buf.Len() + types)
-		if strings.HasPrefix(goType, "*") {
-			fmt.Fprintf(buf, "\t\tif params.%s != nil {\n", paramName)
-			fmt.Fprintf(buf, "\t\t\tquery.Set(%q, fmt.Sprintf(\"%%v\", *params.%s))\n", param.Name, paramName)
-			buf.WriteString("\t\t}\n")
-		} else {
-			fmt.Fprintf(buf, "\t\tquery.Set(%q, fmt.Sprintf(\"%%v\", params.%s))\n", param.Name, paramName)
-		}
-	}
-	buf.WriteString("\t}\n")
-	buf.WriteString("\tif len(query) > 0 {\n")
-	buf.WriteString("\t\tpath += \"?\" + query.Encode()\n")
-	buf.WriteString("\t}\n")
 }
 
 // writeRequestCreation writes the HTTP request creation code.
@@ -290,12 +263,13 @@ func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*pars
 // This is identical between OAS 2.0 and OAS 3.x generators.
 func writeClientMethod(buf *bytes.Buffer, op *parser.Operation, methodName, method, path string,
 	params []string, pathParams []pathParam, queryParams []*parser.Parameter,
-	hasBody bool, contentType, responseType string, paramToGoType func(*parser.Parameter) string, limit *outputLimit) {
+	hasBody bool, contentType, responseType string, paramToGoType func(*parser.Parameter) string,
+	serialOf func(*parser.Parameter) querySerial, limit *outputLimit) {
 	writeMethodDoc(buf, op, methodName, method, path, responseType)
 	writeMethodSignature(buf, methodName, params, responseType)
 	baseURL := writeURLBuilding(buf, path, pathParams, responseType)
 	fields := paramFieldNames(queryParams, map[string]bool{})
-	writeQueryStringBuilding(buf, queryParams, fields, paramToGoType, limit)
+	writeQueryStringBuilding(buf, queryParams, fields, paramToGoType, serialOf, responseType, limit)
 	writeRequestCreation(buf, hasBody, method, baseURL, responseType)
 	writeRequestHeaders(buf, hasBody, contentType)
 	writeRequestEditors(buf, responseType)
