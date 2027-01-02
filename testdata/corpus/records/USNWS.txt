@@ -122,12 +122,16 @@ changes 0
 
 == join with itself (accept-left)
 version 3.1.2
-collisions 227: 180 reported by a collision warning, 47 not reported
-warnings 180
-  messages 180  kinds 2
+collisions 227: 227 reported by a collision warning, 0 not reported
+warnings 227
+  messages 227  kinds 6
   111 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/nws-openapi.json
   69 x warning path_collision paths: path '_' kept existing value: <corpus>/nws-openapi.json -> <corpus>/nws-openapi.json
-  sha256 of all 180 lines 477326115c48f0faf1d2c13368a0d1a91c3855aab9d0693e74c29a205d66684e
+  33 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/nws-openapi.json -> <corpus>/nws-openapi.json
+  8 x warning component_collision components: components.responses '_' kept existing value: <corpus>/nws-openapi.json -> <corpus>/nws-openapi.json
+  4 x warning component_collision components: components.headers '_' kept existing value: <corpus>/nws-openapi.json -> <corpus>/nws-openapi.json
+  2 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/nws-openapi.json -> <corpus>/nws-openapi.json
+  sha256 of all 227 lines 3e1dbda4da01a6f13872f041895b08099d5509e78a8a26a5871f8ccc49518205
 paths 69  operations 69  schemas 111
 output sha256 c5dea18bd966b6f6b29663e5f21bfaeb57137b60eb4ffb696dcd3bd68bed4354
 changes from source 0
