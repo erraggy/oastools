@@ -63,6 +63,10 @@
 // one: a path parameter of a path item under components.pathItems must have
 // required: true at OAS 3.0 too.
 //
+// A number YAML can write and JSON cannot (.inf, -.inf or .nan) is an error wherever
+// it stands in a parsed document, an example or an extension included. A document
+// built in Go, whose ParseResult has no Data, is not searched for one.
+//
 // # Version-Specific Fields
 //
 // A field is reported when the document's declared version does not define it.

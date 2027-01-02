@@ -108,12 +108,15 @@ changes 0
 
 == join with itself (accept-left)
 version 3.1.0
-collisions 708: 699 reported by a collision warning, 9 not reported
-warnings 699
-  messages 699  kinds 2
+collisions 708: 708 reported by a collision warning, 0 not reported
+warnings 708
+  messages 708  kinds 5
   542 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/discord-openapi.json
   157 x warning path_collision paths: path '_' kept existing value: <corpus>/discord-openapi.json -> <corpus>/discord-openapi.json
-  sha256 of all 699 lines 201a4372552d3dee2782ad4e5267f846b215944d994e1ddd3c87d087f9bac707
+  5 x warning component_collision components: components.headers '_' kept existing value: <corpus>/discord-openapi.json -> <corpus>/discord-openapi.json
+  2 x warning component_collision components: components.responses '_' kept existing value: <corpus>/discord-openapi.json -> <corpus>/discord-openapi.json
+  2 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/discord-openapi.json -> <corpus>/discord-openapi.json
+  sha256 of all 708 lines f00a8878b57bb0c4a8b71cb2dbe1836536508de45df7c688d119478c6222fffd
 paths 157  operations 250  schemas 542
 output sha256 36f85c19e4a49b97183b4f775d3886bba47d38e9a577d7bbd57f910e8f6b7e58
 changes from source 0
