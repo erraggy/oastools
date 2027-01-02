@@ -174,7 +174,7 @@ func (q *queryString) write(name, style string, explode, binary bool, value any)
 	if q.err != nil {
 		return
 	}
-	kind, parts, err := queryParts(reflect.ValueOf(value), binary)
+	kind, parts, err := queryParts(reflect.ValueOf(value), binary, false)
 	if err == nil && style == "deepObject" && kind == queryList {
 		err = errors.New("the style deepObject has no form for a list")
 	}
@@ -226,10 +226,17 @@ const (
 )
 
 // queryParts reads a query parameter's value as the texts a query is written
-// from.
-func queryParts(v reflect.Value, binary bool) (kind int, parts []string, err error) {
-	// What a nil pointer holds is of the kind Invalid.
-	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
+// from. An item of a list or a property of an object (inside) has to be a
+// text, so a list or an object there is named and not read: it has no form,
+// and it may be the very one that holds it.
+func queryParts(v reflect.Value, binary, inside bool) (kind int, parts []string, err error) {
+	// What a nil pointer holds is of the kind Invalid. No value a caller
+	// writes by hand is behind this many pointers, and one that leads back to
+	// itself is behind any number.
+	for steps := 0; v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface; steps++ {
+		if steps == 64 {
+			return 0, nil, errors.New("the value holds itself")
+		}
 		v = v.Elem()
 	}
 	switch v.Kind() {
@@ -243,15 +250,21 @@ func queryParts(v reflect.Value, binary bool) (kind int, parts []string, err err
 		}
 	case reflect.Slice, reflect.Array:
 		if v.Type().Elem().Kind() == reflect.Uint8 {
+			// An element can be of a named type, which reflect.Copy refuses.
 			data := make([]byte, v.Len())
-			reflect.Copy(reflect.ValueOf(data), v)
+			for i := range data {
+				data[i] = byte(v.Index(i).Uint())
+			}
 			if binary {
 				return queryText, []string{string(data)}, nil
 			}
 			return queryText, []string{base64.StdEncoding.EncodeToString(data)}, nil
 		}
+		if inside {
+			return queryList, nil, nil
+		}
 		for i := 0; i < v.Len(); i++ {
-			itemKind, item, err := queryParts(v.Index(i), binary)
+			itemKind, item, err := queryParts(v.Index(i), binary, true)
 			if err != nil {
 				return 0, nil, err
 			}
@@ -265,6 +278,9 @@ func queryParts(v reflect.Value, binary bool) (kind int, parts []string, err err
 		if v.Type().Key().Kind() != reflect.String {
 			break
 		}
+		if inside {
+			return queryObject, nil, nil
+		}
 		names := make([]string, 0, v.Len())
 		values := make(map[string]reflect.Value, v.Len())
 		for entries := v.MapRange(); entries.Next(); {
@@ -273,7 +289,7 @@ func queryParts(v reflect.Value, binary bool) (kind int, parts []string, err err
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			propertyKind, property, err := queryParts(values[name], binary)
+			propertyKind, property, err := queryParts(values[name], binary, true)
 			if err != nil {
 				return 0, nil, err
 			}

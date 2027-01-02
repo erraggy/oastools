@@ -263,6 +263,24 @@ func TestQueryValues(t *testing.T) {
 		&ListThingsParams{Ratio: ptr(math.NaN())}, "ratio")
 	refuse(t, "a value JSON cannot hold",
 		&ListThingsParams{Filter: ptr(map[string]any{"a": make(chan int)})}, "filter")
+
+	type octet uint8
+	check(t, "any value: bytes of a named type",
+		&ListThingsParams{Loose: ptr(any([]octet("hi")))}, "loose=aGk%3D")
+	check(t, "any value: an array of bytes of a named type",
+		&ListThingsParams{Loose: ptr(any([2]octet{'h', 'i'}))}, "loose=aGk%3D")
+	inItself := map[string]any{}
+	inItself["self"] = &inItself
+	refuse(t, "an object that holds itself",
+		&ListThingsParams{Filter: &inItself}, "property \"self\"")
+	listInItself := []any{nil}
+	listInItself[0] = listInItself
+	refuse(t, "a list that holds itself",
+		&ListThingsParams{Loose: ptr(any(listInItself))}, "item 0")
+	var pointsAtItself any
+	pointsAtItself = &pointsAtItself
+	refuse(t, "a pointer that leads to itself",
+		&ListThingsParams{Loose: &pointsAtItself}, "query parameter \"loose\": the value holds itself")
 }
 
 func TestRequiredQueryValue(t *testing.T) {

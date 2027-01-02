@@ -91,7 +91,7 @@ order sha256 c5be0bc0b8aee4054078b3255d4ed7b2553d5aa7cb49a4a044121d0009e10ca3
 == generate (client, server, types)
 files 171  types 838  operations 1175
 issues: critical 0  warning 0  info 0
-go files 170  sha256 5b81f9166ce73d2c796263b1bb4420ae7970e6a3e7c41a26b84b750f7d15cedf
+go files 170  sha256 864921ac374b38bb38c89c30989a98a75bcaba5a75faf3a4ad6c58e0386c3a9f
 other files (not hashed): README.md
 
 == diff with itself

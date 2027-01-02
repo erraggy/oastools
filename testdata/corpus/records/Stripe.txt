@@ -112,7 +112,7 @@ issues: critical 0  warning 0  info 4
   info components.schemas.deleted_payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.external_account: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
-go files 24  sha256 ab2eead1d834e7144f014a2d113272bbbc2f25d1567ffa333a6f1d40a40cef7d
+go files 24  sha256 665d12d4dfa004485241a426bcdc307d12e4df2731c4b5f35be5352f1d621ebe
 other files (not hashed): README.md
 
 == diff with itself

@@ -63,7 +63,7 @@ output validate (not strict): errors 0  warnings 0
 == generate (client, server, types)
 files 5  types 6  operations 19
 issues: critical 0  warning 0  info 0
-go files 4  sha256 ef6be2d2675a12ea1442ce04fcde71edbf88dece5e9029c200717bbe2b3fdced
+go files 4  sha256 9d03cf46a3d856ea778708cdb64d5e223dfe90e0a26f6fa3f29b58e8ee3fcb09
 other files (not hashed): README.md
 
 == diff with itself

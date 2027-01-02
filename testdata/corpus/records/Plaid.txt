@@ -89,7 +89,7 @@ issues: critical 0  warning 0  info 4
   info components.schemas.CraReportGetResponseProduct: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.CraReportProduct: union types (oneOf/anyOf) are generated as structs with pointer fields
   info components.schemas.CraSubscriptionProductConfig: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 142  sha256 48a7a1d11ea9a51bbb8bd37d17a745fc036f797bd3c7c5ea53277442e982dcc1
+go files 142  sha256 d59abfab7008b31a3ffad4cafdce400b8d484c288278c7e575c8a22e19842315
 other files (not hashed): README.md
 
 == diff with itself

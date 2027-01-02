@@ -198,7 +198,7 @@ issues: critical 0  warning 7  info 271
   1 x warning components: discriminator value '_' is listed by RealtimeConversationItemMessageSystem and by RealtimeConversationItemMessageUser, and no mapping says which one is meant: reading is refused
   1 x warning components: duplicate type name Model - skipping
   sha256 of all 278 lines 1f6ec361551aa5bb0f936ba17f86f7013a639f1552c3e88dc3cc9b74a680067e
-go files 123  sha256 49516f97ed311218800274c80d2838067f3b6f47d110e7c39bb763de8ef213cd
+go files 123  sha256 f2ddc0835640796db58bc38a945261149130f7979ff44b38c65d2e87a1b9dcd5
 other files (not hashed): README.md
 
 == diff with itself
