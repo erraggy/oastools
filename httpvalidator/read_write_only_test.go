@@ -374,6 +374,16 @@ func TestRequiredReadOnlyWherePropertyAndRequiredAreApart(t *testing.T) {
 			want: []string{`requestBody.id: required property "id" is missing`},
 		},
 		{
+			name: "marked and required apart within a oneOf member, and within one inside it",
+			schema: `{
+  oneOf: [
+    {allOf: [{properties: {id: {readOnly: true}}}, {required: [id]}, {anyOf: [{required: [id]}]}]},
+    {type: string}
+  ]
+}`,
+			body: `{}`,
+		},
+		{
 			name:   "readOnly false",
 			schema: `{type: object, required: [id], properties: {id: {type: string, readOnly: false, writeOnly: true}}}`,
 			body:   `{}`,
@@ -420,6 +430,19 @@ paths:
 	result, err := v.ValidateRequest(req)
 	require.NoError(t, err)
 	assert.Empty(t, result.Errors)
+}
+
+// TestRequiredReadOnlyLookupCountsSchemas: the search reads maxMarkSteps schemas,
+// the property's own among them, and a mark past that is not seen.
+func TestRequiredReadOnlyLookupCountsSchemas(t *testing.T) {
+	for members, want := range map[int][]string{
+		maxMarkSteps - 2: nil,
+		maxMarkSteps - 1: {`requestBody.id: required property "id" is missing`},
+	} {
+		schema := "{required: [id], allOf: [" + strings.Repeat("{}, ", members-1) + "{properties: {id: {readOnly: true}}}]}"
+		v := newTestValidator(t, readWriteSpec("3.0.3", schema))
+		assert.Equal(t, want, requestErrors(t, v, `{}`), "%d members", members)
+	}
 }
 
 // TestRequiredReadOnlyLookupEnds: a schema built in Go can hold itself in an

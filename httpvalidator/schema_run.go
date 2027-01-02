@@ -127,10 +127,10 @@ func (r *schemaRun) addUnapplied(at *valuePath, message string) {
 // branch validates data against one member of a composition, writing no more
 // than report, and says what it found. What the run found before is left as it
 // was: the composition decides what a branch means for the value.
-func (v *SchemaValidator) branch(r *schemaRun, data any, schema *parser.Schema, at *valuePath, report reporting) (failed, unapplied bool) {
+func (v *SchemaValidator) branch(r *schemaRun, data any, schema *parser.Schema, at *valuePath, within *scope, report reporting) (failed, unapplied bool) {
 	outer := *r
 	r.report, r.failed, r.unapplied = report, false, false
-	v.validate(r, data, schema, at)
+	v.validate(r, data, schema, at, within)
 	failed, unapplied = r.failed, r.unapplied
 	r.report, r.failed, r.unapplied = outer.report, outer.failed, outer.unapplied
 	return failed, unapplied
@@ -142,9 +142,6 @@ func (v *SchemaValidator) branch(r *schemaRun, data any, schema *parser.Schema, 
 type valuePath struct {
 	// parent is nil for the path a validation starts at.
 	parent *valuePath
-	// schema is the one the value was handed over with. The schemas its
-	// composition leads to apply to the value too (see SchemaValidator.notAsked).
-	schema *parser.Schema
 	// depth is how many steps lead here.
 	depth int
 	// name is a property of the parent, or index an item of it when isItem.
@@ -369,6 +366,6 @@ func (v *SchemaValidator) check(data any, schema *parser.Schema, path string, to
 		return false
 	}
 	run := schemaRun{schemaIssues: to, report: reportAll, paths: &pathWriter{base: path}}
-	v.validate(&run, data, schema, &valuePath{schema: schema})
+	v.validate(&run, data, schema, &valuePath{}, &scope{schema: schema})
 	return !run.failed && !run.unapplied
 }

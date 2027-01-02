@@ -98,20 +98,35 @@ func (s *markSearch) marked(schema *parser.Schema) bool {
 	return false
 }
 
-// notAsked reports whether a property that schema requires is not required of
+// scope holds the schemas that apply to the value being validated where a
+// keyword of it is read: schema and what its allOf leads to, and those of outer.
+// A value of its own begins one, and an anyOf or oneOf member begins another
+// inside the one around it, since what the member says holds only within it.
+type scope struct {
+	schema *parser.Schema
+	outer  *scope
+}
+
+// notAsked reports whether a property some schema requires is not required of
 // the message being validated: a readOnly property of a request, and in OAS 3.0
 // a writeOnly property of a response.
 //
-// The property counts as marked where schema marks it, and where a schema
-// applied to the same value around or beside schema does: the schema the value
-// is validated against and what its allOf leads to. So a property marked in one
-// allOf member and required in another is found, as is one marked around a
-// oneOf whose member requires it. A mark inside an anyOf or oneOf member is
-// seen only by that member's own required, since the member may not be the one
+// The property counts as marked where any schema of the scope marks it. So a
+// property marked in one allOf member and required in another is found, as is
+// one marked around a oneOf whose member requires it, while a mark inside an
+// anyOf or oneOf member says nothing outside it: the member may not be the one
 // that applies.
-func (v *SchemaValidator) notAsked(r *schemaRun, schema *parser.Schema, name string, at *valuePath) bool {
+func (v *SchemaValidator) notAsked(r *schemaRun, name string, within *scope) bool {
 	search, asks := v.markAgainst(r.in)
-	return asks && (search.property(schema, name) || schema != at.schema && search.property(at.schema, name))
+	if !asks {
+		return false
+	}
+	for ; within != nil; within = within.outer {
+		if search.property(within.schema, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // markAgainst returns a search for the keyword that keeps a property out of a
