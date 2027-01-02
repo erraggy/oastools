@@ -25,6 +25,9 @@ func (c *Converter) applyOAS3SchemaPasses(schema *parser.Schema, targetVersion p
 		// such keyword. Before the tuple rewrite, so paths name what was written.
 		if c.isOAS30(result.SourceOASVersion) {
 			c.dropIgnoredRefSiblings(schema, held, result, path, c.refSiblingsApplyAtTarget(held, result))
+		}
+		c.reportOptionalDiscriminators(schema, held, result, path)
+		if c.isOAS30(result.SourceOASVersion) {
 			c.rewriteNullable(schema, result, path)
 		}
 		fixSchemaExclusiveMinMaxForOAS31(c, schema, result, path)
