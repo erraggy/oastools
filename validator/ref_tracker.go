@@ -733,10 +733,10 @@ func (rt *refTracker) visitAround(uses *componentUses, visit func(around *compon
 	}
 }
 
-// usedPaths returns the index of the keys of uses. Entries are only ever added, so
-// the index is out of date when it holds fewer.
+// usedPaths returns the index of the keys of uses, which are all there once the
+// document has been read.
 func (rt *refTracker) usedPaths() nameIndex {
-	if len(rt.used.names) != len(rt.uses) {
+	if rt.used.names == nil {
 		rt.used = indexNames(rt.uses)
 	}
 	return rt.used
