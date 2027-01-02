@@ -328,8 +328,12 @@ func (v *Validator) validateRequestWithSkips(req *http.Request, cfg *config) (*R
 	defer result.finish()
 
 	// 1. Find matching path
-	matchedPath, pathParams, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
+	matchedPath, under, pathParams, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
 	if err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
+		return result, nil
+	}
+	if err := v.matcher.conflict(v.PathPrefix, req, matchedPath, under, pathParams); err != nil {
 		result.addError("request.path", err.Error(), SeverityError)
 		return result, nil
 	}
