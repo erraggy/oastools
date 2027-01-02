@@ -85,6 +85,9 @@ func handleJoin(_ context.Context, _ *mcp.CallToolRequest, input joinInput) (*mc
 			return errResult(fmt.Errorf("spec[%d]: %w", i, err)), joinOutput{}, nil
 		}
 		parsed = append(parsed, *result)
+		if spec.Content != "" {
+			parsed[i].SourcePath = inlineSpecName(i)
+		}
 	}
 
 	// Build joiner options.
@@ -156,6 +159,14 @@ func handleJoin(_ context.Context, _ *mcp.CallToolRequest, input joinInput) (*mc
 	}
 
 	return nil, output, nil
+}
+
+// inlineSpecName names the document given as inline content at position i of
+// specs, which has no path of its own. The joiner puts the name in its messages and,
+// for a schema it renames, in the schema's name, so it holds only what a component
+// name may.
+func inlineSpecName(i int) string {
+	return "specs_" + strconv.Itoa(i)
 }
 
 func buildJoinSummary(output joinOutput) string {

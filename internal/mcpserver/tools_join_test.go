@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/erraggy/oastools/joiner"
+	"github.com/erraggy/oastools/parser"
+	"github.com/erraggy/oastools/validator"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -532,4 +534,70 @@ func TestJoinTool_CountsTheWarningsItLeavesOut(t *testing.T) {
 	text, err := json.Marshal(output)
 	require.NoError(t, err)
 	assert.NotContains(t, string(text), "omitted")
+}
+
+// inlinePetSpec is a document with one path and a Pet schema of the given type.
+func inlinePetSpec(path, petType string) specInput {
+	return specInput{Content: fmt.Sprintf(`openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  %s:
+    get:
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Pet"}
+components:
+  schemas:
+    Pet: {type: %s}
+`, path, petType)}
+}
+
+// Each inline document is named by its place in specs, so that a message can say
+// which one it is about.
+func TestJoinTool_NamesInlineDocuments(t *testing.T) {
+	t.Run("collision", func(t *testing.T) {
+		// The first and the last are one text, which the cache holds once.
+		result, _, err := handleJoin(context.Background(), nil, joinInput{
+			Specs:        []specInput{inlinePetSpec("/a", "string"), inlinePetSpec("/b", "string"), inlinePetSpec("/a", "string")},
+			PathStrategy: "fail",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		text := result.Content[0].(*mcp.TextContent).Text
+		assert.Contains(t, text, "First defined in:  specs_0 at paths./a")
+		assert.Contains(t, text, "Also defined in:   specs_2 at paths./a")
+	})
+
+	t.Run("rename", func(t *testing.T) {
+		result, output, err := handleJoin(context.Background(), nil, joinInput{
+			Specs:          []specInput{inlinePetSpec("/a", "string"), inlinePetSpec("/b", "integer"), inlinePetSpec("/c", "boolean")},
+			SchemaStrategy: "rename-right",
+		})
+		require.NoError(t, err)
+		require.Nil(t, result)
+		assert.Equal(t, []joinWarning{
+			{Message: "schema 'Pet' from specs_1 renamed to 'Pet_specs_1'"},
+			{Message: "schema 'Pet' from specs_2 renamed to 'Pet_specs_2'"},
+		}, output.Warnings)
+
+		joined, err := parser.ParseWithOptions(parser.WithBytes([]byte(output.Document)))
+		require.NoError(t, err)
+		valid, err := validator.ValidateWithOptions(validator.WithParsed(*joined))
+		require.NoError(t, err)
+		assert.Empty(t, valid.Errors)
+	})
+
+	t.Run("a file keeps its path", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "pets.yaml")
+		require.NoError(t, os.WriteFile(path, []byte(inlinePetSpec("/a", "string").Content), 0o600))
+		_, output, err := handleJoin(context.Background(), nil, joinInput{
+			Specs:          []specInput{inlinePetSpec("/b", "integer"), {File: path}},
+			SchemaStrategy: "rename-right",
+		})
+		require.NoError(t, err)
+		assert.Contains(t, output.Document, "Pet_pets:")
+	})
 }
