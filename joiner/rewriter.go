@@ -16,7 +16,8 @@ type SchemaRewriter struct {
 	refMap      map[string]string   // Full ref path: "#/components/schemas/Old" → "#/components/schemas/New"
 	bareNameMap map[string]string   // Bare name: "Old" → "New" (for discriminator shorthand)
 	refPrefix   string              // What a reference to a schema begins with at the version renamed in
-	declared    map[string]struct{} // The component schemas of the document being rewritten
+	declared    map[string]struct{} // The component schemas the references are read against
+	source      map[string]struct{} // Set by readAgainst, and what declared is then
 	visited     map[uintptr]bool    // Tracks visited nodes to prevent infinite loops
 	owns        func(entry any) bool
 
@@ -56,6 +57,14 @@ func (r *SchemaRewriter) RegisterRename(oldName, newName string, version parser.
 // source document contributed (#478).
 func (r *SchemaRewriter) restrictTo(owns func(entry any) bool) {
 	r.owns = owns
+}
+
+// readAgainst names the schemas of the document the references were written in.
+// A joined document also holds those of the others, and one named `a%2EU` there
+// is not what a document that declares only a.U means by `a%2EU`. Without it, the
+// references are read against the document being rewritten.
+func (r *SchemaRewriter) readAgainst(names map[string]struct{}) {
+	r.source = names
 }
 
 // skipEntry reports whether a top-level entry is out of scope. Checked once per
@@ -106,25 +115,32 @@ func (r *SchemaRewriter) mapped(names map[string]string, value string) (string, 
 }
 
 // mappedRef is mapped for a reference, which can spell the name it holds
-// percent-encoded: `a%2EU` is a reference to a.U. It is read as the rest of the
-// repository reads one, as written first and decoded second, so a name that
-// really has `%2E` in it still matches itself (#774).
+// percent-encoded (#774).
 func (r *SchemaRewriter) mappedRef(ref string) (string, bool) {
 	if newRef, ok := r.mapped(r.refMap, ref); ok || !strings.Contains(ref, "%") {
 		return newRef, ok
 	}
-	token, ok := pathutil.CutRefPrefix(ref, r.refPrefix)
+	return r.mapped(r.refMap, decodedRef(ref, r.refPrefix, r.bareNameMap, r.declared))
+}
+
+// decodedRef spells a reference the way the rename maps do: `a%2EU` is a
+// reference to a.U. It is read as the rest of the repository reads one, as
+// written first and decoded second, so a name that really has `%2E` in it, in
+// renames or in declared, still matches itself. Anything else but a reference to
+// a schema comes back as it is.
+func decodedRef(ref, prefix string, renames map[string]string, declared map[string]struct{}) string {
+	token, ok := pathutil.CutRefPrefix(ref, prefix)
 	if !ok || strings.Contains(token, "/") {
-		return "", false
+		return ref
 	}
 	name := token
-	if _, renamed := r.bareNameMap[token]; !renamed {
-		if _, declared := r.declared[token]; declared {
-			return "", false
+	if _, renamed := renames[token]; !renamed {
+		if _, holds := declared[token]; holds {
+			return ref
 		}
 		name = pathutil.DecodeRefToken(token)
 	}
-	return r.mapped(r.refMap, r.refPrefix+pathutil.EscapeRefToken(name))
+	return prefix + pathutil.EscapeRefToken(name)
 }
 
 // rewriteEntries applies fn to each in-scope entry of a top-level container.
@@ -171,7 +187,9 @@ func cloneCallback(callback *parser.Callback) *parser.Callback {
 func (r *SchemaRewriter) RewriteDocument(doc any) error {
 	// Reset visited tracking for new traversal
 	r.visited = make(map[uintptr]bool)
-	r.declared = schemarefs.ComponentSchemaNames(doc)
+	if r.declared = r.source; r.declared == nil {
+		r.declared = schemarefs.ComponentSchemaNames(doc)
+	}
 
 	switch d := doc.(type) {
 	case *parser.OAS3Document:

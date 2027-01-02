@@ -575,6 +575,9 @@ func (j *Joiner) newResult(docs []parser.ParseResult, opening JoinWarnings) *Joi
 		firstFilePath: docs[0].SourcePath,
 		scope:         newRenameScope(len(docs), version),
 	}
+	for i := range docs {
+		result.scope.sources = append(result.scope.sources, docs[i].Document)
+	}
 	for _, w := range opening {
 		result.AddWarning(w)
 	}
