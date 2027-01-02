@@ -2,9 +2,14 @@ package generator
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/serverurl"
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -127,7 +132,10 @@ func generateServerMiddlewareShared(result *GenerateResult, addIssue issueAdder)
 
 // serverRouterContext holds the context for generating server router code.
 type serverRouterContext struct {
-	operations   operationList
+	operations operationList
+	// basePaths reads where the document says the paths are served. Only the chi
+	// router asks.
+	basePaths    func() *serverurl.BasePaths
 	packageName  string
 	serverRouter string
 	// hasResponses reports that server_responses.go is generated too.
@@ -150,6 +158,16 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 		Operations:     make([]RouterOperationData, 0),
 		DeclareWriters: !ctx.hasResponses,
 	}
+	// The stdlib router reads the base paths from the document it is given.
+	chi := ctx.serverRouter == "chi"
+	var basePaths *serverurl.BasePaths
+	if chi {
+		if err := ctx.rejectChiRoutes(); err != nil {
+			return err
+		}
+		basePaths = ctx.basePaths()
+		data.BasePaths = ctx.chiBasePaths("the document", basePaths.Root())
+	}
 
 	for o := range ctx.operations.named() {
 		opData := RouterOperationData{
@@ -159,6 +177,15 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 			RequestType: resolveWrapperName(o.methodName, ctx.schemaTypes),
 		}
 
+		if chi {
+			if bases, own := basePaths.Of(o.path, o.op); own {
+				opData.OwnBasePaths = true
+				opData.BasePaths = ctx.chiBasePaths(o.methodName, bases)
+			} else {
+				data.UsesBasePaths = true
+			}
+		}
+
 		// Collect path parameters with type info for proper conversion in templates
 		fields := requestFieldNames(o.op)
 		for _, param := range o.op.Parameters {
@@ -166,15 +193,19 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 				bind := ctx.paramToBindData(param)
 				bind.FieldName = fields[param]
 				opData.PathParams = append(opData.PathParams, bind)
+				data.HasPathParams = true
 			}
 		}
 
 		data.Operations = append(data.Operations, opData)
 	}
+	if chi {
+		ctx.leaveOutSharedChiRoutes(&data, basePaths.All())
+	}
 
 	// Select template based on router type
 	templateName := "router.go.tmpl"
-	if ctx.serverRouter == "chi" {
+	if chi {
 		templateName = "router_chi.go.tmpl"
 	}
 
@@ -189,6 +220,146 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 		Content: formatted,
 	})
 	return nil
+}
+
+// chiParameter is a parameter of a chi route, whose name is no part of what the
+// route matches.
+var chiParameter = regexp.MustCompile(`\{[^{}]*\}`)
+
+// basePathsNest reports whether one base path begins, where a segment ends, with
+// another: only then can a path under the one be a path under the other.
+func basePathsNest(all []string) bool {
+	if len(all) < 2 {
+		return false
+	}
+	set := make(map[string]struct{}, len(all))
+	for _, base := range all {
+		set[base] = struct{}{}
+	}
+	for _, base := range all {
+		for i := 0; i < len(base); i++ {
+			if base[i] == '/' {
+				if _, ok := set[base[:i]]; ok {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// routeSize is what a route takes to compare beside its text, about.
+const routeSize = 96
+
+// leaveOutSharedChiRoutes reports each method and route that two operations come
+// to under the base paths of the document, as /pets under "/v1" and /v1/pets at
+// the root do, and has NewChiRouter answer such a route with not found. Chi keeps
+// one handler for a method and a route, so the operation registered last would
+// take every request, where the stdlib router refuses one that names two paths.
+// Under another base path both are served, and under the prefix of
+// NewChiRouterAt too.
+//
+// Two paths that differ in the names of their parameters alone are one route
+// under any prefix, which is not for this pass: such a pair under one base path
+// is left as it is.
+func (ctx *serverRouterContext) leaveOutSharedChiRoutes(data *ServerRouterFileData, all []string) {
+	if !basePathsNest(all) {
+		return
+	}
+	type route struct{ method, path string }
+	type owners struct {
+		first, second *RouterOperationData // in the order of the document
+		count         int                  // of the operations that have the route
+		base          string               // of the first
+	}
+	// text is the route as the first of its operations writes it.
+	text := func(held owners) string { return held.base + held.first.Path }
+	routes := make(map[route]owners)
+	var shared []route
+	// each calls visit with every route of an operation. A document with many
+	// servers has a route for each of them in each operation, so each one made
+	// is counted.
+	each := func(op *RouterOperationData, visit func(base string, at route)) {
+		bases := data.BasePaths
+		if op.OwnBasePaths {
+			bases = op.BasePaths
+		}
+		blank := chiParameter.ReplaceAllString(op.Path, "{}")
+		for _, base := range bases {
+			ctx.result.limit.build(len(base) + len(blank))
+			visit(base, route{op.Method, base + blank})
+		}
+	}
+	for i := range data.Operations {
+		op := &data.Operations[i]
+		each(op, func(base string, at route) {
+			held, ok := routes[at]
+			switch {
+			case !ok:
+				ctx.result.limit.build(routeSize)
+				routes[at] = owners{first: op, count: 1, base: base}
+				return
+			case held.second == nil && held.base != base:
+				held.second = op
+				shared = append(shared, at)
+			}
+			held.count++
+			routes[at] = held
+		})
+	}
+	if len(shared) == 0 {
+		return
+	}
+
+	slices.SortFunc(shared, func(a, b route) int {
+		return cmp.Or(strings.Compare(text(routes[a]), text(routes[b])), strings.Compare(a.method, b.method))
+	})
+	for _, at := range shared {
+		held := routes[at]
+		ctx.result.limit.build(len(at.method) + len(text(held)))
+		data.SharedRoutes = append(data.SharedRoutes, SharedRouteData{Method: at.method, Route: text(held)})
+		names := held.first.MethodName + " and " + held.second.MethodName
+		if held.count > 2 {
+			names = fmt.Sprintf("%s, %s and %d more", held.first.MethodName, held.second.MethodName, held.count-2)
+		}
+		ctx.addIssue("server_router.go", fmt.Sprintf("%s %s is the route of %s, and a chi router keeps one handler for a route: NewChiRouter answers it with not found",
+			at.method, stringutil.QuotedPath(text(held)), names), SeverityWarning)
+	}
+	data.UsesBasePaths = false
+	for i := range data.Operations {
+		op := &data.Operations[i]
+		kept, left := []string{}, false
+		each(op, func(base string, at route) {
+			if routes[at].second != nil {
+				left = true
+				return
+			}
+			kept = append(kept, base)
+		})
+		if left {
+			op.OwnBasePaths, op.BasePaths = true, kept
+		}
+		data.UsesBasePaths = data.UsesBasePaths || !op.OwnBasePaths
+	}
+}
+
+// chiBasePaths returns the base paths a chi route can hold. Chi reads "{", "}"
+// and "*" in a route as its own syntax and has no way to write them as text.
+func (ctx *serverRouterContext) chiBasePaths(owner string, bases []string) []string {
+	size := 0
+	for _, base := range bases {
+		size += len(base) + len(`"", `)
+	}
+	ctx.result.limit.build(size)
+	kept := make([]string, 0, len(bases))
+	for _, base := range bases {
+		if strings.ContainsAny(base, "{}*") {
+			ctx.addIssue("server_router.go", fmt.Sprintf("base path %s of %s is not served: a chi route cannot hold the characters {, } and *", stringutil.QuotedPath(base), owner), SeverityWarning)
+			continue
+		}
+		kept = append(kept, base)
+	}
+	return kept
 }
 
 // serverStubsContext holds the context for generating server stubs.

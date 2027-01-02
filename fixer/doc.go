@@ -32,14 +32,18 @@
 //     for path template variables that are not declared in the operation's parameters
 //     list. For example, if a path is "/users/{userId}" but the operation doesn't
 //     declare a "userId" path parameter, the fixer adds one with type "string" (or
-//     inferred type if enabled).
+//     inferred type if enabled). Nothing is added for a variable written in the
+//     syntax of another template language, such as "{+name}", beside a declared
+//     "name" that the template has no other place for: the validator reports it,
+//     and the author decides.
 //
 //   - Path parameters missing required (FixTypePathParameterNotRequired): Sets
 //     required: true on parameters with "in": "path" that omit it. Every OAS version
 //     requires the field and permits no value other than true, so the repair is
 //     mechanical. Applies to reusable parameter definitions (root-level "parameters"
 //     in OAS 2.0, "components.parameters" in 3.x) as well as those declared on path
-//     items and operations. Parameters that are a $ref are left alone: the defect
+//     items and operations, in "paths", "webhooks", "components.pathItems" and
+//     callbacks alike. Parameters that are a $ref are left alone: the defect
 //     belongs to the definition they name, which is fixed there instead.
 //
 //   - Invalid schema names (FixTypeRenamedGenericSchema): Renames schemas whose names
@@ -67,28 +71,36 @@
 //     The enum need not be in a schema. In OAS 2.0 a non-body parameter, a response
 //     header, and either one's items chain declare type and enum on the object itself,
 //     and those are expanded alongside the ones a schema holds. Expansion applies only
-//     where the type resolves to integer or number, including an OAS 3.1 type array
-//     such as ["integer", "null"]; a comma inside a string enum value is legitimate and
-//     is left as the document wrote it.
+//     where the type is integer or number, including an OAS 3.1 type array such as
+//     ["integer", "null"]; a comma inside a string enum value is legitimate, so an enum
+//     whose type is or includes string is left as the document wrote it. The CLI flag
+//     is --expand-csv-enums.
 //
 //   - Duplicate operationIds (FixTypeDuplicateOperationId): Renames duplicate
 //     operationId values within a document. When multiple operations share the same
 //     operationId, subsequent occurrences are renamed using a configurable template.
+//     The operations of "paths" come first, then those of "webhooks", of
+//     "components.pathItems" and of callbacks, so a callback never takes the name of
+//     an operation the API serves.
 //     The default template "{operationId}{n}" produces names like getUser, getUser2,
 //     getUser3. Supports placeholders ({operationId}, {method}, {path}, {tag}, {tags},
 //     {n}) and modifiers (:pascal, :camel, :snake, :kebab, :upper, :lower). Every
 //     duplicate gets a name of its own, however many there are. A document built
 //     in Go may hold one operation or path item at several places: each place
 //     after the first is given one of its own, which shares everything below it,
-//     and is renamed. This fix is opt-in and must be explicitly enabled.
+//     and is renamed. The exception is a path item that a callback holds and
+//     another place holds too: it stays one path item, whose operations keep one
+//     name, in a run with [WithMutableInput] and for a document that holds itself.
+//     This fix is opt-in and must be explicitly enabled.
 //
 //   - Stub missing references (FixTypeStubMissingRef): Creates stub definitions for
-//     unresolved local $ref pointers to schemas and responses. When a specification references a schema or
-//     response that doesn't exist (e.g., "$ref": "#/definitions/MissingType"), this
+//     unresolved local $ref pointers. When a specification references a component
+//     that doesn't exist (e.g., "$ref": "#/definitions/MissingType"), this
 //     fix creates an empty stub definition to make the document structurally valid.
 //     Schemas are stubbed with {} (any value allowed), responses are stubbed with
-//     {"description": "<configurable>"}. Only processes local refs (#/...), not
-//     external file refs. A pointer that leads nowhere inside a schema or response the
+//     {"description": "<configurable>"}, and "Stub Missing References" below lists
+//     the other kinds. Only processes local refs (#/...), not
+//     external file refs. A pointer that leads nowhere inside a component the
 //     document defines gets no stub. This fix is opt-in and must be explicitly enabled.
 //
 // # Default Behavior
@@ -136,9 +148,9 @@
 // # Stub Missing References
 //
 // When FixTypeStubMissingRef is enabled, the fixer creates empty definitions for
-// local $ref pointers to a schema or response the document does not define. This is useful when working with incomplete
-// specifications or when references point to definitions that haven't been
-// created yet.
+// local $ref pointers to a component the document does not define. This is useful
+// when working with incomplete specifications or when references point to
+// definitions that haven't been created yet.
 //
 // Enable via CLI:
 //
@@ -156,6 +168,16 @@
 // Supported stub types:
 //   - Schemas: Created as {} (empty object, allows any value)
 //   - Responses: Created with {"description": "<configurable>"} (description is required by spec)
+//   - Request bodies (OAS 3.x): Created with {"content": {"*/*": {}}} (content is required, any body)
+//   - Headers (OAS 3.x): Created with {"schema": {}} (any value)
+//   - Examples and callbacks (OAS 3.x): Created as {}
+//   - Path items (OAS 3.1 and later): Created as {} (no operations)
+//
+// A missing parameter, link or security scheme gets no stub, because the fixer
+// would have to make up what only the author knows: the parameter's name and
+// place, the operation the link leads to, the scheme's type. Nor does a request
+// body, header, example, callback or path item whose name OAS 3.x does not allow
+// for a component. The validator still reports these references.
 //
 // Configure using WithStubConfig() or WithStubResponseDescription() options.
 //
@@ -235,8 +257,11 @@
 //	)
 //
 // The returned [parser.ParseResult] uses the source version (the version of the
-// fixed document). Errors carries [FixResult.ParseErrors] through, so a document
-// with problems no fix covers reaches these packages as the document it is.
+// fixed document). Errors carries [FixResult.ParseErrors] through, which are the
+// parse errors the fixes did not resolve, so a document with problems no fix
+// covers reaches these packages as the document it is.
+// After a dry run it carries every parse error of the source, since the document
+// handed on is the source as given.
 // Warnings is empty unless Document is nil.
 //
 // That makes the conversion above a reachable failure rather than a theoretical

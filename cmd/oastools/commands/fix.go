@@ -11,8 +11,8 @@ import (
 	"github.com/erraggy/oastools"
 	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/fileutil"
-	"github.com/erraggy/oastools/internal/parseerrors"
 	"github.com/erraggy/oastools/parser"
+	"github.com/erraggy/oastools/validator"
 )
 
 // FixFlags contains flags for the fix command
@@ -43,6 +43,9 @@ type FixFlags struct {
 	// Stub missing refs flags
 	StubMissingRefs  bool
 	StubResponseDesc string
+
+	// ExpandCSVEnums splits numeric enums written as one comma-separated string
+	ExpandCSVEnums bool
 
 	// Dry run flag
 	DryRun bool
@@ -85,6 +88,9 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 	fs.BoolVar(&flags.StubMissingRefs, "stub-missing-refs", false, "create stubs for unresolved local $ref pointers")
 	fs.StringVar(&flags.StubResponseDesc, "stub-response-desc", "", "description text for stub responses (default: auto-generated message)")
 
+	// CSV enum flag
+	fs.BoolVar(&flags.ExpandCSVEnums, "expand-csv-enums", false, "split integer and number enums written as one comma-separated string")
+
 	// Dry run flag
 	fs.BoolVar(&flags.DryRun, "dry-run", false, "preview changes without modifying the document")
 
@@ -107,7 +113,13 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 		Writef(fs.Output(), "    duplicate operationId values using configurable templates.\n")
 		Writef(fs.Output(), "  - Stub missing refs (--stub-missing-refs): Creates stub definitions\n")
 		Writef(fs.Output(), "    for unresolved local $ref pointers. Schemas get empty {} stubs,\n")
-		Writef(fs.Output(), "    responses get stubs with configurable descriptions.\n")
+		Writef(fs.Output(), "    responses get stubs with configurable descriptions, and request\n")
+		Writef(fs.Output(), "    bodies, headers, examples, callbacks and, from OAS 3.1, path items\n")
+		Writef(fs.Output(), "    empty ones.\n")
+		Writef(fs.Output(), "    Parameters, links and security schemes need the author: no stub.\n")
+		Writef(fs.Output(), "  - CSV enums (--expand-csv-enums): Splits an integer or number enum\n")
+		Writef(fs.Output(), "    written as one comma-separated string, such as [\"1,2,3\"], into its\n")
+		Writef(fs.Output(), "    values, and leaves out a part that is not a number of that type.\n")
 		Writef(fs.Output(), "  - Prune schemas (--prune-schemas): Removes unreferenced schemas.\n")
 		Writef(fs.Output(), "  - Prune paths (--prune-paths): Removes paths with no operations.\n")
 		Writef(fs.Output(), "\nType Inference (--infer):\n")
@@ -136,6 +148,7 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 		Writef(fs.Output(), "  oastools fix --fix-duplicate-operationids --operationid-template '{operationId:pascal}_{method:upper}' api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --stub-missing-refs api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --stub-missing-refs --stub-response-desc 'TODO: implement' api.yaml\n")
+		Writef(fs.Output(), "  oastools fix --expand-csv-enums api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --prune-all api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --dry-run --prune-schemas api.yaml\n")
 		Writef(fs.Output(), "  cat openapi.yaml | oastools fix -q - > fixed.yaml\n")
@@ -149,10 +162,10 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 		Writef(fs.Output(), "  - Use --dry-run to preview what would be changed\n")
 		Writef(fs.Output(), "  - Output preserves the original format (JSON or YAML)\n")
 		Writef(fs.Output(), "\nExit Codes:\n")
-		Writef(fs.Output(), "  0    Fixes applied successfully (or no fixes needed)\n")
+		Writef(fs.Output(), "  0    The fixed document is valid (or no fixes were needed)\n")
 		Writef(fs.Output(), "  1    Failed to parse or fix the specification, or the\n")
-		Writef(fs.Output(), "       document still has errors no fix covers. The fixed\n")
-		Writef(fs.Output(), "       document is still written in the latter case.\n")
+		Writef(fs.Output(), "       fixed document still has errors, as 'oastools validate'\n")
+		Writef(fs.Output(), "       finds them. It is still written in the latter case.\n")
 	}
 
 	return fs, flags
@@ -212,6 +225,9 @@ func HandleFix(args []string) error {
 	if flags.StubMissingRefs {
 		enabledFixes = append(enabledFixes, fixer.FixTypeStubMissingRef)
 	}
+	if flags.ExpandCSVEnums {
+		enabledFixes = append(enabledFixes, fixer.FixTypeEnumCSVExpanded)
+	}
 	if flags.PruneSchemas || flags.PruneAll {
 		enabledFixes = append(enabledFixes, fixer.FixTypePrunedUnusedSchema)
 	}
@@ -220,6 +236,8 @@ func HandleFix(args []string) error {
 	}
 
 	// Fix the file, URL, or stdin with timing
+	// A dry run makes the fixes too, and writes nothing: the document here is
+	// this command's own, and what the fixes leave of it is what gets validated.
 	startTime := time.Now()
 	var result *fixer.FixResult
 	var err error
@@ -236,7 +254,6 @@ func HandleFix(args []string) error {
 		f.EnabledFixes = enabledFixes
 		f.GenericNamingConfig = genericConfig
 		f.OperationIdNamingConfig = operationIdConfig
-		f.DryRun = flags.DryRun
 		f.MutableInput = true
 		if flags.StubResponseDesc != "" {
 			f.StubConfig.ResponseDescription = flags.StubResponseDesc
@@ -253,7 +270,6 @@ func HandleFix(args []string) error {
 			fixer.WithEnabledFixes(enabledFixes...),
 			fixer.WithGenericNamingConfig(genericConfig),
 			fixer.WithOperationIdNamingConfig(operationIdConfig),
-			fixer.WithDryRun(flags.DryRun),
 		}
 
 		// If source map requested, parse with source map first
@@ -271,7 +287,6 @@ func HandleFix(args []string) error {
 				fixer.WithEnabledFixes(enabledFixes...),
 				fixer.WithGenericNamingConfig(genericConfig),
 				fixer.WithOperationIdNamingConfig(operationIdConfig),
-				fixer.WithDryRun(flags.DryRun),
 				fixer.WithMutableInput(true),
 			}
 			if parseResult.SourceMap != nil {
@@ -288,6 +303,13 @@ func HandleFix(args []string) error {
 		if err != nil {
 			return fmt.Errorf("fixing file: %w", err)
 		}
+	}
+
+	var remaining *validator.ValidationResult
+	var remainingErr error
+	data, marshalErr := MarshalDocument(result.Document, result.SourceFormat)
+	if marshalErr == nil {
+		remaining, remainingErr = validateWritten(data)
 	}
 	totalTime := time.Since(startTime)
 
@@ -328,48 +350,19 @@ func HandleFix(args []string) error {
 			Writef(os.Stderr, "\n")
 		}
 
-		// Report the problems no fix covers. Naming them is the point: without
-		// them the summary below reads as a clean bill of health for a document
-		// validate rejects and convert refuses.
-		if result.HasParseErrors() {
-			Writef(os.Stderr, "Errors Not Fixed (%d):\n", parseerrors.Count(result.ParseErrors))
-			for _, parseErr := range result.ParseErrors {
-				Writef(os.Stderr, "  ✗ %s\n", escapeControl(parseErr.Error()))
-			}
-			Writef(os.Stderr, "\n")
-		}
+		printRemaining(result, remaining, flags.DryRun)
+	}
 
-		// Print summary
-		switch {
-		case flags.DryRun && result.HasFixes():
-			Writef(os.Stderr, "⚡ Would apply %d fix(es) (dry-run mode)\n", result.FixCount)
-		case result.HasFixes():
-			Writef(os.Stderr, "✓ Applied %d fix(es)\n", result.FixCount)
-		case result.HasParseErrors():
-			Writef(os.Stderr, "⚠ No fixes available for the %d remaining error(s)\n", parseerrors.Count(result.ParseErrors))
-		default:
-			Writef(os.Stderr, "✓ No fixes needed - specification is already valid\n")
-		}
-
-		if result.HasParseErrors() {
-			Writef(os.Stderr, "\nRun 'oastools validate' for detail on the errors above.\n")
-		}
+	if marshalErr != nil {
+		return fmt.Errorf("marshaling fixed document: %w", marshalErr)
 	}
 
 	// In dry-run mode, don't output the document
 	if flags.DryRun {
-		if result.HasParseErrors() {
-			os.Exit(1)
-		}
-		return nil
+		return fixVerdict(remaining, remainingErr)
 	}
 
 	// Write output
-	data, err := MarshalDocument(result.Document, result.SourceFormat)
-	if err != nil {
-		return fmt.Errorf("marshaling fixed document: %w", err)
-	}
-
 	if flags.Output != "" {
 		cleanedOutput := filepath.Clean(flags.Output)
 		// Reject symlinks to prevent symlink attacks
@@ -390,12 +383,61 @@ func HandleFix(args []string) error {
 	}
 
 	// The fixed document is written either way: fixing what it can is useful
-	// even on a document with problems no fix covers. The exit code is what
-	// stops those problems being read as success, and it matches the refusal
-	// convert and joiner already give the same document.
-	if result.HasParseErrors() {
-		os.Exit(1)
+	// even on a document with problems no fix covers.
+	return fixVerdict(remaining, remainingErr)
+}
+
+// validateWritten validates the fixed document as it is written, so that the
+// command's verdict is the one 'oastools validate' has on its output. An output
+// over the limit on input, which that command refuses to read, is validated too.
+func validateWritten(data []byte) (*validator.ValidationResult, error) {
+	p := parser.New()
+	// Indented, a document can pass the limit on input that its source was within.
+	p.MaxInputSize = max(p.MaxInputSize, int64(len(data)))
+	parsed, err := p.ParseBytes(data)
+	if err != nil {
+		return nil, err
+	}
+	v := validator.New()
+	v.IncludeWarnings = false
+	return v.ValidateParsed(*parsed)
+}
+
+// printRemaining reports the errors the fixed document still has, and sums up
+// the run. remaining is nil when the document could not be written or read back.
+func printRemaining(result *fixer.FixResult, remaining *validator.ValidationResult, dryRun bool) {
+	invalid := remaining != nil && !remaining.Valid
+	if invalid {
+		Writef(os.Stderr, "Errors Not Fixed (%d):\n", remaining.ErrorCount)
+		for _, e := range remaining.Errors {
+			Writef(os.Stderr, "  %s\n", issueText(e, false))
+		}
+		if remaining.OmittedErrors > 0 {
+			Writef(os.Stderr, "  ... and %d more errors, which are not listed\n", remaining.OmittedErrors)
+		}
+		Writef(os.Stderr, "\n")
 	}
 
+	switch {
+	case dryRun && result.HasFixes():
+		Writef(os.Stderr, "⚡ Would apply %d fix(es) (dry-run mode)\n", result.FixCount)
+	case result.HasFixes():
+		Writef(os.Stderr, "✓ Applied %d fix(es)\n", result.FixCount)
+	case invalid:
+		Writef(os.Stderr, "⚠ No fixes applied - the specification still has %d error(s)\n", remaining.ErrorCount)
+	case remaining != nil:
+		Writef(os.Stderr, "✓ No fixes needed - the output is valid\n")
+	}
+}
+
+// fixVerdict ends the command with exit code 1 when the fixed document still
+// has errors, which is what stops those being read as success.
+func fixVerdict(remaining *validator.ValidationResult, err error) error {
+	if err != nil {
+		return fmt.Errorf("validating the fixed document: %w", err)
+	}
+	if !remaining.Valid {
+		os.Exit(1)
+	}
 	return nil
 }

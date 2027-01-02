@@ -40,20 +40,37 @@ echo ""
 
 # Step 2: Create and push tag
 echo "Step 2: Creating and pushing tag..."
-if git rev-parse "$VERSION" >/dev/null 2>&1; then
-    echo "Error: Tag $VERSION already exists" >&2
+# The last line names the commit, for an annotated tag and for a plain one
+TAG_COMMIT=$(git ls-remote origin "refs/tags/$VERSION" "refs/tags/$VERSION^{}" | tail -1 | cut -f1)
+if [[ -n "$TAG_COMMIT" ]]; then
+    # An earlier run pushed the tag and stopped later, such as while the release
+    # workflow waited for approval. Go on from there.
+    if ! git merge-base --is-ancestor "$TAG_COMMIT" HEAD; then
+        echo "Error: Tag $VERSION is on origin at $TAG_COMMIT, which is not on main" >&2
+        exit 1
+    fi
+    echo "✓ Tag $VERSION is already on origin at $TAG_COMMIT, resuming"
+elif git rev-parse "$VERSION" >/dev/null 2>&1; then
+    echo "Error: Tag $VERSION exists here but not on origin" >&2
     exit 1
+else
+    git tag -a "$VERSION" -m "Release $VERSION"
+    git push origin "$VERSION"
+    echo "✓ Tag $VERSION pushed"
 fi
-git tag -a "$VERSION" -m "Release $VERSION"
-git push origin "$VERSION"
-echo "✓ Tag $VERSION pushed"
 echo ""
 
 # Step 3: Wait for goreleaser workflow
 echo "Step 3: Waiting for release workflow..."
 sleep 15
-RUN_ID=$(gh run list --workflow=release.yml --limit=1 --json databaseId -q '.[0].databaseId')
+RUN_ID=$(gh run list --workflow=release.yml --branch="$VERSION" --limit=1 --json databaseId -q '.[0].databaseId')
+if [[ -z "$RUN_ID" ]]; then
+    echo "Error: No release workflow run found for $VERSION. Run this script again to resume" >&2
+    exit 1
+fi
 echo "Watching workflow run $RUN_ID..."
+echo "If it waits for approval, approve the release environment at:"
+echo "  https://github.com/erraggy/oastools/actions/runs/$RUN_ID"
 if ! gh run watch "$RUN_ID" --exit-status; then
     echo "Error: Release workflow failed" >&2
     exit 1

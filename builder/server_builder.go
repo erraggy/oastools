@@ -289,6 +289,19 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 		if err != nil {
 			return nil, fmt.Errorf("builder: failed to create validator: %w", err)
 		}
+		validator.PathPrefix = s.config.pathPrefix
+	}
+
+	// The router serves a path where the document says it is, as the validator
+	// reads it.
+	matcher, err := httpvalidator.NewRequestMatcher(parseResult)
+	if err != nil {
+		return nil, fmt.Errorf("builder: failed to build router: %w", err)
+	}
+	if prefix := s.config.pathPrefix; prefix != nil {
+		if err := matcher.SetPathPrefix(*prefix); err != nil {
+			return nil, fmt.Errorf("builder: failed to build router: %w", err)
+		}
 	}
 
 	// Build route table
@@ -299,7 +312,7 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 
 	// Build router. Request validation runs inside the dispatcher, after a
 	// route and method have matched, so an unmatched request gets 404 or 405.
-	handler, err := s.routerForBuild().Build(routes, dispatcher)
+	handler, err := s.routerForBuild(matcher).Build(routes, dispatcher)
 	if err != nil {
 		return nil, fmt.Errorf("builder: failed to build router: %w", err)
 	}
@@ -341,15 +354,13 @@ func (s *ServerBuilder) handlerError() error {
 	return fmt.Errorf("builder: cannot register %d handler(s): %w", len(errs), errors.Join(errs...))
 }
 
-// routerForBuild returns the router to build with. A configured not-found
-// handler is applied to a copy of the stdlib router, so the router value held
-// by the options is never mutated.
-func (s *ServerBuilder) routerForBuild() RouterStrategy {
-	if s.config.notFoundHandler == nil {
-		return s.router
-	}
+// routerForBuild returns the router to build with. What finds a request's path
+// and a configured not-found handler are applied to a copy of the stdlib router,
+// so the router value held by the options is never mutated.
+func (s *ServerBuilder) routerForBuild(matcher *httpvalidator.RequestMatcher) RouterStrategy {
 	if sr, ok := s.router.(*stdlibRouter); ok && sr != nil {
 		r := *sr
+		r.match = matcher.Match
 		r.notFound = s.config.notFoundHandler
 		return &r
 	}
@@ -387,17 +398,22 @@ func (s *ServerBuilder) createParseResult(doc any) *parser.ParseResult {
 	}
 }
 
-// buildRoutes builds the route table from the builder's path definitions.
+// buildRoutes builds the route table from the builder's path definitions. A path
+// with no operation gets one entry with no method: it still governs the requests
+// it matches, as it does in validation, ahead of a less specific path.
 func (s *ServerBuilder) buildRoutes() []operationRoute {
 	// Corpus analysis shows ~1.5 ops/path average; use 2x for headroom
 	routes := make([]operationRoute, 0, len(s.paths)*2)
 
 	for path, pathItem := range s.paths {
-		// A path written blank has no operation to route.
-		if pathItem == nil {
-			continue
+		var operations []operationRoute
+		if pathItem != nil { // nil is a path written blank
+			operations = s.routesFromPathItem(path, pathItem)
 		}
-		routes = append(routes, s.routesFromPathItem(path, pathItem)...)
+		if len(operations) == 0 {
+			operations = []operationRoute{{Path: path}}
+		}
+		routes = append(routes, operations...)
 	}
 
 	return routes

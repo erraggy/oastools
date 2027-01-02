@@ -581,6 +581,9 @@ var (
 func prefixItemsToTuple(c *Converter, schema *parser.Schema, result *ConversionResult, path docpath.Route, target tupleTarget) {
 	walkSchemas(schema, func(s *parser.Schema) {
 		if len(s.PrefixItems) == 0 {
+			// An explicit empty prefixItems constrains no positions, and the
+			// target dialect does not support the keyword. Drop it without warning.
+			s.PrefixItems = nil
 			// An array left in items is not touched here. OAS 2.0 spells a tuple
 			// exactly that way, so it needs no conversion and loses nothing. The
 			// array is only unconvertible when prefixItems already holds the

@@ -542,17 +542,17 @@ func TestGenerateServerRouterChi(t *testing.T) {
 	assert.Contains(t, content, "func WithMiddleware(mw ...func(http.Handler) http.Handler)")
 
 	// Check chi route registration
-	assert.Contains(t, content, `r.Get("/pets"`)
-	assert.Contains(t, content, `r.Post("/pets"`)
-	assert.Contains(t, content, `r.Get("/pets/{petId}"`)
+	assert.Contains(t, content, `r.Get(prefix+"/pets"`)
+	assert.Contains(t, content, `r.Post(prefix+"/pets"`)
+	assert.Contains(t, content, `r.Get(prefix+"/pets/{petId}"`)
 
 	// Check handler functions for operations (chi uses Chi suffix)
 	assert.Contains(t, content, "func handleListPetsChi(")
 	assert.Contains(t, content, "func handleCreatePetChi(")
 	assert.Contains(t, content, "func handleShowPetByIdChi(")
 
-	// Check chi.URLParam usage for path params
-	assert.Contains(t, content, `chi.URLParam(req, "petId")`)
+	// Check decoded chi path parameter binding
+	assert.Contains(t, content, `bindChiPathParam(&srvReq.PetId, req, "petId", bindPathValue)`)
 
 	// Check error handler support
 	assert.Contains(t, content, "type ErrorHandler func(r *http.Request, err error)")
@@ -620,7 +620,7 @@ paths:
 	content := string(routerFile.Content)
 
 	// Check that QUERY method uses chi's generic Method() function
-	assert.Contains(t, content, `r.Method("QUERY", "/search"`)
+	assert.Contains(t, content, `r.Method("QUERY", prefix+"/search"`)
 	assert.Contains(t, content, "handleSearchDataChi")
 }
 
@@ -1011,11 +1011,11 @@ func TestGenerateServerRouter_OAS2_Chi(t *testing.T) {
 	assert.Contains(t, content, "func NewChiRouter(server ServerInterface")
 
 	// Check chi route registration
-	assert.Contains(t, content, `r.Get("/pets"`)
-	assert.Contains(t, content, `r.Post("/pets"`)
+	assert.Contains(t, content, `r.Get(prefix+"/pets"`)
+	assert.Contains(t, content, `r.Post(prefix+"/pets"`)
 
 	// Check chi path parameter extraction
-	assert.Contains(t, content, `chi.URLParam(req, "petId")`)
+	assert.Contains(t, content, `bindChiPathParam(&srvReq.PetId, req, "petId", bindPathValue)`)
 }
 
 func TestGenerateServerStubs_OAS2(t *testing.T) {
@@ -1182,15 +1182,15 @@ func TestServerRouterTypedPathParams_Chi(t *testing.T) {
 	content := string(routerFile.Content)
 
 	// Check chi-specific integer path parameter with error handling
-	assert.Contains(t, content, `bindPathValue(&srvReq.ItemId, chi.URLParam(req, "itemId"))`)
+	assert.Contains(t, content, `bindChiPathParam(&srvReq.ItemId, req, "itemId", bindPathValue)`)
 	assert.Contains(t, content, `WriteError(w, http.StatusBadRequest, "invalid path parameter: itemId")`)
 
 	// Check chi-specific number path parameter with error handling
-	assert.Contains(t, content, `bindPathValue(&srvReq.Price, chi.URLParam(req, "price"))`)
+	assert.Contains(t, content, `bindChiPathParam(&srvReq.Price, req, "price", bindPathValue)`)
 	assert.Contains(t, content, `WriteError(w, http.StatusBadRequest, "invalid path parameter: price")`)
 
 	// Check chi-specific boolean path parameter with error handling
-	assert.Contains(t, content, `bindPathValue(&srvReq.Enabled, chi.URLParam(req, "enabled"))`)
+	assert.Contains(t, content, `bindChiPathParam(&srvReq.Enabled, req, "enabled", bindPathValue)`)
 	assert.Contains(t, content, `WriteError(w, http.StatusBadRequest, "invalid path parameter: enabled")`)
 }
 
@@ -1288,15 +1288,15 @@ func TestServerRouterTypedPathParams_OAS2_Chi(t *testing.T) {
 	content := string(routerFile.Content)
 
 	// Check chi-specific integer path parameter with error handling
-	assert.Contains(t, content, `bindPathValue(&srvReq.ItemId, chi.URLParam(req, "itemId"))`)
+	assert.Contains(t, content, `bindChiPathParam(&srvReq.ItemId, req, "itemId", bindPathValue)`)
 	assert.Contains(t, content, `WriteError(w, http.StatusBadRequest, "invalid path parameter: itemId")`)
 
 	// Check chi-specific number path parameter with error handling
-	assert.Contains(t, content, `bindPathValue(&srvReq.Price, chi.URLParam(req, "price"))`)
+	assert.Contains(t, content, `bindChiPathParam(&srvReq.Price, req, "price", bindPathValue)`)
 	assert.Contains(t, content, `WriteError(w, http.StatusBadRequest, "invalid path parameter: price")`)
 
 	// Check chi-specific boolean path parameter with error handling
-	assert.Contains(t, content, `bindPathValue(&srvReq.Enabled, chi.URLParam(req, "enabled"))`)
+	assert.Contains(t, content, `bindChiPathParam(&srvReq.Enabled, req, "enabled", bindPathValue)`)
 	assert.Contains(t, content, `WriteError(w, http.StatusBadRequest, "invalid path parameter: enabled")`)
 }
 

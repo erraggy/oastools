@@ -128,7 +128,7 @@ curl -s https://example.com/openapi.yaml | oastools validate -q -
 OpenAPI Specification Validator
 ================================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 996 B
@@ -188,13 +188,14 @@ oastools fix [flags] <file|url|->
 
 The fix command automatically corrects common validation errors in OpenAPI specifications. Currently supported fixes:
 
-- **Missing path parameters**: Adds missing path parameters (e.g., `{userId}`) that are referenced in the path but not declared in the parameters list
-- **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it, the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters; parameters that are a `$ref` are fixed in the definition they name
+- **Missing path parameters**: Adds missing path parameters (e.g., `{userId}`) that are referenced in the path but not declared in the parameters list. For an expression in the syntax of another template language, such as `{+name}` or `{proxy+}`, beside a declared `name` or `proxy` that the path has no other place for, nothing is added and the error is listed as not fixed
+- **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it, the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters, under `paths`, `webhooks`, `components.pathItems` and callbacks; parameters that are a `$ref` are fixed in the definition they name
 - **Invalid schema names** (`--fix-schema-names`): Renames schemas whose names are illegal for the document's OAS version (OAS 3.x allows only `^[a-zA-Z0-9._-]+$` in Components keys, OAS 2.0 has no charset constraint but still gets bracket/special-character names cleaned up) using configurable naming strategies, then rewrites every `$ref` and discriminator mapping value that pointed to the old name
-- **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for local `$ref` pointers to a schema or response the document does not define. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions. A pointer that leads nowhere inside a schema or response that is defined gets no stub, and `validate` still reports it
+- **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for local `$ref` pointers to a component the document does not define. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions, and request bodies, headers, examples, callbacks and (from OAS 3.1) path items get the emptiest stub that is valid. A missing parameter, link or security scheme gets none, since it needs something only the author knows, such as the parameter's name. Nor does a pointer that leads nowhere inside a component that is defined, or a request body, header, example, callback or path item under a name OAS 3.x does not allow. `validate` still reports these
+- **CSV enums** (`--expand-csv-enums`): Splits an `integer` or `number` enum written as one comma-separated string (`enum: ["1,2,3"]`, as some generators write it) into its values (`enum: [1, 2, 3]`). As written it allows no value at all. A part that is not a number of that type is left out and named in the report. Where the type also allows a string, the enum stays as it is. The comma is always read as a separator, so `"1,000"` becomes `1` and `0`: preview with `--dry-run`
 - **Prune unused schemas** (`--prune-schemas`): Removes schema definitions that are not referenced anywhere in the document
 - **Prune empty paths** (`--prune-paths`): Removes path items that have no HTTP operations defined
-- **Duplicate operationIds** (`--fix-duplicate-operationids`): Renames duplicate operationId values using a configurable template
+- **Duplicate operationIds** (`--fix-duplicate-operationids`): Renames duplicate operationId values using a configurable template. Operations under `paths` keep their names first, then those under `webhooks`, `components.pathItems` and callbacks
 
 ### Flags
 
@@ -211,6 +212,7 @@ The fix command automatically corrects common validation errors in OpenAPI speci
 | `--preserve-casing` | Preserve original casing of type parameters |
 | `--stub-missing-refs` | Create stubs for unresolved local $ref pointers |
 | `--stub-response-desc` | Description text for stub responses (default: auto-generated message) |
+| `--expand-csv-enums` | Split integer and number enums written as one comma-separated string |
 | `--prune-schemas` | Remove unreferenced schema definitions |
 | `--prune-paths` | Remove paths with no operations |
 | `--prune-all, --prune` | Apply all pruning fixes (schemas, paths) |
@@ -260,7 +262,7 @@ When `--fix-duplicate-operationids` is enabled, duplicate operationId values are
 |-------------|-------------|---------|
 | `{operationId}` | Original operationId | `getUser` |
 | `{method}` | HTTP method (lowercase) | `get` |
-| `{path}` | URL path (sanitized) | `users_id` |
+| `{path}` | URL path, webhook or path item name, or callback expression (sanitized) | `users_id` |
 | `{tag}` | First operation tag | `users` |
 | `{tags}` | All tags joined | `users_admin` |
 | `{n}` | Collision counter (2, 3, ...) | `2` |
@@ -310,6 +312,9 @@ oastools fix --stub-missing-refs api.yaml
 # Create stubs with custom response description
 oastools fix --stub-missing-refs --stub-response-desc "TODO: implement" api.yaml
 
+# Split enums such as ["1,2,3"] into their values
+oastools fix --expand-csv-enums api.yaml
+
 # Fix duplicate operationIds (default template: {operationId}{n})
 oastools fix --fix-duplicate-operationids api.yaml
 
@@ -350,7 +355,7 @@ The report is written to stderr and the fixed document to stdout or the `-o` fil
 OpenAPI Specification Fixer
 ===========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Paths: 3
@@ -366,37 +371,44 @@ Fixes Applied (3):
 ✓ Applied 3 fix(es)
 ```
 
-With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. The list holds the first 100,000 fixes, and at most about 64 MiB of them; a line such as `... and 250 more fixes, which are not listed` counts the rest, which are applied all the same. A document that needs no fix ends with `✓ No fixes needed - specification is already valid`.
+With `-o`, a last line reads `Output written to: fixed.yaml`. With `--dry-run` the list is headed `Fixes That Would Be Applied (3):`, the last line reads `⚡ Would apply 3 fix(es) (dry-run mode)`, and no document is written. The list holds the first 100,000 fixes, and at most about 64 MiB of them; a line such as `... and 250 more fixes, which are not listed` counts the rest, which are applied all the same. A document that needs no fix ends with `✓ No fixes needed - the output is valid`.
 
 A document whose fixes would bring it to far more than its source is refused and nothing is written: the limit is the larger of 64 MiB and 32 times the size of the source, and `--dry-run` is refused where the fix would be. The limit has no flag; a Go program can change it with `fixer.WithMaxOutputBytes`.
 
-When the document has problems no fix covers, they are listed on their own and
-the command exits 1, having still written the fixed document:
+`fix` validates the document it writes. Errors that are still in it, as
+`oastools validate` reports them, are listed on their own and the command exits
+1, having still written the document:
 
 ```text
 Fixes Applied (1):
   - [missing-path-parameter] paths./a/{id}.get.parameters: Added missing path parameter 'id' (type: string)
 
 Errors Not Fixed (1):
-  ✗ oas 3.0.3: missing required field 'paths./b.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
+  ✗ document: oas 3.0.3: missing required field 'paths./b.get.responses': Operation must have a responses object (https://spec.openapis.org/oas/v3.0.0.html#operation-object)
 
 ✓ Applied 1 fix(es)
-
-Run 'oastools validate' for detail on the errors above.
 ```
+
+The list holds errors that an option which was not given would fix, such as a
+duplicate operationId without `--fix-duplicate-operationids`. With `--dry-run`
+the list and the exit code are those of the document the fixes would give.
+Warnings are not listed and do not change the exit code. An output of more than
+100 MiB is checked as well, though `oastools validate` refuses to read a file
+that large.
 
 ### Exit Codes
 
 | Code | Meaning |
 |------|---------|
-| 0 | Fix completed successfully, and the document has no errors left |
-| 1 | Fix failed (parse error or invalid input), or the document still has errors no fix covers |
+| 0 | Fix completed successfully, and the fixed document is valid |
+| 1 | Fix failed (parse error or invalid input), or the fixed document still has errors |
 
 `fix` applies what it can to a document with other problems, since that is
 usually why the document is being fixed at all. It lists those problems under
 "Errors Not Fixed", still writes the fixed document, and exits 1 so the result
-is not read as a clean bill of health. `validate` rejects and `convert` refuses
-the same documents.
+is not read as a clean bill of health. `validate` rejects the same documents. In
+a pipeline such as `oastools fix -q api.yaml | oastools convert -q -t 3.1.0 -`
+the exit code of `fix` counts only when the shell is told so (`set -o pipefail`).
 
 The exception is a value of the wrong type for its field, such as
 `required: name` where a list belongs. The document read from such a file does
@@ -487,7 +499,7 @@ The document is written to stdout as JSON, whatever the format of the input, wit
 OpenAPI Specification Parser
 ============================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: petstore.yaml
 OAS Version: 3.0.3
 Source Size: 3.2 KiB
@@ -629,7 +641,7 @@ curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - > open
 OpenAPI Specification Converter
 ===============================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: swagger.yaml
 Source Version: 2.0
 Target Version: 3.0.3
@@ -683,7 +695,7 @@ oastools join [flags] <file1> <file2> [file3...]
 | `--rename-template` | | Go template for renamed schemas (default: `{{.Name}}_{{.Source}}`) |
 | `--operation-context` | | Enable operation-aware schema renaming |
 | `--primary-operation-policy` | | Policy for selecting primary operation: `first`, `most-specific`, `alphabetical` (default: `first`) |
-| `--semantic-dedup` | | Enable semantic deduplication to consolidate identical schemas. Equivalent names that one schema tree references are kept apart |
+| `--semantic-dedup` | | Enable semantic deduplication to consolidate identical schemas. Equivalent names that one schema tree references, or that a discriminator chooses between, are kept apart |
 | `--dedup-scope` | | Which names semantic deduplication may fold into the survivor: `all` (default), or `generated-only` to keep every name a source document declared |
 | `--dedup-mode` | | What becomes of the names folded into the survivor: `remove` (default) deletes them and repoints their references, `pointer` keeps each one as a `$ref` to the survivor so every name still resolves |
 | `--dedup-report` | | List each consolidation, whether a collision rename generated every folded name, and whether the joined document kept it |
@@ -942,7 +954,7 @@ oastools join --schema-strategy rename-right --operation-context \
 OpenAPI Specification Joiner
 ============================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Successfully joined 3 specification files
 Output: merged.yaml
 OAS Version: 3.0.3
@@ -1069,7 +1081,7 @@ The diff output includes document statistics showing paths, operations, and sche
 OpenAPI Specification Diff
 ==========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1096,7 +1108,7 @@ Simple mode assigns no severity, so every change shows the `✗` marker. The rep
 OpenAPI Specification Diff
 ==========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1355,6 +1367,7 @@ The command generates the following files in the output directory:
 - **`server_router.go`** (when `--server-router` or `--server-all` is used)
   - `ServerRouter` type implementing `http.Handler`
   - `NewServerRouter()` factory with options
+  - Each path served under the path of a server `url`, or under the OAS 2.0 `basePath`; `WithPathPrefix()` (stdlib) and `NewChiRouterAt()` (chi) set another prefix
   - Automatic path parameter extraction
   - Middleware support via `WithMiddleware()` option
 
@@ -1410,7 +1423,7 @@ The report is written to stdout:
 OpenAPI Code Generator
 =====================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 3.2 KiB
@@ -1528,7 +1541,7 @@ oastools overlay apply -q -s openapi.yaml changes.yaml > result.yaml
 OpenAPI Overlay Application
 ============================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.2ms
@@ -1580,7 +1593,7 @@ The output shows what *would* happen, naming each action by its `description`, o
 OpenAPI Overlay Dry Run
 =======================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.1ms
@@ -1684,7 +1697,7 @@ oastools overlay validate -q overlay.yaml
 OpenAPI Overlay Validation
 ===========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Overlay: overlay.yaml
 Parse Time: 140µs
 Total Time: 150µs
@@ -1704,7 +1717,7 @@ Actions: 5
 OpenAPI Overlay Validation
 ===========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Overlay: invalid-overlay.yaml
 Parse Time: 100µs
 Total Time: 105µs

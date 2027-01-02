@@ -36,27 +36,35 @@ func IsLocalPointerRef(ref string) bool {
 // A pointer that leads nowhere reports false, whatever its spelling. An array
 // index is the RFC's own form (digits, no sign, no leading zero).
 func ResolvePointer(root any, ref string) (any, bool) {
+	target, _, ok := ResolvePointerSpelling(root, ref)
+	return target, ok
+}
+
+// ResolvePointerSpelling is [ResolvePointer] that also returns the spelling that
+// led to the value: the pointer, with no "#", as written or percent-decoded.
+func ResolvePointerSpelling(root any, ref string) (target any, pointer string, ok bool) {
 	if ref == "#" {
-		return root, true
+		return root, "", true
 	}
 	if !IsLocalPointerRef(ref) {
-		return nil, false
+		return nil, "", false
 	}
 	fragment := ref[1:]
 	if rest, ok := strings.CutPrefix(fragment, "/"); ok {
 		if target, found := walkPointer(root, rest); found {
-			return target, true
+			return target, fragment, true
 		}
 	}
 	if !strings.Contains(fragment, "%") {
-		return nil, false
+		return nil, "", false
 	}
 	decoded, err := url.PathUnescape(fragment)
 	if err != nil {
-		return nil, false
+		return nil, "", false
 	}
 	// IsLocalPointerRef guarantees the decoded fragment opens with "/".
-	return walkPointer(root, strings.TrimPrefix(decoded, "/"))
+	target, ok = walkPointer(root, strings.TrimPrefix(decoded, "/"))
+	return target, decoded, ok
 }
 
 // walkPointer follows the "/"-separated tokens in path, with no leading slash.

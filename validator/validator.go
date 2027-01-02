@@ -396,6 +396,15 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 	// being illegal in OAS 3.0.x but valid in OAS 3.1+).
 	v.oasVersion = parseResult.OASVersion
 
+	// A document built in Go may carry a different version or none at all.
+	// Give the rules the parse result's version on a shallow copy, leaving
+	// the caller's document and the one returned in result.Document intact.
+	if doc, ok := parseResult.OAS3Document(); ok && doc.OASVersion != parseResult.OASVersion {
+		validationDoc := *doc
+		validationDoc.OASVersion = parseResult.OASVersion
+		parseResult.Document = &validationDoc
+	}
+
 	// The reference tracker reads the document on the first lookup that needs it.
 	switch doc := parseResult.Document.(type) {
 	case *parser.OAS3Document:

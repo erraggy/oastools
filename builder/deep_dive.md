@@ -1169,7 +1169,20 @@ srv := builder.NewServerBuilder(parser.OASVersion320,
 
 Invalid requests are rejected before reaching your handlers. Request body schemas given by `$ref` are not yet checked (#591).
 
-Routing runs first: a path that matches no operation gets 404, and a known path with an unsupported method gets 405 with an `Allow` header listing the path's methods, whether or not validation is enabled. Validation runs only for a request that matched an operation. The server validates requests only; `ValidationConfig.IncludeResponseValidation` is deprecated and has no effect.
+Routing runs first: a path the document does not have gets 404, and a known path with an unsupported method gets 405 with an `Allow` header listing the path's methods, whether or not validation is enabled. A literal path comes before a templated one that matches the same URL, even when it has no operation for the method: with `/pets/{id}` and an empty `/pets/mine`, `GET /pets/mine` gets 405 and an empty `Allow`. Validation runs only for a request that matched an operation. The server validates requests only; `ValidationConfig.IncludeResponseValidation` is deprecated and has no effect.
+
+**Base Path:**
+
+The server serves a path where the document says it is. After `AddServer("https://api.example.com/v1")` the path `/pets` is served at `/v1/pets`, and `/pets` gets 404. The `servers` of a path item or an operation replace the document's: with `POST /pets` served under `/write` alone, `DELETE /write/pets` gets 405, while `GET /write/pets` gets 404 when the path has a `GET` that is served elsewhere. A server variable is read at its default and each value of its enum; see [Base Path](https://pkg.go.dev/github.com/erraggy/oastools/httpvalidator#hdr-Base_Path) in the `httpvalidator` documentation. `AddServer` has no effect on an OAS 2.0 document, which has no `servers`, so its paths are served under the `basePath` of the document the builder was made from, or at the root.
+
+When a proxy or `http.StripPrefix` removes the base path before the request arrives, say so:
+
+```go
+srv := builder.NewServerBuilder(parser.OASVersion320, builder.WithPathPrefix("")).
+    AddServer("https://api.example.com/v1")
+```
+
+**Upgrading.** Versions up to v1.78.1 served `/pets` at the root whatever `AddServer` said. A server that needs that behind a proxy sets `WithPathPrefix("")`; otherwise requests, and tests made with `NewServerTest`, use the whole path.
 
 **Methods and Request Bodies:**
 
@@ -1263,10 +1276,11 @@ result := srv.MustBuildServer()
 | `WithRecovery()` | Enable panic recovery middleware |
 | `WithRequestLogging(fn)` | Enable request logging with a logger function |
 | `WithErrorHandler(fn)` | Custom error handler |
-| `WithNotFoundHandler(h)` | Custom handler for every 404 (path matches no operation) |
+| `WithNotFoundHandler(h)` | Custom handler for every 404 (the document has no such path) |
 | `WithMethodNotAllowedHandler(h)` | Custom handler for the 405 (path matches, method does not); `Allow` is already set when `h` runs |
+| `WithPathPrefix(prefix)` | The one prefix request paths have, `""` for none (default: the base paths the document declares) |
 | `WithRouter(strategy)` | Set the routing strategy (the stdlib router is the only implementation) |
-| `WithStdlibRouter()` | Use net/http with PathMatcherSet for routing (default) |
+| `WithStdlibRouter()` | Use net/http and the path matching of `httpvalidator` for routing (default) |
 
 A request that fails validation gets a 400 with a JSON body that lists the errors the validator kept in `errors`, and any warnings in `warnings`. When there were more than its limit, `omitted_errors` and `omitted_warnings` count the rest. Set `OnValidationError` in the `ValidationConfig` to write another response.
 

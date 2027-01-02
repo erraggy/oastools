@@ -279,9 +279,10 @@ Auto-fix common issues in an OAS document.
 | `include_document` | boolean | Include the fixed document in the response |
 | `output` | string | File path to write the fixed document |
 | `fix_duplicate_operationids` | boolean | Deduplicate operationId values |
+| `expand_csv_enums` | boolean | Split integer and number enums written as one comma-separated string, such as `["1,2,3"]`, into their values, leaving out any part that is not a number of that type |
 | `fix_schema_names` | boolean | Rename schemas whose names are illegal for the document's OAS version, such as `Response[User]`, and rewrite the `$ref`s to them |
 | `prune` | boolean | Remove empty paths and unused schemas |
-| `stub_missing_refs` | boolean | Create stub schemas and responses for missing `$ref` targets |
+| `stub_missing_refs` | boolean | Create stubs for missing `$ref` targets (not for parameters, links or security schemes) |
 | `offset` | number | Skip this many fixes (pagination) |
 | `limit` | number | Maximum fixes to return (default 100) |
 
@@ -294,7 +295,7 @@ Auto-fix common issues in an OAS document.
 | `fixes` | array | Fix details (type, path, description) |
 | `returned` | number | Number of fixes in `fixes` after pagination |
 | `omitted_fixes` | number | Fixes counted in `fix_count` and applied, but on no page, since only the first 100,000, and at most about 64 MiB of them, are listed (left out when zero) |
-| `error_count` | number | Errors in the document that no fix covers (always exact) |
+| `error_count` | number | Parse errors the fixes did not resolve, or with `dry_run` would not (always exact) |
 | `errors` | array | Up to 20 of those error messages |
 | `written_to` | string | File path where the fixed document was written |
 | `document` | string | Fixed document (when `include_document` is true) |
@@ -379,7 +380,7 @@ Merge multiple OAS documents into one.
 | `specs` | array | Array of spec objects (minimum 2) |
 | `path_strategy` | string | Collision strategy for paths |
 | `schema_strategy` | string | Collision strategy for schemas |
-| `semantic_dedup` | boolean | Enable semantic deduplication of equivalent schemas. Names that one schema tree references are kept apart |
+| `semantic_dedup` | boolean | Enable semantic deduplication of equivalent schemas. Names that one schema tree references, or that a discriminator chooses between, are kept apart |
 | `dedup_scope` | string | Which names semantic deduplication may fold: `all` (default), or `generated-only` to keep every name a source document declared |
 | `dedup_mode` | string | What becomes of the names folded into the survivor: `remove` (default) deletes them and repoints their references, `pointer` keeps each one as a `$ref` to the survivor so every name still resolves |
 | `output` | string | File path to write the merged document |
@@ -537,7 +538,7 @@ Walk tools in `detail=true` mode use a default limit of **25** (vs 100 for summa
 ### Cross-Tool Limitations
 
 - **Cross-version diff:** Comparing specs across OAS versions (e.g., 2.0 vs 3.0) with `diff` reports structural format changes as breaking. This is technically correct but reflects version differences, not API changes.
-- **Fixer coverage:** `fix` handles structural issues (duplicate operationIds, missing path parameters, path parameters missing `required: true`, unused schemas, missing `$ref` targets). Semantic validation errors (invalid compositions, type mismatches) are not auto-fixable.
+- **Fixer coverage:** `fix` handles structural issues (duplicate operationIds, missing path parameters, path parameters missing `required: true`, unused schemas, missing `$ref` targets, numeric enums written as one comma-separated string). Semantic validation errors (invalid compositions, type mismatches) are not auto-fixable.
 
 ---
 

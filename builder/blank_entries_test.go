@@ -147,8 +147,8 @@ func requireBlank[V any](t *testing.T, m map[string]*V, key string) {
 }
 
 // A server built from a document with a blank path routes the other paths and
-// gives the blank one no route.
-func TestBuildServerSkipsABlankPath(t *testing.T) {
+// answers a request for the blank one with a 405: it has no operation.
+func TestBuildServerWithABlankPath(t *testing.T) {
 	tests := []struct {
 		name string
 		spec string
@@ -198,7 +198,7 @@ paths:
 				result, err := server.BuildServer()
 				require.NoError(t, err)
 
-				for path, want := range map[string]int{"/pets": http.StatusOK, "/blank": http.StatusNotFound} {
+				for path, want := range map[string]int{"/pets": http.StatusOK, "/blank": http.StatusMethodNotAllowed} {
 					rec := httptest.NewRecorder()
 					result.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 					assert.Equal(t, want, rec.Code, path)

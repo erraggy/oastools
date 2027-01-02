@@ -15,6 +15,9 @@ GOLANGCI_VERSION=v2.16.0
 # deliberate, reviewable change.
 GOVULNCHECK_VERSION=v1.10.0
 
+# The markdownlint-cli2 version `make lint-md` runs, fetched with npx.
+MARKDOWNLINT_VERSION=0.25.0
+
 # Allow go commands to automatically download the toolchain version declared in
 # go.mod when the local Go binary is older. This is the portable alternative to
 # pinning GOROOT/PATH to a specific SDK path.
@@ -190,7 +193,7 @@ lint:
 .PHONY: lint-install
 lint-install:
 	@echo "Installing golangci-lint $(GOLANGCI_VERSION)..."
-	@curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh \
+	@curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/$(GOLANGCI_VERSION)/install.sh \
 		| sh -s -- -b $$(go env GOPATH)/bin $(GOLANGCI_VERSION)
 
 ## fmt: Format code
@@ -246,7 +249,7 @@ build-examples:
 lint-md:
 	@echo "Linting markdown..."
 	@if command -v npx >/dev/null 2>&1; then \
-		npx markdownlint-cli2; \
+		npx --yes markdownlint-cli2@$(MARKDOWNLINT_VERSION); \
 	else \
 		echo "npx not found (Node.js required). Skipping markdown lint."; \
 	fi

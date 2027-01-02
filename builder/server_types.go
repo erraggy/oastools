@@ -103,7 +103,7 @@ type ErrorHandler func(w http.ResponseWriter, r *http.Request, err error)
 
 // operationRoute represents a registered route.
 type operationRoute struct {
-	Method      string
+	Method      string // empty for a path that has no operation
 	Path        string
 	OperationID string
 	Handler     HandlerFunc
@@ -152,6 +152,7 @@ type serverBuilderConfig struct {
 	notFoundHandler  http.Handler
 	methodNotAllowed http.Handler
 	enableRecovery   bool
+	pathPrefix       *string
 	requestLogger    func(method, path string, status int, duration time.Duration)
 }
 

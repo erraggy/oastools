@@ -83,6 +83,12 @@ func repeatedTexts() []repeatedText {
 			return limitOAS3Header + "x-id: &id " + strings.Repeat("a", 250*n) + "\nwebhooks:\n" +
 				repeat(4*n, func(i int) string { return fmt.Sprintf("  w%d: {post: {operationId: *id, %s}}\n", i, noResponses) })
 		}, nil},
+		{"an operationId per callback operation sharing a long one", FixTypeDuplicateOperationId, func(n int) string {
+			return limitOAS3Header + "x-id: &id " + strings.Repeat("a", 250*n) + "\npaths: {}\ncomponents:\n  callbacks:\n" +
+				repeat(4*n, func(i int) string {
+					return fmt.Sprintf("    c%d: {'http://h/x': {post: {operationId: *id, %s}}}\n", i, noResponses)
+				})
+		}, nil},
 		{"an operationId per operation sharing a long one in OAS 2.0", FixTypeDuplicateOperationId, func(n int) string {
 			return limitOAS2Header + "x-id: &id " + strings.Repeat("a", 250*n) + "\npaths:\n" +
 				repeat(4*n, func(i int) string { return fmt.Sprintf("  /p%d: {get: {operationId: *id, %s}}\n", i, noResponses) })

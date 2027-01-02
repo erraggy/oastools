@@ -466,6 +466,13 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 		return true
 	}
 
+	// Inside what both documents ignore, what the references name is not read.
+	if d.besideRef.set {
+		d.addChange(result, path+".$ref", refChangeType(from, to), kind.category, SeverityInfo, orNil(from), orNil(to),
+			refChangeMessage(kind.label, from, to))
+		return both
+	}
+
 	// A side with annotations of its own is keyed by its place, and one without by
 	// its component, so that a pair of components is compared once.
 	pair := refPair{source: pairKey(source, before, sourceView), target: pairKey(target, after, targetView), label: kind.label}

@@ -514,6 +514,10 @@
 // a schema with no schema above it, so an equivalent name sharing a tree with neither still
 // consolidates with one of them.
 //
+// Names a discriminator chooses between are held apart the same way: those its mapping gives,
+// as a reference or a bare name, and those of the schemas that extend its holder with allOf,
+// since each such name is a value of the payload.
+//
 // Empty schemas (those with no structural constraints like type, properties, format, or
 // validation rules) are automatically excluded from deduplication. Empty schemas serve
 // different semantic purposes depending on context -- as placeholders, "any type" markers,

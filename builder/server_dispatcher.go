@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -48,6 +47,9 @@ func (s *ServerBuilder) buildDispatcher(routes []operationRoute, validator *http
 		if d.routes[route.Path] == nil {
 			d.routes[route.Path] = make(map[string]operationRoute)
 			d.chains[route.Path] = make(map[string]http.Handler)
+		}
+		if route.Method == "" {
+			continue // no operation: every method gets the 405
 		}
 		d.routes[route.Path][route.Method] = route
 
@@ -176,9 +178,7 @@ func (d *dispatcher) buildRequest(r *http.Request, route operationRoute) *Reques
 	// Read and unmarshal body if present
 	// Note: We check for ContentLength != 0 to handle chunked encoding (ContentLength == -1)
 	// Skip reading for multipart requests to allow handlers to use FormFile()
-	// Use mime.ParseMediaType for case-insensitive handling per RFC 1521
-	contentType := r.Header.Get("Content-Type")
-	mediaType, _, _ := mime.ParseMediaType(contentType)
+	mediaType, _ := httputil.ParseContentType(r.Header.Get("Content-Type"))
 	isMultipart := strings.HasPrefix(mediaType, "multipart/")
 	if r.Body != nil && r.ContentLength != 0 && r.ContentLength <= maxDispatchBodySize && !isMultipart {
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxDispatchBodySize+1))

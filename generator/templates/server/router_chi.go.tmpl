@@ -8,6 +8,10 @@ import (
 	"encoding/json"
 {{- end}}
 	"net/http"
+{{- if .HasPathParams}}
+	"net/url"
+{{- end}}
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -16,9 +20,35 @@ import (
 type RouterOption func(chi.Router)
 
 // NewChiRouter creates a chi.Router that dispatches requests to the server.
+// A path is served under the path of a server url of the specification, or under
+// the OAS 2.0 basePath. Use NewChiRouterAt to mount the router under a prefix.
 // Unlike the stdlib router, chi handles path parameter extraction natively.
+{{- if .HasPathParams}}
+// Path-rewriting middleware, including on a parent router, must preserve
+// escaped routing text while URL.RawPath is set.
+{{- end}}
 func NewChiRouter(server ServerInterface, opts ...RouterOption) chi.Router {
+	return newChiRouter(server, true, func(basePaths []string) []string { return basePaths }, opts)
+}
+
+// NewChiRouterAt is NewChiRouter with one prefix in front of the paths of the
+// specification, in place of the base paths it declares: "/v1", or "" for a router
+// that a parent router mounts, or a proxy or an http.StripPrefix hands requests to,
+// without the base path. A prefix that is not empty has to begin with a slash, or
+// chi panics.
+func NewChiRouterAt(server ServerInterface, prefix string, opts ...RouterOption) chi.Router {
+	prefixes := []string{strings.TrimRight(prefix, "/")}
+	return newChiRouter(server, false, func([]string) []string { return prefixes }, opts)
+}
+
+// newChiRouter registers the routes. documented reports that they are under the
+// base paths the specification declares.
+func newChiRouter(server ServerInterface, documented bool, prefixes func(basePaths []string) []string, opts []RouterOption) chi.Router {
 	r := chi.NewRouter()
+{{- if .HasPathParams}}
+
+	r.Use(preserveChiRawPath)
+{{- end}}
 
 	// Apply router options (middleware, etc.)
 	for _, opt := range opts {
@@ -26,18 +56,36 @@ func NewChiRouter(server ServerInterface, opts ...RouterOption) chi.Router {
 	}
 
 	// Register routes
+{{- if .UsesBasePaths}}
+	documentPrefixes := prefixes([]string{ {{- range .BasePaths}}{{. | quote}}, {{end -}} })
+{{- end}}
 {{range .Operations}}
 	{{- $chiMethod := .Method | methodToChiFunc}}
+	for _, prefix := range {{if .OwnBasePaths}}prefixes([]string{ {{- range .BasePaths}}{{. | quote}}, {{end -}} }){{else}}documentPrefixes{{end}} {
 	{{- if $chiMethod}}
-	r.{{$chiMethod}}({{.Path | quote}}, func(w http.ResponseWriter, req *http.Request) {
-		handle{{.MethodName}}Chi(server, w, req)
-	})
+		r.{{$chiMethod}}(prefix+{{.Path | quote}}, func(w http.ResponseWriter, req *http.Request) {
+			handle{{.MethodName}}Chi(server, w, req)
+		})
 	{{- else}}
-	r.Method({{.Method | upper | quote}}, {{.Path | quote}}, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		handle{{.MethodName}}Chi(server, w, req)
-	}))
+		r.Method({{.Method | upper | quote}}, prefix+{{.Path | quote}}, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			handle{{.MethodName}}Chi(server, w, req)
+		}))
 	{{- end}}
+	}
 {{end}}
+{{- if .SharedRoutes}}
+
+	// Two operations of the specification come to each of these routes under
+	// the base paths it declares, so neither is served there.
+	if documented {
+		notFound := func(w http.ResponseWriter, req *http.Request) {
+			r.NotFoundHandler().ServeHTTP(w, req)
+		}
+	{{- range .SharedRoutes}}
+		r.Method({{.Method | upper | quote}}, {{.Route | quote}}, http.HandlerFunc(notFound))
+	{{- end}}
+	}
+{{- end}}
 
 	return r
 }
@@ -79,6 +127,34 @@ func getErrorHandler(req *http.Request) ErrorHandler {
 	return nil
 }
 
+{{if .HasPathParams}}
+// Seed Chi's encoded routing path before caller middleware (e.g. StripSlashes)
+// can derive RoutePath from the decoded URL.Path. Keep any routing path already
+// set by a parent router, which may be relative to its mount point.
+func preserveChiRawPath(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c := chi.RouteContext(r.Context()); c != nil && c.RoutePath == "" && r.URL.RawPath != "" {
+			c.RoutePath = r.URL.RawPath
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Chi matches URL.RawPath when it is set and URL.Path otherwise. Only
+// unescape parameters from RawPath; those from Path are already decoded.
+func bindChiPathParam(dst any, req *http.Request, name string, bind func(any, string) error) error {
+	value := chi.URLParam(req, name)
+	if req.URL.RawPath != "" {
+		var err error
+		value, err = url.PathUnescape(value)
+		if err != nil {
+			return err
+		}
+	}
+	return bind(dst, value)
+}
+{{end}}
+
 {{range .Operations}}
 func handle{{.MethodName}}Chi(server ServerInterface, w http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
@@ -92,9 +168,9 @@ func handle{{.MethodName}}Chi(server ServerInterface, w http.ResponseWriter, req
 	// Extract path parameter: {{.Name | comment}}
 	{{- if .Lenient}}
 	// The parameter admits values its field type cannot hold; such a one is left unset.
-	_ = {{.PathBindFunc}}(&srvReq.{{.FieldName}}, chi.URLParam(req, {{.Name | quote}}))
+	_ = bindChiPathParam(&srvReq.{{.FieldName}}, req, {{.Name | quote}}, {{.PathBindFunc}})
 	{{- else}}
-	if err := {{.PathBindFunc}}(&srvReq.{{.FieldName}}, chi.URLParam(req, {{.Name | quote}})); err != nil {
+	if err := bindChiPathParam(&srvReq.{{.FieldName}}, req, {{.Name | quote}}, {{.PathBindFunc}}); err != nil {
 		WriteError(w, http.StatusBadRequest, {{printf "invalid path parameter: %s" .Name | quote}})
 		return
 	}

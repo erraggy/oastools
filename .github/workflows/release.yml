@@ -6,37 +6,82 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
-  # This is required for GoReleaser to push to the homebrew-oastools tap
+  contents: read
 
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write  # Creates the draft release and uploads its files
+    outputs:
+      checksums: ${{ steps.checksums.outputs.checksums }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
+      # A release is built from source alone, so no cache from another job is used
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+          cache: false
 
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
-          version: '~> v2'
+          version: 'v2.20.7'
           args: release --clean
         env:
-          GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Used only to push the formula to homebrew-oastools
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
 
+      - name: Hand the checksums to the attest job
+        id: checksums
+        run: |
+          {
+            echo "checksums<<END_OF_CHECKSUMS"
+            cat dist/oastools_*_checksums.txt
+            echo "END_OF_CHECKSUMS"
+          } >> "$GITHUB_OUTPUT"
+
+  # Signs a record that this workflow built the files, which
+  # `gh attestation verify` checks. In a job of its own, so that the build never
+  # holds the signing permission and a failure here is run again alone.
+  attest:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write  # Gets the short-lived signing certificate
+      attestations: write  # Stores the signed record
+    steps:
+      - name: Write the checksums file
+        env:
+          CHECKSUMS: ${{ needs.goreleaser.outputs.checksums }}
+        run: printf '%s\n' "$CHECKSUMS" > checksums.txt
+
+      - name: Attest the build
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: checksums.txt
+
+  # In a job of its own, so that the build never holds this token
+  update-web:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    environment: web-update
+    permissions: {}
+    steps:
       - name: Trigger oastools-web dependency update
-        if: success()
         env:
           GH_TOKEN: ${{ secrets.OASTOOLS_WEB_PAT }}
+          VERSION: ${{ github.ref_name }}
         run: |
           gh api repos/erraggy/oastools-web/dispatches \
             -f event_type=oastools-release \
-            -f 'client_payload[version]=${{ github.ref_name }}'
+            -f "client_payload[version]=${VERSION}"
