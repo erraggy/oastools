@@ -15,8 +15,8 @@ func newRefTracker() *refTracker {
 
 // addRef records ref, written somewhere other than a schema, as used by op,
 // which is identified by its method, path, webhook flag and custom flag. It
-// clears every cached answer, so a lookup made before it does not keep a stale
-// one.
+// clears the index and every cached answer, so a lookup made before it leaves
+// nothing stale.
 func (rt *refTracker) addRef(ref string, op operationRef) {
 	id := slices.IndexFunc(rt.ops, func(known operationRef) bool {
 		return known.Method == op.Method && known.Path == op.Path &&
@@ -27,6 +27,7 @@ func (rt *refTracker) addRef(ref string, op operationRef) {
 	}
 	rt.refer(toParameter, ref, operationReferrer(id))
 	rt.recordRef(ref, rt.refIDs[refKey{toParameter, ref}])
+	rt.used = nameIndex{}
 	for _, uses := range rt.uses {
 		uses.counted = false
 	}
