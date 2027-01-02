@@ -84,6 +84,7 @@
 //   - Wildcards: $.paths.*, $.paths.*.*
 //   - Array indices: $.servers[0], $.servers[-1]
 //   - Simple filters: $.paths[?@.x-internal==true]
+//   - Whether a member is there: $.paths.*[?@.requestBody], $.paths.*[?!@.operationId]
 //   - Compound filters: $.paths[?@.deprecated==true && @.x-internal==false]
 //   - Recursive descent: $..description (find all descriptions at any depth)
 //

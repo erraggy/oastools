@@ -107,3 +107,84 @@ func TestFilterTellsAMissingMemberFromNull(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, path.Get(map[string]any{"items": []any{"text", 1, []any{}}}))
 }
+
+// A name by itself asks whether the member is there, whatever its value (RFC
+// 9535 section 2.3.5.2.1).
+func TestFilterTestsWhetherAMemberIsThere(t *testing.T) {
+	doc := map[string]any{"items": []any{
+		map[string]any{"name": "missing"},
+		map[string]any{"name": "null", "x-a": nil},
+		map[string]any{"name": "false", "x-a": false, "b": 1},
+		map[string]any{"name": "empty", "x-a": ""},
+		map[string]any{"name": "object", "x-a": map[string]any{}, "b": 2},
+	}}
+	there := []string{"null", "false", "empty", "object"}
+	for filter, want := range map[string][]string{
+		"@.x-a":                         there,
+		" @.x-a ":                       there,
+		"(@.x-a)":                       there,
+		"( @.x-a )":                     there,
+		"!@.x-a":                        {"missing"},
+		"! @.x-a":                       {"missing"},
+		"(!@.x-a)":                      {"missing"},
+		"@.x-a && @.x-a != null":        {"false", "empty", "object"},
+		"@.x-a&&@.b":                    {"false", "object"},
+		"@.x-a && !@.b":                 {"null", "empty"},
+		"!@.x-a || @.b == 2":            {"missing", "object"},
+		"@.b||!@.x-a":                   {"missing", "false", "object"},
+		"(@.b || !@.x-a) && @.b":        {"false", "object"},
+		"@.b == 1 || @.x-a && !@.b":     {"null", "false", "empty"},
+		"@.none":                        {},
+		"!@.none && @.x-a == null":      {"null"},
+		"!@.x-a && (!@.b || @.b == 12)": {"missing"},
+	} {
+		assert.ElementsMatch(t, want, selectedNames(t, filter, doc), filter)
+	}
+}
+
+// What is no object has no member.
+func TestFilterExistenceOfAMemberOfAScalar(t *testing.T) {
+	doc := map[string]any{"items": []any{"text", 1, nil, []any{"x"}}}
+	for filter, want := range map[string]int{"@.x": 0, "!@.x": 4} {
+		path, err := Parse("$.items[?" + filter + "]")
+		require.NoError(t, err, filter)
+		assert.Len(t, path.Get(doc), want, filter)
+	}
+}
+
+// What follows a name has to be a comparison or the end of the condition, so
+// that a mistyped comparison is never taken for an existence test.
+func TestFilterExistenceRefusesAMistypedComparison(t *testing.T) {
+	for filter, want := range map[string]string{
+		"@.x = 1":         "expected operator in filter at position 13",
+		"@.x 1":           "expected operator",
+		"@.x.y":           "expected operator",
+		"@.x & @.y":       "expected operator",
+		"@.x | @.y":       "expected operator",
+		"@.x ! @.y":       "expected operator",
+		"@.x ==":          "unexpected character",
+		".x":              "expected '@.' in filter expression at position 9",
+		"!.x":             "expected '@.'",
+		"!":               "expected '@.'",
+		"!@.x == 1":       "'!' at position 9 applies to a name alone, not to a comparison",
+		"!@.x=1":          "expected operator",
+		"!!@.x":           "expected '@.'",
+		"!(@.x)":          "'!' at position 9 is not supported before '('",
+		"@.a && ! (@.x)":  "'!' at position 16 is not supported before '('",
+		"!@.":             "expected field name",
+		"(@.x":            "expected ')'",
+		"@.x)":            "expected ']'",
+		"@.x && ":         "expected '@.'",
+		"@.x @.y":         "expected operator",
+		"!@.x != null":    "applies to a name alone",
+		"!@.x && !@.y< 1": "'!' at position 17 applies to a name alone",
+	} {
+		_, err := Parse("$.items[?" + filter + "]")
+		assert.ErrorContains(t, err, want, filter)
+	}
+
+	for _, unclosed := range []string{"$.items[?@.x", "$.items[?!@.x", "$.items[?@.x "} {
+		_, err := Parse(unclosed)
+		assert.ErrorContains(t, err, "expected ']'", unclosed)
+	}
+}

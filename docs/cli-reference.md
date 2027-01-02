@@ -1758,6 +1758,8 @@ The overlay package supports these JSONPath expressions:
 | `$[0]` | Array index | `$.servers[0]` |
 | `$..field` | Recursive descent | `$..description` |
 | `$[?@.x==y]` | Filter expression | `$.paths[?@.x-internal==true]` |
+| `$[?@.x]` | Filter on a member that is there, whatever its value | `$.paths.*[?@.requestBody]` |
+| `$[?!@.x]` | Filter on a member that is not there | `$.paths.*[?!@.operationId]` |
 | `$[?@ && @]` | Compound AND filter | `$.paths[?@.deprecated==true && @.x-internal==true]` |
 | `$[?@ \|\| @]` | Compound OR filter | `$.paths[?@.deprecated==true \|\| @.x-obsolete==true]` |
 
