@@ -356,14 +356,14 @@ func TestGetProduces(t *testing.T) {
 			expected:  nil,
 		},
 		{
-			name: "empty operation produces, use document",
+			name: "empty operation produces clears the document's",
 			operation: &parser.Operation{
 				Produces: []string{},
 			},
 			document: &parser.OAS2Document{
 				Produces: []string{"application/json"},
 			},
-			expected: []string{"application/json"},
+			expected: []string{},
 		},
 	}
 
