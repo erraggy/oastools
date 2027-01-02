@@ -428,6 +428,7 @@ func (cg *oas2CodeGenerator) generateSingleClient() error {
 	buf.WriteString("\t\"net/http\"\n")
 	buf.WriteString("\t\"net/url\"\n")
 	buf.WriteString("\t\"strings\"\n")
+	writeQueryHelperImports(&buf)
 	buf.WriteString(")\n\n")
 
 	// Write client struct, types, constructor, and options using shared boilerplate
@@ -568,7 +569,7 @@ func (cg *oas2CodeGenerator) generateClientMethod(methodName, path, method strin
 	contentType := "application/json" // OAS 2.0 always uses JSON for body params
 
 	writeClientMethod(&buf, op, methodName, method, path, params, pathParams, queryParams,
-		hasBody, contentType, responseType, cg.paramToGoType, cg.result.limit)
+		hasBody, contentType, responseType, cg.paramToGoType, cg.querySerial, cg.result.limit)
 
 	return buf.String(), nil
 }
