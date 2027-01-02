@@ -308,7 +308,7 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 	routes := s.buildRoutes()
 
 	// Create dispatcher
-	dispatcher := s.buildDispatcher(routes, validator)
+	dispatcher := s.buildDispatcher(routes, validator, matcher)
 
 	// Build router. Request validation runs inside the dispatcher, after a
 	// route and method have matched, so an unmatched request gets 404 or 405.
@@ -360,7 +360,7 @@ func (s *ServerBuilder) handlerError() error {
 func (s *ServerBuilder) routerForBuild(matcher *httpvalidator.RequestMatcher) RouterStrategy {
 	if sr, ok := s.router.(*stdlibRouter); ok && sr != nil {
 		r := *sr
-		r.match = matcher.Match
+		r.match = matcher.MatchWithBase
 		r.notFound = s.config.notFoundHandler
 		return &r
 	}

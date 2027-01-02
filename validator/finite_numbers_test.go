@@ -68,14 +68,22 @@ components:
 	}
 }
 
-// A file reached by $ref can hold keys that read the same, and neither entry may
+// A document built in Go can hold keys that read the same, and neither entry may
 // hide the other.
 func TestNumberUnderKeysThatReadTheSame(t *testing.T) {
+	data := map[string]any{"example": map[any]any{1: math.Inf(1), "1": 0}}
+	for range 32 {
+		result := &ValidationResult{}
+		New().validateNumbersAreFinite(data, result)
+		require.Len(t, result.Errors, 1)
+		assert.Equal(t, "example.1", result.Errors[0].Path)
+	}
+}
+
+// A number in a file reached by $ref is reported under the key the file wrote.
+func TestNumberInAnExternalFileNamesItsKey(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.yaml"), []byte(`
-type: object
-example: {0x1: .inf, "1": 0}
-`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.yaml"), []byte("example: {0x1: .inf, \"1\": 0}\n"), 0o600))
 	file := filepath.Join(dir, "api.yaml")
 	require.NoError(t, os.WriteFile(file, []byte(`
 openapi: 3.0.3
@@ -86,14 +94,12 @@ components:
     A: {$ref: './a.yaml'}
 `), 0o600))
 
-	for range 32 {
-		parsed, err := parser.ParseWithOptions(parser.WithFilePath(file), parser.WithResolveRefs(true))
-		require.NoError(t, err)
-		result, err := ValidateWithOptions(WithParsed(*parsed))
-		require.NoError(t, err)
-		require.Len(t, result.Errors, 1)
-		assert.Equal(t, "components.schemas.A.example.1", result.Errors[0].Path)
-	}
+	parsed, err := parser.ParseWithOptions(parser.WithFilePath(file), parser.WithResolveRefs(true))
+	require.NoError(t, err)
+	result, err := ValidateWithOptions(WithParsed(*parsed))
+	require.NoError(t, err)
+	require.Len(t, result.Errors, 1)
+	assert.Equal(t, "components.schemas.A.example.0x1", result.Errors[0].Path)
 }
 
 // The result of validating a document with such a number has a JSON form.
