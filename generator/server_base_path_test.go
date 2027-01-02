@@ -10,7 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/oaserrors"
+	"github.com/erraggy/oastools/parser"
 )
 
 const basePathSpec2 = `
@@ -311,8 +313,7 @@ paths:
 	assert.Contains(t, router, "NewChiRouterAt")
 
 	// Two paths that differ in a parameter's name are one route under any
-	// prefix, which is the document's fault and not a base path's, and a pattern
-	// is part of what a route matches.
+	// prefix, which is the document's fault and not a base path's.
 	const alike = `
 openapi: 3.0.3
 info: {title: T, version: "1"}
@@ -322,11 +323,6 @@ paths:
     get: {operationId: getA, responses: {"204": {description: ok}}}
   /{b}/x:
     get: {operationId: getB, responses: {"204": {description: ok}}}
-  /n/{id:[0-9]+}:
-    get: {operationId: byNumber, responses: {"204": {description: ok}}}
-  /v1/n/{id:[a-z]+}:
-    servers: [{url: /}]
-    get: {operationId: byName, responses: {"204": {description: ok}}}
   /r/{a}:go:
     get: {operationId: goA, responses: {"204": {description: ok}}}
   /v1/r/{b}:go:
@@ -464,4 +460,93 @@ func TestServersOfAPathItemNamedManyTimesAreLimited(t *testing.T) {
 		}
 		assert.Less(t, allocated, ordinary+(8<<20), "%s: %d MB, and %d MB with one server", router, allocated>>20, ordinary>>20)
 	}
+}
+
+// Chi reads "*" and the text after a ":" in a parameter as its own syntax, and
+// has no way to write either as text, so a path that holds one is refused:
+// left out, its requests would run whatever other route fits them.
+func TestChiRouterRefusesAPathItReadsOtherwise(t *testing.T) {
+	const spec = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths:
+  %s:
+    get:
+      operationId: odd
+      responses: {"204": {description: ok}}
+  /{a}/{b}:
+    get:
+      operationId: pair
+      parameters:
+        - {name: a, in: path, required: true, schema: {type: string}}
+        - {name: b, in: path, required: true, schema: {type: string}}
+      responses: {"204": {description: ok}}
+`
+	refused := map[string]string{
+		"/files/*":      `a "*" outside a parameter, which chi reads as a wildcard`,
+		"/a*b/{c}":      `a "*" outside a parameter, which chi reads as a wildcard`,
+		"/{c}/x*":       `a "*" outside a parameter, which chi reads as a wildcard`,
+		"/{c}*":         `a "*" outside a parameter, which chi reads as a wildcard`,
+		"/{id:a}/b":     `a ":" in a parameter, which chi reads as the beginning of a pattern`,
+		"/x/{c}/{id:}":  `a ":" in a parameter, which chi reads as the beginning of a pattern`,
+		"/x/{c{d}}":     `a "{" in a parameter, which chi reads as part of its name`,
+		"/x/{c":         `a parameter that is not closed`,
+		"/x/{c}/{d*}/{": `a parameter that is not closed`,
+	}
+	for path, why := range refused {
+		t.Run(path, func(t *testing.T) {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(fmt.Sprintf(spec, `"`+path+`"`))))
+			require.NoError(t, err)
+			_, err = GenerateWithOptions(WithParsed(*parsed), WithPackageName("testapi"), WithServer(true), WithServerRouter("chi"))
+			require.Error(t, err)
+			assert.Equal(t, "generator: failed to generate server router: a chi router reads a path otherwise than the document does, so it cannot serve it: "+
+				path+" holds "+why, err.Error())
+
+			_, err = GenerateWithOptions(WithParsed(*parsed), WithPackageName("testapi"), WithServer(true), WithServerRouter("stdlib"))
+			assert.NoError(t, err, "only the chi router is refused")
+		})
+	}
+
+	// What chi reads as the document does.
+	for _, path := range []string{"/x/{c*}", "/x/{*}", "/x/}/{c}", "/x/a:b/{c}", "/x:go/{c}.json"} {
+		t.Run(path, func(t *testing.T) {
+			result := generateFromSpec(t, fmt.Sprintf(spec, `"`+path+`"`), WithServer(true), WithServerRouter("chi"))
+			assert.Contains(t, goFiles(result)["server_router.go"], fmt.Sprintf("prefix+%q", path))
+		})
+	}
+}
+
+// Every such path is named, the first of them in the order of the document's
+// paths, and one path once however many operations it has.
+func TestChiRouterNamesThePathsItRefuses(t *testing.T) {
+	const star = ` holds a "*" outside a parameter, which chi reads as a wildcard`
+	const five = "generator: failed to generate server router: a chi router reads a path otherwise than the document does, so it cannot serve it: " +
+		"/p1/*" + star + "; /p2/*" + star + "; /p3/*" + star + "; /p4/*" + star + "; /p5/*" + star
+	for paths, want := range map[int]string{5: five, 7: five + " (and 2 more)"} {
+		var spec strings.Builder
+		spec.WriteString("openapi: 3.0.3\ninfo: {title: T, version: \"1\"}\npaths:\n")
+		for i := paths; i >= 1; i-- {
+			fmt.Fprintf(&spec, "  /p%d/*:\n    get:\n      operationId: get%d\n      responses: {\"204\": {description: ok}}\n    post:\n      operationId: post%d\n      responses: {\"204\": {description: ok}}\n", i, i, i)
+		}
+		spec.WriteString("  /fine:\n    get:\n      operationId: fine\n      responses: {\"204\": {description: ok}}\n")
+		for range 20 {
+			parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec.String())))
+			require.NoError(t, err)
+			_, err = GenerateWithOptions(WithParsed(*parsed), WithServer(true), WithServerRouter("chi"))
+			require.Error(t, err)
+			require.Equal(t, want, err.Error())
+		}
+	}
+}
+
+// A path is quoted in part, since its author chooses how long it is.
+func TestChiRouterQuotesAPathItRefuses(t *testing.T) {
+	path := "/" + strings.Repeat("a", 5000) + "/*"
+	spec := "openapi: 3.0.3\ninfo: {title: T, version: \"1\"}\npaths:\n  " + path + ":\n    get:\n      operationId: long\n      responses: {\"204\": {description: ok}}\n"
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	_, err = GenerateWithOptions(WithParsed(*parsed), WithServer(true), WithServerRouter("chi"))
+	require.Error(t, err)
+	assert.Less(t, len(err.Error()), 1000)
+	assert.Contains(t, err.Error(), stringutil.QuotedPath(path))
 }

@@ -1,6 +1,7 @@
 package httputil
 
 import (
+	"errors"
 	"iter"
 	"mime"
 	"net/http"
@@ -74,6 +75,29 @@ func MediaTypeEssence(mediaType string) string {
 	}
 	essence, _, _ := strings.Cut(trimmed, ";")
 	return strings.ToLower(strings.TrimSpace(essence))
+}
+
+// maxContentType is the longest Content-Type header read with its parameters.
+// mime.ParseMediaType allocates many times the length of what it parses, and a
+// server takes a header of a megabyte.
+const maxContentType = 1 << 10
+
+// ErrContentTypeTooLong is what ParseContentType returns for a header whose
+// parameters it did not read.
+var ErrContentTypeTooLong = errors.New("Content-Type header is too long")
+
+// ParseContentType returns the media type a Content-Type header names, without
+// its parameters. As mime.ParseMediaType does, it returns the media type beside
+// the error where only the parameters are at fault, which includes a header too
+// long to read them.
+func ParseContentType(header string) (string, error) {
+	if len(header) <= maxContentType {
+		mediaType, _, err := mime.ParseMediaType(header)
+		return mediaType, err
+	}
+	header, _, _ = strings.Cut(header, ";")
+	mediaType, _, _ := mime.ParseMediaType(header)
+	return mediaType, ErrContentTypeTooLong
 }
 
 // IsMultipart reports whether a media type is a multipart of any subtype.
