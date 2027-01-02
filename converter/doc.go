@@ -188,7 +188,8 @@
 // names, while the extensions it writes itself are carried to the object
 // declaring it. A parameter's or header's examples map has no OAS 2.0 field:
 // one named example is written as x-example, and any other map is reported as
-// dropped. One of the four extensions in an OAS 3.x source, where it means
+// dropped. A response has one example for each media type in OAS 2.0, so of
+// several named ones the first by name that holds a value is kept. One of the four extensions in an OAS 3.x source, where it means
 // nothing, is left as written and reported where OAS 2.0 would read it as a
 // keyword the source does not say.
 //

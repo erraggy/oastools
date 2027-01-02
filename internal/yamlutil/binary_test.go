@@ -53,9 +53,9 @@ b: *b
 		"a key that is not base64": `a: {!!binary "?": 1}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			var got, want map[string]any
+			var want map[string]any
 			wantErr := yaml.Unmarshal([]byte(doc), &want)
-			err := Unmarshal([]byte(doc), &got)
+			got, err := readMap([]byte(doc))
 			if wantErr != nil {
 				require.EqualError(t, err, wantErr.Error())
 				return
@@ -81,10 +81,9 @@ func TestBinaryIsDecodedOnceForItsAliases(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			data := []byte(doc)
-			var out map[string]any
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
-			err := Unmarshal(data, &out)
+			out, err := readMap(data)
 			runtime.ReadMemStats(&after)
 			require.NoError(t, err)
 			require.Len(t, out["a"], 500)

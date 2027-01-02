@@ -361,7 +361,7 @@ func TestWalkOperations_DetailIncludesPathAndMethodYAML(t *testing.T) {
 func TestWalkOperations_NoArgsError(t *testing.T) {
 	err := handleWalkOperations([]string{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "requires a spec file")
+	assert.Contains(t, err.Error(), "requires exactly one file path")
 }
 
 func TestWalkOperations_InvalidFormat(t *testing.T) {

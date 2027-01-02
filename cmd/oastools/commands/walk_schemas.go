@@ -67,10 +67,10 @@ func handleWalkSchemas(args []string) error {
 		return fmt.Errorf("walk schemas: cannot use both --component and --inline")
 	}
 
-	if fs.NArg() == 0 {
-		return fmt.Errorf("walk schemas requires a spec file argument")
+	specPath, err := walkSpecArg(fs, "schemas")
+	if err != nil {
+		return err
 	}
-	specPath := fs.Arg(0)
 
 	// 1. Collect: parse spec and collect schemas
 	result, err := parseSpec(specPath, flags.ResolveRefs)
@@ -123,16 +123,16 @@ func handleWalkSchemas(args []string) error {
 
 	// 3. Render: summary table or detail output
 	if flags.Detail {
-		for _, info := range filtered {
-			view := schemaDetailView{
+		view := func(info *walkcollect.Schema) schemaDetailView {
+			return schemaDetailView{
 				Name:        info.Name,
 				JSONPath:    info.Path.String(),
 				IsComponent: info.IsComponent,
 				Schema:      info.Schema,
 			}
-			if err := RenderDetail(os.Stdout, view, flags.Format); err != nil {
-				return fmt.Errorf("walk schemas: rendering detail: %w", err)
-			}
+		}
+		if err := renderDetails(os.Stdout, filtered, view, flags.Format); err != nil {
+			return fmt.Errorf("walk schemas: rendering detail: %w", err)
 		}
 		return nil
 	}
