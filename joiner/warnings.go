@@ -20,6 +20,9 @@ const (
 	WarnPathCollision WarningCategory = "path_collision"
 	// WarnSchemaCollision indicates a schema/definition collision was resolved.
 	WarnSchemaCollision WarningCategory = "schema_collision"
+	// WarnComponentCollision indicates a collision in a map of components other
+	// than schemas was resolved, such as two parameters or two security schemes.
+	WarnComponentCollision WarningCategory = "component_collision"
 	// WarnWebhookCollision indicates a webhook collision was resolved.
 	WarnWebhookCollision WarningCategory = "webhook_collision"
 	// WarnSchemaRenamed indicates a schema was renamed due to collision.
@@ -179,6 +182,27 @@ func NewPathCollisionWarning(path, resolution, firstFile, secondFile string, lin
 		Column:     col,
 		Severity:   severity.SeverityWarning,
 		Context: map[string]any{
+			contextFirstFile:  firstFile,
+			contextSecondFile: secondFile,
+			"resolution":      resolution,
+		},
+	}
+}
+
+// NewComponentCollisionWarning creates a warning for a collision in a map of
+// components other than schemas. section is where the map is written, such as
+// "components.parameters".
+func NewComponentCollisionWarning(name, resolution, section, firstFile, secondFile string, line, col int) *JoinWarning {
+	return &JoinWarning{
+		Category:   WarnComponentCollision,
+		Path:       fmt.Sprintf("%s.%s", section, name),
+		Message:    fmt.Sprintf("%s '%s' %s: %s -> %s", section, stringutil.QuotedPath(name), resolution, firstFile, secondFile),
+		SourceFile: secondFile,
+		Line:       line,
+		Column:     col,
+		Severity:   severity.SeverityWarning,
+		Context: map[string]any{
+			contextKeySection: section,
 			contextFirstFile:  firstFile,
 			contextSecondFile: secondFile,
 			"resolution":      resolution,

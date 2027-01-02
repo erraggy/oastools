@@ -666,7 +666,18 @@ func mergeMap[T any](j *Joiner, target, source map[string]T, section string, col
 
 			// The left side is whichever document contributed the value now under
 			// this name, which is the first only until something replaces it (#490).
-			leftSource := result.originOf(section, name).filePath
+			left := result.originOf(section, name)
+			leftSource := left.filePath
+			resolve := func(overwrite bool) {
+				resolution := "kept existing value"
+				if overwrite {
+					resolution = "overwritten"
+					target[name] = item
+					result.recordOrigin(section, name, ctx)
+				}
+				line, col := j.getLocation(ctx.filePath, jsonPath)
+				result.AddWarning(NewComponentCollisionWarning(name, resolution, section, left.name(), ctx.name(), line, col))
+			}
 
 			// Invoke collision handler if registered and applicable
 			if j.collisionHandler != nil && j.shouldInvokeHandler(collisionType) {
@@ -705,9 +716,9 @@ func mergeMap[T any](j *Joiner, target, source map[string]T, section string, col
 						return err
 					}
 					if handled {
-						if shouldOverwrite {
-							target[name] = item
-							result.recordOrigin(section, name, ctx)
+						// A deduplication has been reported as one.
+						if resolution.Action != ResolutionDeduplicate {
+							resolve(shouldOverwrite)
 						}
 						continue // Resolution handled, skip strategy handling
 					}
@@ -719,10 +730,7 @@ func mergeMap[T any](j *Joiner, target, source map[string]T, section string, col
 			if err := j.handleCollision(name, section, strategy, leftSource, ctx.filePath); err != nil {
 				return err
 			}
-			if j.shouldOverwrite(strategy) {
-				target[name] = item
-				result.recordOrigin(section, name, ctx)
-			}
+			resolve(j.shouldOverwrite(strategy))
 		} else {
 			target[name] = item
 			result.recordOrigin(section, name, ctx)

@@ -89,12 +89,16 @@ changes 0
 
 == join with itself (accept-left)
 version 3.1.0
-collisions 399: 290 reported by a collision warning, 109 not reported
-warnings 290
-  messages 290  kinds 2
+collisions 399: 399 reported by a collision warning, 0 not reported
+warnings 399
+  messages 399  kinds 6
   264 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/adyen-checkout-v71.yaml
+  105 x warning component_collision components: components.examples '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
   26 x warning path_collision paths: path '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
-  sha256 of all 290 lines b01ee73500db3b98e21fa4f2684b06fb1285e762c31c8fb5f8ffa6ca28d1c15d
+  2 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
+  1 x warning component_collision components: components.headers '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
+  1 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/adyen-checkout-v71.yaml -> <corpus>/adyen-checkout-v71.yaml
+  sha256 of all 399 lines ca6888c4751f2a6d048fa269b0e9d1712142028712295a02ae55d745c965554f
 paths 26  operations 28  schemas 264
 output sha256 800541bed9c7df724566ae7bc8bba1695d514fafd3060e1c187b359d0ea1bf6a
 changes from source 0

@@ -198,6 +198,7 @@ func recordDiff(r *record, source, target *parser.ParseResult, label string) {
 var collisionWarnings = []joiner.WarningCategory{
 	joiner.WarnPathCollision,
 	joiner.WarnSchemaCollision,
+	joiner.WarnComponentCollision,
 	joiner.WarnWebhookCollision,
 	joiner.WarnExtensionCollision,
 }

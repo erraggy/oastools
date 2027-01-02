@@ -150,12 +150,16 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.3
-collisions 2687: 1871 reported by a collision warning, 816 not reported
-warnings 1871
-  messages 1871  kinds 2
+collisions 2687: 2687 reported by a collision warning, 0 not reported
+warnings 2687
+  messages 2687  kinds 6
   1021 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/github-api.json
   850 x warning path_collision paths: path '_' kept existing value: <corpus>/github-api.json -> <corpus>/github-api.json
-  sha256 of all 1871 lines 3b9bf6a1d8e9472232328f67938e3137e2e4158745473fb3bc96a5472a13b1a0
+  547 x warning component_collision components: components.examples '_' kept existing value: <corpus>/github-api.json -> <corpus>/github-api.json
+  212 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/github-api.json -> <corpus>/github-api.json
+  50 x warning component_collision components: components.responses '_' kept existing value: <corpus>/github-api.json -> <corpus>/github-api.json
+  7 x warning component_collision components: components.headers '_' kept existing value: <corpus>/github-api.json -> <corpus>/github-api.json
+  sha256 of all 2687 lines 2a1240c6bf46a8ae68c3c3ce9b0702e8370c609937e1fe3d835c13c3327a1cfe
 paths 850  operations 1295  schemas 1021
 output sha256 607b1f6ac07108b898cd6aabb46862c6668a38d543387147e6fbdda21978ea43
 changes from source 0

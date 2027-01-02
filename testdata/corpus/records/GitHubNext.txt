@@ -151,13 +151,17 @@ changes 0
 
 == join with itself (accept-left)
 version 3.1.0
-collisions 2943: 2127 reported by a collision warning, 816 not reported
-warnings 2127
-  messages 2127  kinds 3
+collisions 2943: 2943 reported by a collision warning, 0 not reported
+warnings 2943
+  messages 2943  kinds 7
   1000 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/github-api-next.json
   850 x warning path_collision paths: path '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
+  547 x warning component_collision components: components.examples '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
   277 x warning webhook_collision webhooks: webhook '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
-  sha256 of all 2127 lines afb1a5496387f01614fd5261fd8b59ef41375a23d87a8d39596ffa3f062b8a47
+  212 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
+  50 x warning component_collision components: components.responses '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
+  7 x warning component_collision components: components.headers '_' kept existing value: <corpus>/github-api-next.json -> <corpus>/github-api-next.json
+  sha256 of all 2943 lines 467ad6fdc7dba98c5770c4025c580e565928fa22cb45040a4325a83d2413cb60
 paths 850  operations 1572  schemas 1000
 output sha256 ed9191bf26902b3775003059e98117e108e7793c56d1927d425532c090f22819
 changes from source 0

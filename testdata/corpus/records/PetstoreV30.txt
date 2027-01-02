@@ -71,8 +71,12 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.4
-collisions 23: 19 reported by a collision warning, 4 not reported
-warnings 19
+collisions 23: 23 reported by a collision warning, 0 not reported
+warnings 23
+  warning component_collision components.requestBodies.Pet: components.requestBodies 'Pet' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning component_collision components.requestBodies.UserArray: components.requestBodies 'UserArray' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning component_collision components.securitySchemes.api_key: components.securitySchemes 'api_key' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning component_collision components.securitySchemes.petstore_auth: components.securitySchemes 'petstore_auth' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
   warning path_collision paths./pet/findByStatus: path '/pet/findByStatus' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
   warning path_collision paths./pet/findByTags: path '/pet/findByTags' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
   warning path_collision paths./pet/{petId}/uploadImage: path '/pet/{petId}/uploadImage' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
