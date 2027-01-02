@@ -325,6 +325,7 @@ func getParsedSpec(cfg *config) (*parser.ParseResult, error) {
 func (v *Validator) validateRequestWithSkips(req *http.Request, cfg *config) (*RequestValidationResult, error) {
 	result := newRequestResult()
 	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	result.schemaWarnings = v.IncludeWarnings
 	defer result.finish()
 
 	// 1. Find matching path
