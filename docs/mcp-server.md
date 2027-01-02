@@ -280,6 +280,7 @@ Auto-fix common issues in an OAS document.
 | `output` | string | File path to write the fixed document |
 | `fix_duplicate_operationids` | boolean | Deduplicate operationId values |
 | `expand_csv_enums` | boolean | Split integer and number enums written as one comma-separated string, such as `["1,2,3"]`, into their values, leaving out any part that is not a number of that type |
+| `no_fix_nullable` | boolean | Leave `nullable: true` in an OAS 3.1 or later document as written |
 | `fix_schema_names` | boolean | Rename schemas whose names are illegal for the document's OAS version, such as `Response[User]`, and rewrite the `$ref`s to them |
 | `prune` | boolean | Remove empty paths and unused schemas |
 | `stub_missing_refs` | boolean | Create stubs for missing `$ref` targets (not for parameters, links or security schemes) |

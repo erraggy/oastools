@@ -139,6 +139,14 @@ the name an `$anchor` or `$id` gives, the fix cannot tell, and leaves the schema
 beside it and those with such a name too. Where a schema of the document has an
 `$id`, it takes no reference as certain.
 
+The fix reads the one document it is given. Where another document refers to a
+schema in it, from a `oneOf` beside `{type: "null"}` for example, that `oneOf` can
+come to refuse null, and nothing here can say so. Preview with a dry run before
+you fix a document whose schemas others refer to.
+
+To run the other fixes without this one, leave it out of `EnabledFixes`. The CLI
+flag is `--no-fix-nullable` and the MCP server's option is `no_fix_nullable`.
+
 This is asked of null alone, and not of an object or a list with null in it. Two
 `oneOf` members told apart only by whether a property may be null can both accept
 the same object after the fix, so the `oneOf` refuses it, and `validate` says

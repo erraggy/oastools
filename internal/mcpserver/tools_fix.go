@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/fileutil"
@@ -19,6 +20,7 @@ type fixInput struct {
 	ExpandCSVEnums           bool      `json:"expand_csv_enums,omitempty"            jsonschema:"Split integer and number enums written as one comma-separated string (such as [\"1,2,3\"]) into their values, leaving out any part that is not a number of that type"`
 	Prune                    bool      `json:"prune,omitempty"                       jsonschema:"Remove empty paths and unused schemas"`
 	StubMissingRefs          bool      `json:"stub_missing_refs,omitempty"           jsonschema:"Create stubs for missing $ref targets (not for parameters\\, links or security schemes)"`
+	NoFixNullable            bool      `json:"no_fix_nullable,omitempty"             jsonschema:"Leave nullable: true in an OAS 3.1 or later document as written"`
 	DryRun                   bool      `json:"dry_run,omitempty"                     jsonschema:"Preview fixes without applying them"`
 	IncludeDocument          bool      `json:"include_document,omitempty"            jsonschema:"Include the full corrected document in output"`
 	Output                   string    `json:"output,omitempty"                     jsonschema:"File path to write the fixed document. If omitted the document is returned inline when include_document is true."`
@@ -134,8 +136,13 @@ func buildFixerOptions(input fixInput) ([]fixer.Option, error) {
 	opts := []fixer.Option{fixer.WithParsed(*parseResult)}
 
 	// Build the list of enabled fix types based on input flags, starting from the
-	// fixer's own defaults (the path parameter fixes and the nullable fix, always enabled).
+	// fixer's own defaults (the path parameter fixes, always enabled, and the nullable fix).
 	fixes := fixer.DefaultEnabledFixes()
+	if input.NoFixNullable {
+		fixes = slices.DeleteFunc(fixes, func(t fixer.FixType) bool {
+			return t == fixer.FixTypeNullableReplaced
+		})
+	}
 	if input.FixSchemaNames {
 		fixes = append(fixes, fixer.FixTypeRenamedGenericSchema)
 	}
