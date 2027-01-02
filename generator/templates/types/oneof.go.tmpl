@@ -1,6 +1,7 @@
 // {{.TypeName | comment}} {{.Comment | comment}}
 // Only one of the fields should be set.
 {{if .Discriminator}}// Discriminator: {{.Discriminator | comment}}
+{{else}}// The schema has no discriminator to choose by, so reading JSON sets none of them.
 {{end}}type {{.TypeName}} struct {
 {{if .DiscriminatorField}}	// {{.DiscriminatorField | comment}} is the discriminator field.
 	{{.DiscriminatorField}} string {{tagLiteral (printf "json:%s" (quote .DiscriminatorJSONName))}}
@@ -9,3 +10,4 @@
 {{if .HasUnmarshal}}
 {{template "unmarshal.go.tmpl" .}}
 {{end}}
+{{template "marshal.go.tmpl" .}}

@@ -108,13 +108,13 @@ order sha256 7aa3a13ded0e30c54a20dc8c1002d93e9a15a91c2a9758df0749c0f647e777f9
 == generate (client, server, types)
 files 40  types 111  operations 69
 issues: critical 0  warning 0  info 6
-  info components.schemas.AreaCode: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.GeoJsonGeometry: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.ISO8601Interval: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.JsonLdContext: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.NWSOfficeId: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.RegionCode: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 39  sha256 4b86d70a7a465668b0f541f715440f247a4df5f1d85b50cdf138c69bb3fefae6
+  info components.schemas.AreaCode: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.GeoJsonGeometry: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.ISO8601Interval: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.JsonLdContext: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.NWSOfficeId: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.RegionCode: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 39  sha256 079969d72d254b92f422083460ee4d204d0d0aed757fda6909ae19ca50409bc1
 other files (not hashed): README.md
 
 == diff with itself
