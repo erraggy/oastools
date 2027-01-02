@@ -24,7 +24,7 @@ output validate (not strict): errors 0  warnings 0
 == convert 2.0
 issues: critical 1  warning 1  info 0
   critical paths./flights/search.query: QUERY method is OAS 3.2+ only and cannot be converted to OAS 2.0
-  warning paths./flights/search: 'query' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is preserved in the output, which is no longer a valid OAS 2.0 document; remove it or keep the target at 3.2)
+  warning paths./flights/search: 'query' is OAS 3.2+ only and has no equivalent in OAS 2.0 (context: The field is left out of the output; keep the target at 3.2 if you need it)
 output sha256 a3ca630113ca784b8f901d60b1d78c0a68f54bad74037d0f078f587251897cef
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
