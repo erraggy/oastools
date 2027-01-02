@@ -77,7 +77,7 @@ issues: critical 0  warning 1  info 1235
   1 x info openapi: Updated version from 3.1.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   sha256 of all 1236 lines b548fc4e054402659ad7cceb4eecc4c25040f5903e1c403dc6861ff2f69f115b
-output sha256 c784aa2977efefae2bce43a9209bb6c40819985b082b07c893d3404944e705fc
+output sha256 365b4aed01a2d9fbfec6694c0bf9d3842d62e3bdffe447825e31804591e19974
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 225
   messages 225  kinds 1

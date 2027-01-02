@@ -62,7 +62,7 @@ issues: critical 0  warning 44  info 1
   1 x info openapi: Updated version from 3.2.0 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
   1 x warning info: '_' is OAS 3.1+ only and has no equivalent in OAS 3.0.3; dropped (context: The SPDX identifier was '_'. Set info.license.url to the license's URL, or keep the target at 3.1 or later)
   sha256 of all 45 lines 45214ebb9bd727d5e392d9987a363bfcff7b6c8a7ceebdf7a89bebdd3aed2023
-output sha256 df47b3e9139341f197e01726e28d887b72e845b76f4f5c136534493a096618a6
+output sha256 426707c6f29f34f53f493d0d1fe1d8d87299d76d9edc679e6ad54542dee2c2b6
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
 output validate (not strict): errors 45  warnings 0
