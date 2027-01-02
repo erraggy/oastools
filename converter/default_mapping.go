@@ -63,15 +63,15 @@ func declaresDiscriminatingProperty(s *parser.Schema) bool {
 }
 
 // droppedForOAS32 returns the schemas that s itself holds and a conversion to OAS
-// 3.2 leaves out: those of an additionalItems with no tuple beside it
-// (tupleToPrefixItems), and those of an array where a schema or a boolean belongs
-// (dropOwnArrayValues).
+// 3.2 leaves out: those of a prefixItems that the tuple in items replaces, and of an
+// additionalItems with no such tuple beside it (tupleToPrefixItems), and those of an
+// array where a schema or a boolean belongs (dropOwnArrayValues).
 func droppedForOAS32(s *parser.Schema) []*parser.Schema {
 	var dropped []*parser.Schema
-	if _, tuple := s.Items.([]*parser.Schema); !tuple {
-		if rest, ok := s.AdditionalItems.(*parser.Schema); ok {
-			dropped = append(dropped, rest)
-		}
+	if _, tuple := s.Items.([]*parser.Schema); tuple {
+		dropped = append(dropped, s.PrefixItems...)
+	} else if rest, ok := s.AdditionalItems.(*parser.Schema); ok {
+		dropped = append(dropped, rest)
 	}
 	for _, value := range []any{s.AdditionalItems, s.AdditionalProperties, s.UnevaluatedItems, s.UnevaluatedProperties} {
 		if list, ok := value.([]*parser.Schema); ok {

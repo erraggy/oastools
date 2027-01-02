@@ -237,6 +237,7 @@ func TestOptionalDiscriminatorUnderADroppedKeyword(t *testing.T) {
 		{"nested deeper", "{type: array, additionalItems: {type: array, items: {allOf: [PET]}}}", false},
 		{"beside a tuple", "{type: array, items: [{type: string}], additionalItems: PET}", true},
 		{"a list beside a tuple", "{type: array, items: [{type: string}], additionalItems: [PET]}", false},
+		{"prefixItems beside a tuple", "{type: array, items: [{type: string}], prefixItems: [PET]}", false},
 		{"a list in additionalProperties", "{type: object, additionalProperties: [PET]}", false},
 		{"a schema in additionalProperties", "{type: object, additionalProperties: PET}", true},
 	} {
