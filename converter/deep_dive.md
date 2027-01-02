@@ -1022,6 +1022,10 @@ table).
 
 ---
 
+### OAS 2.0, 3.0 or 3.1 -> OAS 3.2
+
+3.2 requires a `defaultMapping` in a discriminator whose property is optional, and no earlier version has that field. Converting to 3.2.0 or later warns for each schema that declares the discriminating property, leaves it out of `required` and has no `defaultMapping` (`discriminator has no 'defaultMapping', which OAS 3.2 requires because its property 'kind' is optional`). The discriminator is left as written, so the output is not valid for the target until you add a `defaultMapping` or list the property in `required`. Which schema is the default is not something the converter can know.
+
 ### OAS 3.x below 3.2.1 -> OAS 3.2.1
 
 3.2.1 made `explode: false` invalid on a cookie parameter, because the Cookie header forbids the commas it produces. Converting a document below 3.2.1 to 3.2.1 or later warns for each such parameter (`cookie parameter has 'explode: false', which is invalid from OAS 3.2.1`). The parameter is left as written, so the output is not valid for the target until you remove `explode: false` or keep the target below 3.2.1.
