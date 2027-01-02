@@ -118,9 +118,9 @@ Overlay targets are JSONPath expressions. `internal/jsonpath` implements a subse
 - root `$`, child access in dot and bracket form (`.paths`, `['/pets']`), wildcard `*`
 - array index, including negative indexes
 - recursive descent `..` and `..name`
-- filters with `==`, `!=`, `<`, `<=`, `>`, `>=`, combined with `&&` and `||` (`[?@.in == 'query']`)
+- filters with `==`, `!=`, `<`, `<=`, `>`, `>=`, combined with `&&` and `||` (`[?@.in == 'query']`), and on whether a member is there (`[?@.x-internal]`, `[?!@.x-internal]`)
 
-Array slices (`[start:end:step]`), unions, negation, existence tests and filter functions (`length()`, `count()`) are not supported; [9.3](#93-jsonpath-support) has the full list.
+Array slices (`[start:end:step]`), unions, negation of a group and filter functions (`length()`, `count()`) are not supported; [9.3](#93-jsonpath-support) has the full list.
 
 ### 2.4 Go
 
