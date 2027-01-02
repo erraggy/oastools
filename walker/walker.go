@@ -127,7 +127,7 @@ type ExternalDocsHandler func(wc *WalkContext, extDocs *parser.ExternalDocs) Act
 
 // SchemaSkippedHandler is called when a schema is skipped due to depth limit or cycle detection.
 // The reason parameter is either "depth" when the schema exceeds maxDepth,
-// or "cycle" when the schema was already visited (circular reference detected).
+// or "cycle" when the schema is already on the current traversal path (circular reference detected).
 // The schema parameter is the schema that was skipped. The JSON path is in wc.JSONPath.
 type SchemaSkippedHandler func(wc *WalkContext, reason string, schema *parser.Schema)
 
