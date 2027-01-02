@@ -58,8 +58,10 @@ changes 0
 
 == join with itself (accept-left)
 version 2.0
-collisions 22: 20 reported by a collision warning, 2 not reported
-warnings 20
+collisions 22: 22 reported by a collision warning, 0 not reported
+warnings 22
+  warning component_collision securityDefinitions.api_key: securityDefinitions 'api_key' kept existing value: <corpus>/vendored/petstore-swagger.json -> <corpus>/vendored/petstore-swagger.json
+  warning component_collision securityDefinitions.petstore_auth: securityDefinitions 'petstore_auth' kept existing value: <corpus>/vendored/petstore-swagger.json -> <corpus>/vendored/petstore-swagger.json
   warning path_collision paths./pet/findByStatus: path '/pet/findByStatus' kept existing value: <corpus>/vendored/petstore-swagger.json -> <corpus>/vendored/petstore-swagger.json
   warning path_collision paths./pet/findByTags: path '/pet/findByTags' kept existing value: <corpus>/vendored/petstore-swagger.json -> <corpus>/vendored/petstore-swagger.json
   warning path_collision paths./pet/{petId}/uploadImage: path '/pet/{petId}/uploadImage' kept existing value: <corpus>/vendored/petstore-swagger.json -> <corpus>/vendored/petstore-swagger.json

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -89,38 +88,6 @@ components:
 
 	assert.Empty(t, result.Errors)
 	assert.True(t, doc.Components.Schemas["A"].Nullable)
-}
-
-// A date read as text where a string belongs stays a date wherever else its
-// anchor is used.
-func TestDateReadAsTextDoesNotChangeItsOtherUses(t *testing.T) {
-	spec := `
-openapi: 3.0.3
-info: {title: &d 2024-01-01, version: "1"}
-paths: {}
-components:
-  schemas:
-    A: {type: string, example: *d}
-`
-	merged := `
-openapi: 3.0.3
-x-base: &base {title: 2024-01-01, version: "1"}
-info: *base
-paths: {}
-`
-	for mode, opts := range map[string][]Option{"plain": nil, "resolved": {WithResolveRefs(true)}} {
-		t.Run(mode, func(t *testing.T) {
-			result, doc := parseOAS3(t, spec, opts...)
-			assert.Empty(t, result.Errors)
-			assert.Equal(t, "2024-01-01", doc.Info.Title)
-			assert.IsType(t, time.Time{}, doc.Components.Schemas["A"].Example)
-
-			result, doc = parseOAS3(t, merged, opts...)
-			assert.Empty(t, result.Errors)
-			assert.Equal(t, "2024-01-01", doc.Info.Title)
-			assert.IsType(t, time.Time{}, result.Data["x-base"].(map[string]any)["title"])
-		})
-	}
 }
 
 func TestInvalidTypeErrorIgnoresOtherErrors(t *testing.T) {

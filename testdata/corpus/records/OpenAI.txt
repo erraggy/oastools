@@ -205,13 +205,15 @@ changes 0
 
 == join with itself (accept-left)
 version 3.1.0
-collisions 2885: 2880 reported by a collision warning, 5 not reported
-warnings 2880
-  messages 2880  kinds 3
+collisions 2885: 2885 reported by a collision warning, 0 not reported
+warnings 2885
+  messages 2885  kinds 5
   2584 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/openai-openapi.yaml
   263 x warning path_collision paths: path '_' kept existing value: <corpus>/openai-openapi.yaml -> <corpus>/openai-openapi.yaml
   33 x warning webhook_collision webhooks: webhook '_' kept existing value: <corpus>/openai-openapi.yaml -> <corpus>/openai-openapi.yaml
-  sha256 of all 2880 lines bedfaa051a90d167543e572f41fa23042206a20a77a8031741aa0031d8fdeae2
+  3 x warning component_collision components: components.responses '_' kept existing value: <corpus>/openai-openapi.yaml -> <corpus>/openai-openapi.yaml
+  2 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/openai-openapi.yaml -> <corpus>/openai-openapi.yaml
+  sha256 of all 2885 lines 0df9b0ce1cbde20913db1e7df034bcab9626570e4ecffb3b56385f80fff110a3
 paths 263  operations 458  schemas 2584
 output sha256 5aae8e5c321c786457a2a4b2db26ee6e94553ed5c8f071310c9935ee5806c11f
 changes from source 0

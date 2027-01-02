@@ -3,6 +3,7 @@ package differ
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -74,7 +75,7 @@ func TestDiffOperationsWithoutAVersion(t *testing.T) {
 	result := &DiffResult{}
 	d.diffPathItemUnified(
 		&parser.PathItem{Trace: &parser.Operation{}, Query: &parser.Operation{}},
-		&parser.PathItem{}, "p", result)
+		&parser.PathItem{}, docpath.RouteOf("p"), result)
 	assert.ElementsMatch(t, []string{"removed p.query", "removed p.trace"}, changeSummaries(result))
 }
 

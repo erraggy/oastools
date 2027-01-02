@@ -552,3 +552,76 @@ func (s *routeStep) pieces() [5]string {
 		return [5]string{dot, seg.field, "[", strconv.Itoa(seg.at), "]"}
 	}
 }
+
+// CompareText orders two Routes by the bytes of the text each writes, as
+// strings.Compare orders the two texts, without writing either. What the two
+// have in common because one was made from the other, or both from a third, is
+// not read.
+func (r Route) CompareText(other Route) int {
+	a, b := r.last, other.last
+	depthA, depthB := a.depth(), b.depth()
+	var nearA, nearB [usualRouteDepth]*routeStep
+	stepsA, stepsB := nearA[:0], nearB[:0]
+	for a != b {
+		if depthA >= depthB {
+			stepsA, a = append(stepsA, a), a.up
+			depthA--
+		} else {
+			stepsB, b = append(stepsB, b), b.up
+			depthB--
+		}
+	}
+	var textA, textB string
+	restA, restB := routeText{steps: stepsA}, routeText{steps: stepsB}
+	for {
+		if textA == "" {
+			textA = restA.next()
+		}
+		if textB == "" {
+			textB = restB.next()
+		}
+		if textA == "" || textB == "" {
+			return cmp.Compare(len(textA), len(textB))
+		}
+		n := min(len(textA), len(textB))
+		if c := strings.Compare(textA[:n], textB[:n]); c != 0 {
+			return c
+		}
+		textA, textB = textA[n:], textB[n:]
+	}
+}
+
+// depth is how many steps there are down to this one.
+func (s *routeStep) depth() int {
+	depth := 0
+	for ; s != nil; s = s.up {
+		depth++
+	}
+	return depth
+}
+
+// routeText gives out the text of steps, listed from the last one up, a piece at
+// a time.
+type routeText struct {
+	steps  []*routeStep
+	pieces [5]string
+	at     int
+}
+
+// next returns the next piece that is not empty, or "" at the end.
+func (t *routeText) next() string {
+	for {
+		for t.at > 0 {
+			piece := t.pieces[len(t.pieces)-t.at]
+			t.at--
+			if piece != "" {
+				return piece
+			}
+		}
+		if len(t.steps) == 0 {
+			return ""
+		}
+		last := len(t.steps) - 1
+		t.pieces, t.at, t.steps = t.steps[last].pieces(), len(t.pieces), t.steps[:last]
+	}
+}

@@ -97,12 +97,14 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.0
-collisions 2931: 2926 reported by a collision warning, 5 not reported
-warnings 2926
-  messages 2926  kinds 2
+collisions 2931: 2931 reported by a collision warning, 0 not reported
+warnings 2931
+  messages 2931  kinds 4
   2566 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/plaid-2020-09-14.yml
   360 x warning path_collision paths: path '_' kept existing value: <corpus>/plaid-2020-09-14.yml -> <corpus>/plaid-2020-09-14.yml
-  sha256 of all 2926 lines 9818b36d4fbf66b055f9d33f96aa5344e846fe395c40f3d041e5ec3a1ccf63a2
+  4 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/plaid-2020-09-14.yml -> <corpus>/plaid-2020-09-14.yml
+  1 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/plaid-2020-09-14.yml -> <corpus>/plaid-2020-09-14.yml
+  sha256 of all 2931 lines 2d595479cb89a7570e1749b7dd4ebfbf8d3694d674b4d9af5bb63fbb51826e2c
 paths 360  operations 351  schemas 2566
 output sha256 b3002038f668e6a4b49114400bc9cf5b079453a35b30d9b4c8adf80fe9276e92
 changes from source 0

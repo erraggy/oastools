@@ -3,51 +3,52 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/paramutil"
 	"github.com/erraggy/oastools/parser"
 )
 
 // diffOAS2Unified compares two OAS 2.0 documents
 func (d *Differ) diffOAS2Unified(source, target *parser.OAS2Document, result *DiffResult) {
-	basePath := "document"
+	basePath := docpath.RouteOf("document")
 
 	d.sharedParams = sharedParameters(source.Parameters, target.Parameters)
 
 	// Compare Info
-	d.diffInfoUnified(source.Info, target.Info, basePath+".info", result)
+	d.diffInfoUnified(source.Info, target.Info, basePath.Field("info"), result)
 
 	// Compare Host, BasePath, Schemes
 	if source.Host != target.Host {
-		d.addChange(result, basePath+".host", ChangeTypeModified, CategoryServer,
+		d.addChange(result, basePath.Field("host"), ChangeTypeModified, CategoryServer,
 			SeverityWarning, source.Host, target.Host, fmt.Sprintf("host changed from %q to %q", source.Host, target.Host))
 	}
 
 	if source.BasePath != target.BasePath {
-		d.addChange(result, basePath+".basePath", ChangeTypeModified, CategoryServer,
+		d.addChange(result, basePath.Field("basePath"), ChangeTypeModified, CategoryServer,
 			SeverityWarning, source.BasePath, target.BasePath, fmt.Sprintf("basePath changed from %q to %q", source.BasePath, target.BasePath))
 	}
 
-	d.diffStringSlicesUnified(source.Schemes, target.Schemes, basePath+".schemes", CategoryServer, "scheme", result)
+	d.diffStringSlicesUnified(source.Schemes, target.Schemes, basePath.Field("schemes"), CategoryServer, "scheme", result)
 
 	// Compare Consumes/Produces
-	d.diffStringSlicesUnified(source.Consumes, target.Consumes, basePath+".consumes", CategoryOperation, "consumes media type", result)
-	d.diffStringSlicesUnified(source.Produces, target.Produces, basePath+".produces", CategoryOperation, "produces media type", result)
+	d.diffStringSlicesUnified(source.Consumes, target.Consumes, basePath.Field("consumes"), CategoryOperation, "consumes media type", result)
+	d.diffStringSlicesUnified(source.Produces, target.Produces, basePath.Field("produces"), CategoryOperation, "produces media type", result)
 
 	// Compare Paths
-	d.diffPathsUnified(source.Paths, target.Paths, basePath+".paths", result)
+	d.diffPathsUnified(source.Paths, target.Paths, basePath.Field("paths"), result)
 
 	// Compare Definitions
-	d.diffSchemasUnified(source.Definitions, target.Definitions, basePath+".definitions", result)
+	d.diffSchemasUnified(source.Definitions, target.Definitions, basePath.Field("definitions"), result)
 
 	// Compare the reusable parameters and responses
-	diffDefinitionsUnified(d, source.Parameters, target.Parameters, basePath+".parameters", "parameter", parameterComponent, CategoryParameter, d.diffParameterDefinitionUnified, result)
-	diffDefinitionsUnified(d, source.Responses, target.Responses, basePath+".responses", "response", responseComponent, CategoryResponse, d.diffResponseUnified, result)
+	diffDefinitionsUnified(d, source.Parameters, target.Parameters, basePath.Field("parameters"), "parameter", parameterComponent, CategoryParameter, d.diffParameterDefinitionUnified, result)
+	diffDefinitionsUnified(d, source.Responses, target.Responses, basePath.Field("responses"), "response", responseComponent, CategoryResponse, d.diffResponseUnified, result)
 
 	// Compare Security Definitions
-	d.diffSecuritySchemesUnified(source.SecurityDefinitions, target.SecurityDefinitions, basePath+".securityDefinitions", result)
+	d.diffSecuritySchemesUnified(source.SecurityDefinitions, target.SecurityDefinitions, basePath.Field("securityDefinitions"), result)
 
 	// Compare Tags
-	d.diffTagsUnified(source.Tags, target.Tags, basePath+".tags", result)
+	d.diffTagsUnified(source.Tags, target.Tags, basePath.Field("tags"), result)
 
 	// Compare Extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, basePath, result)
@@ -55,33 +56,33 @@ func (d *Differ) diffOAS2Unified(source, target *parser.OAS2Document, result *Di
 
 // diffOAS3Unified compares two OAS 3.x documents
 func (d *Differ) diffOAS3Unified(source, target *parser.OAS3Document, result *DiffResult) {
-	basePath := "document"
+	basePath := docpath.RouteOf("document")
 
 	// Compare Info
-	d.diffInfoUnified(source.Info, target.Info, basePath+".info", result)
+	d.diffInfoUnified(source.Info, target.Info, basePath.Field("info"), result)
 
 	if source.Components != nil && target.Components != nil {
 		d.sharedParams = sharedParameters(source.Components.Parameters, target.Components.Parameters)
 	}
 
 	// Compare Servers
-	d.diffServersUnified(source.Servers, target.Servers, basePath+".servers", result)
+	d.diffServersUnified(source.Servers, target.Servers, basePath.Field("servers"), result)
 
 	// Compare Paths
-	d.diffPathsUnified(source.Paths, target.Paths, basePath+".paths", result)
+	d.diffPathsUnified(source.Paths, target.Paths, basePath.Field("paths"), result)
 
 	// Compare Webhooks (OAS 3.1+)
 	if source.Webhooks != nil || target.Webhooks != nil {
-		d.diffWebhooksUnified(source.Webhooks, target.Webhooks, basePath+".webhooks", result)
+		d.diffWebhooksUnified(source.Webhooks, target.Webhooks, basePath.Field("webhooks"), result)
 	}
 
 	// Compare Components
 	if source.Components != nil || target.Components != nil {
-		d.diffComponentsUnified(source.Components, target.Components, basePath+".components", result)
+		d.diffComponentsUnified(source.Components, target.Components, basePath.Field("components"), result)
 	}
 
 	// Compare Tags
-	d.diffTagsUnified(source.Tags, target.Tags, basePath+".tags", result)
+	d.diffTagsUnified(source.Tags, target.Tags, basePath.Field("tags"), result)
 
 	// Compare Extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, basePath, result)
@@ -90,7 +91,7 @@ func (d *Differ) diffOAS3Unified(source, target *parser.OAS3Document, result *Di
 // diffCrossVersionUnified compares documents of different OAS versions
 func (d *Differ) diffCrossVersionUnified(source, target parser.ParseResult, result *DiffResult) {
 	// Report version change
-	d.addChange(result, "document", ChangeTypeModified, CategoryInfo,
+	d.addChange(result, docpath.RouteOf("document"), ChangeTypeModified, CategoryInfo,
 		SeverityWarning, source.Version, target.Version, fmt.Sprintf("OAS version changed from %s to %s (cross-version diff has limitations)", source.Version, target.Version))
 
 	// Compare what we can (Info and Paths exist in both)
@@ -113,8 +114,8 @@ func (d *Differ) diffCrossVersionUnified(source, target parser.ParseResult, resu
 		targetPaths = doc.Paths
 	}
 
-	d.diffInfoUnified(sourceInfo, targetInfo, "document.info", result)
-	d.diffPathsUnified(sourcePaths, targetPaths, "document.paths", result)
+	d.diffInfoUnified(sourceInfo, targetInfo, docpath.RouteOf("document.info"), result)
+	d.diffPathsUnified(sourcePaths, targetPaths, docpath.RouteOf("document.paths"), result)
 
 	// A $ref naming one component in both documents is not read where it stands,
 	// so the schemas both declare under one name are compared here. A conversion
@@ -124,7 +125,7 @@ func (d *Differ) diffCrossVersionUnified(source, target parser.ParseResult, resu
 	if _, ok := source.OAS2Document(); ok {
 		schemas = "document.definitions"
 	}
-	d.diffSchemasUnified(declaredIn(d.sourceRefs.schemas, d.targetRefs.schemas), declaredIn(d.targetRefs.schemas, d.sourceRefs.schemas), schemas, result)
+	d.diffSchemasUnified(declaredIn(d.sourceRefs.schemas, d.targetRefs.schemas), declaredIn(d.targetRefs.schemas, d.sourceRefs.schemas), docpath.RouteOf(schemas), result)
 }
 
 // declaredIn returns the entries of definitions whose names other declares too.

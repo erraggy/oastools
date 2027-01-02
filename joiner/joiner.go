@@ -1161,6 +1161,16 @@ func (j *Joiner) getLocationPtr(filePath, jsonPath string) *SourceLocation {
 	return &SourceLocation{Line: line, Column: col}
 }
 
+// getKeyLocationPtr is like getLocationPtr but reports where the key itself is
+// written, as [Joiner.getKeyLocation] does.
+func (j *Joiner) getKeyLocationPtr(filePath, jsonPath string) *SourceLocation {
+	line, col := j.getKeyLocation(filePath, jsonPath)
+	if line == 0 {
+		return nil
+	}
+	return &SourceLocation{Line: line, Column: col}
+}
+
 // reserveDeclaredNames returns every schema name the source documents declare,
 // under the name each will be merged as.
 //

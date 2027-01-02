@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
@@ -75,9 +76,8 @@ components:
 	assert.Equal(t, want, enumFoundMessages(t, jsonDoc), "JSON")
 }
 
-// An unquoted YAML date is a date, not a string, and the warning says so in the
-// document's terms and not as a Go type.
-func TestEnumWarningNamesAnUnquotedDate(t *testing.T) {
+// An unquoted YAML date is a string, as OpenAPI's tags have none for a date (#613).
+func TestEnumTakesAnUnquotedDateForAString(t *testing.T) {
 	doc := `
 openapi: 3.0.3
 info: {title: t, version: "1"}
@@ -86,9 +86,13 @@ components:
   schemas:
     S: {type: string, enum: [2024-01-02]}
 `
-	assert.Equal(t,
-		[]string{"components.schemas.S.enum[0]: Enum value must be a string (found date)"},
-		enumFoundMessages(t, doc))
+	assert.Empty(t, enumFoundMessages(t, doc))
+}
+
+// A document built in Go can hold a time, which the warning names in the
+// document's terms and not as a Go type.
+func TestEnumMemberKindForATime(t *testing.T) {
+	assert.Equal(t, "date", enumMemberKind(time.Time{}))
 }
 
 // A non-finite number is no JSON number. YAML can write one (.nan, .inf), and

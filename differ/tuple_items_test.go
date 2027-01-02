@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -253,7 +254,7 @@ func TestDiffSchemaTupleForm(t *testing.T) {
 				d := New()
 				d.Mode = mode.mode
 				result := &DiffResult{}
-				d.diffSchemaRecursiveUnified(source, target, "test.schema", newSchemaVisited(), result)
+				d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), newSchemaVisited(), result)
 
 				if tt.wantNoChanges {
 					assert.Empty(t, result.Changes, "expected no changes")
@@ -314,7 +315,7 @@ func TestDiffSchemaTupleMessagesNameOASShapes(t *testing.T) {
 			}
 
 			result := &DiffResult{}
-			d.diffSchemaRecursiveUnified(source, target, "test.schema", newSchemaVisited(), result)
+			d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), newSchemaVisited(), result)
 
 			for _, change := range result.Changes {
 				assert.NotContains(t, change.Message, "parser.Schema",

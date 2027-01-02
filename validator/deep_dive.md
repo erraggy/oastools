@@ -500,6 +500,16 @@ func main() {
 
 The validator performs comprehensive checks across all document sections. Understanding what's validated helps you interpret results and know what to expect.
 
+### Numbers With No JSON Form
+
+YAML can write an infinity and a NaN (`.inf`, `-.inf`, `.nan`) and JSON cannot, so a parsed document that holds one gets an error wherever it stands: a schema's `maximum` or `default`, an example, or an extension.
+
+```text
+components.schemas.N.maximum: The number .inf has no JSON form, so a document cannot hold it
+```
+
+A value that several references share is reported once. A document built in Go, whose `ParseResult` has no `Data`, is not searched.
+
 ### Version-Specific Field Gating
 
 A field is reported when the document's declared version does not define it. A
