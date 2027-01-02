@@ -193,7 +193,8 @@ func (c *Converter) resolveHeaderRef(ref string, result *ConversionResult, path 
 // convertOAS2ResponseToOAS3Old converts an OAS 2.0 response to OAS 3.x format
 //
 // A response with no schema still names the media types the operation produces,
-// as schemaless Media Type Objects, unless its status code admits no body.
+// as schemaless Media Type Objects, unless its status code admits no body. Where
+// the operation names none either, those of its examples are all there is to go by.
 // code is the response's status code, empty for a component response.
 func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, produces []string, code string, targetVersion parser.OASVersion, result *ConversionResult, path docpath.Route) *parser.Response {
 	if response == nil {
@@ -228,6 +229,11 @@ func (c *Converter) convertOAS2ResponseToOAS3Old(response *parser.Response, prod
 		converted.Content = c.contentOf(mediaTypes, convertedSchema)
 	} else if response.Ref == "" && len(produces) > 0 && statusAllowsBody(code) {
 		converted.Content = c.contentOf(produces, nil)
+	} else if response.Ref == "" && len(response.Examples) > 0 && statusAllowsBody(code) {
+		converted.Content = c.contentOf(maputil.SortedKeys(response.Examples), nil)
+	}
+	if response.Ref == "" {
+		c.responseExamplesToContent(response.Examples, converted.Content, result, path)
 	}
 
 	return converted
@@ -277,6 +283,9 @@ func (c *Converter) convertOAS3ResponseToOAS2(response *parser.Response, result 
 
 		if media != nil {
 			converted.Schema = c.convertOAS3SchemaToOAS2(media.Schema, result, path.Child("content", selected).Field("schema"))
+		}
+		if response.Ref == "" {
+			converted.Examples = c.contentToResponseExamples(response.Content, produces, result, path)
 		}
 	}
 

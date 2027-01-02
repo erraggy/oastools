@@ -67,6 +67,8 @@
 //
 //   - Unused schemas (FixTypePrunedUnusedSchema): Removes schema definitions that are
 //     not referenced anywhere in the document. Useful for cleaning up orphaned schemas.
+//     A schema that inherits through allOf from a used one with a discriminator is kept,
+//     since a payload selects it by name.
 //
 //   - Empty paths (FixTypePrunedEmptyPath): Removes path items that have no HTTP
 //     operations defined (e.g., paths with only parameters but no get/post/etc).
@@ -99,7 +101,7 @@
 //     after the first is given one of its own, which shares everything below it,
 //     and is renamed. The exception is a path item that a callback holds and
 //     another place holds too: it stays one path item, whose operations keep one
-//     name, in a run with [WithMutableInput] and for a document that holds itself.
+//     name at every place that holds it.
 //     This fix is opt-in and must be explicitly enabled.
 //
 //   - Stub missing references (FixTypeStubMissingRef): Creates stub definitions for

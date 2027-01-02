@@ -535,6 +535,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | A name outside `^[a-zA-Z0-9._-]+$` in any of those four maps | Renamed | One warning per rename; every `$ref`, security requirement and discriminator value follows |
 | `consumes` + body param | `requestBody.content` | Media types explicit |
 | `produces` + schema | `response.content` | Media types explicit |
+| response `examples` | `response.content.<media type>.example` | Info issued for one that is null or whose media type the operation does not produce; it is dropped |
 | `type: file` (a `formData` parameter or a response schema) | Binary string + format | `type: string, format: binary`; another `format` written beside it is replaced, with an Info |
 | `discriminator: petType` | `discriminator.propertyName` | Bare string promoted to the object form |
 | `collectionFormat` | `style` + `explode` | See [Array serialization](#array-serialization) |
@@ -871,6 +872,7 @@ The parser reads the fields of an operation and a response in every version. Bet
 | `cookie` parameters | Dropped | Critical issue logged |
 | TRACE method | Dropped | Critical issue logged |
 | `nullable`, `writeOnly`, `deprecated`, parameter and header `deprecated` and `example` | `x-nullable`, `x-write-only`, `x-deprecated`, `x-example` | Info issued; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
+| response `example` and `examples` of each media type | response `examples.<media type>` | One value is kept for each media type: `example`, or else the first named example, by name, that holds a value. Info issued for what is left out |
 | parameter and header `examples` | `x-example` for one named example, else dropped | Info for one, Warning otherwise; OAS 2.0 has no field for named examples |
 | `if`/`then`/`else` | Detected | Warning issued (JSON Schema 2020-12) |
 | `prefixItems`, `contains`, `propertyNames` | Detected | Warning issued (JSON Schema 2020-12) |

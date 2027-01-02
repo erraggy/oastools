@@ -15,7 +15,7 @@ type fixPipeline struct {
 	fixCSVEnums              func(*Fixer, any, *FixResult)
 	fixNullable              func(*Fixer, any, *FixResult)
 	pruneUnusedSchemas       func(*Fixer, any, *FixResult)
-	getPaths                 func(any) parser.Paths
+	getPaths                 func(any) *parser.Paths
 	getVersion               func(any) parser.OASVersion
 }
 
@@ -105,8 +105,8 @@ var oas2Pipeline = fixPipeline{
 	pruneUnusedSchemas: func(f *Fixer, doc any, result *FixResult) {
 		f.pruneUnusedSchemasOAS2(mustOAS2(doc), result)
 	},
-	getPaths: func(doc any) parser.Paths {
-		return mustOAS2(doc).Paths
+	getPaths: func(doc any) *parser.Paths {
+		return &mustOAS2(doc).Paths
 	},
 	getVersion: func(doc any) parser.OASVersion {
 		return parser.OASVersion20
@@ -147,8 +147,8 @@ var oas3Pipeline = fixPipeline{
 	pruneUnusedSchemas: func(f *Fixer, doc any, result *FixResult) {
 		f.pruneUnusedSchemasOAS3(mustOAS3(doc), result)
 	},
-	getPaths: func(doc any) parser.Paths {
-		return mustOAS3(doc).Paths
+	getPaths: func(doc any) *parser.Paths {
+		return &mustOAS3(doc).Paths
 	},
 	getVersion: func(doc any) parser.OASVersion {
 		return mustOAS3(doc).OASVersion

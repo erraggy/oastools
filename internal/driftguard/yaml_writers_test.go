@@ -27,8 +27,8 @@ func TestTheLibraryWritesOnlyHere(t *testing.T) {
 
 // TestTheLibraryReadsOnlyHere fails for code outside tests that hands YAML text
 // to the library itself. Text from outside the process goes through
-// yamlutil.ReadNode or yamlutil.Unmarshal, which refuse a document the library
-// would spend far more on than its size. The uses listed here outside read.go
+// yamlutil.ReadNode, which refuses a document the library would spend far more on
+// than its size. The uses listed here outside read.go
 // read text oastools has just written, a tree ReadNode has passed (yamlutil.go)
 // or the scenarios of the integration tests (loader.go).
 func TestTheLibraryReadsOnlyHere(t *testing.T) {
@@ -44,7 +44,7 @@ func TestTheLibraryReadsOnlyHere(t *testing.T) {
 		"github.com/erraggy/oastools/parser/paths.go Unmarshal",
 		"github.com/erraggy/oastools/validator/ref_index.go Unmarshal",
 	}, libraryUses(t, "Unmarshal", "Load", "NewDecoder", "NewLoader"),
-		"read YAML that comes from outside the process with yamlutil.ReadNode or yamlutil.Unmarshal")
+		"read YAML that comes from outside the process with yamlutil.ReadNode")
 }
 
 // libraryUses returns each use of a function or method of the YAML library with

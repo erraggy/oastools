@@ -19,6 +19,10 @@ type refRenameMap struct {
 	// schemas holds every schema of the document under the name it had before
 	// the pass, so that a pointer that goes on past a name can be followed.
 	schemas map[string]*parser.Schema
+	// visited holds the objects whose references the pass has rewritten, of
+	// those that can lead back to themselves: schemas, media types
+	// and path items. Every loop through a header goes through a media type.
+	visited *visited
 }
 
 // leads reports whether deeper, the rest of a pointer with its opening "/",

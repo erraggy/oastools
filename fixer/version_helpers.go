@@ -83,7 +83,7 @@ func buildRefRenameMap(renames map[string]string, kept []string, accessor parser
 		}
 	}
 
-	return refRenameMap{refs: refs, schemas: schemas}
+	return refRenameMap{refs: refs, schemas: schemas, visited: new(visited)}
 }
 
 // quotedName returns a name out of the document as a description quotes it. A
@@ -156,18 +156,18 @@ func undeclaredTemplateParams(pathPattern string, pathItem *parser.PathItem, res
 	return params
 }
 
-// findMissingPathParams finds the path parameters an operation is missing.
-// undeclared is what undeclaredTemplateParams returned for the operation's path
-// item, and the result keeps its sorted order.
+// findMissingPathParams finds the path parameters an operation is missing,
+// given the parameters it declares. undeclared is what undeclaredTemplateParams
+// returned for the operation's path item, and the result keeps its sorted order.
 //
 // A parameter the operation declares may be a $ref too. When one cannot be
 // resolved no parameters are reported missing, for the reason given above.
-func findMissingPathParams(undeclared templateParams, op *parser.Operation, resolver paramutil.Resolver) []string {
+func findMissingPathParams(undeclared templateParams, parameters []*parser.Parameter, resolver paramutil.Resolver) []string {
 	if len(undeclared.names) == 0 {
 		return nil
 	}
 
-	declared, complete := resolver.DeclaredPathParams(op.Parameters)
+	declared, complete := resolver.DeclaredPathParams(parameters)
 	if !complete {
 		return nil
 	}
@@ -183,14 +183,16 @@ func findMissingPathParams(undeclared templateParams, op *parser.Operation, reso
 }
 
 // pruneSchemas removes unreferenced schemas from a schema map and returns the fixes.
-// The schemas map is modified in place.
+// held is the document's field, which is given a map of its own before a
+// schema is removed (see ownMap).
 // The accessor parameter provides version-agnostic access to schema reference prefixes.
 func (f *Fixer) pruneSchemas(
-	schemas map[string]*parser.Schema,
+	held *map[string]*parser.Schema,
 	collector *RefCollector,
 	accessor parser.DocumentAccessor,
 	result *FixResult,
 ) {
+	schemas := *held
 	if len(schemas) == 0 {
 		return
 	}
@@ -203,8 +205,12 @@ func (f *Fixer) pruneSchemas(
 
 	// Remove unreferenced schemas
 	pathPrefix := schemaPathPrefix(accessor.GetVersion())
+	own := false
 	for _, name := range schemaNames {
 		if !referenced[name] {
+			if !own {
+				schemas, own = ownMap(held), true
+			}
 			delete(schemas, name)
 
 			f.addFix(result, func() Fix {
@@ -221,13 +227,15 @@ func (f *Fixer) pruneSchemas(
 }
 
 // renameInvalidSchemas renames schemas with invalid characters and returns the ref rename map.
-// The schemas map is modified in place.
+// held is the document's field, which is given a map of its own before a
+// schema is renamed (see ownMap).
 // The accessor parameter provides version-agnostic access to schema reference prefixes.
 func (f *Fixer) renameInvalidSchemas(
-	schemas map[string]*parser.Schema,
+	held *map[string]*parser.Schema,
 	accessor parser.DocumentAccessor,
 	result *FixResult,
 ) refRenameMap {
+	schemas := *held
 	if len(schemas) == 0 {
 		return refRenameMap{}
 	}
@@ -269,6 +277,7 @@ func (f *Fixer) renameInvalidSchemas(
 	oldNames := candidates
 
 	// Apply renames to schemas map and record fixes
+	schemas = ownMap(held)
 	pathPrefix := schemaPathPrefix(accessor.GetVersion())
 	for _, oldName := range oldNames {
 		newName := renames[oldName]

@@ -2,7 +2,7 @@ package generator
 
 import (
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/equalutil"
@@ -16,9 +16,6 @@ import (
 func (cg *oas3CodeGenerator) buildTypesFileData() *TypesFileData {
 	data := &TypesFileData{}
 
-	// Build header with package name and imports
-	data.Header = cg.buildHeaderData()
-
 	// Process schemas from components
 	schemas := cg.collectSchemas()
 
@@ -29,22 +26,21 @@ func (cg *oas3CodeGenerator) buildTypesFileData() *TypesFileData {
 		cg.result.GeneratedTypes++
 	}
 
+	// Build header with package name and imports
+	data.Header = cg.buildHeaderData(data.Types)
+
 	return data
 }
 
 // buildHeaderData builds the header data with package name and imports.
-func (cg *oas3CodeGenerator) buildHeaderData() HeaderData {
+func (cg *oas3CodeGenerator) buildHeaderData(types []TypeDefinition) HeaderData {
 	imports := make(map[string]bool)
 
-	// Check if we need time or encoding/json imports
+	addJSONImports(types, imports)
 	if cg.doc.Components != nil && cg.doc.Components.Schemas != nil {
 		for _, schema := range cg.doc.Components.Schemas {
 			if needsTimeImport(schema) {
 				imports["time"] = true
-			}
-			// Check if schema has discriminator (which generates UnmarshalJSON)
-			if hasDiscriminator(schema) {
-				imports["encoding/json"] = true
 			}
 		}
 	}
@@ -58,18 +54,17 @@ func (cg *oas3CodeGenerator) buildHeaderData() HeaderData {
 	}
 }
 
-// hasDiscriminator checks if a schema has a discriminator that will generate UnmarshalJSON
-func hasDiscriminator(schema *parser.Schema) bool {
-	if schema == nil {
-		return false
+// addJSONImports records the imports that the JSON methods of types need.
+func addJSONImports(types []TypeDefinition, imports map[string]bool) {
+	for _, t := range types {
+		if t.OneOf != nil || t.AllOf != nil && len(t.AllOf.EmbeddedJSON) > 0 {
+			imports["encoding/json"] = true
+			imports["fmt"] = true // taken out again where no method of the file needs it
+		}
+		if t.AllOf != nil && t.AllOf.HasWithout() {
+			imports["strings"] = true
+		}
 	}
-	// Check oneOf/anyOf with discriminator
-	if (len(schemautil.Members(schema.OneOf)) > 0 || len(schemautil.Members(schema.AnyOf)) > 0) &&
-		schema.Discriminator != nil &&
-		schema.Discriminator.PropertyName != "" {
-		return true
-	}
-	return false
 }
 
 // buildTypeDefinition builds a TypeDefinition from a schema.
@@ -111,7 +106,7 @@ func (cg *oas3CodeGenerator) buildTypeDefinition(name string, schema *parser.Sch
 	default:
 		// Handle allOf, oneOf, anyOf
 		if len(schemautil.Members(schema.AllOf)) > 0 {
-			return cg.buildAllOfTypeDefinition(typeName, schema)
+			return cg.buildAllOfTypeDefinition(typeName, name, schema)
 		}
 		if len(schemautil.Members(schema.OneOf)) > 0 || len(schemautil.Members(schema.AnyOf)) > 0 {
 			return cg.buildOneOfTypeDefinition(typeName, name, schema)
@@ -207,6 +202,12 @@ func (cg *oas3CodeGenerator) buildFieldData(propName string, propSchema *parser.
 	jsonTag := propName
 	if !required {
 		jsonTag += ",omitempty"
+		// omitempty keeps every struct, and a union that is not set is no value of
+		// its schema.
+		// With pointers the type is another one, which omitempty leaves out.
+		if cg.unions.methods[goType] {
+			jsonTag += ",omitzero"
+		}
 	}
 
 	// Build struct tags
@@ -391,7 +392,7 @@ func (cg *oas3CodeGenerator) buildAnyAliasTypeDefinition(typeName string) TypeDe
 }
 
 // buildAllOfTypeDefinition builds a struct type definition for allOf composition.
-func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName string, schema *parser.Schema) TypeDefinition {
+func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName, originalName string, schema *parser.Schema) TypeDefinition {
 	allOfData := &AllOfData{
 		TypeName: typeName,
 		Comment:  "combines multiple schemas.",
@@ -420,15 +421,48 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName string, schema *p
 				if field.Type == typeName {
 					field.Type = "*" + field.Type
 				}
+				if cg.unions.methods[typeName] {
+					field.Name = besideJSONMethods(field.Name)
+				}
 				allOfData.Fields = append(allOfData.Fields, field)
 			}
 		}
 	}
 
+	// The embedded type keeps its Go name. Only a selector that would be a
+	// JSON method name needs to become an explicitly named field.
+	if cg.unions.methods[typeName] {
+		for _, name := range allOfData.EmbeddedTypes {
+			field := besideJSONMethods(name)
+			if field == name {
+				continue
+			}
+			for slices.ContainsFunc(allOfData.Fields, func(f FieldData) bool { return f.Name == field }) {
+				field += "_"
+			}
+			if allOfData.fieldNames == nil {
+				allOfData.fieldNames = make(map[string]string)
+			}
+			cg.result.limit.build(len(field))
+			allOfData.fieldNames[name] = field
+		}
+	}
+
+	cg.setEmbeddedJSON(allOfData, schema, "components.schemas."+originalName)
+
 	return TypeDefinition{
 		Kind:  "allof",
 		AllOf: allOfData,
 	}
+}
+
+// besideJSONMethods returns the name of a field for a type that has JSON methods,
+// since Go refuses a field and a method of one name.
+func besideJSONMethods(name string) string {
+	if name == "MarshalJSON" || name == "UnmarshalJSON" {
+		return name + "_"
+	}
+	return name
 }
 
 // buildOneOfTypeDefinition builds a struct type definition for oneOf/anyOf union types.
@@ -438,58 +472,66 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 		Comment:  "represents a union type.",
 	}
 
-	schemas := schemautil.Members(schema.OneOf)
-	if len(schemas) == 0 {
-		schemas = schemautil.Members(schema.AnyOf)
-	}
-
-	// Handle discriminator
-	if schema.Discriminator != nil && schema.Discriminator.PropertyName != "" {
+	schemas := unionMembers(schema)
+	hasDiscriminator := schema.Discriminator != nil && schema.Discriminator.PropertyName != ""
+	if hasDiscriminator {
 		// Counted before the field name is made from it, once for each union.
 		cg.result.limit.build(len(schema.Discriminator.PropertyName))
 		oneOfData.Discriminator = schema.Discriminator.PropertyName
-		oneOfData.DiscriminatorField = toFieldName(schema.Discriminator.PropertyName)
+		oneOfData.DiscriminatorField = besideJSONMethods(toFieldName(schema.Discriminator.PropertyName))
 		oneOfData.DiscriminatorJSONName = schema.Discriminator.PropertyName
 		oneOfData.HasUnmarshal = true
-
-		// Build unmarshal cases from discriminator mapping
-		if schema.Discriminator.Mapping != nil {
-			for value, ref := range schema.Discriminator.Mapping {
-				typeName := cg.resolveRef(ref)
-				cg.result.limit.build(len(value) + len(typeName))
-				oneOfData.UnmarshalCases = append(oneOfData.UnmarshalCases, UnmarshalCase{
-					Value:    value,
-					TypeName: typeName,
-				})
-			}
-			// Sort for deterministic output
-			sort.Slice(oneOfData.UnmarshalCases, func(i, j int) bool {
-				return oneOfData.UnmarshalCases[i].Value < oneOfData.UnmarshalCases[j].Value
-			})
-		}
 	}
 
 	// Build variants
+	seen := make(map[string]bool, len(schemas))
+	fields := make([]string, 0, len(schemas)) // the field of each schema
 	for i, subSchema := range schemas {
-		if subSchema == nil {
-			continue
-		}
 		if subSchema.Ref != "" {
 			refType := cg.resolveRef(subSchema.Ref)
+			fields = append(fields, refType)
+			if seen[refType] {
+				continue // one type, one field
+			}
+			seen[refType] = true
 			cg.result.limit.build(2 * len(refType))
+			// Keep the original variant identity for discriminator mappings,
+			// recursive-type analysis and the type of a new value. Rename only
+			// its field when the union will declare a method of that name.
+			if refType == "MarshalJSON" || hasDiscriminator && refType == "UnmarshalJSON" {
+				field := besideJSONMethods(refType)
+				if field == oneOfData.DiscriminatorField {
+					field += "_"
+				}
+				if oneOfData.fieldNames == nil {
+					oneOfData.fieldNames = make(map[string]string)
+				}
+				cg.result.limit.build(len(field))
+				oneOfData.fieldNames[refType] = field
+			}
 			oneOfData.Variants = append(oneOfData.Variants, OneOfVariant{
 				Name: refType,
 				Type: "*" + refType,
 			})
 		} else {
+			fields = append(fields, fmt.Sprintf("Variant%d", i))
 			oneOfData.Variants = append(oneOfData.Variants, OneOfVariant{
-				Name: fmt.Sprintf("Variant%d", i),
+				Name: fields[i],
 				Type: "any",
 			})
 		}
 	}
 
-	cg.addIssue("components.schemas."+originalName, "union types (oneOf/anyOf) are generated as structs with pointer fields", SeverityInfo)
+	path := "components.schemas." + originalName
+	if hasDiscriminator {
+		cg.setDiscriminatorCases(oneOfData, schemas, fields, schema.Discriminator, path)
+	}
+
+	message := "union types (oneOf/anyOf) are generated as structs with pointer fields"
+	if !hasDiscriminator {
+		message += "; this one has no discriminator, so reading JSON sets none of them"
+	}
+	cg.addIssue(path, message, SeverityInfo)
 
 	return TypeDefinition{
 		Kind:  "oneof",
