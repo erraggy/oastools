@@ -66,26 +66,6 @@ func (e *DuplicateKeyError) Error() string {
 	return b.String()
 }
 
-// Unmarshal decodes data into out as yaml.Unmarshal does, after refusing what
-// ReadNode refuses and a document in which a mapping holds a key more than once.
-// It refuses a key written as an alias of a scalar another key spells, which the
-// library reads as a second value for that key, and takes two keys written as
-// aliases of one name that was given to another scalar between them, which the
-// library calls one key.
-func Unmarshal(data []byte, out *map[string]any) error {
-	var root yaml.Node
-	if err := ReadNode(data, &root); err != nil {
-		return err
-	}
-	if root.Kind == 0 {
-		return nil // an empty document
-	}
-	if err := UniqueKeys(&root); err != nil {
-		return err
-	}
-	return DecodeMap(&root, out)
-}
-
 // DecodeMap builds out from root as root.Decode does, without the library's
 // comparison of every pair of keys, and with each `!!binary` value decoded once
 // (it calls ShareBinary, so root is changed). It is for a tree that UniqueKeys

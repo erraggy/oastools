@@ -438,9 +438,12 @@ func updateSourceMapFilePath(sm *SourceMap, newPath string) {
 		sm.keyLocations[path] = loc
 	}
 
-	// Update ref origins
+	// Update ref origins, and the targets found in this document
 	for path, ref := range sm.refs {
 		ref.Origin.File = newPath
+		if ref.Target.IsKnown() {
+			ref.Target.File = newPath
+		}
 		sm.refs[path] = ref
 	}
 }

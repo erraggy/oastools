@@ -61,7 +61,7 @@ func testSchemaParseResult() *parser.ParseResult {
 func TestHandleWalkSchemas_NoArgs(t *testing.T) {
 	err := handleWalkSchemas([]string{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "requires a spec file")
+	assert.Contains(t, err.Error(), "requires exactly one file path")
 }
 
 func TestHandleWalkSchemas_InvalidFormat(t *testing.T) {

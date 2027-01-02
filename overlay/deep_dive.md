@@ -280,6 +280,13 @@ if errs := overlay.Validate(o); len(errs) > 0 {
 | `[?@.key==value]` | Simple filter | Match by property |
 | `[?@.a==true && @.b==false]` | Compound AND | Multiple conditions |
 | `[?@.a==true \|\| @.b==true]` | Compound OR | Either condition |
+| `[?@.a==true && (@.b==1 \|\| @.c==2)]` | Grouping | `&&` binds tighter than `\|\|`; parentheses change that |
+| `[?@.key]` | There | Match a property that is there, whatever its value |
+| `[?!@.key]` | Not there | Match where the property is missing |
+| `[?@.key==null]` | Null | Match a property that is there and `null`, not a missing one |
+| `[?@.key && @.key!=null]` | Not null | `!=` alone also matches where the property is missing |
+
+A filter reads the document as oastools writes it, which leaves out some values that say nothing. So `[?@.deprecated]` does not match an operation the source document gives `deprecated: false`, though it does match one that an earlier action gave it. `[?!@.key]` matches every value without that property, which includes text, numbers and lists: `$.paths.*[?!@.operationId]` selects a path item's `summary` and `parameters` beside its operations.
 
 [Back to top](#top)
 

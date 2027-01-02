@@ -1416,7 +1416,7 @@ Generated server extension files:
 - `server_responses.go`: Per-operation response types with `WriteTo()` methods
 - `server_binder.go`: `RequestBinder` with `Bind{Operation}Request()` methods
 - `server_middleware.go`: `ValidationMiddleware` with configurable error handling
-- `server_router.go`: `ServerRouter` implementing `http.Handler`
+- `server_router.go`: `ServerRouter` implementing `http.Handler`, which serves each path under the base path the document declares
 - `server_stubs.go`: `StubServer` with configurable function fields for testing
 
 Example router setup with error logging:
@@ -1444,7 +1444,7 @@ result, _ := generator.GenerateWithOptions(
 )
 ```
 
-The chi router provides native path parameter extraction via `chi.URLParam()` and integrates with chi's middleware ecosystem.
+`NewChiRouter` serves each path under the base path the document declares, and `NewChiRouterAt(server, prefix)` under another one, such as `""` for a router mounted in a parent router. The chi router provides native path parameter extraction via `chi.URLParam()` and integrates with chi's middleware ecosystem.
 
 ### Builder Package
 
@@ -1785,6 +1785,9 @@ if len(errs) > 0 {
 
 // Compound filters with OR
 {Target: "$.paths[?@.deprecated==true || @.x-obsolete==true]", Remove: true}
+
+// Whether a member is there, whatever its value (! before @ asks for the opposite)
+{Target: "$.paths[?@.x-internal]", Remove: true}
 
 // Wildcard selectors
 {Target: "$.paths.*.get", Update: map[string]any{"x-cached": true}}

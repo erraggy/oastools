@@ -118,16 +118,16 @@ order sha256 f45227cd01fad5c7861b23d6a6b8cf7ebe4005515ed3a9c698d25798d7bb2fbb
 == generate (client, server, types)
 files 192  types 1497  operations 987
 issues: critical 0  warning 0  info 9
-  info components.schemas.floating_ip_create: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.images_post_account_transfer_create: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.load_balancer_create: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.load_balancer_update: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.messages_request_content_block_param: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.messages_response_content_block: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.messages_tool_choice_param: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.partner_attachment_updatable: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.reserved_ip_create: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 191  sha256 c8082af64f1d88306300e49948d8dc3abbe479563572592ff99c92b070c85732
+  info components.schemas.floating_ip_create: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.images_post_account_transfer_create: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.load_balancer_create: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.load_balancer_update: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.messages_request_content_block_param: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.messages_response_content_block: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.messages_tool_choice_param: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.partner_attachment_updatable: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.reserved_ip_create: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 191  sha256 cf76a718d7aea8b8969d86e835724a4e131ab28b4f63ec486eda82d4354490c7
 other files (not hashed): README.md
 
 == diff with itself
@@ -135,12 +135,18 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.0
-collisions 3120: 2179 reported by a collision warning, 941 not reported
-warnings 2179
-  messages 2179  kinds 2
+collisions 3120: 3120 reported by a collision warning, 0 not reported
+warnings 3120
+  messages 3120  kinds 8
   1497 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/digitalocean-public.v2.yaml
   682 x warning path_collision paths: path '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
-  sha256 of all 2179 lines 3ca73ab1c172fd1d3dd5f913143e61662b4d64d92fa944d8d881227a1e6096da
+  466 x warning component_collision components: components.responses '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  347 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  113 x warning component_collision components: components.examples '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  9 x warning component_collision components: components.headers '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  4 x warning component_collision components: components.links '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  2 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  sha256 of all 3120 lines 5a1653e2eaf1e009b4683fc556d24ae180356db65b8a4245717d79ce4ac7a55c
 paths 682  operations 987  schemas 1497
-output sha256 f4cabf5d544d59b450d1f03d3d7b5ce3d0cd631a1806e8d5a86b3368c44d6346
+output sha256 882abe08de3ae80b3e3e030155e44beca10eaff61050e1ac848f89d6c82e2862
 changes from source 0

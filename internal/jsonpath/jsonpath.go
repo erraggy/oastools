@@ -12,11 +12,14 @@
 //   - ..field (recursive descent for specific field)
 //   - [0] (array index)
 //   - [?@.field==value] (filter with comparison)
+//   - [?@.field] and [?!@.field] (filter on whether a member is there)
 //   - [?@.a==1 && @.b==2] (compound filter with AND)
 //   - [?@.a==1 || @.b==2] (compound filter with OR)
+//   - [?@.a==1 && (@.b==2 || @.c==3)] (grouping; && binds tighter than ||)
 //
 // Not supported (planned for future):
 //   - [start:end:step] (array slicing)
+//   - ! before a parenthesis in a filter
 //   - Filter functions like length(), count()
 package jsonpath
 
@@ -103,9 +106,9 @@ func (RecursiveSegment) segment() {}
 // FilterExpr represents a filter expression that can be a simple condition
 // or a compound expression using && or ||.
 type FilterExpr struct {
-	// For simple conditions: @.field op value
+	// For simple conditions: @.field op value, @.field or !@.field
 	Field    string // Field path after @ (e.g., "name" for @.name)
-	Operator string // ==, !=, <, >, <=, >=
+	Operator string // ==, !=, <, >, <=, >=, or opExists or opAbsent, which take no Value
 	Value    any    // The comparison value (string, number, bool, nil)
 
 	// For compound expressions: left && right or left || right
@@ -113,6 +116,13 @@ type FilterExpr struct {
 	Right   *FilterExpr // Right operand (nil for simple conditions)
 	LogicOp string      // "&&" or "||" (empty for simple conditions)
 }
+
+// The operators of a condition that is a name alone. Each is what the condition
+// has before the name.
+const (
+	opExists = ""  // @.field: the member is there, whatever its value
+	opAbsent = "!" // !@.field: it is not
+)
 
 // Parse parses a JSONPath expression string into a Path.
 //
@@ -311,36 +321,9 @@ func (p *parser) parseBracketSegment() (Segment, error) {
 }
 
 func (p *parser) parseFilterSegment() (Segment, error) {
-	// Parse the first condition
-	expr, err := p.parseFilterExpr()
+	expr, err := p.parseLogicalOr(0)
 	if err != nil {
 		return nil, err
-	}
-
-	// Check for compound operators (&& or ||)
-	p.skipWhitespace()
-	for {
-		logicOp := p.parseLogicOperator()
-		if logicOp == "" {
-			break
-		}
-
-		p.skipWhitespace()
-
-		// Parse the next condition
-		right, err := p.parseFilterExpr()
-		if err != nil {
-			return nil, err
-		}
-
-		// Combine into compound expression
-		expr = &FilterExpr{
-			Left:    expr,
-			Right:   right,
-			LogicOp: logicOp,
-		}
-
-		p.skipWhitespace()
 	}
 
 	// Must end with ]
@@ -351,15 +334,79 @@ func (p *parser) parseFilterSegment() (Segment, error) {
 	return FilterSegment{Expr: expr}, nil
 }
 
-// parseFilterExpr parses a single filter condition: @.field op value
-func (p *parser) parseFilterExpr() (*FilterExpr, error) {
-	// Skip optional opening parenthesis
-	hadParen := p.consume('(')
+// maxFilterNesting caps how deep a filter's parentheses can nest, so that an
+// expression of nothing but '(' cannot exhaust the stack.
+const maxFilterNesting = 100
 
+// parseLogicalOr parses conditions joined by ||, which binds less tightly than
+// &&. nesting is the number of parentheses open around it. It and the two
+// below leave p past any whitespace that follows what they read.
+func (p *parser) parseLogicalOr(nesting int) (*FilterExpr, error) {
+	return p.parseJoined("||", nesting, p.parseLogicalAnd)
+}
+
+// parseLogicalAnd parses conditions joined by &&.
+func (p *parser) parseLogicalAnd(nesting int) (*FilterExpr, error) {
+	return p.parseJoined("&&", nesting, p.parseFilterOperand)
+}
+
+// parseJoined parses one or more operands with op between them.
+func (p *parser) parseJoined(op string, nesting int, operand func(int) (*FilterExpr, error)) (*FilterExpr, error) {
+	expr, err := operand(nesting)
+	if err != nil {
+		return nil, err
+	}
+	for strings.HasPrefix(p.input[p.pos:], op) {
+		p.pos += len(op)
+		right, err := operand(nesting)
+		if err != nil {
+			return nil, err
+		}
+		expr = &FilterExpr{Left: expr, Right: right, LogicOp: op}
+	}
+	return expr, nil
+}
+
+// parseFilterOperand parses a condition, or an expression in parentheses.
+func (p *parser) parseFilterOperand(nesting int) (*FilterExpr, error) {
 	p.skipWhitespace()
 
+	var expr *FilterExpr
+	var err error
+	if open := p.pos; p.consume('(') {
+		if nesting == maxFilterNesting {
+			return nil, fmt.Errorf("jsonpath: more than %d nested '(' in filter expression", maxFilterNesting)
+		}
+		expr, err = p.parseLogicalOr(nesting + 1)
+		if err == nil && !p.consume(')') {
+			err = fmt.Errorf("jsonpath: expected ')' at position %d to close the '(' at position %d", p.pos, open)
+		}
+	} else {
+		expr, err = p.parseFilterExpr()
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	p.skipWhitespace()
+	return expr, nil
+}
+
+// parseFilterExpr parses a single filter condition: @.field op value, or
+// @.field or !@.field, which ask whether the member is there
+func (p *parser) parseFilterExpr() (*FilterExpr, error) {
+	not := p.pos
+	negated := p.consume('!')
+	if negated {
+		p.skipWhitespace()
+		if p.peek() == '(' {
+			return nil, fmt.Errorf("jsonpath: '!' at position %d is not supported before '('", not)
+		}
+	}
+
 	// Skip optional @ at start
-	p.consume('@')
+	start := p.pos
+	current := p.consume('@')
 
 	// Must have . after @
 	if !p.consume('.') {
@@ -375,10 +422,24 @@ func (p *parser) parseFilterExpr() (*FilterExpr, error) {
 	// Skip whitespace
 	p.skipWhitespace()
 
+	if p.atConditionEnd() {
+		// The @ is optional before a comparison alone.
+		if !current {
+			return nil, fmt.Errorf("jsonpath: expected '@.' in filter expression at position %d", start)
+		}
+		if negated {
+			return &FilterExpr{Field: field, Operator: opAbsent}, nil
+		}
+		return &FilterExpr{Field: field, Operator: opExists}, nil
+	}
+
 	// Parse operator
 	op := p.parseOperator()
 	if op == "" {
 		return nil, fmt.Errorf("jsonpath: expected operator in filter at position %d", p.pos)
+	}
+	if negated {
+		return nil, fmt.Errorf("jsonpath: '!' at position %d applies to a name alone, not to a comparison", not)
 	}
 
 	// Skip whitespace
@@ -390,12 +451,6 @@ func (p *parser) parseFilterExpr() (*FilterExpr, error) {
 		return nil, err
 	}
 
-	// Skip optional closing parenthesis
-	if hadParen {
-		p.skipWhitespace()
-		p.consume(')')
-	}
-
 	return &FilterExpr{
 		Field:    field,
 		Operator: op,
@@ -403,16 +458,12 @@ func (p *parser) parseFilterExpr() (*FilterExpr, error) {
 	}, nil
 }
 
-// parseLogicOperator parses && or ||
-func (p *parser) parseLogicOperator() string {
-	if p.pos+1 < len(p.input) {
-		twoChar := p.input[p.pos : p.pos+2]
-		if twoChar == "&&" || twoChar == "||" {
-			p.pos += 2
-			return twoChar
-		}
-	}
-	return ""
+// atConditionEnd reports whether p is at what can follow a whole condition, or
+// at the end of the input, where the caller says what is missing.
+func (p *parser) atConditionEnd() bool {
+	rest := p.input[p.pos:]
+	return rest == "" || rest[0] == ']' || rest[0] == ')' ||
+		strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "||")
 }
 
 func (p *parser) parseIdentifier() string {

@@ -63,7 +63,7 @@ output validate (not strict): errors 0  warnings 0
 == generate (client, server, types)
 files 5  types 6  operations 19
 issues: critical 0  warning 0  info 0
-go files 4  sha256 21de61f0d69b12befc9b7d0dbfb89f8121fb24afff335870abb87e41d26d3496
+go files 4  sha256 27252507b39b04902bf7ca5ee399d9359e0efc6e0572cecc63c486a6a2ba6761
 other files (not hashed): README.md
 
 == diff with itself
@@ -71,8 +71,12 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.4
-collisions 23: 19 reported by a collision warning, 4 not reported
-warnings 19
+collisions 23: 23 reported by a collision warning, 0 not reported
+warnings 23
+  warning component_collision components.requestBodies.Pet: components.requestBodies 'Pet' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning component_collision components.requestBodies.UserArray: components.requestBodies 'UserArray' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning component_collision components.securitySchemes.api_key: components.securitySchemes 'api_key' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
+  warning component_collision components.securitySchemes.petstore_auth: components.securitySchemes 'petstore_auth' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
   warning path_collision paths./pet/findByStatus: path '/pet/findByStatus' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
   warning path_collision paths./pet/findByTags: path '/pet/findByTags' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json
   warning path_collision paths./pet/{petId}/uploadImage: path '/pet/{petId}/uploadImage' kept existing value: <corpus>/vendored/petstore-v30.json -> <corpus>/vendored/petstore-v30.json

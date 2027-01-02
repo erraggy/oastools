@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.78.1<br>
+**Current as of:** v1.79.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -118,9 +118,9 @@ Overlay targets are JSONPath expressions. `internal/jsonpath` implements a subse
 - root `$`, child access in dot and bracket form (`.paths`, `['/pets']`), wildcard `*`
 - array index, including negative indexes
 - recursive descent `..` and `..name`
-- filters with `==`, `!=`, `<`, `<=`, `>`, `>=`, combined with `&&` and `||` (`[?@.in == 'query']`)
+- filters with `==`, `!=`, `<`, `<=`, `>`, `>=`, combined with `&&` and `||` (`[?@.in == 'query']`), and on whether a member is there (`[?@.x-internal]`, `[?!@.x-internal]`)
 
-Array slices (`[start:end:step]`), unions, negation, existence tests and filter functions (`length()`, `count()`) are not supported; [9.3](#93-jsonpath-support) has the full list.
+Array slices (`[start:end:step]`), unions, negation of a group and filter functions (`length()`, `count()`) are not supported; [9.3](#93-jsonpath-support) has the full list.
 
 ### 2.4 Go
 
@@ -385,6 +385,7 @@ The validator checks a document against the OAS version it declares and returns 
 ### 5.2 What It Checks
 
 - **Structure.** Required fields, field types, URL, email and media type formats, status code keys, path templates (unclosed braces, reserved characters, consecutive slashes) and parameter consistency. Schemas are checked wherever they appear, not only under `components`, and under every keyword that holds one.
+- **`nullable` from OAS 3.1.** OAS 3.1 removed the keyword, so `nullable: true` there is a warning that says how to admit null instead. `fix` rewrites it where the schema has a `type`, unless a `oneOf`, `not` or `if` around it could then refuse null.
 - **Type names.** `type` must name a type the version has, and at 2.0 and from 3.1 may be a list of one or more of them without repeats. OAS 2.0 parameters, headers and `items` take fewer names (no `object`), and `file` only for a `formData` parameter, the root of a response's schema, and the root of a definition, which a response can reach through a `$ref`.
 - **Parameters, headers and responses.** The fields each must have are checked in every position the object has: `name` and an `in` the version defines, `schema` or `content` and not both, one `content` entry, and a response's `description` before 3.2 (`""` is one). A parameter `style` its location does not take is an error from 3.2 and a warning before that, and a header `style` other than `simple` is an error at every 3.x version. A component is checked where it is declared, not at each `$ref` to it (parsing with `WithResolveRefs(true)` puts a copy at each). What the specification says SHALL be ignored, such as the fields beside a `$ref`, a header parameter named `Accept`, or the `requestBody` of a GET at 3.0, is not held to these rules or to the one for type names.
 - **References.** Every local `$ref` is read as a JSON Pointer by `pathutil.ResolvePointer`, as written first and then percent-decoded, so `#/components/schemas/P%65t` resolves and a dangling reference is an error in every spelling.
@@ -454,6 +455,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 |----------|--------------|---------------|
 | `FixTypeMissingPathParameter` | Adds a parameter for a path template variable (`/users/{id}`) the operation never declares | yes |
 | `FixTypePathParameterNotRequired` | Sets `required: true` on an `in: path` parameter that omits it, the only value every OAS version allows. A `$ref` is fixed in the definition it names, not at each use | yes |
+| `FixTypeNullableReplaced` | In OAS 3.1 and later, writes `nullable: true` beside a `type` as `"null"` in that type. OAS 3.1 removed the keyword, so as written it has no effect | yes |
 | `FixTypeRenamedGenericSchema` | Renames a schema whose name is illegal for the document's version (`Response[User]`) and rewrites the references to it | no |
 | `FixTypePrunedUnusedSchema` | Removes schemas nothing outside the schema definitions reaches, directly or through other schemas | no |
 | `FixTypePrunedEmptyPath` | Removes path items that hold no operation | no |
@@ -461,7 +463,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 | `FixTypeDuplicateOperationId` | Renames a repeated `operationId`, across `paths`, `webhooks` (from OAS 3.1), `components.pathItems` and callbacks | no |
 | `FixTypeStubMissingRef` | Creates an empty schema, a response with a description, or an empty request body, header, example, callback or (from OAS 3.1) path item for a local `$ref` that names nothing. A missing parameter, link or security scheme gets none | no |
 
-`DefaultEnabledFixes()` returns the two path parameter fixes: each repairs a defect the specification leaves no room to interpret, and both are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. Each opt-in fix has a CLI flag (see the [CLI reference](cli-reference.md)).
+`DefaultEnabledFixes()` returns the two path parameter fixes, each of which repairs a defect the specification leaves no room to interpret, and the `nullable` fix, which gives a removed keyword its OAS 3.1 spelling. The first two look at parameters alone, and the third walks the schemas of an OAS 3.1 or later document. The rest rename, remove, expand or invent content, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. Each opt-in fix has a CLI flag (see the [CLI reference](cli-reference.md)).
 
 ### 6.2 What the Fixer Guarantees
 
@@ -773,11 +775,12 @@ An action whose target matches nothing is skipped with a `WarnNoMatch` warning; 
 | Array index, negative from the end | `$.servers[0]`, `$.tags[-1]` |
 | Recursive descent | `$..description`, `$..*` |
 | Filter comparing one member to a literal | `$.paths.*[?@.deprecated == true]` |
+| Filter on whether a member is there | `[?@.x-internal]`, `[?!@.x-internal]` |
 | Filter conditions joined by `&&` or <code>&#124;&#124;</code> | `[?@.a == 1 && @.b != 'x']` |
 
-A filter compares `@.name` (one member, of letters, digits, `_` and `-`) with `==`, `!=`, `<`, `<=`, `>` or `>=` against a string, a number, `true`, `false` or `null`. An absent member compares as `null`. Conditions are combined left to right with no precedence between `&&` and `||`, and parentheses may wrap a single condition only. A filter is applied to the children of the node before it, so `$.paths.*[?@.deprecated == true]` selects operations. The applier works from the typed document, so a value that document does not write (an explicit `deprecated: false`) is absent to a filter.
+A filter compares `@.name` (one member, of letters, digits, `_` and `-`) with `==`, `!=`, `<`, `<=`, `>` or `>=` against a string, a number, `true`, `false` or `null`. An absent member equals no value, `null` included, so `!=` is true of it. `@.name` by itself asks whether the member is there, whatever its value, and `!@.name` whether it is not. `&&` binds tighter than `||`, and parentheses group conditions. A filter is applied to the children of the node before it, so `$.paths.*[?@.deprecated == true]` selects operations. The applier works from the typed document, so a value that document does not write (an explicit `deprecated: false`) is absent to a filter.
 
-Not supported: slices (`[0:3]`), unions (`['a','b']`, `[0,1]`), negation (`!`), existence tests (`[?@.x]`), nested members in a filter (`@.a.b`), and functions (`length()`, `count()`, `match()`, `search()`, `value()`). A bracketed name is a literal key, not a pattern:
+Not supported: slices (`[0:3]`), unions (`['a','b']`, `[0,1]`), negation of a group (`!(...)`), nested members in a filter (`@.a.b`), and functions (`length()`, `count()`, `match()`, `search()`, `value()`). A bracketed name is a literal key, not a pattern:
 
 ```yaml
 - target: $.paths['/internal/*']   # matches only a path written as "/internal/*"
@@ -907,7 +910,7 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | `oidc_discovery.go` | `-oidc-discovery` | `NewOIDCDiscoveryClient(discoveryURL, ...)` and `GetConfiguration(ctx)` |
 | `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that a scheme an operation lists is configured with the scopes it needs |
 | `server.go` | `-server` | `ServerInterface` with one method per operation, a request struct per operation, `UnimplementedServer` |
-| `server_router.go` | `-server-router` | `NewServerRouter` dispatching requests to a `ServerInterface` (`stdlib` or `chi`) |
+| `server_router.go` | `-server-router` | `NewServerRouter` (`stdlib`) or `NewChiRouter` (`chi`), dispatching requests to a `ServerInterface` and serving each path under the base path the document declares |
 | `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |
 | `README.md` | `-client`, unless `-no-readme` | What was generated and how to use it |
 
@@ -926,7 +929,7 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | Inline object | `map[string]T` from `additionalProperties`, else `map[string]any` |
 | Named string `enum` | A named string type with one constant per value |
 | Named `allOf` | A struct embedding each referenced type, plus the inline properties |
-| Named `oneOf` or `anyOf` | A struct with one pointer field per alternative; a `discriminator` adds an `UnmarshalJSON` that picks the alternative named by each `mapping` entry; an alternative with no mapping entry is never selected |
+| Named `oneOf` or `anyOf` | A struct with one pointer field per alternative; `MarshalJSON` writes the alternative that is set, and a `discriminator` adds an `UnmarshalJSON` that picks one by its value: by `mapping`, schema name, `defaultMapping` (3.2) or the `enum` or `const` of one alternative |
 | OAS 2.0 tuple-form `items` | A struct with a field per position (`Item0`, `Item1`, ...) and a `Rest` field unless `additionalItems: false`, marshalled as a JSON array |
 
 Optional fields are pointers unless `-no-pointers` is given; slices and maps are never wrapped.
@@ -1054,7 +1057,7 @@ srv.AddOperation(http.MethodGet, "/pets",
 result, err := srv.BuildServer()
 ```
 
-Routing runs before validation: a path no operation matches gets 404, an undeclared method gets 405 with an `Allow` header, and an operation with no handler gets 501. Requests are then validated with [httpvalidator](#13-http-validator-package) (`WithoutValidation` turns that off); responses are not.
+A path is served where the document says it is: with a server `https://api.example.com/v1`, `/pets` is served at `/v1/pets` and not at `/pets`. `WithPathPrefix` sets another prefix, or none, for a server behind a proxy that changes the path. Routing runs before validation: a path no operation matches gets 404, an undeclared method gets 405 with an `Allow` header, and an operation with no handler gets 501. Requests are then validated with [httpvalidator](#13-http-validator-package) (`WithoutValidation` turns that off); responses are not.
 
 A request body up to 10 MiB is read into `Request.RawBody` (and decoded into `Request.Body` when it is JSON); a larger or multipart body is left for the handler to read from the request. With validation on, a body over the validator's own 10 MiB limit is refused with 400 before the handler runs. A request body whose schema is a `$ref`, which every named Go type is, is not checked against that schema (see [13.3](#133-limits-and-bounds)). OAS 3.2 methods, `QUERY` and custom ones, are routed as spelled.
 
@@ -1070,7 +1073,7 @@ The httpvalidator package checks live HTTP requests and responses against an Ope
 
 ### 13.1 What Is Checked
 
-**Requests:** the path matched against the document's path templates, path, query, header and cookie parameters (deserialized and coerced to their schema types, available afterwards in `PathParams`, `QueryParams`, `HeaderParams` and `CookieParams`), and the request body against its schema.
+**Requests:** the path, with the base path its `servers` or `basePath` declare, matched against the document's path templates, path, query, header and cookie parameters (deserialized and coerced to their schema types, available afterwards in `PathParams`, `QueryParams`, `HeaderParams` and `CookieParams`), and the request body against its schema.
 
 **Responses:** the status code against the documented responses (the exact code first, then its range such as `2XX`, then `default`), response headers, and the body.
 

@@ -83,6 +83,15 @@
 // key, and in a field or an extension that a merge has a null for. Types without
 // one, such as Parameter, do not.
 //
+// With WithResolveRefs, the keys of a file or URL a $ref names are read the same
+// way. One that has a key with no text is not used: the $ref stays as written,
+// with a warning.
+//
+// An unquoted YAML date, such as 2024-01-01, is read as the text written and not
+// as a time, since the tags OpenAPI allows a document have none for a date. This
+// too is what a parse does: yaml.Unmarshal straight into a type of this package
+// reads a time.Time where a field holds any value.
+//
 // Only the document being parsed is checked. A value of the wrong type that $ref
 // resolution brings in from another file or URL is left out with no error.
 //

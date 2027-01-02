@@ -10,7 +10,7 @@ import (
 // These take the path as text, for a test that starts a walk in the middle.
 
 func (f *Fixer) fixSchemaCSVEnums(schema *parser.Schema, path string, result *FixResult) {
-	f.fixSchemaCSVEnumsAt(schema, docpath.RouteOf(path), result)
+	(&csvEnumPass{f: f, result: result}).fixSchemaCSVEnumsAt(schema, docpath.RouteOf(path))
 }
 
 func (c *RefCollector) addRef(ref, location string, refType RefType) {

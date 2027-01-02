@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
@@ -369,7 +370,7 @@ type refPair struct {
 
 // refChange is one place where a $ref was changed, added or removed.
 type refChange struct {
-	path     string
+	path     docpath.Route
 	from, to string
 	label    string
 	category ChangeCategory
@@ -378,14 +379,14 @@ type refChange struct {
 	// documents hold.
 	within  *pairResult
 	at      position
-	compare func(path string)
+	compare func(path docpath.Route)
 }
 
 // pairResult is what comparing a pair found.
 type pairResult struct {
 	// at is the first place, in path order, the pair stands. Its differences are
 	// reported there.
-	at string
+	at docpath.Route
 	// differs reports a difference in the pair or in a pair it leads to, and
 	// worst is the gravest of them.
 	differs bool
@@ -408,7 +409,7 @@ func (p *pairResult) raise(severity Severity) {
 // where it is declared. It reports whether source and target are also to be
 // compared as written, which is when both are references: what is written beside
 // each applies with its target, and is compared apart from it.
-func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string, result *DiffResult, compare func(source, target *T, path string, result *DiffResult)) bool {
+func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path docpath.Route, result *DiffResult, compare func(source, target *T, path docpath.Route, result *DiffResult)) bool {
 	from, to := kind.ref(source), kind.ref(target)
 	both := from != "" && to != ""
 	if both {
@@ -422,7 +423,7 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 	beforeName, before, beforeLayers, beforeOK := follow(kind.source, kind.sourcePrefix, source, kind.ref, kind.sourceApplies)
 	afterName, after, afterLayers, afterOK := follow(kind.target, kind.targetPrefix, target, kind.ref, kind.targetApplies)
 	notCompared := func(severity Severity, why string) {
-		d.addChange(result, path+".$ref", refChangeType(from, to), kind.category, severity, orNil(from), orNil(to),
+		d.addChange(result, path.Field("$ref"), refChangeType(from, to), kind.category, severity, orNil(from), orNil(to),
 			refChangeMessage(kind.label, from, to)+"; not compared, because "+why)
 	}
 	switch {
@@ -468,7 +469,7 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 
 	// Inside what both documents ignore, what the references name is not read.
 	if d.besideRef.set {
-		d.addChange(result, path+".$ref", refChangeType(from, to), kind.category, SeverityInfo, orNil(from), orNil(to),
+		d.addChange(result, path.Field("$ref"), refChangeType(from, to), kind.category, SeverityInfo, orNil(from), orNil(to),
 			refChangeMessage(kind.label, from, to))
 		return both
 	}
@@ -498,7 +499,7 @@ func diffRefs[T any](d *Differ, kind refKind[T], source, target *T, path string,
 	}
 	d.refChanges = append(d.refChanges, refChange{path: path, from: from, to: to, label: kind.label, category: kind.category,
 		pair: pair, within: d.comparing, at: at,
-		compare: func(path string) { compare(sourceView, targetView, path, result) }})
+		compare: func(path docpath.Route) { compare(sourceView, targetView, path, result) }})
 	return both
 }
 
@@ -579,7 +580,7 @@ func (d *Differ) diffRefChanges(result *DiffResult) {
 		level := d.refChanges
 		d.refChanges = nil
 		slices.SortFunc(level, func(a, b refChange) int {
-			return cmp.Or(strings.Compare(a.path, b.path), strings.Compare(a.from, b.from), strings.Compare(a.to, b.to))
+			return cmp.Or(a.path.CompareText(b.path), strings.Compare(a.from, b.from), strings.Compare(a.to, b.to))
 		})
 		for _, site := range level {
 			if pairs[site.pair] != nil {
@@ -617,10 +618,10 @@ func (d *Differ) diffRefChanges(result *DiffResult) {
 		switch {
 		case found.skipped:
 			message += "; not compared, because the references lead further than diff follows them"
-		case found.at != site.path:
-			message += "; the differences are listed at " + found.at
+		case found.at.CompareText(site.path) != 0:
+			message += "; the differences are listed at " + found.at.String()
 		}
-		d.addChange(result, site.path+".$ref", refChangeType(site.from, site.to), site.category, found.worst, orNil(site.from), orNil(site.to), message)
+		d.addChange(result, site.path.Field("$ref"), refChangeType(site.from, site.to), site.category, found.worst, orNil(site.from), orNil(site.to), message)
 	}
 }
 

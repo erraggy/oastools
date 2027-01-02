@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -180,7 +181,7 @@ func TestDiffComparesEverySubschemaField(t *testing.T) {
 			result := &DiffResult{}
 			d := New()
 			d.Mode = ModeBreaking
-			d.diffSchemaUnified(build("string"), build("integer"), "s", result)
+			d.diffSchemaUnified(build("string"), build("integer"), docpath.RouteOf("s"), result)
 			require.NotEmpty(t, result.Changes, "a change inside %s is not reported", keyword)
 			for _, change := range result.Changes {
 				assert.True(t, strings.HasPrefix(change.Path, "s."+keyword), "%s: reported at %s", keyword, change.Path)
@@ -195,7 +196,7 @@ func TestDiffBoolSchemaBuiltInGo(t *testing.T) {
 	result := &DiffResult{}
 	d := New()
 	d.Mode = ModeBreaking
-	d.diffSchemaUnified(&parser.Schema{Items: parser.NewBoolSchema(true)}, &parser.Schema{Items: true}, "s", result)
+	d.diffSchemaUnified(&parser.Schema{Items: parser.NewBoolSchema(true)}, &parser.Schema{Items: true}, docpath.RouteOf("s"), result)
 	assert.Empty(t, result.Changes)
 }
 
@@ -211,7 +212,7 @@ func TestDiffConstAgainstLongEnumIsLinear(t *testing.T) {
 	for name, pair := range map[string][2]*parser.Schema{"widened": {one, many}, "narrowed": {many, one}} {
 		allocs := testing.AllocsPerRun(1, func() {
 			result := &DiffResult{}
-			d.diffSchemaUnified(pair[0], pair[1], "s", result)
+			d.diffSchemaUnified(pair[0], pair[1], docpath.RouteOf("s"), result)
 			require.Len(t, result.Changes, len(values)-1)
 		})
 		assert.Less(t, allocs, 200_000.0, name)

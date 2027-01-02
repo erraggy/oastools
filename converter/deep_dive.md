@@ -535,6 +535,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | A name outside `^[a-zA-Z0-9._-]+$` in any of those four maps | Renamed | One warning per rename; every `$ref`, security requirement and discriminator value follows |
 | `consumes` + body param | `requestBody.content` | Media types explicit |
 | `produces` + schema | `response.content` | Media types explicit |
+| response `examples` | `response.content.<media type>.example` | Info issued for one that is null or whose media type the operation does not produce; it is dropped |
 | `type: file` (a `formData` parameter or a response schema) | Binary string + format | `type: string, format: binary`; another `format` written beside it is replaced, with an Info |
 | `discriminator: petType` | `discriminator.propertyName` | Bare string promoted to the object form |
 | `collectionFormat` | `style` + `explode` | See [Array serialization](#array-serialization) |
@@ -871,6 +872,7 @@ The parser reads the fields of an operation and a response in every version. Bet
 | `cookie` parameters | Dropped | Critical issue logged |
 | TRACE method | Dropped | Critical issue logged |
 | `nullable`, `writeOnly`, `deprecated`, parameter and header `deprecated` and `example` | `x-nullable`, `x-write-only`, `x-deprecated`, `x-example` | Info issued; see [Keywords OAS 2.0 Lacks](#keywords-oas-20-lacks) |
+| response `example` and `examples` of each media type | response `examples.<media type>` | One value is kept for each media type: `example`, or else the first named example, by name, that holds a value. Info issued for what is left out |
 | parameter and header `examples` | `x-example` for one named example, else dropped | Info for one, Warning otherwise; OAS 2.0 has no field for named examples |
 | `if`/`then`/`else` | Detected | Warning issued (JSON Schema 2020-12) |
 | `prefixItems`, `contains`, `propertyNames` | Detected | Warning issued (JSON Schema 2020-12) |
@@ -1005,10 +1007,12 @@ reported:
 | XML Object (under a Schema) | `nodeType` |
 | Discriminator Object (under a Schema) | `defaultMapping` |
 
-Each is preserved in the output, so validate the output. `converter/oas32_features.go`
+Each is preserved in a 3.x output, so validate the output. An OAS 2.0 output keeps
+the Tag fields, `in: "querystring"` and `nodeType` and leaves the rest out; the
+issue's context says which happened. `converter/oas32_features.go`
 is what defines this set, so check there if this table and the tool disagree.
 
-**The field is preserved rather than dropped**, so the output is not a valid
+**In a 3.x output the field is preserved rather than dropped**, so the output is not a valid
 document for the version it now declares. That is deliberate: silently
 discarding a field the author wrote is worse than returning something that needs
 a decision, and the report names what to decide about. Validate the result
@@ -1021,6 +1025,10 @@ table).
 [Back to top](#top)
 
 ---
+
+### OAS 2.0, 3.0 or 3.1 -> OAS 3.2
+
+3.2 requires a `defaultMapping` in a discriminator whose property is optional, and no earlier version has that field. Converting to 3.2.0 or later warns for each schema that declares the discriminating property, leaves it out of `required` and has no `defaultMapping` (`discriminator has no 'defaultMapping', which OAS 3.2 requires because its property 'kind' is optional`). The discriminator is left as written, so the output is not valid for the target until you add a `defaultMapping` or list the property in `required`. Which schema is the default is not something the converter can know.
 
 ### OAS 3.x below 3.2.1 -> OAS 3.2.1
 

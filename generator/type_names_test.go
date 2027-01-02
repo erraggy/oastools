@@ -421,7 +421,7 @@ func TestMalformedPaths(t *testing.T) {
 			require.Error(t, err)
 			outcomes[err.Error()]++
 		}
-		assert.Equal(t, map[string]int{`+"`duplicate path parameter \"x\" in template \"/a/{x}/{x}\"`"+`: 50}, outcomes, name)
+		assert.Equal(t, map[string]int{`+"`httpvalidator: duplicate path parameter \"x\" in template \"/a/{x}/{x}\"`"+`: 50}, outcomes, name)
 	}
 }
 `), 0o600))

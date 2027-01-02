@@ -22,7 +22,8 @@ func (f *Fixer) fixOAS3(parseResult parser.ParseResult, result *FixResult) (*Fix
 	// The passes write to doc. The caller's document is theirs unless they
 	// handed it over, and a dry run changes no document at all, so both get a
 	// copy to write to. A document built in Go may hold itself, and the
-	// generated DeepCopy never returns from one that does.
+	// generated DeepCopy never returns from one that does. It may also hold one
+	// object at many places, and the copy holds one there too.
 	doc := srcDoc
 	if f.DryRun || !f.MutableInput {
 		doc = doccopy.Copy(srcDoc)
@@ -52,7 +53,7 @@ func (f *Fixer) fixOAS3(parseResult parser.ParseResult, result *FixResult) (*Fix
 // fixMissingPathParametersOAS3 adds missing path parameters to an OAS 3.x document.
 // Fixes are applied in sorted order (by path, method, parameter name) for deterministic output.
 func (f *Fixer) fixMissingPathParametersOAS3(doc *parser.OAS3Document, result *FixResult) {
-	f.fixMissingPathParameters(doc.Paths, doc.OASVersion, paramutil.NewOAS3Resolver(doc), result)
+	f.fixMissingPathParameters(pathItemsOAS3(doc), paramutil.NewOAS3Resolver(doc), result)
 }
 
 // fixInvalidSchemaNamesOAS3 renames schemas with invalid characters (like generic types)
@@ -64,7 +65,7 @@ func (f *Fixer) fixInvalidSchemaNamesOAS3(doc *parser.OAS3Document, result *FixR
 	}
 
 	// Rename invalid schemas and get the ref rename map
-	refRenames := f.renameInvalidSchemas(doc.Components.Schemas, doc, result)
+	refRenames := f.renameInvalidSchemas(&doc.Components.Schemas, doc, result)
 	if len(refRenames.refs) == 0 {
 		return
 	}
@@ -139,7 +140,7 @@ func (f *Fixer) rewriteAllRefsOAS3(doc *parser.OAS3Document, refRenames refRenam
 
 // rewritePathItemRefs rewrites $refs in a path item and all its operations.
 func (f *Fixer) rewritePathItemRefs(pathItem *parser.PathItem, refRenames refRenameMap) {
-	if pathItem == nil {
+	if pathItem == nil || !refRenames.visited.first(pathItem) {
 		return
 	}
 
@@ -246,7 +247,7 @@ func (f *Fixer) rewriteContentRefs(content map[string]*parser.MediaType, refRena
 
 // rewriteMediaTypeRefs rewrites $refs in a media type, its encoding headers included.
 func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames refRenameMap) {
-	if mt == nil {
+	if mt == nil || !refRenames.visited.first(mt) {
 		return
 	}
 	if mt.Schema != nil {
@@ -273,10 +274,9 @@ func (f *Fixer) pruneUnusedSchemasOAS3(doc *parser.OAS3Document, result *FixResu
 	// Collect all refs in the document
 	collector := newPassCollector(doc.OASVersion)
 	collector.CollectOAS3(doc)
-	collector.logWarnings()
 
 	// Prune unreferenced schemas
-	f.pruneSchemas(doc.Components.Schemas, collector, doc, result)
+	f.pruneSchemas(&doc.Components.Schemas, collector, doc, result)
 
 	// Set schemas to nil if all were pruned
 	if len(doc.Components.Schemas) == 0 {

@@ -23,11 +23,21 @@ func hostile(site string) string {
 	return "a`\"+Pwned" + site + "()+\"\nfunc Pwned" + site + "() {}\n//"
 }
 
-type injectionSites struct{ at string }
+// hostileWithoutBraces is hostile with a declaration that has no braces, for a
+// path parameter's name under the chi router, which is refused with a "{" in it.
+func hostileWithoutBraces(site string) string {
+	return "a`\"+Pwned" + site + "()+\"\nvar Pwned" + site + " = 0\n//"
+}
+
+type injectionSites struct {
+	at string
+	// value makes the hostile value of a site.
+	value func(site string) string
+}
 
 func (s injectionSites) v(site, benign string) string {
 	if s.at == site {
-		h := hostile(strings.NewReplacer(".", "", "-", "").Replace(site))
+		h := s.value(strings.NewReplacer(".", "", "-", "").Replace(site))
 		if strings.HasPrefix(benign, "/") {
 			// A path must start with a slash or the whole document is refused
 			// and the site is never reached.
@@ -41,7 +51,12 @@ func (s injectionSites) v(site, benign string) string {
 // injectionSpec returns an OpenAPI document touching every string a generator
 // could copy into output, with the hostile value at site only.
 func injectionSpec(site string) map[string]any {
-	s := injectionSites{at: site}
+	return injectionSpecWith(site, hostile)
+}
+
+// injectionSpecWith is injectionSpec with the hostile value that value makes.
+func injectionSpecWith(site string, value func(site string) string) map[string]any {
+	s := injectionSites{at: site, value: value}
 	v := s.v
 	petRef := map[string]any{"$ref": "#/components/schemas/" + v("schema.name", "Pet")}
 	pathParam := v("param.path.name", "id")
@@ -136,6 +151,17 @@ func injectionSpec(site string) map[string]any {
 					"oneOf":         []any{map[string]any{"$ref": "#/components/schemas/Cat"}, map[string]any{"$ref": "#/components/schemas/Dog"}},
 					"discriminator": map[string]any{"propertyName": v("disc.prop", "kind"), "mapping": map[string]any{v("disc.map.key", "cat"): "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"}},
 				},
+				// Values a discriminating property lists name the variant: one of a
+				// component, one of an inline variant, and one two variants share.
+				"Ant": map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", enumKey: []any{v("disc.enum", "ant"), v("disc.shared", "both")}}}},
+				"Bee": map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", enumKey: []any{"bee", v("disc.shared", "both")}}}},
+				"Bug": map[string]any{
+					"oneOf": []any{
+						map[string]any{"$ref": "#/components/schemas/Ant"}, map[string]any{"$ref": "#/components/schemas/Bee"},
+						map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", enumKey: []any{v("disc.inline.enum", "fly")}}}},
+					},
+					"discriminator": map[string]any{"propertyName": "kind"},
+				},
 				"Both": map[string]any{"allOf": []any{map[string]any{"$ref": "#/components/schemas/Cat"}, map[string]any{"type": "object", "properties": map[string]any{"z": map[string]any{"type": "string"}}}}},
 			},
 			"securitySchemes": map[string]any{
@@ -160,7 +186,7 @@ var injectionSiteNames = []string{
 	"param.item.header.name", "param.component.query.name", "param.component.query.desc", "param.component.header.name",
 	"sec.req.scope", "resp.desc", "resp.header.name", "resp.header.desc", "resp.media", "resp.default.desc", "req.desc", "req.media",
 	"schema.name", "schema.desc", "schema.title", "prop.name", "prop.desc", "prop.pattern", "prop.format", "prop.default", "prop.example", "prop.enum",
-	"ext.name", "ext.value", "enum.schema.name", "enum.value", "enum.desc", "disc.prop", "disc.map.key",
+	"ext.name", "ext.value", "enum.schema.name", "enum.value", "enum.desc", "disc.prop", "disc.map.key", "disc.enum", "disc.shared", "disc.inline.enum",
 	"sec.name", "sec.apikey.name", "sec.desc", "sec.bearer.format", "sec.authurl", "sec.tokenurl", "sec.refreshurl", "sec.scope", "sec.scope.desc", "sec.oidc.url",
 }
 
@@ -170,6 +196,13 @@ var injectionSiteNames = []string{
 var refusedSites = map[string]bool{
 	"prop.name": true, "disc.prop": true, "param.query.name": true, "param.query.int.name": true,
 	"param.component.query.name": true,
+}
+
+// refusedChiSites are the sites whose hostile value the chi router refuses,
+// since it puts a "{" into a parameter of a path (see rejectChiRoutes). Each is
+// generated with hostileWithoutBraces instead, so that its output is checked.
+var refusedChiSites = map[string]bool{
+	"param.path.name": true, "param.path.int.name": true, "param.path.num.name": true, "param.path.bool.name": true,
 }
 
 var pwnedIdent = regexp.MustCompile(`^Pwned`)
@@ -229,6 +262,11 @@ func TestGeneratedCodeCannotBeInjected(t *testing.T) {
 					require.Error(t, err, "the generator must refuse this name")
 					assert.Contains(t, err.Error(), "struct tag")
 					return
+				}
+				if router == "chi" && refusedChiSites[site] {
+					require.Error(t, err, "the chi router must refuse this path")
+					assert.Contains(t, err.Error(), "a chi router reads a path otherwise than the document does")
+					result, err = generateAllErr(t, injectionSpecWith(site, hostileWithoutBraces), router)
 				}
 				// Any other refusal is a failure: a site the generator refuses
 				// is a site this test never reaches, which is how a gap hid.

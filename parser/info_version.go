@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -20,7 +19,7 @@ const infoKey = "info"
 // readInfoVersionAsText replaces an unquoted info.version in data with the text
 // the document wrote, and returns the warning for it. root is the document's
 // yaml.Node for YAML; raw is the document's bytes for JSON. It changes nothing,
-// and reports false, for a string, a date (read as text elsewhere), a null or a
+// and reports false, for a string, a null or a
 // value that is no scalar.
 func readInfoVersionAsText(data map[string]any, root *yaml.Node, raw []byte) (string, bool) {
 	info, ok := data[infoKey].(map[string]any)
@@ -29,7 +28,7 @@ func readInfoVersionAsText(data map[string]any, root *yaml.Node, raw []byte) (st
 	}
 	value := info[jsonKeyVersion]
 	switch value.(type) {
-	case nil, string, time.Time, map[string]any, []any:
+	case nil, string, map[string]any, []any:
 		return "", false
 	}
 	var text string

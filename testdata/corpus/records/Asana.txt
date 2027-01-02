@@ -90,11 +90,11 @@ output validate (not strict): errors 0  warnings 0
 == generate (client, server, types)
 files 178  types 340  operations 311
 issues: critical 0  warning 0  info 4
-  info components.schemas.MembershipCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.MembershipResponse: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.PortfolioItemCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.RateOrPlaceholderCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 177  sha256 9d4c94a7fe1cd535a6f92dd80951c6632e7ff7222224081854a91a532a170ede
+  info components.schemas.MembershipCompact: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.MembershipResponse: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.PortfolioItemCompact: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.RateOrPlaceholderCompact: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 177  sha256 e0eabcb65caf4386014f35060b38dc3eed378ace523f43041ead55af4522202a
 other files (not hashed): README.md
 
 == diff with itself
@@ -102,12 +102,15 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.0
-collisions 654: 559 reported by a collision warning, 95 not reported
-warnings 559
-  messages 559  kinds 2
+collisions 654: 654 reported by a collision warning, 0 not reported
+warnings 654
+  messages 654  kinds 5
   340 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/asana-oas.yaml
   219 x warning path_collision paths: path '_' kept existing value: <corpus>/asana-oas.yaml -> <corpus>/asana-oas.yaml
-  sha256 of all 559 lines 47589b7a6bb206a6aff77caa5aeb1bba4abebcf8ef54ed5a7c8325b8cb019aef
+  80 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/asana-oas.yaml -> <corpus>/asana-oas.yaml
+  13 x warning component_collision components: components.responses '_' kept existing value: <corpus>/asana-oas.yaml -> <corpus>/asana-oas.yaml
+  2 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/asana-oas.yaml -> <corpus>/asana-oas.yaml
+  sha256 of all 654 lines 476542b24b856accb0a2049e16da8e76993ce29119e37ce283ac04368d64190b
 paths 219  operations 311  schemas 340
-output sha256 0572aeb38bd7ee508e83408f181407669f245fedf5c63fc5815cec9ddf31d072
+output sha256 0371b2bf306d82d0f623ee0909b2d8f809ff9e15c9a5faf89706ee80e10e2d6b
 changes from source 0

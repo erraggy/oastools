@@ -994,15 +994,15 @@ func TestFoldedCollisionKeepsItsLocations(t *testing.T) {
 		_, err := JoinWithOptions(options...)
 
 		require.EqualError(t, err, "joiner: collision in paths: '/v1/pets'\n"+
-			"  First defined in:  first.yaml (line 9) at paths./pets\n"+
-			"  Also defined in:   second.yaml (line 10) at paths./v1/pets\n"+
+			"  First defined in:  first.yaml (line 8) at paths./pets\n"+
+			"  Also defined in:   second.yaml (line 9) at paths./v1/pets\n"+
 			"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)")
 	}
 	assert.Equal(t, "/v1/pets", seen.Name)
 	require.NotNil(t, seen.LeftLocation)
-	assert.Equal(t, 9, seen.LeftLocation.Line)
+	assert.Equal(t, 8, seen.LeftLocation.Line)
 	require.NotNil(t, seen.RightLocation)
-	assert.Equal(t, 10, seen.RightLocation.Line)
+	assert.Equal(t, 9, seen.RightLocation.Line)
 }
 
 func TestSeveralCollisionsSayWhichAreServedApart(t *testing.T) {
@@ -1054,7 +1054,7 @@ func TestResolvedPathCollisionReportsItsLine(t *testing.T) {
 		require.NoError(t, err)
 		collided := warningsOf(result, WarnPathCollision)
 		require.Len(t, collided, 1)
-		assert.Equal(t, 9, collided[0].Line, "strategy %s", strategy)
+		assert.Equal(t, 8, collided[0].Line, "strategy %s", strategy)
 	}
 
 	for name, resolution := range map[string]CollisionResolution{
@@ -1066,11 +1066,11 @@ func TestResolvedPathCollisionReportsItsLine(t *testing.T) {
 		collided := warningsOf(result, WarnPathCollision)
 		require.Len(t, collided, 1, name)
 		assert.Equal(t, "second.yaml", collided[0].SourceFile, name)
-		assert.Equal(t, 9, collided[0].Line, name)
+		assert.Equal(t, 8, collided[0].Line, name)
 		handled := warningsOf(result, WarnHandlerResolution)
 		require.Len(t, handled, 1, name)
 		assert.Equal(t, "second.yaml", handled[0].SourceFile, name)
-		assert.Equal(t, 9, handled[0].Line, name)
+		assert.Equal(t, 8, handled[0].Line, name)
 	}
 
 	failing := func(CollisionContext) (CollisionResolution, error) { return CollisionResolution{}, errors.New("no") }
@@ -1079,7 +1079,7 @@ func TestResolvedPathCollisionReportsItsLine(t *testing.T) {
 	require.NoError(t, err)
 	failed := warningsOf(result, WarnHandlerError)
 	require.Len(t, failed, 1)
-	assert.Equal(t, 9, failed[0].Line)
+	assert.Equal(t, 8, failed[0].Line)
 }
 
 // A document served at the root has no prefix to fold, whatever else it states.
@@ -1662,7 +1662,7 @@ func TestSeveralCollisionsKeepTheirLocations(t *testing.T) {
 	)
 	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
 		"  '/v1/cats': first at paths./cats (line 8), also at paths./v1/cats (line 8)\n"+
-		"  '/v1/pets': first at paths./pets (line 10), also at paths./v1/pets (line 10)\n"+
+		"  '/v1/pets': first at paths./pets (line 9), also at paths./v1/pets (line 9)\n"+
 		"  First defined in:  first.yaml\n"+
 		"  Also defined in:   second.yaml\n"+strategy)
 
@@ -1688,7 +1688,7 @@ func TestSeveralCollisionsKeepTheirLocations(t *testing.T) {
 	)
 	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
 		"  '/cats': first at paths./cats (line 8), also at paths./cats (line 8)\n"+
-		"  '/pets': first at paths./pets (line 10), also at paths./pets (line 10)\n"+
+		"  '/pets': first at paths./pets (line 9), also at paths./pets (line 9)\n"+
 		"  First defined in:  first.yaml\n"+
 		"  Also defined in:   third.yaml\n"+strategy)
 }
@@ -1825,8 +1825,8 @@ func TestCollisionReportPlacesAFoldedPath(t *testing.T) {
 		require.Len(t, result.CollisionDetails.Events, 1, name)
 		event := result.CollisionDetails.Events[0]
 		assert.Equal(t, "/v1/pets", event.SchemaName, name)
-		assert.Equal(t, 9, event.LeftLine, name)
-		assert.Equal(t, 10, event.RightLine, name)
+		assert.Equal(t, 8, event.LeftLine, name)
+		assert.Equal(t, 9, event.RightLine, name)
 	}
 }
 

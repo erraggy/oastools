@@ -206,6 +206,7 @@ var allFixes = []fixer.FixType{
 	fixer.FixTypeEnumCSVExpanded,
 	fixer.FixTypeDuplicateOperationId,
 	fixer.FixTypeStubMissingRef,
+	fixer.FixTypeNullableReplaced,
 }
 
 var strategies = []joiner.CollisionStrategy{

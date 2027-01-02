@@ -513,7 +513,6 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// subtree at every place it is used, and a fault in one would be reported at
 	// each of them.
 	tc := checkDocumentTypes(rawData, version, rootNode, data)
-	rawData = tc.data
 
 	// Resolve references if enabled (before semver-specific parsing)
 	var hasCircularRefs bool
@@ -558,11 +557,6 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 func (p *Parser) resolveRefsInMap(rawData map[string]any, baseDir, baseURL string, result *ParseResult) bool {
 	resolver := p.newRefResolver(baseDir, baseURL)
 
-	// If building source maps, pass the source map to the resolver
-	if p.BuildSourceMap && result.SourceMap != nil {
-		resolver.SourceMap = result.SourceMap
-	}
-
 	// The typed document is built from the map, so a target need not be copied
 	// at each place that refers to it.
 	resolver.ShallowCopy = true
@@ -572,7 +566,11 @@ func (p *Parser) resolveRefsInMap(rawData map[string]any, baseDir, baseURL strin
 			result.Warnings = append(result.Warnings, fmt.Sprintf("ref resolution warning: %v", e))
 		}
 	}
+	// The resolver gets the source map only now: with it, a pass merges the
+	// locations of each external document under that document's own paths, where
+	// they replace the ones of this document (#832).
 	if p.BuildSourceMap && result.SourceMap != nil {
+		resolver.SourceMap = result.SourceMap
 		resolver.updateAllRefTargets()
 	}
 	return resolver.HasCircularRefs()
@@ -616,7 +614,6 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Check the types before references are resolved, so a fault in a shared
 	// subtree is reported once, not at each place resolution inlines it.
 	tc := checkDocumentTypes(rawData, version, nil, data)
-	rawData = tc.data
 
 	// Resolve references if enabled (before version-specific parsing)
 	var hasCircularRefs bool

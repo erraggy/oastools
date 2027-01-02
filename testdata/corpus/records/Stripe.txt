@@ -108,11 +108,11 @@ order sha256 693a229e7fdb4f6f561e13b7bd7652afc9b83b0563e81b2b9ceb2ef88c8811d8
 == generate (client, server, types)
 files 25  types 1538  operations 612
 issues: critical 0  warning 0  info 4
-  info components.schemas.deleted_external_account: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.deleted_payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.external_account: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 24  sha256 f1ef581a129d454eda46b2e6fc413954fb8e739a760d4095467745601e1f5d51
+  info components.schemas.deleted_external_account: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.deleted_payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.external_account: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.payment_source: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 24  sha256 5241d2914d71e65059f283090d46612ce7b22e822eb497336ea5c55946ea38e7
 other files (not hashed): README.md
 
 == diff with itself
@@ -120,12 +120,13 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.0
-collisions 1971: 1969 reported by a collision warning, 2 not reported
-warnings 1969
-  messages 1969  kinds 2
+collisions 1971: 1971 reported by a collision warning, 0 not reported
+warnings 1971
+  messages 1971  kinds 3
   1538 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/stripe-spec3.yaml
   431 x warning path_collision paths: path '_' kept existing value: <corpus>/stripe-spec3.yaml -> <corpus>/stripe-spec3.yaml
-  sha256 of all 1969 lines b0d45bfef7d599588ce46e41ba1f71a3fbb72ced89713df89dbffa1b57faa37d
+  2 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/stripe-spec3.yaml -> <corpus>/stripe-spec3.yaml
+  sha256 of all 1971 lines 2960248cafa3aad2462fc574b66e16beabcbf7e268428662922bb7a9108c0eef
 paths 431  operations 612  schemas 1538
-output sha256 866746e06fc4e639f146bbb8798dfa6ae7e9fe5e1b83ee83fb02a27bdd1ef12b
+output sha256 c59fed4871aa0e98f65447920b3b5da594853fea007ab83128e8e830d69bb888
 changes from source 0

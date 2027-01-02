@@ -444,6 +444,10 @@ type refView struct {
 	// names maps the bare form, "Old" to "New", which a discriminator entry
 	// may use instead of a full path.
 	names map[string]string
+	// prefix and declared read a reference that is percent-encoded, the way
+	// SchemaRewriter does.
+	prefix   string
+	declared map[string]struct{}
 }
 
 // ref returns the $ref path value resolves to once the renames are applied.
@@ -451,10 +455,19 @@ func (v *refView) ref(value string) string {
 	if v == nil {
 		return value
 	}
-	if mapped, ok := v.refs[value]; ok {
+	if mapped, ok := v.renamed(value); ok {
 		return mapped
 	}
 	return value
+}
+
+// renamed returns what a full path is rewritten to, if its schema was renamed.
+func (v *refView) renamed(value string) (string, bool) {
+	mapped, ok := v.refs[value]
+	if !ok && strings.Contains(value, "%") {
+		mapped, ok = v.refs[decodedRef(value, v.prefix, v.names, v.declared)]
+	}
+	return mapped, ok
 }
 
 // name returns what a discriminator entry resolves to.
@@ -464,7 +477,7 @@ func (v *refView) name(value string) string {
 	}
 	// A discriminator may name a schema either way. Full path first, bare name
 	// second, matching the order SchemaRewriter resolves them in.
-	if mapped, ok := v.refs[value]; ok {
+	if mapped, ok := v.renamed(value); ok {
 		return mapped
 	}
 	if mapped, ok := v.names[value]; ok {

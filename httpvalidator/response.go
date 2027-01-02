@@ -2,9 +2,9 @@ package httpvalidator
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -214,13 +214,22 @@ func (v *Validator) validateResponseHeaders(headers http.Header, responseDef *pa
 
 // validateResponseBody validates the response body against the spec.
 func (v *Validator) validateResponseBody(body []byte, contentType string, responseDef *parser.Response, result *ResponseValidationResult, flags validationFlags) {
+	mediaType, err := httputil.ParseContentType(contentType)
+	if errors.Is(err, httputil.ErrContentTypeTooLong) {
+		result.addError(
+			"response.body",
+			fmt.Sprintf("invalid Content-Type header: %q", truncateForError(contentType, maxErrorValueLen)),
+			SeverityError,
+		)
+		return
+	}
+
 	// Get schema for this response
 	var schema *parser.Schema
 
 	if v.parsed.IsOAS3() {
 		// OAS 3.x: Get schema from content map
 		if responseDef.Content != nil && contentType != "" {
-			mediaType, _, _ := mime.ParseMediaType(contentType)
 			schema = v.getResponseSchema(responseDef, mediaType)
 		}
 	} else {
@@ -243,13 +252,8 @@ func (v *Validator) validateResponseBody(body []byte, contentType string, respon
 		return
 	}
 
-	// Parse content type
-	mediaType := contentType
-	if contentType != "" {
-		parsed, _, err := mime.ParseMediaType(contentType)
-		if err == nil {
-			mediaType = parsed
-		}
+	if err != nil {
+		mediaType = contentType
 	}
 
 	// Validate based on media type

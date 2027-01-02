@@ -97,6 +97,7 @@ var allFixTypes = []fixer.FixType{
 	fixer.FixTypeEnumCSVExpanded,
 	fixer.FixTypeDuplicateOperationId,
 	fixer.FixTypeStubMissingRef,
+	fixer.FixTypeNullableReplaced,
 }
 
 // checkFullDir refuses a -corpus.full directory that is relative, since go

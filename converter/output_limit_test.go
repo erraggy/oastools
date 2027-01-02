@@ -413,17 +413,20 @@ func TestADateIsCountedAlikeInEveryZone(t *testing.T) {
 	local := time.Local
 	t.Cleanup(func() { time.Local = local })
 
+	written, err := time.Parse(time.RFC3339, "2001-12-14T21:59:43-05:00")
+	require.NoError(t, err)
 	doc := oas30Header + repeatedPaths(400, "{get: {parameters: [{name: q, in: query, schema: {$ref: '#/components/schemas/E'}}], "+noBody+"}}") +
-		"components: {schemas: {E: {type: string, enum: [" + strings.Repeat("2001-12-14T21:59:43-05:00,", 30) + "]}}}\n"
+		"components: {schemas: {E: {type: string, enum: [" + strings.Repeat("a,", 30) + "]}}}\n"
 	sizes := map[int64]bool{}
 	for _, at := range []*time.Location{time.UTC, zone} {
 		time.Local = at
 		parsed := parseRepeated(t, doc)
 		src, ok := parsed.OAS3Document()
 		require.True(t, ok)
-		date, ok := src.Components.Schemas["E"].Enum[0].(time.Time)
-		require.True(t, ok)
-		require.Equal(t, at == zone, date.Location() == time.Local, "the date is in the local zone")
+		// A document built in Go can hold a time, which a parsed one does not.
+		for i := range src.Components.Schemas["E"].Enum {
+			src.Components.Schemas["E"].Enum[i] = written.In(at)
+		}
 		sizes[writtenSize(src.Components.Schemas["E"])] = true
 
 		_, err := ConvertWithOptions(WithParsed(*parsed), WithTargetVersion("2.0"))

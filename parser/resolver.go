@@ -382,8 +382,8 @@ func (r *RefResolver) ResolveExternal(ref string) (any, error) {
 		}
 	}
 
-	var doc map[string]any
-	if err := yamlutil.Unmarshal(data, &doc); err != nil {
+	doc, _, err := decodeYAMLMap(data)
+	if err != nil {
 		return nil, r.failLoad(key, fmt.Errorf("failed to parse external file %s: %w", key, err))
 	}
 	if !cached {
@@ -569,8 +569,8 @@ func (r *RefResolver) ResolveHTTP(ref string) (any, error) {
 	}
 
 	// The YAML decoder reads JSON as well.
-	var doc map[string]any
-	if err := yamlutil.Unmarshal(data, &doc); err != nil {
+	doc, _, err := decodeYAMLMap(data)
+	if err != nil {
 		return nil, r.failLoad(key, fmt.Errorf("failed to parse HTTP reference %s: %w", key, err))
 	}
 	anchorRefs(doc, key)

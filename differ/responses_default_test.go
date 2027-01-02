@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -91,7 +92,7 @@ func TestDiffResponsesUnifiedObservesDefault(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffResponsesUnified(tt.source, tt.target, "test", result)
+			d.diffResponsesUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			if tt.wantNoDiff {
 				assert.Empty(t, result.Changes)
@@ -166,7 +167,7 @@ func TestDiffResponsesUnifiedObservesExtensions(t *testing.T) {
 			d.Mode = ModeBreaking
 			result := &DiffResult{}
 
-			d.diffResponsesUnified(tt.source, tt.target, "test", result)
+			d.diffResponsesUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			if tt.wantNoDiff {
 				assert.Empty(t, result.Changes)
