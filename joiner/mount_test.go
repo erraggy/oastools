@@ -994,8 +994,8 @@ func TestFoldedCollisionKeepsItsLocations(t *testing.T) {
 		_, err := JoinWithOptions(options...)
 
 		require.EqualError(t, err, "joiner: collision in paths: '/v1/pets'\n"+
-			"  First defined in:  first.yaml (line 9) at paths./pets\n"+
-			"  Also defined in:   second.yaml (line 10) at paths./v1/pets\n"+
+			"  First defined in:  first.yaml (line 8) at paths./pets\n"+
+			"  Also defined in:   second.yaml (line 9) at paths./v1/pets\n"+
 			"  Strategy: fail (set --path-strategy to 'accept-left' or 'accept-right' to resolve)")
 	}
 	assert.Equal(t, "/v1/pets", seen.Name)
@@ -1662,7 +1662,7 @@ func TestSeveralCollisionsKeepTheirLocations(t *testing.T) {
 	)
 	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
 		"  '/v1/cats': first at paths./cats (line 8), also at paths./v1/cats (line 8)\n"+
-		"  '/v1/pets': first at paths./pets (line 10), also at paths./v1/pets (line 10)\n"+
+		"  '/v1/pets': first at paths./pets (line 9), also at paths./v1/pets (line 9)\n"+
 		"  First defined in:  first.yaml\n"+
 		"  Also defined in:   second.yaml\n"+strategy)
 
@@ -1688,7 +1688,7 @@ func TestSeveralCollisionsKeepTheirLocations(t *testing.T) {
 	)
 	require.EqualError(t, err, "joiner: 2 collisions in paths:\n"+
 		"  '/cats': first at paths./cats (line 8), also at paths./cats (line 8)\n"+
-		"  '/pets': first at paths./pets (line 10), also at paths./pets (line 10)\n"+
+		"  '/pets': first at paths./pets (line 9), also at paths./pets (line 9)\n"+
 		"  First defined in:  first.yaml\n"+
 		"  Also defined in:   third.yaml\n"+strategy)
 }

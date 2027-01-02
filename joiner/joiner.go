@@ -1137,6 +1137,20 @@ func (j *Joiner) getLocation(filePath, jsonPath string) (line, col int) {
 	return loc.Line, loc.Column
 }
 
+// getKeyLocation is like getLocation but reports where the key itself is
+// written. In a YAML block mapping the value starts on the line after its key,
+// which is where getLocation points, so a collision about the key uses this.
+func (j *Joiner) getKeyLocation(filePath, jsonPath string) (line, col int) {
+	if j.SourceMaps != nil {
+		if sm := j.SourceMaps[filePath]; sm != nil {
+			if key := sm.GetKey(jsonPath); key.Line > 0 {
+				return key.Line, key.Column
+			}
+		}
+	}
+	return j.getLocation(filePath, jsonPath)
+}
+
 // getLocationPtr returns a *SourceLocation for the given file and JSON path.
 // Returns nil if no SourceMap is available or path not found.
 func (j *Joiner) getLocationPtr(filePath, jsonPath string) *SourceLocation {
