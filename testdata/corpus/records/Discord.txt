@@ -100,7 +100,7 @@ order sha256 5e3c5d80fe599bba26451d085d0ee1a02cad95f2f346957654dd286e9281a6b1
 files 54  types 542  operations 250
 issues: critical 0  warning 0  info 1
   info components.schemas.ErrorDetails: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
-go files 53  sha256 e69a2d885a2d5aead477a6d9b3ac9d78fac03fc4b94b8f9474744412bd26e74c
+go files 53  sha256 705c1c35aa13be8fc840ac84709343ee424ce0e08516da8ebef6ad5f5d2a6289
 other files (not hashed): README.md
 
 == diff with itself

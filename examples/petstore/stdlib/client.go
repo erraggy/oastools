@@ -1008,7 +1008,13 @@ func queryParts(v reflect.Value, binary, inside bool) (kind int, parts []string,
 		return queryText, []string{v.String()}, nil
 	case reflect.Struct:
 		if timeType := reflect.TypeOf(time.Time{}); v.Type().ConvertibleTo(timeType) {
-			return queryText, []string{v.Convert(timeType).Interface().(time.Time).Format(time.RFC3339Nano)}, nil
+			// MarshalText writes RFC 3339 and refuses a year or a zone the
+			// format has no form for, which Format would write anyway.
+			text, err := v.Convert(timeType).Interface().(time.Time).MarshalText()
+			if err != nil {
+				return 0, nil, err
+			}
+			return queryText, []string{string(text)}, nil
 		}
 	case reflect.Slice, reflect.Array:
 		if v.Type().Elem().Kind() == reflect.Uint8 {

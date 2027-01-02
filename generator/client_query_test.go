@@ -143,9 +143,11 @@ func send(t *testing.T, params *ListThingsParams) (query string, sent bool, err 
 
 func check(t *testing.T, why string, params *ListThingsParams, want string) {
 	t.Helper()
-	query, _, err := send(t, params)
+	query, sent, err := send(t, params)
 	if err != nil {
 		t.Errorf("%s: %v", why, err)
+	} else if !sent {
+		t.Errorf("%s: no request was sent", why)
 	} else if query != want {
 		t.Errorf("%s:\n got %s\nwant %s", why, query, want)
 	}
@@ -263,6 +265,9 @@ func TestQueryValues(t *testing.T) {
 		&ListThingsParams{Ratio: ptr(math.NaN())}, "ratio")
 	refuse(t, "a value JSON cannot hold",
 		&ListThingsParams{Filter: ptr(map[string]any{"a": make(chan int)})}, "filter")
+
+	refuse(t, "a time RFC 3339 has no form for",
+		&ListThingsParams{Since: ptr(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))}, "since")
 
 	type octet uint8
 	check(t, "any value: bytes of a named type",

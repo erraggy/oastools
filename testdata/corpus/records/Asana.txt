@@ -94,7 +94,7 @@ issues: critical 0  warning 0  info 4
   info components.schemas.MembershipResponse: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.PortfolioItemCompact: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.RateOrPlaceholderCompact: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
-go files 177  sha256 76a1b9a2d11f68af4d0debc2c44165d51977cbbb63de05b8fb22dc1d68fc3185
+go files 177  sha256 279d043e22d24cfd902c01f9548cea9a8ffbea27481101e227764c3181759746
 other files (not hashed): README.md
 
 == diff with itself

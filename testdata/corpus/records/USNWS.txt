@@ -114,7 +114,7 @@ issues: critical 0  warning 0  info 6
   info components.schemas.JsonLdContext: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.NWSOfficeId: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.RegionCode: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
-go files 39  sha256 e69f5e7b44497d96f7d0cfa0e227f69fdb38a341a61159d22d09fc684a43f7c4
+go files 39  sha256 18354316131d663ef6cdd20374a048abf64fc0af419c445c9e5e4d331f6d4300
 other files (not hashed): README.md
 
 == diff with itself
