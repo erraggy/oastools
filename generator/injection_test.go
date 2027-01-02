@@ -23,11 +23,21 @@ func hostile(site string) string {
 	return "a`\"+Pwned" + site + "()+\"\nfunc Pwned" + site + "() {}\n//"
 }
 
-type injectionSites struct{ at string }
+// hostileWithoutBraces is hostile with a declaration that has no braces, for a
+// path parameter's name under the chi router, which is refused with a "{" in it.
+func hostileWithoutBraces(site string) string {
+	return "a`\"+Pwned" + site + "()+\"\nvar Pwned" + site + " = 0\n//"
+}
+
+type injectionSites struct {
+	at string
+	// value makes the hostile value of a site.
+	value func(site string) string
+}
 
 func (s injectionSites) v(site, benign string) string {
 	if s.at == site {
-		h := hostile(strings.NewReplacer(".", "", "-", "").Replace(site))
+		h := s.value(strings.NewReplacer(".", "", "-", "").Replace(site))
 		if strings.HasPrefix(benign, "/") {
 			// A path must start with a slash or the whole document is refused
 			// and the site is never reached.
@@ -41,7 +51,12 @@ func (s injectionSites) v(site, benign string) string {
 // injectionSpec returns an OpenAPI document touching every string a generator
 // could copy into output, with the hostile value at site only.
 func injectionSpec(site string) map[string]any {
-	s := injectionSites{at: site}
+	return injectionSpecWith(site, hostile)
+}
+
+// injectionSpecWith is injectionSpec with the hostile value that value makes.
+func injectionSpecWith(site string, value func(site string) string) map[string]any {
+	s := injectionSites{at: site, value: value}
 	v := s.v
 	petRef := map[string]any{"$ref": "#/components/schemas/" + v("schema.name", "Pet")}
 	pathParam := v("param.path.name", "id")
@@ -172,6 +187,13 @@ var refusedSites = map[string]bool{
 	"param.component.query.name": true,
 }
 
+// refusedChiSites are the sites whose hostile value the chi router refuses,
+// since it puts a "{" into a parameter of a path (see rejectChiRoutes). Each is
+// generated with hostileWithoutBraces instead, so that its output is checked.
+var refusedChiSites = map[string]bool{
+	"param.path.name": true, "param.path.int.name": true, "param.path.num.name": true, "param.path.bool.name": true,
+}
+
 var pwnedIdent = regexp.MustCompile(`^Pwned`)
 
 // assertNoInjection parses every generated Go file and fails if the output
@@ -229,6 +251,11 @@ func TestGeneratedCodeCannotBeInjected(t *testing.T) {
 					require.Error(t, err, "the generator must refuse this name")
 					assert.Contains(t, err.Error(), "struct tag")
 					return
+				}
+				if router == "chi" && refusedChiSites[site] {
+					require.Error(t, err, "the chi router must refuse this path")
+					assert.Contains(t, err.Error(), "a chi router reads a path otherwise than the document does")
+					result, err = generateAllErr(t, injectionSpecWith(site, hostileWithoutBraces), router)
 				}
 				// Any other refusal is a failure: a site the generator refuses
 				// is a site this test never reaches, which is how a gap hid.

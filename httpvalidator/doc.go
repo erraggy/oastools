@@ -150,6 +150,15 @@
 //
 // A [RequestMatcher] does the same matching alone, for a router.
 //
+// A [Validator] matches the decoded path. It reports a request as invalid when
+// its percent-encoded path, read as it was sent or one segment at a time, leads
+// to an operation of another template, since a router may run that one. So is a
+// request that routers split differently in a segment that mixes text and a
+// parameter: with both /files/{name}.json and /files/{name}, chi runs the second
+// for /files/a.b.json, and for /p/{a}-{b} it reads other values from /p/x-y-z
+// than a Validator does. Validate before any middleware that changes the path of
+// the URL.
+//
 // # Response Validation
 //
 // For middleware scenarios where you've already captured the response,

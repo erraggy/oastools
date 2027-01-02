@@ -337,8 +337,12 @@ func operationPath(matchedPath, method string) string {
 // It updates the result with matched path/method and adds errors if not found.
 // Returns the operation or nil if not found.
 func (v *Validator) findMatchedOperation(req *http.Request, result *ResponseValidationResult) *parser.Operation {
-	matchedPath, _, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
+	matchedPath, under, pathParams, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
 	if err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
+		return nil
+	}
+	if err := v.matcher.conflict(v.PathPrefix, req, matchedPath, under, pathParams); err != nil {
 		result.addError("request.path", err.Error(), SeverityError)
 		return nil
 	}
@@ -430,8 +434,12 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 	defer result.finish()
 
 	// 1. Find matching path
-	matchedPath, pathParams, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
+	matchedPath, under, pathParams, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
 	if err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
+		return result, nil
+	}
+	if err := v.matcher.conflict(v.PathPrefix, req, matchedPath, under, pathParams); err != nil {
 		result.addError("request.path", err.Error(), SeverityError)
 		return result, nil
 	}
