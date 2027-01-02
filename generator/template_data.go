@@ -56,10 +56,22 @@ type AllOfData struct {
 	TypeName      string
 	EmbeddedTypes []string
 	Fields        []FieldData
+	// fieldNames holds the separate names of embedded fields that would
+	// otherwise collide with the type's JSON methods.
+	fieldNames map[string]string
 	// EmbeddedJSON holds the embedded types once more when the type needs JSON methods because one embeds a union.
 	EmbeddedJSON []AllOfEmbedded
 	// Discriminators holds the discriminating properties of those unions.
 	Discriminators []string
+}
+
+// FieldName gives the selector for an embedded type, keeping its type name
+// separate from the field name.
+func (d *AllOfData) FieldName(typeName string) string {
+	if field, ok := d.fieldNames[typeName]; ok {
+		return field
+	}
+	return typeName
 }
 
 // Alone reports whether the type is what the one type it embeds is, so that it
@@ -90,13 +102,24 @@ type OneOfData struct {
 	DiscriminatorField    string
 	DiscriminatorJSONName string
 	Variants              []OneOfVariant
-	HasUnmarshal          bool
-	UnmarshalCases        []UnmarshalCase
+	// fieldNames holds only selectors that differ from the variant's type name.
+	fieldNames     map[string]string
+	HasUnmarshal   bool
+	UnmarshalCases []UnmarshalCase
 	// DefaultVariant is the variant read when no case has the value, or "".
 	DefaultVariant string
 	// SharedValues holds the values that several variants list, which say
 	// nothing when read.
 	SharedValues []SharedValue
+}
+
+// FieldName gives the selector for a variant. Discriminator resolution uses
+// its original name, while generated expressions use the selector.
+func (d *OneOfData) FieldName(typeName string) string {
+	if field, ok := d.fieldNames[typeName]; ok {
+		return field
+	}
+	return typeName
 }
 
 // SharedValue holds the discriminator values that the same variants list in an enum or const
@@ -133,7 +156,8 @@ type OneOfVariant struct {
 // UnmarshalCase contains data for an unmarshal case
 type UnmarshalCase struct {
 	Value string
-	// TypeName is the field of the variant, and its type unless Inline is set.
+	// TypeName identifies the variant, and is its type unless Inline is set.
+	// The field selector is given by OneOfData.FieldName.
 	TypeName string
 	// Inline is for a variant written inline, whose field holds any value.
 	Inline bool
