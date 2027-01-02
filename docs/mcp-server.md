@@ -392,6 +392,8 @@ Schema collision strategies: `accept-left`, `accept-right`, `fail`, `rename-left
 
 `warning_count` in the output counts every warning. `warnings` lists the first ones, up to 100,000 or about 64 MiB of them, and `omitted_warnings` is how many it leaves out (absent when there are none).
 
+A spec given as `content` has no path, so messages name it by its place in `specs`, counted from 0: `specs_0`, `specs_1`. A schema renamed after a collision takes that name too, as `Pet_specs_1`.
+
 The tool has no option for `x-` extensions on the document root and `components`. When two documents give one key different values, the first value is kept with a warning, as `oastools join --extension-strategy accept-left` does.
 
 ---

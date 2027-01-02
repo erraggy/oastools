@@ -201,7 +201,7 @@ func (c *Converter) convertOAS2OperationToOAS3(src *parser.Operation, doc *parse
 		}
 	}
 
-	if dst.RequestBody != nil && len(src.Consumes) == 0 {
+	if dst.RequestBody != nil && src.Consumes == nil {
 		c.rootConsumesUsed = true
 	}
 	if dst.RequestBody == nil && len(src.Consumes) > 0 {
@@ -338,7 +338,7 @@ func (c *Converter) convertOAS2FormDataToRequestBody(src *parser.Operation, doc 
 // formContentTypes is formContentTypes for what op consumes. The document's list
 // is read once for all the operations that take it.
 func (c *Converter) formContentTypes(op *parser.Operation, doc *parser.OAS2Document, hasFile bool) []string {
-	if hasFile || len(op.Consumes) > 0 {
+	if hasFile || op.Consumes != nil {
 		return formContentTypes(op.Consumes, hasFile)
 	}
 	if c.rootFormTypes == nil {
@@ -509,16 +509,18 @@ func (c *Converter) convertSecurityDefinitions(src *parser.OAS2Document, dst *pa
 }
 
 // getConsumes returns the consumes array for an operation, falling back to document-level consumes
+// when the operation has none. An empty array clears the document's.
 func (c *Converter) getConsumes(op *parser.Operation, doc *parser.OAS2Document) []string {
-	if len(op.Consumes) > 0 {
+	if op.Consumes != nil {
 		return op.Consumes
 	}
 	return doc.Consumes
 }
 
 // getProduces returns the produces array for an operation, falling back to document-level produces
+// when the operation has none. An empty array clears the document's.
 func (c *Converter) getProduces(op *parser.Operation, doc *parser.OAS2Document) []string {
-	if len(op.Produces) > 0 {
+	if op.Produces != nil {
 		return op.Produces
 	}
 	return doc.Produces

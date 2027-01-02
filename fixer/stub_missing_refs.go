@@ -6,6 +6,8 @@
 package fixer
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/maputil"
@@ -38,23 +40,87 @@ func DefaultStubConfig() StubConfig {
 // its text is one it never reaches.
 func missingRefName[V any](entries map[string]*V, ref, prefix string) string {
 	rest, ok := pathutil.CutRefPrefix(ref, prefix)
-	if !ok || holdsRefTarget(entries, rest) {
+	if !ok {
 		return ""
 	}
 	if !strings.HasPrefix(ref, prefix) {
-		if _, deeper := cutDecoded(rest); deeper != "" {
+		name, deeper, valid := decodedPrefixName(rest)
+		if !valid || deeper != "" || entries[name] != nil {
 			return ""
 		}
+		return name
 	}
-	return stubName(ref, prefix, rest)
+	if holdsRefTarget(entries, rest) {
+		return ""
+	}
+	return pathutil.UnescapeRefToken(rest)
 }
 
 // missingRefNames returns the names to add stubs under for refs, each once, in
 // the order of the first reference to it. Every name is decided against the
 // entries the document was given, before any stub is added, so which stubs are
 // added does not depend on the order the references sort in.
-func missingRefNames[V any](entries map[string]*V, refs []string, prefix string) []string {
-	return eachNameOnce(refs, func(ref string) string { return missingRefName(entries, ref, prefix) })
+func missingRefNames[V any](entries map[string]*V, refs []string, prefix string, allRefs map[RefType]map[string]bool) []string {
+	names := eachNameOnce(refs, func(ref string) string { return missingRefName(entries, ref, prefix) })
+	// Only a name containing a percent escape can shadow the decoded reading
+	// of a reference whose literal-prefix name previously led nowhere. Check
+	// the entire set of references before adding any such stub. A reference
+	// through a different kind (e.g. a schema inside a response) can be
+	// affected too, so the production caller passes every reference kind.
+	var candidates map[string]bool
+	for _, name := range names {
+		if strings.Contains(name, "%") {
+			if candidates == nil {
+				candidates = make(map[string]bool)
+			}
+			candidates[name] = false
+		}
+	}
+	if len(candidates) == 0 {
+		return names
+	}
+	protect := func(ref string) {
+		rest, raw := strings.CutPrefix(ref, prefix)
+		if !raw {
+			return
+		}
+		first, deeper := cutWritten(rest)
+		if !pathutil.ValidTildes(first) {
+			return
+		}
+		name := pathutil.UnescapeRefToken(first)
+		blocked, candidate := candidates[name]
+		if !candidate || blocked || componentPointerResolves(entries[name], deeper) {
+			return
+		}
+		decoded, tail, valid := decodedPrefixName(rest)
+		if valid && decoded != name && componentPointerResolves(entries[decoded], tail) {
+			candidates[name] = true
+		}
+	}
+	if allRefs == nil {
+		for _, ref := range refs {
+			protect(ref)
+		}
+	} else {
+		for _, refsOfKind := range allRefs {
+			for ref := range refsOfKind {
+				protect(ref)
+			}
+		}
+	}
+	return slices.DeleteFunc(names, func(name string) bool { return candidates[name] })
+}
+
+// componentPointerResolves reads a component and any remaining pointer tokens
+// as held, using the same written-field walk as the rename pass. A missing
+// component or absent member does not lead anywhere.
+func componentPointerResolves[V any](entry *V, deeper string) bool {
+	if entry == nil || deeper == "" {
+		return entry != nil
+	}
+	_, ok := inside(reflect.ValueOf(entry), deeper[1:])
+	return ok
 }
 
 // eachNameOnce returns what nameOf gives for each of refs, in their order, with
@@ -186,10 +252,10 @@ func (f *Fixer) stubMissingRefsOAS2(doc *parser.OAS2Document, result *FixResult)
 
 	// The refs of each kind are sorted for deterministic output order.
 	addStubs(f, result, stubSchema2, &doc.Definitions,
-		missingRefNames(doc.Definitions, maputil.SortedKeys(collector.RefsByType[RefTypeSchema]), stubSchema2.prefix),
+		missingRefNames(doc.Definitions, maputil.SortedKeys(collector.RefsByType[RefTypeSchema]), stubSchema2.prefix, collector.RefsByType),
 		func() *parser.Schema { return &parser.Schema{} })
 	addStubs(f, result, stubResponse2, &doc.Responses,
-		missingRefNames(doc.Responses, maputil.SortedKeys(collector.RefsByType[RefTypeResponse]), stubResponse2.prefix),
+		missingRefNames(doc.Responses, maputil.SortedKeys(collector.RefsByType[RefTypeResponse]), stubResponse2.prefix, collector.RefsByType),
 		f.stubResponse)
 }
 
@@ -222,10 +288,10 @@ func (f *Fixer) stubMissingRefsOAS3(doc *parser.OAS3Document, result *FixResult)
 	}
 
 	addStubs(f, result, stubSchema3, &components.Schemas,
-		missingRefNames(components.Schemas, refs(RefTypeSchema), stubSchema3.prefix),
+		missingRefNames(components.Schemas, refs(RefTypeSchema), stubSchema3.prefix, collector.RefsByType),
 		func() *parser.Schema { return &parser.Schema{} })
 	addStubs(f, result, stubResponse3, &components.Responses,
-		missingRefNames(components.Responses, refs(RefTypeResponse), stubResponse3.prefix),
+		missingRefNames(components.Responses, refs(RefTypeResponse), stubResponse3.prefix, collector.RefsByType),
 		f.stubResponse)
 	addStubs(f, result, stubRequestBody3, &components.RequestBodies,
 		missingComponentNames(components.RequestBodies, nil, refs(RefTypeRequestBody), stubRequestBody3.prefix),

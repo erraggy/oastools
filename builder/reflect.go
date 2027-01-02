@@ -136,6 +136,9 @@ func (b *Builder) structComponentRef(t reflect.Type, nameOverride string) *parse
 
 	cache.reserve(t, name)
 	b.schemas[name] = b.generateStructSchema(t)
+	// A name folded earlier is a schema of its own again, so a reference to it
+	// stays as written.
+	delete(b.schemaAliases, name)
 	return b.refToSchema(name)
 }
 

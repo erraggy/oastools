@@ -40,4 +40,4 @@ refused: generator: source document has a value of the wrong type: parser: inval
 changes: refused: differ: source document has a value of the wrong type: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.maxLength': expected integer, got string
 
 == join with itself (accept-left)
-refused: joiner: parsedDocs[0].Errors is not empty: 4 errors found
+refused: joiner: <corpus>/paypal-invoicing-v2.json has 4 parse error(s), the first: parser: invalid type at 'components.schemas.payment_reference.properties.payment_id.maxLength': expected integer, got string

@@ -1223,6 +1223,7 @@ func TestLookingUpADeepRefBuildsNoString(t *testing.T) {
 // every use of one reference, as a YAML alias gives one text to many places.
 func TestARewrittenDeepRefIsOneString(t *testing.T) {
 	renames := refRenameMap{
+		answers: make(map[string]string),
 		refs:    map[string]string{"#/components/schemas/Page<User>": "#/components/schemas/Page_User_"},
 		schemas: map[string]*parser.Schema{"Page<User>": {Properties: map[string]*parser.Schema{"data": {}}}},
 	}
@@ -1343,7 +1344,8 @@ func TestARememberedRewriteAnswersOnlyItsOwnRef(t *testing.T) {
 	refs := maputil.SortedKeys(want)
 	for _, order := range [][]string{refs, {refs[3], refs[2], refs[1], refs[0]}} {
 		renames := refRenameMap{
-			refs: map[string]string{"#/definitions/A[x]": "#/definitions/A_x_"},
+			answers: make(map[string]string),
+			refs:    map[string]string{"#/definitions/A[x]": "#/definitions/A_x_"},
 			schemas: map[string]*parser.Schema{"A[x]": {Properties: map[string]*parser.Schema{
 				"id": {Properties: map[string]*parser.Schema{"n": {}}},
 			}}},
