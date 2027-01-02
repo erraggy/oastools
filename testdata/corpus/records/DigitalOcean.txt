@@ -135,12 +135,18 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.0
-collisions 3120: 2179 reported by a collision warning, 941 not reported
-warnings 2179
-  messages 2179  kinds 2
+collisions 3120: 3120 reported by a collision warning, 0 not reported
+warnings 3120
+  messages 3120  kinds 8
   1497 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/digitalocean-public.v2.yaml
   682 x warning path_collision paths: path '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
-  sha256 of all 2179 lines 3ca73ab1c172fd1d3dd5f913143e61662b4d64d92fa944d8d881227a1e6096da
+  466 x warning component_collision components: components.responses '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  347 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  113 x warning component_collision components: components.examples '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  9 x warning component_collision components: components.headers '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  4 x warning component_collision components: components.links '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  2 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
+  sha256 of all 3120 lines 5a1653e2eaf1e009b4683fc556d24ae180356db65b8a4245717d79ce4ac7a55c
 paths 682  operations 987  schemas 1497
-output sha256 f4cabf5d544d59b450d1f03d3d7b5ce3d0cd631a1806e8d5a86b3368c44d6346
+output sha256 882abe08de3ae80b3e3e030155e44beca10eaff61050e1ac848f89d6c82e2862
 changes from source 0

@@ -1,6 +1,7 @@
 package fixer
 
 import (
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -28,12 +29,13 @@ type refRenameMap struct {
 // leads somewhere in the schema that was called name. Each token of deeper
 // has its "~1" and "~0" escapes undone and is otherwise taken as written.
 func (r refRenameMap) leads(name, deeper string) bool {
-	return leadsInside(reflect.ValueOf(r.schemas[name]), deeper[1:])
+	_, ok := inside(reflect.ValueOf(r.schemas[name]), deeper[1:])
+	return ok
 }
 
-// leadsInside reports whether path, the "/"-separated tokens of a JSON Pointer,
-// leads to a value below at, as [pathutil.ResolvePointer] would find walking
-// what at is written as. It reads the value as it is held, without writing it,
+// inside returns the value below at that path, the "/"-separated tokens of a
+// JSON Pointer, leads to, as [pathutil.ResolvePointer] would find walking what at
+// is written as. It reads the value as it is held, without writing it,
 // and each token costs a lookup or two, so a schema that holds itself is walked
 // no further than the pointer is long.
 //
@@ -47,21 +49,45 @@ func (r refRenameMap) leads(name, deeper string) bool {
 // as, has nothing below it. A value only Go code can put in a document (a type
 // that writes itself, a map keyed by a number, a struct that embeds another or
 // has a custom IsZero method) may be read otherwise than it is written.
-func leadsInside(at reflect.Value, path string) bool {
+func inside(at reflect.Value, path string) (reflect.Value, bool) {
 	for {
 		token, rest, more := strings.Cut(path, "/")
 		if !pathutil.ValidTildes(token) {
-			return false
+			return reflect.Value{}, false
 		}
 		next, ok := member(at, pathutil.UnescapeRefToken(token))
 		if !ok {
-			return false
+			return reflect.Value{}, false
 		}
 		if !more {
-			return true
+			return next, true
 		}
 		at, path = next, rest
 	}
+}
+
+// schemasAt returns the schemas below root that ref, a local $ref, may lead to.
+// The fragment is read as written and percent-decoded, the two readings
+// [pathutil.ResolvePointer] tries in turn. There are two where each leads
+// somewhere, and one is nil where it leads to something other than a schema.
+func schemasAt(root reflect.Value, ref string) []*parser.Schema {
+	if !pathutil.IsLocalPointerRef(ref) {
+		return nil
+	}
+	spellings := []string{ref[1:]}
+	if decoded, err := url.PathUnescape(ref[1:]); err == nil && decoded != ref[1:] {
+		spellings = append(spellings, decoded)
+	}
+	var found []*parser.Schema
+	for _, pointer := range spellings {
+		value, ok := inside(root, strings.TrimPrefix(pointer, "/"))
+		if !ok || !value.CanInterface() {
+			continue
+		}
+		schema, _ := value.Interface().(*parser.Schema)
+		found = append(found, schema)
+	}
+	return found
 }
 
 // maxIndirections is how many pointers and interfaces in a row [member] goes
@@ -90,6 +116,13 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 		if fields.extra >= 0 {
 			if entry, held := member(at.Field(fields.extra), token); held {
 				return entry, true
+			}
+		}
+		if at.Type() == reflect.TypeFor[parser.Responses]() {
+			// Codes are written beside default, with no name of their own in the
+			// json tags.
+			if response, held := at.Interface().(parser.Responses).Codes[token]; held {
+				return reflect.ValueOf(response), true
 			}
 		}
 		field, named := fields.byName[token]

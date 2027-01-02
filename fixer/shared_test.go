@@ -279,7 +279,7 @@ components:
   schemas:
     Page[Pet]: &page {type: object, properties: {size: {type: integer, enum: ['4,5']}, next: {$ref: '#/components/schemas/List[Pet]'}}}
     List[Pet]: *page
-    Unused[Pet]: &unused {type: object}
+    Unused[Pet]: &unused {type: object, properties: {name: &name {type: string, nullable: true}, tag: {type: [string, integer], nullable: true}}}
     Unused: *unused
 `,
 }
@@ -294,6 +294,9 @@ func TestARunWritesTheSameDocumentHoweverItIsShared(t *testing.T) {
 	}
 	for version, text := range sharingDocuments {
 		for name, enabled := range sets {
+			if len(enabled) == 1 && !appliesTo(enabled[0], version) {
+				continue
+			}
 			t.Run(version+", "+name, func(t *testing.T) {
 				run := func(shared bool, opts ...Option) (*FixResult, parser.ParseResult) {
 					parsed := parseText(t, text)

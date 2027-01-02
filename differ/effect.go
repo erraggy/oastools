@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
@@ -224,10 +225,10 @@ func (d *Differ) covers(s side, general, other any) bool {
 		source, target = target, source
 	}
 	var found DiffResult
-	d.diffSchemaRecursiveUnified(source, target, "", newSchemaVisited(), &found)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("schema"), newSchemaVisited(), &found)
 	return !slices.ContainsFunc(found.Changes, func(change Change) bool {
 		// Two schemas written alike can have other annotations of their own.
-		return change.Severity == SeverityError && change.Path != ".readOnly" && change.Path != ".writeOnly"
+		return change.Severity == SeverityError && change.Path != "schema.readOnly" && change.Path != "schema.writeOnly"
 	})
 }
 

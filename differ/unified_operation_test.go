@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -183,7 +184,7 @@ func TestDiffParameterUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffParameterUnified(tt.source, tt.target, "test.param", result)
+			d.diffParameterUnified(tt.source, tt.target, docpath.RouteOf("test.param"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 
@@ -315,7 +316,7 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffRequestBodyUnified(tt.source, tt.target, "test.requestBody", result)
+			d.diffRequestBodyUnified(tt.source, tt.target, docpath.RouteOf("test.requestBody"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 
@@ -337,12 +338,14 @@ func TestDiffRequestBodyUnified(t *testing.T) {
 // TestDiffRequestBodyMediaTypeUnified tests request body media type comparison
 func TestDiffRequestBodyMediaTypeUnified(t *testing.T) {
 	tests := []struct {
-		name          string
-		source        *parser.MediaType
-		target        *parser.MediaType
-		mode          DiffMode
-		expectedCount int
-		checkPath     string
+		name           string
+		source         *parser.MediaType
+		target         *parser.MediaType
+		mode           DiffMode
+		expectedCount  int
+		checkPath      string
+		assertSeverity bool
+		checkSeverity  Severity
 	}{
 		{
 			name: "schema added",
@@ -391,6 +394,31 @@ func TestDiffRequestBodyMediaTypeUnified(t *testing.T) {
 			mode:          ModeBreaking,
 			expectedCount: 0,
 		},
+		{
+			name: "itemSchema required field added",
+			source: &parser.MediaType{
+				ItemSchema: &parser.Schema{
+					Type: "object",
+					Properties: map[string]*parser.Schema{
+						"name": {Type: "string"},
+					},
+				},
+			},
+			target: &parser.MediaType{
+				ItemSchema: &parser.Schema{
+					Type: "object",
+					Properties: map[string]*parser.Schema{
+						"name": {Type: "string"},
+					},
+					Required: []string{"name"},
+				},
+			},
+			mode:           ModeBreaking,
+			expectedCount:  1,
+			checkPath:      "test.itemSchema.required[name]",
+			assertSeverity: true,
+			checkSeverity:  SeverityError,
+		},
 	}
 
 	for _, tt := range tests {
@@ -400,9 +428,23 @@ func TestDiffRequestBodyMediaTypeUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffRequestBodyMediaTypeUnified(tt.source, tt.target, "test", result)
+			d.diffRequestBodyMediaTypeUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
-			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
+			require.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
+
+			if tt.expectedCount > 0 && tt.checkPath != "" {
+				found := false
+				for _, c := range result.Changes {
+					if c.Path == tt.checkPath {
+						found = true
+						if tt.assertSeverity {
+							assert.Equal(t, tt.checkSeverity, c.Severity, "path %s", c.Path)
+						}
+						break
+					}
+				}
+				assert.True(t, found, "Expected change at path %s not found", tt.checkPath)
+			}
 		})
 	}
 }
@@ -461,7 +503,7 @@ func TestDiffRequestBodyContentUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffRequestBodyContentUnified(tt.source, tt.target, "test", result)
+			d.diffRequestBodyContentUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 		})
@@ -523,7 +565,7 @@ func TestDiffOperationUnified_OperationId(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffOperationUnified(tt.source, tt.target, inheritedParams{}, "test.op", result)
+			d.diffOperationUnified(tt.source, tt.target, inheritedParams{}, docpath.RouteOf("test.op"), result)
 
 			require.GreaterOrEqual(t, len(result.Changes), tt.expectedCount, "Expected at least %d changes, got %d", tt.expectedCount, len(result.Changes))
 
@@ -613,7 +655,7 @@ func TestDiffParametersUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffParametersUnified(tt.source, tt.target, "test.params", result)
+			d.diffParametersUnified(tt.source, tt.target, docpath.RouteOf("test.params"), result)
 
 			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 		})

@@ -15,7 +15,7 @@ type OAS2Document struct {
 	Parameters          map[string]*Parameter      `yaml:"parameters,omitempty" json:"parameters,omitempty"`
 	Responses           map[string]*Response       `yaml:"responses,omitempty" json:"responses,omitempty"`
 	SecurityDefinitions map[string]*SecurityScheme `yaml:"securityDefinitions,omitempty" json:"securityDefinitions,omitempty"`
-	Security            []SecurityRequirement      `yaml:"security,omitempty" json:"security,omitempty"`
+	Security            []SecurityRequirement      `yaml:"security,omitempty" json:"security,omitzero"` // Written when non-nil, see [OAS2Document.MarshalYAML]
 	Tags                []*Tag                     `yaml:"tags,omitempty" json:"tags,omitempty"`
 	ExternalDocs        *ExternalDocs              `yaml:"externalDocs,omitempty" json:"externalDocs,omitempty"`
 	// Extra holds each key of the object that has no field here: the specification
@@ -24,3 +24,23 @@ type OAS2Document struct {
 	Extra      map[string]any `yaml:",inline" json:"-"`
 	OASVersion OASVersion     `yaml:"-" json:"-"`
 }
+
+// MarshalYAML implements custom YAML marshaling for OAS2Document, writing a
+// non-nil empty Security as `[]`, as [OAS3Document.MarshalYAML] does.
+func (d *OAS2Document) MarshalYAML() (any, error) {
+	if d == nil {
+		return nil, nil
+	}
+	type Alias OAS2Document
+	if d.Security == nil || len(d.Security) > 0 {
+		return (*Alias)(d), nil
+	}
+	node, err := yamlEncodedMapping((*Alias)(d))
+	if err != nil {
+		return nil, err
+	}
+	insertYAMLKey(node, oas2DocumentYAMLOrder(), "security", emptyYAMLSequence())
+	return node, nil
+}
+
+var oas2DocumentYAMLOrder = yamlFieldOrder[OAS2Document]()

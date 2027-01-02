@@ -21,6 +21,7 @@ func ValidationMiddlewareWithConfig(parsed *parser.ParseResult, cfg ValidationCo
 	if err != nil {
 		return nil, err
 	}
+	v.PathPrefix = cfg.PathPrefix
 	return validationMiddleware(v, cfg), nil
 }
 
@@ -35,6 +36,12 @@ type ValidationConfig struct {
 
 	// StrictMode treats warnings as errors (default: false)
 	StrictMode bool
+
+	// PathPrefix is the one prefix a request path has in front of the paths of
+	// the specification when the middleware sees it: "/v1", or "" when something
+	// in front has removed the base path. Nil reads the base path from the
+	// specification (default: nil)
+	PathPrefix *string
 
 	// OnValidationError is called when validation fails.
 	// If nil, a default JSON error response is written.

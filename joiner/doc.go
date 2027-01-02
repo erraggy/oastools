@@ -866,6 +866,7 @@
 //   - WarnVersionMismatch: Documents have different minor versions
 //   - WarnPathCollision: Path collision was resolved by strategy
 //   - WarnSchemaCollision: Schema/definition collision was resolved
+//   - WarnComponentCollision: Collision in another map of components was resolved
 //   - WarnWebhookCollision: Webhook collision was resolved
 //   - WarnSchemaRenamed: Schema was renamed due to collision
 //   - WarnSchemaDeduplicated: Schema was deduplicated (structurally equivalent)

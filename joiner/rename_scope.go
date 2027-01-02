@@ -3,6 +3,7 @@ package joiner
 import (
 	"maps"
 
+	"github.com/erraggy/oastools/internal/schemarefs"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -14,6 +15,9 @@ type renameScope struct {
 	// byDoc maps, per source document position, a name as spelled in that
 	// document to the name it ends up under. Entries are nil until first use.
 	byDoc []map[string]string
+	// sources are the documents, whose own schema names tell what a reference in
+	// them names when it is percent-encoded (#774).
+	sources []any
 }
 
 // newRenameScope returns a scope sized for docCount source documents.
@@ -88,6 +92,24 @@ func (s *renameScope) redirect(docIndex int, from, to string) {
 	s.renamesFor(docIndex)[from] = to
 }
 
+// declared returns the schema names a source document holds.
+func (s *renameScope) declared(docIndex int) map[string]struct{} {
+	if docIndex >= len(s.sources) {
+		return nil
+	}
+	return schemarefs.ComponentSchemaNames(s.sources[docIndex])
+}
+
+// declaredByAny returns the schema names of all the source documents, which is
+// what an entry no document contributed is read against.
+func (s *renameScope) declaredByAny() map[string]struct{} {
+	all := make(map[string]struct{})
+	for docIndex := range s.sources {
+		maps.Copy(all, s.declared(docIndex))
+	}
+	return all
+}
+
 // generatedNames returns the names that exist only because a rename produced
 // them, which is what tells a generated alias apart from a name a document
 // wrote when a collapse has to choose between them (#487).
@@ -114,7 +136,10 @@ func (s *renameScope) view(docIndex int) *refView {
 	if s == nil || docIndex < 0 || docIndex >= len(s.byDoc) {
 		return nil
 	}
-	return newRefView(s.byDoc[docIndex], s.version)
+	if len(s.byDoc[docIndex]) == 0 {
+		return nil
+	}
+	return newRefView(s.byDoc[docIndex], s.declared(docIndex), s.version)
 }
 
 // mergedView returns the view for entries no source document contributed,
@@ -123,7 +148,7 @@ func (s *renameScope) mergedView() *refView {
 	if s == nil {
 		return nil
 	}
-	return newRefView(s.mergedRenames(), s.version)
+	return newRefView(s.mergedRenames(), s.declaredByAny(), s.version)
 }
 
 // mergedRenames returns every document's renames in one map, merge order
@@ -140,8 +165,9 @@ func (s *renameScope) mergedRenames() map[string]string {
 	return merged
 }
 
-// newRefView builds the view for one set of renames.
-func newRefView(renames map[string]string, version parser.OASVersion) *refView {
+// newRefView builds the view for one set of renames. declared holds the names the
+// references are read against.
+func newRefView(renames map[string]string, declared map[string]struct{}, version parser.OASVersion) *refView {
 	if len(renames) == 0 {
 		return nil
 	}
@@ -150,7 +176,9 @@ func newRefView(renames map[string]string, version parser.OASVersion) *refView {
 		// Cloned, not shared. The collapse redirects renames once it has
 		// finished comparing, and a view that followed those edits would judge
 		// later groups against a mapping earlier groups never saw.
-		names: maps.Clone(renames),
+		names:    maps.Clone(renames),
+		prefix:   schemaRefPath("", version),
+		declared: declared,
 	}
 	// Both spellings, so a $ref and a discriminator entry naming the same schema
 	// resolve through the same view.
@@ -247,6 +275,7 @@ func (s *renameScope) rewrite(joined any, owner map[any]int) (map[any]bool, erro
 		for oldName, newName := range renames {
 			rewriter.RegisterRename(oldName, newName, s.version)
 		}
+		rewriter.readAgainst(s.declared(docIndex))
 		rewriter.restrictTo(func(entry any) bool {
 			contributor, known := owner[entry]
 			return known && contributor == docIndex
@@ -267,6 +296,7 @@ func (s *renameScope) rewriteUnowned(joined any, owner map[any]int, copied map[a
 	for oldName, newName := range s.mergedRenames() {
 		rewriter.RegisterRename(oldName, newName, s.version)
 	}
+	rewriter.readAgainst(s.declaredByAny())
 	rewriter.restrictTo(func(entry any) bool {
 		_, known := owner[entry]
 		return !known

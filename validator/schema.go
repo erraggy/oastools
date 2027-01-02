@@ -97,6 +97,7 @@ func (v *Validator) validateSchemaWithVisited(schema *parser.Schema, path docpat
 	// Validate that type names types this version has
 	v.validateSchemaType(schema, path, depth, result)
 	v.validateOAS30Type(schema, path, result)
+	v.validateNullableRemoved(schema, path, result)
 
 	// `required` is deliberately not checked against `properties`: it constrains
 	// the instance, and allOf siblings, additionalProperties, patternProperties

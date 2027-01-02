@@ -2,6 +2,7 @@ package fixer
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,13 +13,15 @@ import (
 )
 
 // needsFixes returns a schema that gives each pass that follows schemas
-// something to do: a CSV enum, a reference to a missing schema and one to a
-// schema that is renamed, which is all that keeps that one from the prune.
+// something to do: a CSV enum, a nullable, a reference to a missing schema and
+// one to a schema that is renamed, which is all that keeps that one from the
+// prune.
 func needsFixes() *parser.Schema {
 	return &parser.Schema{Type: "object", Properties: map[string]*parser.Schema{
 		"sizes": {Type: "integer", Enum: []any{"1,2"}},
 		"gone":  {Ref: "#/components/schemas/Gone"},
 		"page":  {Ref: "#/components/schemas/Page[Pet]"},
+		"name":  {Type: "string", Nullable: true},
 	}}
 }
 
@@ -179,6 +182,9 @@ func TestEveryFixReturnsForADocumentThatHoldsItself(t *testing.T) {
 					}
 					if fix == "" || fix == FixTypeEnumCSVExpanded {
 						assert.Equal(t, []string{enumPath}, paths[FixTypeEnumCSVExpanded])
+					}
+					if fix == "" || fix == FixTypeNullableReplaced {
+						assert.Equal(t, []string{strings.TrimSuffix(enumPath, "sizes") + "name"}, paths[FixTypeNullableReplaced])
 					}
 					if fix == "" || fix == FixTypeStubMissingRef {
 						assert.Equal(t, []string{"components.schemas.Gone"}, paths[FixTypeStubMissingRef])
@@ -344,6 +350,7 @@ func TestAKnotOfManyKindsOfObjectIsReadOnce(t *testing.T) {
 	}
 	for _, fix := range []FixType{
 		FixTypeStubMissingRef, FixTypeRenamedGenericSchema, FixTypeEnumCSVExpanded, FixTypePrunedUnusedSchema,
+		FixTypeNullableReplaced,
 	} {
 		t.Run(string(fix), func(t *testing.T) {
 			parsed := build()
@@ -353,7 +360,7 @@ func TestAKnotOfManyKindsOfObjectIsReadOnce(t *testing.T) {
 				assert.Equal(t, 1, result.FixCount)
 			})
 			t.Logf("%d KB", allocated>>10)
-			assert.Less(t, allocated, uint64(12<<20))
+			assert.Less(t, allocated, uint64(6<<20))
 		})
 	}
 }

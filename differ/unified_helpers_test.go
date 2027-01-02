@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -138,7 +139,7 @@ func TestAddChange(t *testing.T) {
 		d.Mode = ModeSimple
 		result := &DiffResult{}
 
-		d.addChange(result, "test.path", ChangeTypeModified, CategorySchema, SeverityError, "old", "new", "test message")
+		d.addChange(result, docpath.RouteOf("test.path"), ChangeTypeModified, CategorySchema, SeverityError, "old", "new", "test message")
 
 		require.Len(t, result.Changes, 1)
 		assert.Equal(t, Severity(0), result.Changes[0].Severity)
@@ -149,7 +150,7 @@ func TestAddChange(t *testing.T) {
 		d.Mode = ModeBreaking
 		result := &DiffResult{}
 
-		d.addChange(result, "test.path", ChangeTypeModified, CategorySchema, SeverityError, "old", "new", "test message")
+		d.addChange(result, docpath.RouteOf("test.path"), ChangeTypeModified, CategorySchema, SeverityError, "old", "new", "test message")
 
 		require.Len(t, result.Changes, 1)
 		assert.Equal(t, SeverityError, result.Changes[0].Severity)

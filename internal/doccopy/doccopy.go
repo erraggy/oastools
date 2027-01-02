@@ -176,8 +176,7 @@ func schemaOrBooleanFields() map[int]bool {
 // an object, a list or a list of texts, which are what a parse puts there.
 // Whatever else a caller put there is kept, as DeepCopy keeps it. A pointer
 // in particular: a schema that is its own default does not hold itself as far
-// as a copy goes, and one held as the default and the example of each schema
-// of a chain would be copied twice for each schema of it.
+// as a copy goes, and the default of its copy is the caller's schema.
 func followed(held reflect.Value) bool {
 	switch held.Type() {
 	case objectType, listType, textsType:
