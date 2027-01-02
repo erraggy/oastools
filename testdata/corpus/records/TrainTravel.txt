@@ -147,5 +147,5 @@ warnings 20
   warning schema_collision components.schemas.Wrapper-Collection: components.schemas 'Wrapper-Collection' kept existing value: source <corpus>/train-travel-3.2.yaml
   warning webhook_collision webhooks.newBooking: webhook 'newBooking' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
 paths 6  operations 8  schemas 13
-output sha256 e92e1312159b0f8608601f3d2a3c7d1982233689652d99370bb032a1a4902f33
+output sha256 fe2e150e5e090033ea6be7168d48b6b9e5614802d95f7ab13b165a328305f47a
 changes from source 0

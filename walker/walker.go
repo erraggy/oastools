@@ -336,7 +336,8 @@ func WithExternalDocsHandler(fn ExternalDocsHandler) Option {
 
 // WithSchemaSkippedHandler sets the handler called when schemas are skipped.
 // This handler is invoked when a schema is skipped due to depth limit ("depth")
-// or cycle detection ("cycle").
+// or when the schema is already on the current traversal path ("cycle").
+// A shared schema reached through different paths is visited at each position.
 func WithSchemaSkippedHandler(fn SchemaSkippedHandler) Option {
 	return func(w *Walker) { w.onSchemaSkipped = fn }
 }

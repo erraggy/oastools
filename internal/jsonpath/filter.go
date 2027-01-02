@@ -33,26 +33,29 @@ func evalFilter(value any, expr *FilterExpr) bool {
 	}
 
 	// Simple condition: @.field op value
-	fieldValue := getFieldValue(value, expr.Field)
+	fieldValue, exists := getFieldValue(value, expr.Field)
+	if !exists {
+		// RFC 9535 section 2.3.5.2.2: a member that is not there equals
+		// no value, null included.
+		return expr.Operator == "!="
+	}
 	return compare(fieldValue, expr.Operator, expr.Value)
 }
 
-// getFieldValue extracts a field value from an object.
+// getFieldValue extracts a field value from an object, and reports whether the
+// object has the field.
 //
 // Supports nested fields using dot notation (e.g., "outer.inner").
-func getFieldValue(obj any, field string) any {
+func getFieldValue(obj any, field string) (any, bool) {
 	m, ok := obj.(map[string]any)
 	if !ok {
-		return nil
+		return nil, false
 	}
 
 	// Handle nested fields (e.g., "x-custom.nested")
 	// For now, we only support single-level field access
 	val, exists := m[field]
-	if !exists {
-		return nil
-	}
-	return val
+	return val, exists
 }
 
 // compare performs a comparison between two values using the given operator.

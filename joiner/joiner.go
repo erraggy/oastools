@@ -575,6 +575,9 @@ func (j *Joiner) newResult(docs []parser.ParseResult, opening JoinWarnings) *Joi
 		firstFilePath: docs[0].SourcePath,
 		scope:         newRenameScope(len(docs), version),
 	}
+	for i := range docs {
+		result.scope.sources = append(result.scope.sources, docs[i].Document)
+	}
 	for _, w := range opening {
 		result.AddWarning(w)
 	}
@@ -1132,6 +1135,20 @@ func (j *Joiner) getLocation(filePath, jsonPath string) (line, col int) {
 	}
 	loc := sm.GetPath(jsonPath)
 	return loc.Line, loc.Column
+}
+
+// getKeyLocation is like getLocation but reports where the key itself is
+// written. In a YAML block mapping the value starts on the line after its key,
+// which is where getLocation points, so a collision about the key uses this.
+func (j *Joiner) getKeyLocation(filePath, jsonPath string) (line, col int) {
+	if j.SourceMaps != nil {
+		if sm := j.SourceMaps[filePath]; sm != nil {
+			if key := sm.GetKey(jsonPath); key.Line > 0 {
+				return key.Line, key.Column
+			}
+		}
+	}
+	return j.getLocation(filePath, jsonPath)
 }
 
 // getLocationPtr returns a *SourceLocation for the given file and JSON path.
