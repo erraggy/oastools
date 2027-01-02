@@ -535,7 +535,7 @@ fmt.Printf("\nTotal critical issues across all files: %d\n", totalCritical)
 | A name outside `^[a-zA-Z0-9._-]+$` in any of those four maps | Renamed | One warning per rename; every `$ref`, security requirement and discriminator value follows |
 | `consumes` + body param | `requestBody.content` | Media types explicit |
 | `produces` + schema | `response.content` | Media types explicit |
-| `consumes: []` or `produces: []` on an operation | The default media type | The empty list clears the document's: `application/json`, or `application/x-www-form-urlencoded` for form fields. A response without a schema gets no `content` |
+| `consumes: []` or `produces: []` on an operation | The default media type | The empty list clears the document's: `application/json`, or `application/x-www-form-urlencoded` for form fields. With `produces: []`, a response without a schema gets no `content`. A response reached by `$ref` keeps the document's `produces`, whatever the operation lists |
 | `type: file` (a `formData` parameter or a response schema) | Binary string + format | `type: string, format: binary`; another `format` written beside it is replaced, with an Info |
 | `discriminator: petType` | `discriminator.propertyName` | Bare string promoted to the object form |
 | `collectionFormat` | `style` + `explode` | See [Array serialization](#array-serialization) |
