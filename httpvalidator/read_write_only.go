@@ -133,6 +133,9 @@ type appliedSchemas struct {
 
 // value begins the scope of a value of its own, an item or a property of the one
 // within is for, which is validated against schema.
+//
+// It holds that schema alone. Where two schemas of within each have one for the
+// item or the property, neither sees what the other marks.
 func (a *appliedSchemas) value(within scope, schema *parser.Schema) scope {
 	a.put(within.to, schema)
 	return scope{from: within.to, to: within.to + 1}
