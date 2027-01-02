@@ -106,13 +106,13 @@ func requestBodyMediaTypes(consumes []string) []string {
 // takesRootMediaTypes reports whether op consumes the media types the document
 // lists.
 func (c *Converter) takesRootMediaTypes(op *parser.Operation, doc *parser.OAS2Document) bool {
-	if len(op.Consumes) == 0 {
+	if op.Consumes == nil {
 		return true
 	}
 	if c.rootBodyTypes == nil {
 		c.rootBodyTypes = mediaTypeSet(requestBodyMediaTypes(doc.Consumes))
 	}
-	return slices.Equal(mediaTypeSet(op.Consumes), c.rootBodyTypes)
+	return slices.Equal(mediaTypeSet(requestBodyMediaTypes(op.Consumes)), c.rootBodyTypes)
 }
 
 // mediaTypeSet returns the distinct media types a list names, in a form that
