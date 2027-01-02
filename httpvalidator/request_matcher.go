@@ -98,6 +98,24 @@ func (m *RequestMatcher) Match(method, path string) (template string, params map
 	return template, params, err
 }
 
+// MatchWithBase is Match with the base path under which it found the
+// template, as the request's decoded path spells it. The base is empty for
+// the root. It lets callers distinguish the operations of a template that are
+// served at the requested URL (see [RequestMatcher.ServesMethod]).
+func (m *RequestMatcher) MatchWithBase(method, path string) (template, base string, params map[string]string, err error) {
+	return m.match(m.prefix, method, path)
+}
+
+// ServesMethod reports whether a template has an operation for method that
+// is served under base, using the same method and server rules as Match.
+// Give it the template and base returned by MatchWithBase.
+func (m *RequestMatcher) ServesMethod(template, base, method string) bool {
+	if m.prefix != nil && base != strings.TrimRight(*m.prefix, "/") {
+		return false
+	}
+	return m.servedUnder(m.prefix, base, []string{method})(template)
+}
+
 // match is Match with the prefix given. under is the base path the template was
 // found under.
 func (m *RequestMatcher) match(prefix *string, method, path string) (template, under string, params map[string]string, err error) {

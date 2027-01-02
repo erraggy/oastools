@@ -178,7 +178,7 @@ func TestDispatcher_NotFoundUsesCustomHandler(t *testing.T) {
 		w.WriteHeader(http.StatusTeapot)
 	})
 	srv := NewServerBuilder(parser.OASVersion320, WithNotFoundHandler(notFound))
-	d := srv.buildDispatcher([]operationRoute{{Method: http.MethodGet, Path: "/pets"}}, nil)
+	d := srv.buildDispatcher([]operationRoute{{Method: http.MethodGet, Path: "/pets"}}, nil, nil)
 
 	// No matched path in the context.
 	rec := serve(d, http.MethodGet, "/pets")
@@ -187,9 +187,17 @@ func TestDispatcher_NotFoundUsesCustomHandler(t *testing.T) {
 	// A matched path the dispatcher has no route for.
 	rec = httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/owners", nil)
-	req = req.WithContext(context.WithValue(req.Context(), matchedPathKey{}, "/owners"))
+	req = req.WithContext(context.WithValue(req.Context(), matchedPathKey{}, matchedRoute{template: "/owners"}))
 	d.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusTeapot, rec.Code)
+
+	// A dispatcher without a document matcher still knows the route's methods.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/pets", nil)
+	req = req.WithContext(context.WithValue(req.Context(), matchedPathKey{}, matchedRoute{template: "/pets"}))
+	d.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	assert.Equal(t, "GET", rec.Header().Get("Allow"))
 }
 
 func TestServer_ValidationStillAppliesToMatchedRoutes(t *testing.T) {
@@ -322,14 +330,25 @@ paths:
 	require.NoError(t, err)
 	doc, ok := parsed.OAS3Document()
 	require.True(t, ok)
-	result, err := FromBuilder(FromDocument(doc)).BuildServer()
-	require.NoError(t, err)
-	for request, want := range map[string]int{
-		"DELETE /read/pets": 405, "DELETE /write/pets": 405, "DELETE /pets": 404,
-		"GET /write/pets": 404, "POST /read/pets": 404, "POST /write/pets": 501,
-	} {
-		method, target, _ := strings.Cut(request, " ")
-		assert.Equal(t, want, serve(result.Handler, method, target).Code, request)
+	for _, options := range [][]ServerBuilderOption{nil, {WithoutValidation()}} {
+		result, err := FromBuilder(FromDocument(doc), options...).BuildServer()
+		require.NoError(t, err)
+		for request, want := range map[string]struct {
+			status int
+			allow  string
+		}{
+			"DELETE /read/pets":  {405, "GET"},
+			"DELETE /write/pets": {405, "POST"},
+			"DELETE /pets":       {404, ""},
+			"GET /write/pets":    {404, ""},
+			"POST /read/pets":    {404, ""},
+			"POST /write/pets":   {501, ""},
+		} {
+			method, target, _ := strings.Cut(request, " ")
+			response := serve(result.Handler, method, target)
+			assert.Equal(t, want.status, response.Code, request)
+			assert.Equal(t, want.allow, response.Header().Get("Allow"), request)
+		}
 	}
 }
 
@@ -406,4 +425,206 @@ paths:
 
 	assert.Equal(t, http.StatusOK, serve(result.Handler, http.MethodGet, "/v1/pets").Code)
 	assert.Equal(t, http.StatusNotFound, serve(result.Handler, http.MethodGet, "/pets").Code)
+}
+
+// The Allow header describes the selected URL, with the same server precedence
+// as route matching. Custom 405 handlers must see the scoped header too.
+func TestServer_AllowUsesTheMatchedBasePath(t *testing.T) {
+	t.Parallel()
+	const spec = `
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers:
+  - {url: /root}
+  - {url: /common}
+  - url: /r/{v}
+    variables: {v: {default: v1, enum: [v1, v2]}}
+paths:
+  /top:
+    get: {responses: {"204": {description: ok}}}
+    post: {responses: {"204": {description: ok}}}
+  /pets/{id}:
+    servers: [{url: /item}, {url: /common}]
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get: {responses: {"204": {description: ok}}}
+    post:
+      servers:
+        - {url: /write}
+        - {url: /common}
+        - url: /tenant/{v}
+          variables: {v: {default: a, enum: [a, b]}}
+      responses: {"204": {description: ok}}
+    patch: {servers: [{url: /}], responses: {"204": {description: ok}}}
+    head: {servers: [{url: relative}], responses: {"204": {description: ok}}}
+`
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+	require.NoError(t, err)
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	type requestCase struct {
+		method, url string
+		status      int
+		allow       string
+	}
+	tests := []struct {
+		name     string
+		options  []ServerBuilderOption
+		requests []requestCase
+	}{
+		{"document", nil, []requestCase{
+			{"DELETE", "/item/pets/7", 405, "GET"},
+			{"DELETE", "/common/pets/7", 405, "GET, POST"},
+			{"DELETE", "/write/pets/7", 405, "POST"},
+			{"DELETE", "/tenant/a/pets/7", 405, "POST"},
+			{"DELETE", "/tenant/b/pets/7", 405, "POST"},
+			{"DELETE", "/pets/7", 405, "HEAD, PATCH"},
+			{"DELETE", "/root/pets/7", 404, ""},
+			{"DELETE", "/tenant/c/pets/7", 404, ""},
+			{"DELETE", "/root/top", 405, "GET, POST"},
+			{"DELETE", "/r/v2/top", 405, "GET, POST"},
+			{"DELETE", "/top", 404, ""},
+			{"GET", "/write/pets/7", 404, ""},
+			{"POST", "/item/pets/7", 404, ""},
+			{"GET", "/item/pets/7", 501, ""},
+			{"get", "/item/pets/7", 405, "GET"},
+		}},
+		{"prefix", []ServerBuilderOption{WithPathPrefix("/edge/")}, []requestCase{
+			{"DELETE", "/edge/pets/7", 405, "GET, HEAD, PATCH, POST"},
+			{"DELETE", "/write/pets/7", 404, ""},
+			{"GET", "/edge/pets/7", 501, ""},
+		}},
+		{"root prefix", []ServerBuilderOption{WithPathPrefix("")}, []requestCase{
+			{"DELETE", "/pets/7", 405, "GET, HEAD, PATCH, POST"},
+			{"DELETE", "/item/pets/7", 404, ""},
+		}},
+	}
+	for _, validation := range []bool{true, false} {
+		for _, test := range tests {
+			t.Run(fmt.Sprintf("%s/validation=%v", test.name, validation), func(t *testing.T) {
+				var allowSeen string
+				seen := 0
+				custom := WithMethodNotAllowedHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					allowSeen = w.Header().Get("Allow")
+					seen++
+					w.WriteHeader(http.StatusMethodNotAllowed)
+				}))
+				options := append(append([]ServerBuilderOption{}, test.options...), custom)
+				if !validation {
+					options = append(options, WithoutValidation())
+				}
+				result, err := FromBuilder(FromDocument(doc), options...).BuildServer()
+				require.NoError(t, err)
+				for _, tc := range test.requests {
+					before := seen
+					rec := serve(result.Handler, tc.method, tc.url)
+					assert.Equal(t, tc.status, rec.Code, "%s %s", tc.method, tc.url)
+					assert.Equal(t, tc.allow, rec.Header().Get("Allow"), "%s %s", tc.method, tc.url)
+					if tc.status == http.StatusMethodNotAllowed {
+						assert.Equal(t, before+1, seen)
+						assert.Equal(t, tc.allow, allowSeen)
+					} else {
+						assert.Equal(t, before, seen)
+					}
+				}
+			})
+		}
+	}
+}
+
+// When a URL names two templates under different bases, keep rejecting it
+// rather than combining their methods in Allow. An explicit prefix settles it.
+func TestServer_AllowDoesNotChangeAmbiguousBaseMatching(t *testing.T) {
+	t.Parallel()
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: /}, {url: /v1}]
+paths:
+  /pets:
+    servers: [{url: /v1}]
+    get: {responses: {"204": {description: ok}}}
+  /{version}/pets:
+    servers: [{url: /}]
+    parameters:
+      - {name: version, in: path, required: true, schema: {type: string}}
+    post: {responses: {"204": {description: ok}}}
+`)))
+	require.NoError(t, err)
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	for _, tt := range []struct {
+		options []ServerBuilderOption
+		status  int
+		allow   string
+	}{
+		{nil, 404, ""},
+		{[]ServerBuilderOption{WithPathPrefix("/v1")}, 405, "GET"},
+		{[]ServerBuilderOption{WithPathPrefix("")}, 405, "POST"},
+	} {
+		result, err := FromBuilder(FromDocument(doc), tt.options...).BuildServer()
+		require.NoError(t, err)
+		rec := serve(result.Handler, http.MethodDelete, "/v1/pets")
+		assert.Equal(t, tt.status, rec.Code)
+		assert.Equal(t, tt.allow, rec.Header().Get("Allow"))
+	}
+}
+
+func TestServer_AllowForOAS2BasePath(t *testing.T) {
+	t.Parallel()
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+swagger: "2.0"
+info: {title: t, version: "1"}
+basePath: /v2
+paths:
+  /pets:
+    get: {responses: {"204": {description: ok}}}
+    post: {responses: {"204": {description: ok}}}
+`)))
+	require.NoError(t, err)
+	doc, ok := parsed.OAS2Document()
+	require.True(t, ok)
+	result, err := FromBuilder(FromOAS2Document(doc)).BuildServer()
+	require.NoError(t, err)
+	rec := serve(result.Handler, http.MethodDelete, "/v2/pets")
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	assert.Equal(t, "GET, POST", rec.Header().Get("Allow"))
+	rec = serve(result.Handler, http.MethodDelete, "/pets")
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Empty(t, rec.Header().Get("Allow"))
+}
+
+func TestServer_AllowForCustomMethodsUnderDifferentServers(t *testing.T) {
+	t.Parallel()
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.2.0
+info: {title: t, version: "1"}
+servers: [{url: /read}]
+paths:
+  /items:
+    get: {responses: {"204": {description: ok}}}
+    query: {responses: {"204": {description: ok}}}
+    additionalOperations:
+      PURGE:
+        servers: [{url: /purge}]
+        responses: {"204": {description: ok}}
+      purge:
+        servers: [{url: /write}]
+        responses: {"204": {description: ok}}
+`)))
+	require.NoError(t, err)
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	result, err := FromBuilder(FromDocument(doc)).BuildServer()
+	require.NoError(t, err)
+	for _, tt := range []struct{ path, allow string }{
+		{"/read/items", "GET, QUERY"},
+		{"/purge/items", "PURGE"},
+		{"/write/items", "purge"},
+	} {
+		rec := serve(result.Handler, http.MethodDelete, tt.path)
+		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+		assert.Equal(t, tt.allow, rec.Header().Get("Allow"))
+	}
+	assert.Equal(t, http.StatusNotFound, serve(result.Handler, "PURGE", "/write/items").Code)
 }
