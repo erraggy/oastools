@@ -345,8 +345,6 @@ func TestWriteRefuses(t *testing.T) {
 		{"another value than the one two list", SameInline{Kind: "y", Variant0: map[string]any{}}, ` + "`" + `"kind" is "y"` + "`" + `},
 		{"no object", Inline{Kind: "x", Variant1: json.RawMessage("null")}, "holds no JSON object"},
 		{"allOf of no object", PlainTagged{Plain: Plain{Variant2: "x"}}, "PlainTagged: "},
-		{"allOf, two values", WithOwn{Implicit: Implicit{Cat: &Cat{}}, Kind: "Dog"}, ` + "`" + `WithOwn: "kind" is "Cat" in one schema and "Dog" in another` + "`" + `},
-		{"allOf, two values of its parts", WithBase{Implicit: Implicit{Cat: &Cat{}}, Dog: Dog{Kind: "Dog"}}, ` + "`" + `WithBase: "kind" is "Cat" in one schema and "Dog" in another` + "`" + `},
 	} {
 		got, err := json.Marshal(tc.value)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

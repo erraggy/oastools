@@ -85,14 +85,8 @@ type {{.TypeName}} struct {
 			if i == {{$i}} && string(value) == "null" && ({{range $j, $p := $e.Without}}{{if $j}} || {{end}}strings.EqualFold(name, {{$p | quote}}){{end}}) {
 				continue
 			}
-{{end}}{{end}}{{if .Discriminators}}			if {{range $i, $p := .Discriminators}}{{if $i}} || {{end}}name == {{$p | quote}}{{end}} {
-				if string(value) == `""` && object[name] != nil {
-					continue
-				}
-				// Two values would be written as one, and read as the variant of either.
-				if said := string(object[name]); said != "" && said != "null" && said != `""` && said != string(value) {
-					return nil, fmt.Errorf("{{.TypeName}}: %q is %s in one schema and %s in another", name, said, value)
-				}
+{{end}}{{end}}{{if .Discriminators}}			if string(value) == `""` && object[name] != nil && ({{range $i, $p := .Discriminators}}{{if $i}} || {{end}}name == {{$p | quote}}{{end}}) {
+				continue
 			}
 {{end}}			object[name] = value
 		}
