@@ -166,6 +166,32 @@ func TestDeduplicateSchemasPassesKeepEarlierAliases(t *testing.T) {
 		assert.Equal(t, []string{"#/components/schemas/Z"}, builtSchemaRefs(t, built))
 		assert.ElementsMatch(t, []string{"A", "Z"}, slices.Collect(maps.Keys(built.Components.Schemas)))
 	})
+
+	t.Run("a name added again with no later pass keeps its own schema", func(t *testing.T) {
+		for _, version := range []parser.OASVersion{parser.OASVersion20, parser.OASVersion320} {
+			b := New(version).SetTitle("t").SetVersion("1")
+			b.RegisterTypeAs("A", dedupeShapeA{})
+			b.RegisterTypeAs("Y", dedupeShapeC{})
+			b.RegisterTypeAs("Z", dedupeShapeB{})
+			prefix := strings.TrimSuffix(b.RegisterTypeAs("N", dedupeShapeInt{}).Ref, "N")
+			for _, name := range []string{"Y", "Z"} {
+				b.AddOperation(http.MethodGet, "/"+strings.ToLower(name),
+					WithResponseRawSchema(200, "application/json", &parser.Schema{Ref: prefix + name}))
+			}
+			b.DeduplicateSchemas() // Y and Z into A
+			b.RegisterTypeAs("Z", dedupeShapeString{})
+			data, err := b.MarshalJSON()
+			require.NoError(t, err)
+
+			assert.Contains(t, string(data), `"`+prefix+`Z"`, "the new Z is a schema of its own")
+			assert.Contains(t, string(data), `"`+prefix+`A"`, "Y still reaches the name it was folded into")
+			assert.NotContains(t, string(data), `"`+prefix+`Y"`)
+		}
+	})
+}
+
+type dedupeShapeString struct {
+	S string `json:"s"`
 }
 
 type dedupeShapeD struct {

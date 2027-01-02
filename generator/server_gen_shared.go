@@ -597,6 +597,7 @@ func generateBaseClientShared(packageName string, info *parser.Info, operations 
 	buf.WriteString("\t\"net/http\"\n")
 	buf.WriteString("\t\"net/url\"\n")
 	buf.WriteString("\t\"strings\"\n")
+	writeQueryHelperImports(&buf)
 	buf.WriteString(")\n\n")
 
 	// Write client struct, types, constructor, and options using shared boilerplate

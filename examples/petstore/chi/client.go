@@ -5,11 +5,16 @@ package petstore
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -146,13 +151,14 @@ func (c *Client) AddPet(ctx context.Context, body Pet) (*http.Response, error) {
 // FindPetsByStatus Finds Pets by status
 func (c *Client) FindPetsByStatus(ctx context.Context, params *FindPetsByStatusParams) ([]Pet, error) {
 	path := "/pet/findByStatus"
-	query := make(url.Values)
+	var query queryString
 	if params != nil {
-		query.Set("status", fmt.Sprintf("%v", params.Status))
+		query.add("status", "form", true, params.Status)
 	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
+	if err := query.err; err != nil {
+		return nil, err
 	}
+	path += query.String()
 	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
@@ -193,13 +199,14 @@ type FindPetsByStatusParams struct {
 // Deprecated: This operation is deprecated.
 func (c *Client) FindPetsByTags(ctx context.Context, params *FindPetsByTagsParams) ([]Pet, error) {
 	path := "/pet/findByTags"
-	query := make(url.Values)
+	var query queryString
 	if params != nil {
-		query.Set("tags", fmt.Sprintf("%v", params.Tags))
+		query.add("tags", "form", true, params.Tags)
 	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
+	if err := query.err; err != nil {
+		return nil, err
 	}
+	path += query.String()
 	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
@@ -628,14 +635,15 @@ func (c *Client) CreateUsersWithListInput(ctx context.Context, body []User) (*ht
 // LoginUser Logs user into the system
 func (c *Client) LoginUser(ctx context.Context, params *LoginUserParams) (*string, error) {
 	path := "/user/login"
-	query := make(url.Values)
+	var query queryString
 	if params != nil {
-		query.Set("username", fmt.Sprintf("%v", params.Username))
-		query.Set("password", fmt.Sprintf("%v", params.Password))
+		query.add("username", "form", false, params.Username)
+		query.add("password", "form", false, params.Password)
 	}
-	if len(query) > 0 {
-		path += "?" + query.Encode()
+	if err := query.err; err != nil {
+		return nil, err
 	}
+	path += query.String()
 	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+path, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create request: %w", err)
@@ -869,4 +877,258 @@ func (c *Client) encodedBaseURL() string {
 		return c.BaseURL // the request reports the error
 	}
 	return u.String()
+}
+
+// queryString is the query of a request as it is sent. Each parameter is
+// written as its style says.
+type queryString struct {
+	names []string // the name of each pair
+	pairs []string // each pair as it is sent, percent-encoded
+	err   error    // the first value that has no form in a query
+}
+
+// String returns the query behind its "?", or nothing when it is empty. The
+// pairs are in the order of their names, and those of one name in the order
+// they were added.
+func (q *queryString) String() string {
+	if len(q.pairs) == 0 {
+		return ""
+	}
+	sort.Stable(q)
+	return "?" + strings.Join(q.pairs, "&")
+}
+
+func (q *queryString) Len() int           { return len(q.pairs) }
+func (q *queryString) Less(i, j int) bool { return q.names[i] < q.names[j] }
+func (q *queryString) Swap(i, j int) {
+	q.names[i], q.names[j] = q.names[j], q.names[i]
+	q.pairs[i], q.pairs[j] = q.pairs[j], q.pairs[i]
+}
+
+// pair adds one pair. The value is as it is sent.
+func (q *queryString) pair(name, value string) {
+	q.names = append(q.names, name)
+	q.pairs = append(q.pairs, url.QueryEscape(name)+"="+value)
+}
+
+// add writes the parameter name with value. Nothing is written for a nil
+// pointer, an empty list or an empty object. Text, numbers and booleans are one
+// pair, a time is written as RFC 3339 and bytes as base64; a number JSON has no
+// form for, such as NaN, is an error. A list or an object
+// is written as style and explode say: a pair for each item or property when
+// explode is true, and otherwise one pair whose value joins the items, or the
+// names and values of the properties in the order of the names, with a comma
+// (style form), a space (spaceDelimited), a bar (pipeDelimited) or a tab
+// (tabDelimited). The style deepObject writes name[property]=value for each
+// property. Names and values are percent-encoded, so none reaches past its own
+// place in the query, and the pairs are sent in the order of their names. A value with no form in a query, such as a list in a
+// list or in an object, is kept as the error of the query.
+func (q *queryString) add(name, style string, explode bool, value any) {
+	q.write(name, style, explode, false, value)
+}
+
+// addBinary is add for format binary, whose bytes are sent as they are.
+func (q *queryString) addBinary(name, style string, explode bool, value any) {
+	q.write(name, style, explode, true, value)
+}
+
+func (q *queryString) write(name, style string, explode, binary bool, value any) {
+	if q.err != nil {
+		return
+	}
+	kind, parts, err := queryParts(reflect.ValueOf(value), binary, false)
+	if err == nil && style == "deepObject" && kind == queryList {
+		err = errors.New("the style deepObject has no form for a list")
+	}
+	if err != nil {
+		q.err = fmt.Errorf("query parameter %q: %w", name, err)
+		return
+	}
+	if len(parts) == 0 {
+		return
+	}
+	switch {
+	case kind == queryText:
+		q.pair(name, url.QueryEscape(parts[0]))
+	case kind == queryObject && style == "deepObject":
+		for i := 0; i < len(parts); i += 2 {
+			q.pair(name+"["+parts[i]+"]", url.QueryEscape(parts[i+1]))
+		}
+	case kind == queryObject && explode:
+		for i := 0; i < len(parts); i += 2 {
+			q.pair(parts[i], url.QueryEscape(parts[i+1]))
+		}
+	case explode:
+		for _, part := range parts {
+			q.pair(name, url.QueryEscape(part))
+		}
+	default:
+		separator := ","
+		switch style {
+		case "spaceDelimited":
+			separator = "%20"
+		case "pipeDelimited":
+			separator = "%7C"
+		case "tabDelimited":
+			separator = "%09"
+		}
+		for i, part := range parts {
+			parts[i] = url.QueryEscape(part)
+		}
+		q.pair(name, strings.Join(parts, separator))
+	}
+}
+
+// What queryParts found a value to be.
+const (
+	queryNothing = iota // nil
+	queryText           // parts holds the one text
+	queryList           // parts holds the text of each item
+	queryObject         // parts holds the name and the text of each property in turn
+)
+
+// queryParts reads a query parameter's value as the texts a query is written
+// from. An item of a list or a property of an object (inside) has to be a
+// text, so a list or an object there is named and not read: it has no form,
+// and it may be the very one that holds it.
+func queryParts(v reflect.Value, binary, inside bool) (kind int, parts []string, err error) {
+	// What a nil pointer holds is of the kind Invalid. No value a caller
+	// writes by hand is behind this many pointers, and one that leads back to
+	// itself is behind any number.
+	for steps := 0; v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface; steps++ {
+		if steps == 64 {
+			return 0, nil, errors.New("the value holds itself")
+		}
+		v = v.Elem()
+	}
+	switch v.Kind() {
+	case reflect.Invalid:
+		return queryNothing, nil, nil
+	case reflect.String:
+		return queryText, []string{v.String()}, nil
+	case reflect.Struct:
+		if timeType := reflect.TypeOf(time.Time{}); v.Type().ConvertibleTo(timeType) {
+			// MarshalText writes RFC 3339 and refuses a year or a zone the
+			// format has no form for, which Format would write anyway.
+			text, err := v.Convert(timeType).Interface().(time.Time).MarshalText()
+			if err != nil {
+				return 0, nil, err
+			}
+			return queryText, []string{string(text)}, nil
+		}
+	case reflect.Slice, reflect.Array:
+		if v.Type().Elem().Kind() == reflect.Uint8 {
+			// An element can be of a named type, which reflect.Copy refuses.
+			data := make([]byte, v.Len())
+			for i := range data {
+				data[i] = byte(v.Index(i).Uint())
+			}
+			if binary {
+				return queryText, []string{string(data)}, nil
+			}
+			return queryText, []string{base64.StdEncoding.EncodeToString(data)}, nil
+		}
+		if inside {
+			return queryList, nil, nil
+		}
+		for i := 0; i < v.Len(); i++ {
+			itemKind, item, err := queryParts(v.Index(i), binary, true)
+			if err != nil {
+				return 0, nil, err
+			}
+			if itemKind != queryText {
+				return 0, nil, fmt.Errorf("item %d is not text, a number or a boolean", i)
+			}
+			parts = append(parts, item[0])
+		}
+		return queryList, parts, nil
+	case reflect.Map:
+		if v.Type().Key().Kind() != reflect.String {
+			break
+		}
+		if inside {
+			return queryObject, nil, nil
+		}
+		names := make([]string, 0, v.Len())
+		values := make(map[string]reflect.Value, v.Len())
+		for entries := v.MapRange(); entries.Next(); {
+			names = append(names, entries.Key().String())
+			values[entries.Key().String()] = entries.Value()
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			propertyKind, property, err := queryParts(values[name], binary, true)
+			if err != nil {
+				return 0, nil, err
+			}
+			if propertyKind == queryNothing {
+				continue // a property that is null is one left out
+			}
+			if propertyKind != queryText {
+				return 0, nil, fmt.Errorf("property %q is not text, a number or a boolean", name)
+			}
+			parts = append(parts, name, property[0])
+		}
+		return queryObject, parts, nil
+	}
+
+	// Anything else is read as the JSON it is sent as in a body, which writes
+	// a number or a boolean, names the properties of a struct and writes a
+	// union as the value it holds.
+	data, err := json.Marshal(v.Interface())
+	if err != nil {
+		return 0, nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	var decoded any
+	if err := decoder.Decode(&decoded); err != nil {
+		return 0, nil, err
+	}
+	if text, ok := queryJSONText(decoded); ok {
+		return queryText, []string{text}, nil
+	}
+	if decoded == nil {
+		return queryNothing, nil, nil
+	}
+	if list, ok := decoded.([]any); ok {
+		for i, item := range list {
+			text, ok := queryJSONText(item)
+			if !ok {
+				return 0, nil, fmt.Errorf("item %d is not text, a number or a boolean", i)
+			}
+			parts = append(parts, text)
+		}
+		return queryList, parts, nil
+	}
+	object, _ := decoded.(map[string]any)
+	names := make([]string, 0, len(object))
+	for name := range object {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if object[name] == nil {
+			continue // a property that is null is one left out
+		}
+		text, ok := queryJSONText(object[name])
+		if !ok {
+			return 0, nil, fmt.Errorf("property %q is not text, a number or a boolean", name)
+		}
+		parts = append(parts, name, text)
+	}
+	return queryObject, parts, nil
+}
+
+// queryJSONText returns a decoded JSON value that is one text in a query.
+func queryJSONText(value any) (string, bool) {
+	switch value := value.(type) {
+	case string:
+		return value, true
+	case json.Number:
+		return value.String(), true
+	case bool:
+		return strconv.FormatBool(value), true
+	}
+	return "", false
 }
