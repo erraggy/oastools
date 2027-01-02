@@ -7,7 +7,7 @@ description: A visual tour of oastools. Three ways in, one engine, and a worked 
 
 <div class="tour-facts">
   <span>OpenAPI <strong>2.0 to 3.2</strong></span>
-  <span>Current as of <strong>v1.78.1</strong></span>
+  <span>Current as of <strong>v1.79.0</strong></span>
   <span><strong>MIT</strong> license</span>
   <span>Go <strong>1.26</strong> or later</span>
 </div>
@@ -34,8 +34,8 @@ oastools replaces that patchwork with one Go engine that ships three ways: a com
   </div>
   <div class="tour-kpi">
     <span class="tour-kpi__label">Releases</span>
-    <span class="tour-kpi__value">153</span>
-    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.78.1 on December 30, 2026.</span>
+    <span class="tour-kpi__value">154</span>
+    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.79.0 on January 2, 2027.</span>
   </div>
 </div>
 
@@ -914,6 +914,7 @@ The repository was created on November 9, 2025, and v1.0.0 shipped a day later. 
     | Dec 28, 2026 | v1.77.0 | Limits on what a document or a request can cost, on by default |
     | Dec 29, 2026 | v1.78.0 | Breaking changes graded by the direction a schema travels, a limit on what fixes can add, and builds beside yaml v4.0.0 again |
     | Dec 30, 2026 | v1.78.1 | Generated clients encode path values, and fixes read a reference that goes on past a schema |
+    | Jan 2, 2027 | v1.79.0 | Requests are matched under the base path and to the operation that handles them, and fix exits 1 when its output is not valid |
 
 Two rules come up again and again in the release notes.
 
