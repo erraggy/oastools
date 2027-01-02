@@ -7,6 +7,7 @@ import (
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/inforules"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/operationid"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -156,13 +157,15 @@ func (s operationSite) route() docpath.Route {
 }
 
 // checkDuplicateOperationIds checks for duplicate operationIds in a set of operations
-// and reports errors when found. Updates the operationIds map as it processes operations.
+// and reports errors when found. Adds the operations to seen as it processes them.
+// ref is the reference to the path item.
 func (v *Validator) checkDuplicateOperationIds(
 	pathItem *parser.PathItem,
 	operations map[string]*parser.Operation,
 	pathType string,
 	pathPattern string,
-	operationIds map[string]operationSite,
+	ref string,
+	seen *operationid.Seen[operationSite],
 	result *ValidationResult,
 	baseURL string,
 ) {
@@ -176,15 +179,13 @@ func (v *Validator) checkDuplicateOperationIds(
 
 		site := operationSite{pathType: pathType, name: pathPattern, item: pathItem, method: method, op: op}
 
-		if firstSeenAt, exists := operationIds[op.OperationID]; exists {
+		if firstSeenAt, duplicate := seen.Add(operationid.Of(ref, op.ResolvedFrom, method, op.OperationID), site); duplicate {
 			v.addError(result, site.route(),
 				fmt.Sprintf("Duplicate operationId '%s' (first seen at %s)", stringutil.Quoted(op.OperationID), firstSeenAt.route().Quoted()),
 				withSpecRef(fmt.Sprintf("%s#operation-object", baseURL)),
 				withField("operationId"),
 				withValue(op.OperationID),
 			)
-		} else {
-			operationIds[op.OperationID] = site
 		}
 	}
 }

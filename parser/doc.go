@@ -208,6 +208,8 @@
 //   - "#" (the whole document) is never inlined.
 //   - A $ref that names nothing, or names a value that is not an object, is
 //     left exactly as written, with a warning naming it.
+//   - A Path Item $ref puts a copy of each operation where the $ref was, and
+//     [Operation.ResolvedFrom] says where it was copied from.
 //
 // A $ref left in place because it closes a cycle, or because it is "#", adds a
 // warning that circular references were found.

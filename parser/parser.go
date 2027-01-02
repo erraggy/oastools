@@ -18,6 +18,8 @@ import (
 	"github.com/erraggy/oastools/internal/fileutil"
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/operationid"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/yamlutil"
 )
 
@@ -516,7 +518,9 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 
 	// Resolve references if enabled (before semver-specific parsing)
 	var hasCircularRefs bool
+	var sources pathItemSources
 	if p.ResolveRefs {
+		sources = newPathItemSources(rawData)
 		hasCircularRefs = p.resolveRefsInMap(rawData, baseDir, baseURL, result)
 	}
 
@@ -535,6 +539,7 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	if err != nil {
 		return nil, err
 	}
+	sources.record(doc)
 	result.Document = doc
 	result.OASVersion = oasVersion
 
@@ -617,7 +622,9 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 
 	// Resolve references if enabled (before version-specific parsing)
 	var hasCircularRefs bool
+	var sources pathItemSources
 	if p.ResolveRefs {
+		sources = newPathItemSources(rawData)
 		hasCircularRefs = p.resolveRefsInMap(rawData, baseDir, baseURL, result)
 	}
 
@@ -638,6 +645,7 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	if err != nil {
 		return nil, err
 	}
+	sources.record(doc)
 	result.Document = doc
 	result.OASVersion = oasVersion
 
@@ -777,7 +785,7 @@ func (p *Parser) validateOAS2Info(errs *structureErrorList, info *Info) {
 }
 
 func (p *Parser) validateOAS2Paths(errs *structureErrorList, paths map[string]*PathItem) {
-	operationIDs := make(map[string]docpath.Route)
+	var seen operationid.Seen[docpath.Route]
 
 	// Sorted, so the error list and the operation a duplicate operationId names as
 	// the first are the same on every run.
@@ -794,11 +802,11 @@ func (p *Parser) validateOAS2Paths(errs *structureErrorList, paths map[string]*P
 		}
 
 		// Check all operations in this path
-		p.validateOAS2PathItem(errs, pathItem, at, operationIDs)
+		p.validateOAS2PathItem(errs, pathItem, at, pathutil.PathRef(pathPattern), &seen)
 	}
 }
 
-func (p *Parser) validateOAS2PathItem(errs *structureErrorList, pathItem *PathItem, at docpath.Route, operationIDs map[string]docpath.Route) {
+func (p *Parser) validateOAS2PathItem(errs *structureErrorList, pathItem *PathItem, at docpath.Route, ref string, seen *operationid.Seen[docpath.Route]) {
 	operations := GetOperations(pathItem, OASVersion20)
 
 	for _, method := range maputil.SortedKeys(operations) {
@@ -807,21 +815,18 @@ func (p *Parser) validateOAS2PathItem(errs *structureErrorList, pathItem *PathIt
 			continue
 		}
 
-		p.validateOAS2Operation(errs, op, at.Key(method), operationIDs)
+		// Validate operationId uniqueness
+		opPath := at.Key(method)
+		if first, duplicate := seen.Add(operationid.Of(ref, op.ResolvedFrom, method, op.OperationID), opPath); duplicate {
+			errs.addAt(objectFault(StructureDuplicateOperationID, opPath), "oas 2.0: duplicate operationId '%s' at '%s': previously defined at '%s'",
+				qv(op.OperationID), opPath.Quoted(), first.Quoted())
+		}
+
+		p.validateOAS2Operation(errs, op, opPath)
 	}
 }
 
-func (p *Parser) validateOAS2Operation(errs *structureErrorList, op *Operation, opPath docpath.Route, operationIDs map[string]docpath.Route) {
-
-	// Validate operationId uniqueness
-	if op.OperationID != "" {
-		if existingPath, exists := operationIDs[op.OperationID]; exists {
-			errs.addAt(objectFault(StructureDuplicateOperationID, opPath), "oas 2.0: duplicate operationId '%s' at '%s': previously defined at '%s'",
-				qv(op.OperationID), opPath.Quoted(), existingPath.Quoted())
-		} else {
-			operationIDs[op.OperationID] = opPath
-		}
-	}
+func (p *Parser) validateOAS2Operation(errs *structureErrorList, op *Operation, opPath docpath.Route) {
 
 	// Validate responses object exists
 	if op.Responses == nil {
@@ -953,7 +958,7 @@ func (p *Parser) validateOAS3PathsRequirement(errs *structureErrorList, doc *OAS
 }
 
 func (p *Parser) validateOAS3Paths(errs *structureErrorList, paths map[string]*PathItem, version string) {
-	operationIDs := make(map[string]docpath.Route)
+	var seen operationid.Seen[docpath.Route]
 
 	for _, pathPattern := range maputil.SortedKeys(paths) {
 		pathItem := paths[pathPattern]
@@ -968,13 +973,14 @@ func (p *Parser) validateOAS3Paths(errs *structureErrorList, paths map[string]*P
 		}
 
 		// Check all operations in this path
-		p.validateOAS3PathItem(errs, pathItem, at, operationIDs, version)
+		p.validateOAS3PathItem(errs, pathItem, at, pathutil.PathRef(pathPattern), &seen, version)
 	}
 }
 
 // validateOAS3PathItem checks the operations of one path item. prefix is where
-// the path item sits in the document, "paths./pets" or "webhooks.hook".
-func (p *Parser) validateOAS3PathItem(errs *structureErrorList, pathItem *PathItem, prefix docpath.Route, operationIDs map[string]docpath.Route, version string) {
+// the path item sits in the document, "paths./pets" or "webhooks.hook", and ref
+// the reference to it.
+func (p *Parser) validateOAS3PathItem(errs *structureErrorList, pathItem *PathItem, prefix docpath.Route, ref string, seen *operationid.Seen[docpath.Route], version string) {
 	oasVersion, _ := ParseVersion(version)
 	operations := GetOperations(pathItem, oasVersion)
 
@@ -984,21 +990,18 @@ func (p *Parser) validateOAS3PathItem(errs *structureErrorList, pathItem *PathIt
 			continue
 		}
 
-		p.validateOAS3Operation(errs, op, docpath.OperationAt(prefix, pathItem.AdditionalOperations, method, op), operationIDs, version)
+		// Validate operationId uniqueness
+		opPath := docpath.OperationAt(prefix, pathItem.AdditionalOperations, method, op)
+		if first, duplicate := seen.Add(operationid.Of(ref, op.ResolvedFrom, method, op.OperationID), opPath); duplicate {
+			errs.addAt(objectFault(StructureDuplicateOperationID, opPath), "oas %s: duplicate operationId '%s' at '%s': previously defined at '%s' (operationIds must be unique across all operations)",
+				qv(version), qv(op.OperationID), opPath.Quoted(), first.Quoted())
+		}
+
+		p.validateOAS3Operation(errs, op, opPath, version)
 	}
 }
 
-func (p *Parser) validateOAS3Operation(errs *structureErrorList, op *Operation, opPath docpath.Route, operationIDs map[string]docpath.Route, version string) {
-
-	// Validate operationId uniqueness
-	if op.OperationID != "" {
-		if existingPath, exists := operationIDs[op.OperationID]; exists {
-			errs.addAt(objectFault(StructureDuplicateOperationID, opPath), "oas %s: duplicate operationId '%s' at '%s': previously defined at '%s' (operationIds must be unique across all operations)",
-				qv(version), qv(op.OperationID), opPath.Quoted(), existingPath.Quoted())
-		} else {
-			operationIDs[op.OperationID] = opPath
-		}
-	}
+func (p *Parser) validateOAS3Operation(errs *structureErrorList, op *Operation, opPath docpath.Route, version string) {
 
 	// `responses` is REQUIRED on an Operation in OAS 2.0 and 3.0, and was
 	// relaxed to optional in 3.1. The 3.1+ `$defs.operation` carries no
@@ -1083,7 +1086,7 @@ func (p *Parser) validateOAS3Parameter(errs *structureErrorList, param *Paramete
 // validateOAS3Webhooks validates webhooks structure (OAS 3.1+)
 // Webhooks are similar to paths - they map webhook names to PathItems
 func (p *Parser) validateOAS3Webhooks(errs *structureErrorList, webhooks map[string]*PathItem, version string) {
-	operationIDs := make(map[string]docpath.Route)
+	var seen operationid.Seen[docpath.Route]
 
 	for _, webhookName := range maputil.SortedKeys(webhooks) {
 		pathItem := webhooks[webhookName]
@@ -1094,7 +1097,7 @@ func (p *Parser) validateOAS3Webhooks(errs *structureErrorList, webhooks map[str
 		// Validate each webhook's operations
 		// Note: webhook names don't have the same path pattern requirements as paths
 		// (they don't need to start with '/')
-		p.validateOAS3PathItem(errs, pathItem, docpath.Route{}.Child("webhooks", webhookName), operationIDs, version)
+		p.validateOAS3PathItem(errs, pathItem, docpath.Route{}.Child("webhooks", webhookName), pathutil.WebhookRef(webhookName), &seen, version)
 	}
 }
 

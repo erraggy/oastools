@@ -15,6 +15,8 @@ const (
 	ComponentOperation ComponentType = "operation"
 	// ComponentWebhook indicates an error in a webhook definition.
 	ComponentWebhook ComponentType = "webhook"
+	// ComponentPathItem indicates an error in a path item under components.
+	ComponentPathItem ComponentType = "path_item"
 	// ComponentParameter indicates an error in a parameter definition.
 	ComponentParameter ComponentType = "parameter"
 	// ComponentSchema indicates an error in a schema definition.
@@ -36,12 +38,17 @@ type operationLocation struct {
 	Method    string
 	Path      string
 	IsWebhook bool
+	// isComponent is set for a path item under components.
+	isComponent bool
 }
 
 // String returns a human-readable location description.
 func (ol operationLocation) String() string {
 	if ol.IsWebhook {
 		return fmt.Sprintf("webhook %s (%s)", ol.Path, ol.Method)
+	}
+	if ol.isComponent {
+		return fmt.Sprintf("component path item %s (%s)", ol.Path, ol.Method)
 	}
 	return fmt.Sprintf("%s %s", ol.Method, ol.Path)
 }
@@ -54,7 +61,8 @@ type BuilderError struct {
 	Component ComponentType
 	// Method is the HTTP method (for operation/webhook errors).
 	Method string
-	// Path is the API path (for operation errors) or webhook name.
+	// Path is the API path (for operation errors), or the name of a webhook or
+	// component path item.
 	Path string
 	// OperationID is the operation identifier (if applicable).
 	OperationID string

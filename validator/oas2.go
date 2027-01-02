@@ -6,7 +6,9 @@ import (
 
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/operationid"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -60,7 +62,7 @@ func (v *Validator) validateOAS2Info(doc *parser.OAS2Document, result *Validatio
 
 // validateOAS2OperationIds validates that operationIds are unique across the document
 func (v *Validator) validateOAS2OperationIds(doc *parser.OAS2Document, result *ValidationResult, baseURL string) {
-	operationIds := make(map[string]operationSite) // map of operationId -> where first seen
+	var seen operationid.Seen[operationSite]
 
 	for _, pathPattern := range maputil.SortedKeys(doc.Paths) {
 		pathItem := doc.Paths[pathPattern]
@@ -70,7 +72,7 @@ func (v *Validator) validateOAS2OperationIds(doc *parser.OAS2Document, result *V
 
 		operations := parser.GetOperations(pathItem, parser.OASVersion20)
 
-		v.checkDuplicateOperationIds(pathItem, operations, "paths", pathPattern, operationIds, result, baseURL)
+		v.checkDuplicateOperationIds(pathItem, operations, "paths", pathPattern, pathutil.PathRef(pathPattern), &seen, result, baseURL)
 	}
 }
 
