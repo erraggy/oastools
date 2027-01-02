@@ -102,13 +102,16 @@ var (
 )
 
 // addStubs adds what build returns to entries, the document's components of one
-// kind, under each of names.
+// kind, under each of names. The field is given a map of its own first (see
+// ownMap).
 func addStubs[V any](f *Fixer, result *FixResult, kind stubKind, entries *map[string]*V, names []string, build func() *V) {
 	if len(names) == 0 {
 		return
 	}
 	if *entries == nil {
 		*entries = make(map[string]*V, len(names))
+	} else {
+		ownMap(entries)
 	}
 	for _, name := range names {
 		stub := build()
@@ -180,7 +183,6 @@ func (f *Fixer) stubMissingRefsOAS2(doc *parser.OAS2Document, result *FixResult)
 	// Collect all refs in the document
 	collector := newPassCollector(parser.OASVersion20)
 	collector.CollectOAS2(doc)
-	collector.logWarnings()
 
 	// The refs of each kind are sorted for deterministic output order.
 	addStubs(f, result, stubSchema2, &doc.Definitions,
@@ -208,7 +210,6 @@ func (f *Fixer) stubMissingRefsOAS3(doc *parser.OAS3Document, result *FixResult)
 	// Collect all refs in the document
 	collector := newPassCollector(doc.OASVersion)
 	collector.CollectOAS3(doc)
-	collector.logWarnings()
 
 	// The document gets a Components Object only when a stub goes into it.
 	components, before := doc.Components, result.FixCount

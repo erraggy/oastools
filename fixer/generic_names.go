@@ -7,6 +7,7 @@ package fixer
 
 import (
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -948,27 +949,9 @@ func lookupSchemaRef(ref string, renames refRenameMap) (newRef string, held bool
 //   - dependentSchemas, if/then/else, $defs
 //   - discriminator.mapping values
 func rewriteSchemaRefs(schema *parser.Schema, renames refRenameMap) {
-	if schema == nil || len(renames.refs) == 0 {
+	if schema == nil || len(renames.refs) == 0 || !renames.visited.first(schema) {
 		return
 	}
-
-	// Track visited schemas to handle circular references
-	visited := make(map[*parser.Schema]bool)
-	rewriteSchemaRefsRecursive(schema, renames, visited)
-}
-
-// rewriteSchemaRefsRecursive is the internal recursive implementation.
-func rewriteSchemaRefsRecursive(schema *parser.Schema, renames refRenameMap, visited map[*parser.Schema]bool) {
-	if schema == nil {
-		return
-	}
-
-	// Circular reference protection
-	if visited[schema] {
-		return
-	}
-	visited[schema] = true
-	defer delete(visited, schema)
 
 	// Rewrite direct $ref
 	if schema.Ref != "" {
@@ -979,7 +962,7 @@ func rewriteSchemaRefsRecursive(schema *parser.Schema, renames refRenameMap, vis
 
 	// Properties
 	for _, propSchema := range schema.Properties {
-		rewriteSchemaRefsRecursive(propSchema, renames, visited)
+		rewriteSchemaRefs(propSchema, renames)
 	}
 
 	// Schema-or-bool fields
@@ -991,76 +974,88 @@ func rewriteSchemaRefsRecursive(schema *parser.Schema, renames refRenameMap, vis
 		schema.UnevaluatedItems,
 	} {
 		for _, s := range schemautil.SchemaOrBoolSchemas(field) {
-			rewriteSchemaRefsRecursive(s, renames, visited)
+			rewriteSchemaRefs(s, renames)
 		}
 	}
 
 	// Schema composition
 	for _, s := range schema.AllOf {
-		rewriteSchemaRefsRecursive(s, renames, visited)
+		rewriteSchemaRefs(s, renames)
 	}
 	for _, s := range schema.AnyOf {
-		rewriteSchemaRefsRecursive(s, renames, visited)
+		rewriteSchemaRefs(s, renames)
 	}
 	for _, s := range schema.OneOf {
-		rewriteSchemaRefsRecursive(s, renames, visited)
+		rewriteSchemaRefs(s, renames)
 	}
 	if schema.Not != nil {
-		rewriteSchemaRefsRecursive(schema.Not, renames, visited)
+		rewriteSchemaRefs(schema.Not, renames)
 	}
 
 	// OAS 3.1+ / JSON Schema Draft 2020-12 fields
 	for _, s := range schema.PrefixItems {
-		rewriteSchemaRefsRecursive(s, renames, visited)
+		rewriteSchemaRefs(s, renames)
 	}
 	if schema.Contains != nil {
-		rewriteSchemaRefsRecursive(schema.Contains, renames, visited)
+		rewriteSchemaRefs(schema.Contains, renames)
 	}
 	if schema.PropertyNames != nil {
-		rewriteSchemaRefsRecursive(schema.PropertyNames, renames, visited)
+		rewriteSchemaRefs(schema.PropertyNames, renames)
 	}
 	for _, depSchema := range schema.DependentSchemas {
-		rewriteSchemaRefsRecursive(depSchema, renames, visited)
+		rewriteSchemaRefs(depSchema, renames)
 	}
 
 	// Conditional schemas (OAS 3.1+)
 	if schema.If != nil {
-		rewriteSchemaRefsRecursive(schema.If, renames, visited)
+		rewriteSchemaRefs(schema.If, renames)
 	}
 	if schema.Then != nil {
-		rewriteSchemaRefsRecursive(schema.Then, renames, visited)
+		rewriteSchemaRefs(schema.Then, renames)
 	}
 	if schema.Else != nil {
-		rewriteSchemaRefsRecursive(schema.Else, renames, visited)
+		rewriteSchemaRefs(schema.Else, renames)
 	}
 
 	// $defs (OAS 3.1+)
 	for _, defSchema := range schema.Defs {
-		rewriteSchemaRefsRecursive(defSchema, renames, visited)
+		rewriteSchemaRefs(defSchema, renames)
 	}
 
 	// JSON Schema 2020-12 content keywords
 	if schema.ContentSchema != nil {
-		rewriteSchemaRefsRecursive(schema.ContentSchema, renames, visited)
+		rewriteSchemaRefs(schema.ContentSchema, renames)
 	}
 
 	// Pattern properties
 	for _, propSchema := range schema.PatternProperties {
-		rewriteSchemaRefsRecursive(propSchema, renames, visited)
+		rewriteSchemaRefs(propSchema, renames)
 	}
 
-	// Discriminator mapping values
-	if schema.Discriminator != nil {
-		for key, ref := range schema.Discriminator.Mapping {
+	// Discriminator mapping values. Two schemas of a document built in Go can
+	// hold one discriminator, and a value read again after it was rewritten
+	// can be the decoded spelling of another schema's old name, so a
+	// discriminator is rewritten once. Its mapping can be a map another place
+	// holds, another discriminator or the scopes of a security scheme, so the
+	// new values go into a map of this discriminator's own.
+	if d := schema.Discriminator; d != nil && renames.visited.first(d) {
+		var own map[string]string
+		for key, ref := range d.Mapping {
 			if newValue, ok := lookupRenamedMappingValue(ref, renames); ok {
-				schema.Discriminator.Mapping[key] = newValue
+				if own == nil {
+					own = maps.Clone(d.Mapping)
+				}
+				own[key] = newValue
 			}
+		}
+		if own != nil {
+			d.Mapping = own
 		}
 		// defaultMapping (OAS 3.2+) names a schema exactly as a mapping value
 		// does, in either spelling, so it goes through the same lookup. Rewriting
 		// mapping without it leaves the fallback target dangling after a rename.
-		if newValue, ok := lookupRenamedMappingValue(schema.Discriminator.DefaultMapping, renames); ok {
-			schema.Discriminator.DefaultMapping = newValue
+		if newValue, ok := lookupRenamedMappingValue(d.DefaultMapping, renames); ok {
+			d.DefaultMapping = newValue
 		}
 	}
 }

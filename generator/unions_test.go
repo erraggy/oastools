@@ -587,7 +587,7 @@ func TestFoldedNameIsAsEncodingJSONCompares(t *testing.T) {
 // Many variants of two enums that overlap are given one list of what both have.
 func TestOverlappingEnumsAreComparedOnce(t *testing.T) {
 	allocated := func(variants int) uint64 {
-		const values = 4000
+		const values = 12000
 		var doc strings.Builder
 		doc.WriteString("openapi: 3.0.3\ninfo: {title: T, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n")
 		for _, name := range []string{"first", "second"} {
@@ -610,9 +610,10 @@ func TestOverlappingEnumsAreComparedOnce(t *testing.T) {
 		})
 	}
 	few, many := allocated(2), allocated(200)
-	// A list for each variant is 200 * 4000 * 16 bytes, near 13 MB, without what growing it takes.
+	// A list for each variant is 200 * 12000 * 16 bytes, near 38 MB, without what growing it takes.
+	// The variants themselves take about 5 MB, and 11 MB with the race detector.
 	t.Log(few, many)
-	assert.Less(t, many, few+8<<20, "%d bytes for 2 variants, %d for 200", few, many)
+	assert.Less(t, many, few+24<<20, "%d bytes for 2 variants, %d for 200", few, many)
 }
 
 // A property one schema has in two spellings is named in one of them.
@@ -762,4 +763,191 @@ func TestUnionWithoutADiscriminatorIsReported(t *testing.T) {
 
 func TestUnionsAreGeneratedInOneOrder(t *testing.T) {
 	assert.Len(t, outcomesOf(t, unionSpec, WithTypes(true)), 1)
+}
+
+const methodNameUnionSpec = `
+openapi: 3.2.0
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+    MarshalJSON: {type: object, properties: {a: {type: string}, kind: {type: string, enum: [a, shared]}}}
+    UnmarshalJSON: {type: object, properties: {b: {type: string}, kind: {type: string, enum: [b, shared]}}}
+    Other: {type: object, properties: {c: {type: string}}}
+    Plain: {oneOf: [{$ref: '#/components/schemas/MarshalJSON'}, {$ref: '#/components/schemas/UnmarshalJSON'}]}
+    Chosen: {anyOf: [{$ref: '#/components/schemas/MarshalJSON'}, {$ref: '#/components/schemas/UnmarshalJSON'}], discriminator: {propertyName: kind, mapping: {mapped: MarshalJSON}}}
+    Fallback: {oneOf: [{$ref: '#/components/schemas/MarshalJSON'}, {$ref: '#/components/schemas/UnmarshalJSON'}], discriminator: {propertyName: kind, defaultMapping: UnmarshalJSON}}
+    FieldCollision: {oneOf: [{$ref: '#/components/schemas/MarshalJSON'}, {$ref: '#/components/schemas/Other'}], discriminator: {propertyName: marshalJSON}}
+    Ordinary: {allOf: [{$ref: '#/components/schemas/MarshalJSON'}, {$ref: '#/components/schemas/UnmarshalJSON'}]}
+    OtherUnion: {oneOf: [{$ref: '#/components/schemas/Other'}], discriminator: {propertyName: kind}}
+    Combined:
+      allOf:
+        - $ref: '#/components/schemas/OtherUnion'
+        - $ref: '#/components/schemas/MarshalJSON'
+        - $ref: '#/components/schemas/UnmarshalJSON'
+        - properties: {unmarshalJSON: {type: string}}
+`
+
+const methodNameUnionTest = `package api
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func ptr[T any](v T) *T { return &v }
+
+func checkJSON(t *testing.T, value any, key, want string) {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err = json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields[key] != want {
+		t.Fatalf("got %s; want %s=%q", data, key, want)
+	}
+}
+func readJSON(t *testing.T, data string, into any) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(data), into); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestMethodNameFields(t *testing.T) {
+	checkJSON(t, Plain{MarshalJSON_: &MarshalJSON{A: ptr("a")}}, "a", "a")
+	// Without a discriminator there is no UnmarshalJSON method. Keep its field name.
+	checkJSON(t, Plain{UnmarshalJSON: &UnmarshalJSON{B: ptr("b")}}, "b", "b")
+	// An allOf without a union has no generated JSON methods either; its
+	// anonymous fields keep their names and the ordinary JSON flattening.
+	ordinary := Ordinary{MarshalJSON: MarshalJSON{A: ptr("a")}, UnmarshalJSON: UnmarshalJSON{B: ptr("b")}}
+	checkJSON(t, ordinary, "a", "a")
+	checkJSON(t, ordinary, "b", "b")
+	var chosen Chosen
+	readJSON(t, "{\"kind\":\"mapped\",\"a\":\"a\"}", &chosen)
+	if chosen.MarshalJSON_ == nil || chosen.MarshalJSON_.A == nil || *chosen.MarshalJSON_.A != "a" {
+		t.Fatal(chosen)
+	}
+	checkJSON(t, chosen, "kind", "mapped")
+	readJSON(t, "{\"kind\":\"UnmarshalJSON\",\"b\":\"b\"}", &chosen)
+	if chosen.UnmarshalJSON_ == nil || chosen.UnmarshalJSON_.B == nil || *chosen.UnmarshalJSON_.B != "b" {
+		t.Fatal(chosen)
+	}
+	checkJSON(t, chosen, "kind", "UnmarshalJSON")
+	checkJSON(t, Chosen{Kind: "shared", MarshalJSON_: &MarshalJSON{A: ptr("a")}}, "kind", "shared")
+	checkJSON(t, Chosen{Kind: "shared", UnmarshalJSON_: &UnmarshalJSON{B: ptr("b")}}, "kind", "shared")
+	if err := json.Unmarshal([]byte("{\"kind\":\"shared\"}"), &chosen); err == nil {
+		t.Fatal("shared value has no unique target")
+	}
+	var fallback Fallback
+	readJSON(t, "{\"kind\":\"unlisted\",\"b\":\"b\"}", &fallback)
+	if fallback.UnmarshalJSON_ == nil || fallback.UnmarshalJSON_.B == nil || *fallback.UnmarshalJSON_.B != "b" {
+		t.Fatal(fallback)
+	}
+	checkJSON(t, fallback, "kind", "unlisted")
+	var collision FieldCollision
+	readJSON(t, "{\"marshalJSON\":\"MarshalJSON\",\"a\":\"a\"}", &collision)
+	if collision.MarshalJSON_ != "MarshalJSON" || collision.MarshalJSON__ == nil {
+		t.Fatal(collision)
+	}
+	checkJSON(t, collision, "marshalJSON", "MarshalJSON")
+	var combined Combined
+	readJSON(t, "{\"kind\":\"Other\",\"a\":\"a\",\"b\":\"b\",\"c\":\"c\",\"unmarshalJSON\":\"own\"}", &combined)
+	if combined.MarshalJSON_.A == nil || combined.UnmarshalJSON__.B == nil || combined.OtherUnion.Other == nil || combined.UnmarshalJSON_ == nil {
+		t.Fatal(combined)
+	}
+	for key, want := range map[string]string{"a": "a", "b": "b", "c": "c", "unmarshalJSON": "own", "kind": "Other"} {
+		checkJSON(t, combined, key, want)
+	}
+}
+`
+
+const recursiveMethodNameSpec = `
+openapi: 3.0.3
+info: {title: T, version: "1"}
+paths: {}
+components:
+  schemas:
+    MarshalJSON: {oneOf: [{$ref: '#/components/schemas/Child'}], discriminator: {propertyName: kind}}
+    Child: {allOf: [{$ref: '#/components/schemas/MarshalJSON'}, {properties: {value: {type: string}}}]}
+    Wrapper: {allOf: [{$ref: '#/components/schemas/MarshalJSON'}]}
+    Link: {type: object, properties: {children: {type: array, items: {$ref: '#/components/schemas/Node'}}}}
+    UnmarshalJSON: {type: object, properties: {children: {type: array, items: {$ref: '#/components/schemas/Node'}}, note: {type: string}}}
+    Node: {allOf: [{$ref: '#/components/schemas/Link'}, {$ref: '#/components/schemas/UnmarshalJSON'}, {$ref: '#/components/schemas/MarshalJSON'}]}
+`
+
+const recursiveMethodNameTest = `package api
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func TestNamedEmbeddedUnion(t *testing.T) {
+	var wrapper Wrapper
+	if err := json.Unmarshal([]byte("{\"kind\":\"Child\",\"value\":\"v\"}"), &wrapper); err != nil {
+		t.Fatal(err)
+	}
+	child := wrapper.MarshalJSON_.Child
+	if child == nil || child.MarshalJSON_.Kind != "Child" || child.Value == nil || *child.Value != "v" {
+		t.Fatal(wrapper)
+	}
+	data, err := json.Marshal(wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if fields["kind"] != "Child" || fields["value"] != "v" {
+		t.Fatalf("got %s", data)
+	}
+}
+func TestNamedFieldWithoutRecursiveProperties(t *testing.T) {
+	var node Node
+	if err := json.Unmarshal([]byte("{\"kind\":\"Child\",\"note\":\"n\",\"children\":[{\"kind\":\"Child\",\"note\":\"m\"}]}"), &node); err != nil {
+		t.Fatal(err)
+	}
+	if node.UnmarshalJSON_.Note == nil || *node.UnmarshalJSON_.Note != "n" || node.MarshalJSON_.Child == nil {
+		t.Fatal(node)
+	}
+	data, err := json.Marshal(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	children, ok := fields["children"].([]any)
+	if !ok || len(children) != 1 || fields["note"] != "n" {
+		t.Fatalf("got %s", data)
+	}
+}
+`
+
+func TestGeneratedUnionFieldsBesideJSONMethods(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping compile check in short mode")
+	}
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(testModuleGoMod), 0o600))
+	for pkg, tc := range map[string]struct {
+		spec, test string
+		opts       []Option
+	}{
+		"ordinary":    {methodNameUnionSpec, methodNameUnionTest, nil},
+		"split":       {methodNameUnionSpec, methodNameUnionTest, []Option{WithMaxTypesPerFile(2)}},
+		"recursive":   {recursiveMethodNameSpec, recursiveMethodNameTest, nil},
+		"recursive31": {strings.Replace(recursiveMethodNameSpec, "3.0.3", "3.1.0", 1), recursiveMethodNameTest, nil},
+	} {
+		result := generateFromSpec(t, tc.spec, append([]Option{WithTypes(true)}, tc.opts...)...)
+		require.NoError(t, result.WriteFiles(filepath.Join(dir, pkg)))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, pkg, "collision_test.go"), []byte(tc.test), 0o600))
+	}
+	goInModule(t, dir, "test", "./...")
 }

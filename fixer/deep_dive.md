@@ -454,16 +454,50 @@ passes run in full on a copy the fixer keeps to itself, because a later pass
 reads what an earlier one wrote (a stub, a schema's new name), so the document
 passed in is never changed, with `WithMutableInput(true)` either, and
 `result.Document` is that document as given. The copy is the cost of a preview.
-It is a tree, like the copy a run without `WithMutableInput(true)` makes: for a
-document built in Go that holds one object at several places, a dry run lists a
-fix at each place. One that holds itself is copied as it is shaped: the copy
-holds itself as it does, and an object it holds at several places is one object
-in the copy. A pass that keeps no memory of what it has visited still
-follows such a document without end, on a copy or not. The CSV enum pass keeps
-none. The schema rename and the passes that collect references (stubs, the
-schema prune) keep it for a schema, and not for everything else that can hold
-itself, such as a path item reached again through its own callback. No parsed
-document holds itself.
+
+### Documents Built in Go That Share Objects
+
+No parsed document holds a schema, an operation or another such object at two
+places. A document built in Go can: one schema used by several responses, one
+operation under several paths. It can also hold itself. The copy a run writes to, for a dry run and for a run without
+`WithMutableInput(true)`, is shaped as the document is, so it holds one object
+wherever the document does. Three things follow:
+
+- A shared object is fixed once and listed once, at the first place it has. A
+  dry run, a run on a copy and a run with `WithMutableInput(true)` list the same
+  fixes, and but for the cases below the document is written as the same
+  JSON or YAML as when every place has an object of its own.
+- The result shares as the input did, so a change made to the result at one
+  place shows at every place that holds the object. Nothing in the result of a
+  run on a copy is an object of the input, apart from a value Go code put in a
+  field of type `any` that no parse puts there, such as a `*parser.Schema` as a
+  `Default`.
+- Where two places need different fixes, the later one is given an object of
+  its own. A path parameter belongs to one path template, so an operation or a
+  path item that two paths hold stays one object only where both templates
+  name the same missing parameters, and one that a webhook, a reusable path
+  item or a callback holds too is left as it was there. A duplicate
+  operationId is renamed in an operation of its own at each place after the
+  first. A fix that adds, removes or renames an entry of the reusable schemas,
+  of another kind of component or of `paths` gives that field a map of its own
+  first, so a schema whose `properties` are the same map keeps its entries.
+
+Three cases are written differently than with separate objects, in every run:
+
+- A path item that a callback holds and another place holds too is read once,
+  so its operations have one operationId at every place that holds it.
+- A place no fix reads, because the document's version does not define it (a
+  `query` operation below OAS 3.2, `webhooks` in OAS 3.0) or because it is an
+  extension (a callback entry whose key begins with `x-`), is written with the
+  fixes of an object it holds that a place the fixes do read holds too.
+- A `nullable` schema that has to be left in one place, such as a member of a
+  `oneOf` that accepts null already, is left at every place that holds it, as
+  one that a `$ref` leads to is. The validator goes on warning about it.
+
+With `WithMutableInput(true)` there is one more: where Go code uses the map of
+`paths`, of `webhooks` or of the reusable path items itself as a callback, a
+path item the path parameter fix or the operationId fix puts into that map is
+put into the callback too. A run on a copy keeps the two apart.
 
 ### Generic Schema Renaming
 

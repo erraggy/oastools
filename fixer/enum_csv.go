@@ -15,6 +15,15 @@ import (
 	"github.com/erraggy/oastools/parser"
 )
 
+// csvEnumPass is one run of the CSV enum fix over a document. It goes into each
+// object that can lead back to itself once. An enum is expanded in place, so at
+// a second place of the same object there is nothing left to do.
+type csvEnumPass struct {
+	f       *Fixer
+	result  *FixResult
+	visited visited
+}
+
 // fixCSVEnumsOAS2 expands CSV enum values in OAS 2.0 documents.
 // This handles a common pattern where enum values for integer/number types
 // are mistakenly stored as comma-separated strings (e.g., "1,2,3" instead of [1, 2, 3]).
@@ -22,37 +31,38 @@ func (f *Fixer) fixCSVEnumsOAS2(doc *parser.OAS2Document, result *FixResult) {
 	if doc == nil {
 		return
 	}
+	p := &csvEnumPass{f: f, result: result}
 
 	// Fix definitions
 	for _, name := range maputil.SortedKeys(doc.Definitions) {
-		f.fixSchemaCSVEnumsAt(doc.Definitions[name], docpath.Route{}.Child("definitions", name), result)
+		p.fixSchemaCSVEnumsAt(doc.Definitions[name], docpath.Route{}.Child("definitions", name))
 	}
 
 	// Fix parameters
 	for _, name := range maputil.SortedKeys(doc.Parameters) {
-		f.fixParameterCSVEnumsOAS2(doc.Parameters[name], docpath.Route{}.Child("parameters", name), result)
+		p.fixParameterCSVEnumsOAS2(doc.Parameters[name], docpath.Route{}.Child("parameters", name))
 	}
 
 	// Fix responses
 	for _, name := range maputil.SortedKeys(doc.Responses) {
-		f.fixResponseCSVEnumsOAS2(doc.Responses[name], docpath.Route{}.Child("responses", name), result)
+		p.fixResponseCSVEnumsOAS2(doc.Responses[name], docpath.Route{}.Child("responses", name))
 	}
 
 	// Fix path operations
 	for _, path := range maputil.SortedKeys(doc.Paths) {
-		f.fixPathItemCSVEnumsOAS2(doc.Paths[path], docpath.Route{}.Child("paths", path), result)
+		p.fixPathItemCSVEnumsOAS2(doc.Paths[path], docpath.Route{}.Child("paths", path))
 	}
 }
 
 // fixPathItemCSVEnumsOAS2 fixes CSV enums in a path item.
-func (f *Fixer) fixPathItemCSVEnumsOAS2(pathItem *parser.PathItem, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixPathItemCSVEnumsOAS2(pathItem *parser.PathItem, path docpath.Route) {
 	if pathItem == nil {
 		return
 	}
 
 	// A path item's parameters apply to every operation it holds, so they are
 	// visited once here rather than inside the operation loop below.
-	f.fixParametersCSVEnumsOAS2(pathItem.Parameters, path, result)
+	p.fixParametersCSVEnumsOAS2(pathItem.Parameters, path)
 
 	operations := parser.GetOperations(pathItem, parser.OASVersion20)
 	for _, method := range maputil.SortedKeys(operations) {
@@ -62,12 +72,12 @@ func (f *Fixer) fixPathItemCSVEnumsOAS2(pathItem *parser.PathItem, path docpath.
 		}
 		basePath := path.Key(method)
 
-		f.fixParametersCSVEnumsOAS2(op.Parameters, basePath, result)
+		p.fixParametersCSVEnumsOAS2(op.Parameters, basePath)
 
 		if op.Responses != nil {
-			f.fixResponseCSVEnumsOAS2(op.Responses.Default, basePath.Field("responses.default"), result)
+			p.fixResponseCSVEnumsOAS2(op.Responses.Default, basePath.Field("responses.default"))
 			for _, code := range maputil.SortedKeys(op.Responses.Codes) {
-				f.fixResponseCSVEnumsOAS2(op.Responses.Codes[code], basePath.Child("responses", code), result)
+				p.fixResponseCSVEnumsOAS2(op.Responses.Codes[code], basePath.Child("responses", code))
 			}
 		}
 	}
@@ -75,9 +85,9 @@ func (f *Fixer) fixPathItemCSVEnumsOAS2(pathItem *parser.PathItem, path docpath.
 
 // fixParametersCSVEnumsOAS2 fixes CSV enums in one OAS 2.0 parameter list,
 // reporting each fix by the parameter's position.
-func (f *Fixer) fixParametersCSVEnumsOAS2(params []*parser.Parameter, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixParametersCSVEnumsOAS2(params []*parser.Parameter, path docpath.Route) {
 	for i, param := range params {
-		f.fixParameterCSVEnumsOAS2(param, path.At("parameters", i), result)
+		p.fixParameterCSVEnumsOAS2(param, path.At("parameters", i))
 	}
 }
 
@@ -87,46 +97,46 @@ func (f *Fixer) fixParametersCSVEnumsOAS2(params []*parser.Parameter, path docpa
 // carries type and enum on the parameter object itself, and OAS 2.0 offers it
 // nowhere else to put them, so reaching the enum through Schema alone leaves
 // those parameters unexamined (#513).
-func (f *Fixer) fixParameterCSVEnumsOAS2(param *parser.Parameter, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixParameterCSVEnumsOAS2(param *parser.Parameter, path docpath.Route) {
 	if param == nil {
 		return
 	}
-	f.fixSchemaCSVEnumsAt(param.Schema, path.Field("schema"), result)
-	f.fixTypedCSVEnum(param.Type, &param.Enum, path, result)
-	f.fixItemsCSVEnumsOAS2(param.Items, path.Field("items"), result)
+	p.fixSchemaCSVEnumsAt(param.Schema, path.Field("schema"))
+	p.fixTypedCSVEnum(param.Type, &param.Enum, path)
+	p.fixItemsCSVEnumsOAS2(param.Items, path.Field("items"))
 }
 
 // fixResponseCSVEnumsOAS2 fixes CSV enums in one OAS 2.0 response: its schema
 // and each of its headers.
-func (f *Fixer) fixResponseCSVEnumsOAS2(resp *parser.Response, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixResponseCSVEnumsOAS2(resp *parser.Response, path docpath.Route) {
 	if resp == nil {
 		return
 	}
-	f.fixSchemaCSVEnumsAt(resp.Schema, path.Field("schema"), result)
+	p.fixSchemaCSVEnumsAt(resp.Schema, path.Field("schema"))
 	for _, name := range maputil.SortedKeys(resp.Headers) {
-		f.fixHeaderCSVEnumsOAS2(resp.Headers[name], path.Child("headers", name), result)
+		p.fixHeaderCSVEnumsOAS2(resp.Headers[name], path.Child("headers", name))
 	}
 }
 
 // fixHeaderCSVEnumsOAS2 fixes CSV enums in one OAS 2.0 response header, which
 // declares type and enum directly just as a non-body parameter does.
-func (f *Fixer) fixHeaderCSVEnumsOAS2(header *parser.Header, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixHeaderCSVEnumsOAS2(header *parser.Header, path docpath.Route) {
 	if header == nil {
 		return
 	}
-	f.fixTypedCSVEnum(header.Type, &header.Enum, path, result)
-	f.fixItemsCSVEnumsOAS2(header.Items, path.Field("items"), result)
+	p.fixTypedCSVEnum(header.Type, &header.Enum, path)
+	p.fixItemsCSVEnumsOAS2(header.Items, path.Field("items"))
 }
 
 // fixItemsCSVEnumsOAS2 fixes CSV enums down an OAS 2.0 items chain. An array
 // parameter constrains its elements here, so this is where such a parameter's
 // enum lives.
-func (f *Fixer) fixItemsCSVEnumsOAS2(items *parser.Items, path docpath.Route, result *FixResult) {
-	if items == nil {
+func (p *csvEnumPass) fixItemsCSVEnumsOAS2(items *parser.Items, path docpath.Route) {
+	if items == nil || !p.visited.first(items) {
 		return
 	}
-	f.fixTypedCSVEnum(items.Type, &items.Enum, path, result)
-	f.fixItemsCSVEnumsOAS2(items.Items, path.Field("items"), result)
+	p.fixTypedCSVEnum(items.Type, &items.Enum, path)
+	p.fixItemsCSVEnumsOAS2(items.Items, path.Field("items"))
 }
 
 // fixCSVEnumsOAS3 expands CSV enum values in OAS 3.x documents.
@@ -134,63 +144,64 @@ func (f *Fixer) fixCSVEnumsOAS3(doc *parser.OAS3Document, result *FixResult) {
 	if doc == nil {
 		return
 	}
+	p := &csvEnumPass{f: f, result: result}
 
 	if comp := doc.Components; comp != nil {
 		for _, name := range maputil.SortedKeys(comp.Schemas) {
-			f.fixSchemaCSVEnumsAt(comp.Schemas[name], docpath.Route{}.Child("components.schemas", name), result)
+			p.fixSchemaCSVEnumsAt(comp.Schemas[name], docpath.Route{}.Child("components.schemas", name))
 		}
 
 		for _, name := range maputil.SortedKeys(comp.Parameters) {
-			f.fixParameterCSVEnumsOAS3(comp.Parameters[name], docpath.Route{}.Child("components.parameters", name), result)
+			p.fixParameterCSVEnumsOAS3(comp.Parameters[name], docpath.Route{}.Child("components.parameters", name))
 		}
 
 		for _, name := range maputil.SortedKeys(comp.Headers) {
-			f.fixHeaderCSVEnumsOAS3(comp.Headers[name], docpath.Route{}.Child("components.headers", name), result)
+			p.fixHeaderCSVEnumsOAS3(comp.Headers[name], docpath.Route{}.Child("components.headers", name))
 		}
 
 		for _, name := range maputil.SortedKeys(comp.RequestBodies) {
 			if reqBody := comp.RequestBodies[name]; reqBody != nil {
-				f.fixContentCSVEnums(reqBody.Content, docpath.Route{}.Child("components.requestBodies", name).Field("content"), result)
+				p.fixContentCSVEnums(reqBody.Content, docpath.Route{}.Child("components.requestBodies", name).Field("content"))
 			}
 		}
 
 		for _, name := range maputil.SortedKeys(comp.Responses) {
-			f.fixResponseCSVEnumsOAS3(comp.Responses[name], docpath.Route{}.Child("components.responses", name), result)
+			p.fixResponseCSVEnumsOAS3(comp.Responses[name], docpath.Route{}.Child("components.responses", name))
 		}
 
 		for _, name := range maputil.SortedKeys(comp.MediaTypes) {
-			f.fixMediaTypeCSVEnums(comp.MediaTypes[name], docpath.Route{}.Child("components.mediaTypes", name), result)
+			p.fixMediaTypeCSVEnums(comp.MediaTypes[name], docpath.Route{}.Child("components.mediaTypes", name))
 		}
 
-		f.fixCallbacksCSVEnums(comp.Callbacks, docpath.Route{}, "components.callbacks", doc.OASVersion, result)
+		p.fixCallbacksCSVEnums(comp.Callbacks, docpath.Route{}, "components.callbacks", doc.OASVersion)
 
 		for _, name := range maputil.SortedKeys(comp.PathItems) {
-			f.fixPathItemCSVEnumsOAS3(comp.PathItems[name], docpath.Route{}.Child("components.pathItems", name), doc.OASVersion, result)
+			p.fixPathItemCSVEnumsOAS3(comp.PathItems[name], docpath.Route{}.Child("components.pathItems", name), doc.OASVersion)
 		}
 	}
 
 	// Fix path operations
 	for _, path := range maputil.SortedKeys(doc.Paths) {
-		f.fixPathItemCSVEnumsOAS3(doc.Paths[path], docpath.Route{}.Child("paths", path), doc.OASVersion, result)
+		p.fixPathItemCSVEnumsOAS3(doc.Paths[path], docpath.Route{}.Child("paths", path), doc.OASVersion)
 	}
 
 	// Fix webhooks, which OAS 3.1 places alongside paths rather than under them
 	for _, name := range maputil.SortedKeys(doc.Webhooks) {
-		f.fixPathItemCSVEnumsOAS3(doc.Webhooks[name], docpath.Route{}.Child("webhooks", name), doc.OASVersion, result)
+		p.fixPathItemCSVEnumsOAS3(doc.Webhooks[name], docpath.Route{}.Child("webhooks", name), doc.OASVersion)
 	}
 }
 
 // fixPathItemCSVEnumsOAS3 fixes CSV enums in an OAS 3.x path item. The version
 // decides which operations the path item may hold: TRACE arrives in 3.0, QUERY
 // and additionalOperations in 3.2.
-func (f *Fixer) fixPathItemCSVEnumsOAS3(pathItem *parser.PathItem, path docpath.Route, version parser.OASVersion, result *FixResult) {
-	if pathItem == nil {
+func (p *csvEnumPass) fixPathItemCSVEnumsOAS3(pathItem *parser.PathItem, path docpath.Route, version parser.OASVersion) {
+	if pathItem == nil || !p.visited.first(pathItem) {
 		return
 	}
 
 	// A path item's parameters apply to every operation it holds, so they are
 	// visited once here rather than inside the operation loop below.
-	f.fixParametersCSVEnumsOAS3(pathItem.Parameters, path, result)
+	p.fixParametersCSVEnumsOAS3(pathItem.Parameters, path)
 
 	operations := parser.GetOperations(pathItem, version)
 	for _, method := range maputil.SortedKeys(operations) {
@@ -200,18 +211,18 @@ func (f *Fixer) fixPathItemCSVEnumsOAS3(pathItem *parser.PathItem, path docpath.
 		}
 		basePath := docpath.OperationAt(path, pathItem.AdditionalOperations, method, op)
 
-		f.fixParametersCSVEnumsOAS3(op.Parameters, basePath, result)
+		p.fixParametersCSVEnumsOAS3(op.Parameters, basePath)
 
 		if op.RequestBody != nil {
-			f.fixContentCSVEnums(op.RequestBody.Content, basePath.Field("requestBody.content"), result)
+			p.fixContentCSVEnums(op.RequestBody.Content, basePath.Field("requestBody.content"))
 		}
 
-		f.fixCallbacksCSVEnums(op.Callbacks, basePath, "callbacks", version, result)
+		p.fixCallbacksCSVEnums(op.Callbacks, basePath, "callbacks", version)
 
 		if op.Responses != nil {
-			f.fixResponseCSVEnumsOAS3(op.Responses.Default, basePath.Field("responses.default"), result)
+			p.fixResponseCSVEnumsOAS3(op.Responses.Default, basePath.Field("responses.default"))
 			for _, code := range maputil.SortedKeys(op.Responses.Codes) {
-				f.fixResponseCSVEnumsOAS3(op.Responses.Codes[code], basePath.Child("responses", code), result)
+				p.fixResponseCSVEnumsOAS3(op.Responses.Codes[code], basePath.Child("responses", code))
 			}
 		}
 	}
@@ -219,90 +230,89 @@ func (f *Fixer) fixPathItemCSVEnumsOAS3(pathItem *parser.PathItem, path docpath.
 
 // fixParametersCSVEnumsOAS3 fixes CSV enums in one OAS 3.x parameter list,
 // reporting each fix by the parameter's position.
-func (f *Fixer) fixParametersCSVEnumsOAS3(params []*parser.Parameter, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixParametersCSVEnumsOAS3(params []*parser.Parameter, path docpath.Route) {
 	for i, param := range params {
-		f.fixParameterCSVEnumsOAS3(param, path.At("parameters", i), result)
+		p.fixParameterCSVEnumsOAS3(param, path.At("parameters", i))
 	}
 }
 
 // fixParameterCSVEnumsOAS3 fixes CSV enums in one OAS 3.x parameter. A
 // parameter describes its values through either schema or content, never both.
-func (f *Fixer) fixParameterCSVEnumsOAS3(param *parser.Parameter, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixParameterCSVEnumsOAS3(param *parser.Parameter, path docpath.Route) {
 	if param == nil {
 		return
 	}
-	f.fixSchemaCSVEnumsAt(param.Schema, path.Field("schema"), result)
-	f.fixContentCSVEnums(param.Content, path.Field("content"), result)
+	p.fixSchemaCSVEnumsAt(param.Schema, path.Field("schema"))
+	p.fixContentCSVEnums(param.Content, path.Field("content"))
 }
 
 // fixHeaderCSVEnumsOAS3 fixes CSV enums in one OAS 3.x header, which takes the
 // same schema-or-content form as a parameter.
-func (f *Fixer) fixHeaderCSVEnumsOAS3(header *parser.Header, path docpath.Route, result *FixResult) {
-	if header == nil {
+func (p *csvEnumPass) fixHeaderCSVEnumsOAS3(header *parser.Header, path docpath.Route) {
+	if header == nil || !p.visited.first(header) {
 		return
 	}
-	f.fixSchemaCSVEnumsAt(header.Schema, path.Field("schema"), result)
-	f.fixContentCSVEnums(header.Content, path.Field("content"), result)
+	p.fixSchemaCSVEnumsAt(header.Schema, path.Field("schema"))
+	p.fixContentCSVEnums(header.Content, path.Field("content"))
 }
 
 // fixResponseCSVEnumsOAS3 fixes CSV enums in one OAS 3.x response: each media
 // type it offers and each of its headers.
-func (f *Fixer) fixResponseCSVEnumsOAS3(resp *parser.Response, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixResponseCSVEnumsOAS3(resp *parser.Response, path docpath.Route) {
 	if resp == nil {
 		return
 	}
-	f.fixContentCSVEnums(resp.Content, path.Field("content"), result)
+	p.fixContentCSVEnums(resp.Content, path.Field("content"))
 	for _, name := range maputil.SortedKeys(resp.Headers) {
-		f.fixHeaderCSVEnumsOAS3(resp.Headers[name], path.Child("headers", name), result)
+		p.fixHeaderCSVEnumsOAS3(resp.Headers[name], path.Child("headers", name))
 	}
 }
 
 // fixContentCSVEnums fixes CSV enums in every media type of a content map.
-func (f *Fixer) fixContentCSVEnums(content map[string]*parser.MediaType, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixContentCSVEnums(content map[string]*parser.MediaType, path docpath.Route) {
 	for _, mediaType := range maputil.SortedKeys(content) {
-		f.fixMediaTypeCSVEnums(content[mediaType], path.Key(mediaType), result)
+		p.fixMediaTypeCSVEnums(content[mediaType], path.Key(mediaType))
 	}
 }
 
 // fixMediaTypeCSVEnums fixes CSV enums in one media type: the schema of the
 // payload, and the schema of each item when the payload is sequential.
-func (f *Fixer) fixMediaTypeCSVEnums(mediaType *parser.MediaType, path docpath.Route, result *FixResult) {
-	if mediaType == nil {
+func (p *csvEnumPass) fixMediaTypeCSVEnums(mediaType *parser.MediaType, path docpath.Route) {
+	if mediaType == nil || !p.visited.first(mediaType) {
 		return
 	}
-	f.fixSchemaCSVEnumsAt(mediaType.Schema, path.Field("schema"), result)
-	f.fixSchemaCSVEnumsAt(mediaType.ItemSchema, path.Field("itemSchema"), result)
-	f.fixEncodingsCSVEnums(mediaType.Encoding, mediaType.ItemEncoding, mediaType.PrefixEncoding, path, result)
+	p.fixSchemaCSVEnumsAt(mediaType.Schema, path.Field("schema"))
+	p.fixSchemaCSVEnumsAt(mediaType.ItemSchema, path.Field("itemSchema"))
+	p.fixEncodingsCSVEnums(mediaType.Encoding, mediaType.ItemEncoding, mediaType.PrefixEncoding, path)
 }
 
 // fixEncodingCSVEnums fixes CSV enums in one encoding: the headers it declares
 // for the part it encodes, and the encodings it nests.
-func (f *Fixer) fixEncodingCSVEnums(encoding *parser.Encoding, path docpath.Route, result *FixResult) {
-	if encoding == nil {
+func (p *csvEnumPass) fixEncodingCSVEnums(encoding *parser.Encoding, path docpath.Route) {
+	if encoding == nil || !p.visited.first(encoding) {
 		return
 	}
 	for _, name := range maputil.SortedKeys(encoding.Headers) {
-		f.fixHeaderCSVEnumsOAS3(encoding.Headers[name], path.Child("headers", name), result)
+		p.fixHeaderCSVEnumsOAS3(encoding.Headers[name], path.Child("headers", name))
 	}
-	f.fixEncodingsCSVEnums(encoding.Encoding, encoding.ItemEncoding, encoding.PrefixEncoding, path, result)
+	p.fixEncodingsCSVEnums(encoding.Encoding, encoding.ItemEncoding, encoding.PrefixEncoding, path)
 }
 
 // fixEncodingsCSVEnums fixes CSV enums in the three places an encoding may
 // nest another, which a media type and an encoding hold alike: by property
 // name, for each item of a sequence, and positionally for its leading items.
-func (f *Fixer) fixEncodingsCSVEnums(
+func (p *csvEnumPass) fixEncodingsCSVEnums(
 	byName map[string]*parser.Encoding,
 	item *parser.Encoding,
 	prefix []*parser.Encoding,
 	path docpath.Route,
-	result *FixResult,
 ) {
 	for _, name := range maputil.SortedKeys(byName) {
-		f.fixEncodingCSVEnums(byName[name], path.Child("encoding", name), result)
+		p.fixEncodingCSVEnums(byName[name], path.Child("encoding", name))
 	}
-	f.fixEncodingCSVEnums(item, path.Field("itemEncoding"), result)
+	p.fixEncodingCSVEnums(item, path.Field("itemEncoding"))
 	for i, encoding := range prefix {
-		f.fixEncodingCSVEnums(encoding, path.At("prefixEncoding", i), result)
+		p.fixEncodingCSVEnums(encoding, path.At("prefixEncoding", i))
 	}
 }
 
@@ -310,12 +320,11 @@ func (f *Fixer) fixEncodingsCSVEnums(
 // the object at path. Each callback holds path items keyed by a runtime
 // expression, so an enum may be declared as deeply inside one as inside the
 // document's own paths.
-func (f *Fixer) fixCallbacksCSVEnums(
+func (p *csvEnumPass) fixCallbacksCSVEnums(
 	callbacks map[string]*parser.Callback,
 	path docpath.Route,
 	field string,
 	version parser.OASVersion,
-	result *FixResult,
 ) {
 	for _, name := range maputil.SortedKeys(callbacks) {
 		callback := callbacks[name]
@@ -324,22 +333,22 @@ func (f *Fixer) fixCallbacksCSVEnums(
 		}
 		at := path.Child(field, name)
 		for _, expression := range maputil.SortedKeys(*callback) {
-			f.fixPathItemCSVEnumsOAS3((*callback)[expression], at.Key(expression), version, result)
+			p.fixPathItemCSVEnumsOAS3((*callback)[expression], at.Key(expression), version)
 		}
 	}
 }
 
 // fixSchemaCSVEnumsAt recursively fixes CSV enum values in a schema.
-func (f *Fixer) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route, result *FixResult) {
-	if schema == nil {
+func (p *csvEnumPass) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route) {
+	if schema == nil || !p.visited.first(schema) {
 		return
 	}
 
-	f.fixTypedCSVEnum(csvEnumType(schema), &schema.Enum, path, result)
+	p.fixTypedCSVEnum(csvEnumType(schema), &schema.Enum, path)
 
 	// Recurse into nested schemas
 	for _, propName := range maputil.SortedKeys(schema.Properties) {
-		f.fixSchemaCSVEnumsAt(schema.Properties[propName], path.Child("properties", propName), result)
+		p.fixSchemaCSVEnumsAt(schema.Properties[propName], path.Child("properties", propName))
 	}
 
 	// Schema-or-bool fields, each of which may also hold the OAS 2.0 tuple form
@@ -354,7 +363,7 @@ func (f *Fixer) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route, r
 		{"unevaluatedItems", schema.UnevaluatedItems},
 	} {
 		for i, contained := range schemautil.SchemaOrBoolSchemas(field.value) {
-			f.fixSchemaCSVEnumsAt(contained, path.At(field.name, i), result)
+			p.fixSchemaCSVEnumsAt(contained, path.At(field.name, i))
 		}
 	}
 
@@ -369,7 +378,7 @@ func (f *Fixer) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route, r
 		{"prefixItems", schema.PrefixItems},
 	} {
 		for i, member := range branch.schemas {
-			f.fixSchemaCSVEnumsAt(member, path.At(branch.name, i), result)
+			p.fixSchemaCSVEnumsAt(member, path.At(branch.name, i))
 		}
 	}
 
@@ -387,7 +396,7 @@ func (f *Fixer) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route, r
 		{"contentSchema", schema.ContentSchema},
 	} {
 		if single.schema != nil {
-			f.fixSchemaCSVEnumsAt(single.schema, path.Field(single.name), result)
+			p.fixSchemaCSVEnumsAt(single.schema, path.Field(single.name))
 		}
 	}
 
@@ -401,7 +410,7 @@ func (f *Fixer) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route, r
 		{"$defs", schema.Defs},
 	} {
 		for _, name := range maputil.SortedKeys(keyed.schemas) {
-			f.fixSchemaCSVEnumsAt(keyed.schemas[name], path.Child(keyed.name, name), result)
+			p.fixSchemaCSVEnumsAt(keyed.schemas[name], path.Child(keyed.name, name))
 		}
 	}
 }
@@ -430,26 +439,26 @@ func csvEnumType(schema *parser.Schema) string {
 // The enum is addressed through a pointer because the declaration may be a
 // schema's or an OAS 2.0 parameter's, header's, or items' own, and those share
 // no type.
-func (f *Fixer) fixTypedCSVEnum(schemaType string, enum *[]any, path docpath.Route, result *FixResult) {
+func (p *csvEnumPass) fixTypedCSVEnum(schemaType string, enum *[]any, path docpath.Route) {
 	// A run that has reached MaxOutputBytes expands nothing more. The walk goes
 	// on to its end, which costs no more than reading the document.
-	if result.output.reached {
+	if p.result.output.reached {
 		return
 	}
 	// The expansion stops at one value more than there is room for, which add
 	// then refuses: one enum can list a CSV text any number of times.
-	expanded, skipped, hadExpansion := expandCSVEnumValues(schemaType, *enum, result.output.room(enumValueBytes))
+	expanded, skipped, hadExpansion := expandCSVEnumValues(schemaType, *enum, p.result.output.room(enumValueBytes))
 	if !hadExpansion || len(expanded) == 0 {
 		return
 	}
-	if !result.output.add(FixTypeEnumCSVExpanded, int64(len(expanded))*enumValueBytes) {
+	if !p.result.output.add(FixTypeEnumCSVExpanded, int64(len(expanded))*enumValueBytes) {
 		return
 	}
 
 	before := *enum
 	*enum = expanded
 
-	f.addFix(result, func() Fix {
+	p.f.addFix(p.result, func() Fix {
 		description := fmt.Sprintf("expanded CSV enum string to %d individual values", len(expanded))
 		if skipped.count > 0 {
 			description = fmt.Sprintf("expanded CSV enum string to %d values (skipped %d invalid: %s)",

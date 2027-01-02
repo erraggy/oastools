@@ -4,6 +4,7 @@ package fixer
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/erraggy/oastools/internal/doccopy"
 	"github.com/erraggy/oastools/internal/maputil"
@@ -22,7 +23,8 @@ func (f *Fixer) fixOAS2(parseResult parser.ParseResult, result *FixResult) (*Fix
 	// The passes write to doc. The caller's document is theirs unless they
 	// handed it over, and a dry run changes no document at all, so both get a
 	// copy to write to. A document built in Go may hold itself, and the
-	// generated DeepCopy never returns from one that does.
+	// generated DeepCopy never returns from one that does. It may also hold one
+	// object at many places, and the copy holds one there too.
 	doc := srcDoc
 	if f.DryRun || !f.MutableInput {
 		doc = doccopy.Copy(srcDoc)
@@ -44,16 +46,21 @@ func (f *Fixer) fixOAS2(parseResult parser.ParseResult, result *FixResult) (*Fix
 // fixMissingPathParametersOAS2 adds missing path parameters to an OAS 2.0 document.
 // Fixes are applied in sorted order (by path, method, parameter name) for deterministic output.
 func (f *Fixer) fixMissingPathParametersOAS2(doc *parser.OAS2Document, result *FixResult) {
-	f.fixMissingPathParameters(doc.Paths, parser.OASVersion20, paramutil.NewOAS2Resolver(doc), result)
+	f.fixMissingPathParameters(pathItemsOAS2(doc), paramutil.NewOAS2Resolver(doc), result)
 }
 
 // fixMissingPathParameters is the shared implementation for both OAS versions.
 // resolver looks through $refs into the document's reusable parameter
 // definitions so an already-declared parameter is not added a second time.
-func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, version parser.OASVersion, resolver paramutil.Resolver, result *FixResult) {
+//
+// Only a path has a template, so the pass reads the path items of paths alone,
+// and walk says what else holds one of them or one of their operations.
+func (f *Fixer) fixMissingPathParameters(walk pathItemWalk, resolver paramutil.Resolver, result *FixResult) {
+	paths, version := walk.maps[0].items, walk.version
 	if paths == nil {
 		return
 	}
+	places := operationPlaces{walk: walk}
 
 	// Sort path patterns for deterministic order
 	pathPatterns := maputil.SortedKeys(paths)
@@ -80,13 +87,41 @@ func (f *Fixer) fixMissingPathParameters(paths map[string]*parser.PathItem, vers
 				continue
 			}
 
-			// Find missing parameters
-			missingParams := findMissingPathParams(undeclared, op, resolver)
-			if len(missingParams) == 0 {
+			// An operation an earlier place holds too has the parameters that
+			// place was missing, and is read as it was before.
+			declared, earlier := op.Parameters, places.changed[op]
+			if earlier != nil {
+				declared = earlier.before
+			}
+			missingParams := findMissingPathParams(undeclared, declared, resolver)
+			if earlier != nil && slices.Equal(missingParams, earlier.added) {
+				continue // the parameters it was given are the ones this place needs
+			}
+			if len(missingParams) == 0 && earlier == nil {
 				continue
 			}
 			if !result.output.add(FixTypeMissingPathParameter, addedParametersSize(missingParams, version == parser.OASVersion20)) {
 				return
+			}
+			if !places.onlyAt(op, operationPlace{path: pathPattern, method: method}) {
+				// Another place holds the operation, and needs other parameters
+				// or none. This one gets an operation of its own, in a path item
+				// of its own where another place holds that too, which is never
+				// so for one made here.
+				if places.shared(pathItem) {
+					pathItem = ownPathItem(pathItem)
+					paths[pathPattern] = pathItem
+				}
+				op = ownOperation(pathItem, method, op)
+				op.Parameters = declared
+			} else if len(missingParams) > 0 {
+				places.changed[op] = &addedParameters{before: declared, added: missingParams}
+			}
+			// The list is one another operation may hold, with room a second
+			// list would be written into, so the parameters go into a list of
+			// this operation's own.
+			if len(missingParams) > 0 {
+				op.Parameters = append(make([]*parser.Parameter, 0, len(op.Parameters)+len(missingParams)), op.Parameters...)
 			}
 			// One text for every parameter the operation is missing, since they
 			// are all added to the same list. It is written for the first fix the
@@ -131,7 +166,7 @@ func (f *Fixer) fixInvalidSchemaNamesOAS2(doc *parser.OAS2Document, result *FixR
 	}
 
 	// Rename invalid schemas and get the ref rename map
-	refRenames := f.renameInvalidSchemas(doc.Definitions, doc, result)
+	refRenames := f.renameInvalidSchemas(&doc.Definitions, doc, result)
 	if len(refRenames.refs) == 0 {
 		return
 	}
@@ -207,10 +242,9 @@ func (f *Fixer) pruneUnusedSchemasOAS2(doc *parser.OAS2Document, result *FixResu
 	// Collect all refs in the document
 	collector := newPassCollector(parser.OASVersion20)
 	collector.CollectOAS2(doc)
-	collector.logWarnings()
 
 	// Prune unreferenced schemas
-	f.pruneSchemas(doc.Definitions, collector, doc, result)
+	f.pruneSchemas(&doc.Definitions, collector, doc, result)
 
 	// Set definitions to nil if empty after pruning
 	if len(doc.Definitions) == 0 {

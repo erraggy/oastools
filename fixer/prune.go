@@ -7,7 +7,6 @@ package fixer
 import (
 	"container/heap"
 	"fmt"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,15 +20,15 @@ import (
 
 // collectPolymorphicSchemaRefs collects refs from a schema-or-bool field, plus the
 // raw map form that [schemautil.SchemaOrBoolSchemas] does not cover.
-func collectPolymorphicSchemaRefs(refs *[]string, field any, names *refNames, visited map[*parser.Schema]bool) {
+func collectPolymorphicSchemaRefs(refs *[]string, field any, names *refNames) {
 	if field == nil {
 		return
 	}
 	for _, s := range schemautil.SchemaOrBoolSchemas(field) {
-		collectSchemaRefsRecursive(refs, s, names, visited)
+		collectSchemaRefsRecursive(refs, s, names)
 	}
 	if mapField, ok := field.(map[string]any); ok {
-		collectRefsFromMap(refs, mapField, names, make(map[uintptr]bool))
+		collectRefsFromMap(refs, mapField, names)
 	}
 }
 
@@ -238,6 +237,11 @@ type refNames struct {
 	// undoing an escape. One reference can be written at many places for the
 	// cost of one, as a YAML alias does, so its names are made once.
 	decoded map[string][]string
+
+	// visited holds the schemas the pass has collected from, those written as
+	// a map included. What they refer to is known, so none is read again, for
+	// another schema that holds it either.
+	visited visited
 }
 
 func newRefNames(prefix string) *refNames {
@@ -307,85 +311,84 @@ func collectSchemaRefs(schema *parser.Schema, prefix string) []string {
 	return newRefNames(prefix).collect(schema)
 }
 
-// collect is [collectSchemaRefs] for a reader that is used for a whole pass.
+// collect is [collectSchemaRefs] for a reader that is used for a whole pass: it
+// leaves out what it has returned for a schema held at two places.
 func (r *refNames) collect(schema *parser.Schema) []string {
-	visited := make(map[*parser.Schema]bool)
 	refs := make([]string, 0, 32)
-	collectSchemaRefsRecursive(&refs, schema, r, visited)
+	collectSchemaRefsRecursive(&refs, schema, r)
 	return refs
 }
 
 // appendOptionalSchemaRefs appends refs from an optional schema field if non-nil.
 // This helper reduces duplication in collectSchemaRefsRecursive.
-func appendOptionalSchemaRefs(refs *[]string, s *parser.Schema, names *refNames, visited map[*parser.Schema]bool) {
+func appendOptionalSchemaRefs(refs *[]string, s *parser.Schema, names *refNames) {
 	if s != nil {
-		collectSchemaRefsRecursive(refs, s, names, visited)
+		collectSchemaRefsRecursive(refs, s, names)
 	}
 }
 
 // collectSchemaRefsRecursive is the internal implementation with circular reference protection.
 // It appends found refs to the pre-allocated slice pointed to by refs.
-func collectSchemaRefsRecursive(refs *[]string, schema *parser.Schema, names *refNames, visited map[*parser.Schema]bool) {
-	if schema == nil || visited[schema] {
+func collectSchemaRefsRecursive(refs *[]string, schema *parser.Schema, names *refNames) {
+	if schema == nil || !names.visited.first(schema) {
 		return
 	}
-	visited[schema] = true
 
 	// Direct schema ref
 	*refs = names.append(*refs, schema.Ref)
 
 	// Properties
 	for _, propSchema := range schema.Properties {
-		collectSchemaRefsRecursive(refs, propSchema, names, visited)
+		collectSchemaRefsRecursive(refs, propSchema, names)
 	}
 
 	// Schema-or-bool fields
-	collectPolymorphicSchemaRefs(refs, schema.AdditionalProperties, names, visited)
-	collectPolymorphicSchemaRefs(refs, schema.Items, names, visited)
-	collectPolymorphicSchemaRefs(refs, schema.AdditionalItems, names, visited)
+	collectPolymorphicSchemaRefs(refs, schema.AdditionalProperties, names)
+	collectPolymorphicSchemaRefs(refs, schema.Items, names)
+	collectPolymorphicSchemaRefs(refs, schema.AdditionalItems, names)
 
 	// Schema composition
 	for _, s := range schema.AllOf {
-		collectSchemaRefsRecursive(refs, s, names, visited)
+		collectSchemaRefsRecursive(refs, s, names)
 	}
 	for _, s := range schema.AnyOf {
-		collectSchemaRefsRecursive(refs, s, names, visited)
+		collectSchemaRefsRecursive(refs, s, names)
 	}
 	for _, s := range schema.OneOf {
-		collectSchemaRefsRecursive(refs, s, names, visited)
+		collectSchemaRefsRecursive(refs, s, names)
 	}
-	appendOptionalSchemaRefs(refs, schema.Not, names, visited)
+	appendOptionalSchemaRefs(refs, schema.Not, names)
 
 	// OAS 3.1+ / JSON Schema Draft 2020-12 fields
 	for _, s := range schema.PrefixItems {
-		collectSchemaRefsRecursive(refs, s, names, visited)
+		collectSchemaRefsRecursive(refs, s, names)
 	}
-	appendOptionalSchemaRefs(refs, schema.Contains, names, visited)
-	appendOptionalSchemaRefs(refs, schema.PropertyNames, names, visited)
+	appendOptionalSchemaRefs(refs, schema.Contains, names)
+	appendOptionalSchemaRefs(refs, schema.PropertyNames, names)
 	for _, depSchema := range schema.DependentSchemas {
-		collectSchemaRefsRecursive(refs, depSchema, names, visited)
+		collectSchemaRefsRecursive(refs, depSchema, names)
 	}
 
 	// JSON Schema 2020-12 unevaluated keywords, also schema-or-bool
-	collectPolymorphicSchemaRefs(refs, schema.UnevaluatedProperties, names, visited)
-	collectPolymorphicSchemaRefs(refs, schema.UnevaluatedItems, names, visited)
+	collectPolymorphicSchemaRefs(refs, schema.UnevaluatedProperties, names)
+	collectPolymorphicSchemaRefs(refs, schema.UnevaluatedItems, names)
 
 	// JSON Schema 2020-12 content keywords
-	appendOptionalSchemaRefs(refs, schema.ContentSchema, names, visited)
+	appendOptionalSchemaRefs(refs, schema.ContentSchema, names)
 
 	// Conditional schemas (OAS 3.1+)
-	appendOptionalSchemaRefs(refs, schema.If, names, visited)
-	appendOptionalSchemaRefs(refs, schema.Then, names, visited)
-	appendOptionalSchemaRefs(refs, schema.Else, names, visited)
+	appendOptionalSchemaRefs(refs, schema.If, names)
+	appendOptionalSchemaRefs(refs, schema.Then, names)
+	appendOptionalSchemaRefs(refs, schema.Else, names)
 
 	// $defs (OAS 3.1+)
 	for _, defSchema := range schema.Defs {
-		collectSchemaRefsRecursive(refs, defSchema, names, visited)
+		collectSchemaRefsRecursive(refs, defSchema, names)
 	}
 
 	// Pattern properties
 	for _, propSchema := range schema.PatternProperties {
-		collectSchemaRefsRecursive(refs, propSchema, names, visited)
+		collectSchemaRefsRecursive(refs, propSchema, names)
 	}
 
 	// Discriminator mapping values are references
@@ -476,16 +479,23 @@ func isPathItemEmpty(pathItem *parser.PathItem, version parser.OASVersion) bool 
 }
 
 // pruneEmptyPaths removes path items that have no operations defined.
-// This is a shared implementation used by both OAS 2.0 and OAS 3.x.
-func (f *Fixer) pruneEmptyPaths(paths parser.Paths, result *FixResult, version parser.OASVersion) {
+// This is a shared implementation used by both OAS 2.0 and OAS 3.x. held is the
+// document's field, which is given a map of its own before a path is removed
+// (see ownMap).
+func (f *Fixer) pruneEmptyPaths(held *parser.Paths, result *FixResult, version parser.OASVersion) {
+	paths := *held
 	if paths == nil {
 		return
 	}
 
 	// Sorted so that the fixes are recorded in one order.
+	own := false
 	for _, pathKey := range maputil.SortedKeys(paths) {
 		pathItem := paths[pathKey]
 		if isPathItemEmpty(pathItem, version) {
+			if !own {
+				paths, own = ownMap(held), true
+			}
 			delete(paths, pathKey)
 			f.addFix(result, func() Fix {
 				return Fix{
@@ -689,20 +699,18 @@ func isComponentsEmpty(comp *parser.Components) bool {
 
 // collectRefsFromMap extracts schema references from a raw map[string]any, which a
 // schema-or-bool field may hold in a document built in Go. It reads the keywords
-// [RefCollector] reads, and defaultMapping. visited holds the maps read already, since one may hold itself.
-func collectRefsFromMap(refs *[]string, m map[string]any, names *refNames, visited map[uintptr]bool) {
-	id := reflect.ValueOf(m).Pointer()
-	if visited[id] {
+// [RefCollector] reads, and defaultMapping. A map is read once, since one may hold itself.
+func collectRefsFromMap(refs *[]string, m map[string]any, names *refNames) {
+	if !names.visited.first(mapAsObject(m)) {
 		return
 	}
-	visited[id] = true
 
 	if refStr, ok := m["$ref"].(string); ok {
 		*refs = names.append(*refs, refStr)
 	}
 	collect := func(value any) {
 		if schema, ok := value.(map[string]any); ok {
-			collectRefsFromMap(refs, schema, names, visited)
+			collectRefsFromMap(refs, schema, names)
 		}
 	}
 	for _, key := range []string{

@@ -2,6 +2,7 @@ package generator
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/equalutil"
@@ -428,6 +429,25 @@ func (cg *oas3CodeGenerator) buildAllOfTypeDefinition(typeName, originalName str
 		}
 	}
 
+	// The embedded type keeps its Go name. Only a selector that would be a
+	// JSON method name needs to become an explicitly named field.
+	if cg.unions.methods[typeName] {
+		for _, name := range allOfData.EmbeddedTypes {
+			field := besideJSONMethods(name)
+			if field == name {
+				continue
+			}
+			for slices.ContainsFunc(allOfData.Fields, func(f FieldData) bool { return f.Name == field }) {
+				field += "_"
+			}
+			if allOfData.fieldNames == nil {
+				allOfData.fieldNames = make(map[string]string)
+			}
+			cg.result.limit.build(len(field))
+			allOfData.fieldNames[name] = field
+		}
+	}
+
 	cg.setEmbeddedJSON(allOfData, schema, "components.schemas."+originalName)
 
 	return TypeDefinition{
@@ -475,6 +495,20 @@ func (cg *oas3CodeGenerator) buildOneOfTypeDefinition(typeName, originalName str
 			}
 			seen[refType] = true
 			cg.result.limit.build(2 * len(refType))
+			// Keep the original variant identity for discriminator mappings,
+			// recursive-type analysis and the type of a new value. Rename only
+			// its field when the union will declare a method of that name.
+			if refType == "MarshalJSON" || hasDiscriminator && refType == "UnmarshalJSON" {
+				field := besideJSONMethods(refType)
+				if field == oneOfData.DiscriminatorField {
+					field += "_"
+				}
+				if oneOfData.fieldNames == nil {
+					oneOfData.fieldNames = make(map[string]string)
+				}
+				cg.result.limit.build(len(field))
+				oneOfData.fieldNames[refType] = field
+			}
 			oneOfData.Variants = append(oneOfData.Variants, OneOfVariant{
 				Name: refType,
 				Type: "*" + refType,
