@@ -2,10 +2,13 @@ package fixer
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/erraggy/oastools/internal/docpath"
+	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/internal/stringutil"
@@ -332,7 +335,7 @@ func (f *Fixer) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route, r
 		return
 	}
 
-	f.fixTypedCSVEnum(schemautil.GetPrimaryType(schema), &schema.Enum, path, result)
+	f.fixTypedCSVEnum(csvEnumType(schema), &schema.Enum, path, result)
 
 	// Recurse into nested schemas
 	for _, propName := range maputil.SortedKeys(schema.Properties) {
@@ -400,6 +403,26 @@ func (f *Fixer) fixSchemaCSVEnumsAt(schema *parser.Schema, path docpath.Route, r
 		for _, name := range maputil.SortedKeys(keyed.schemas) {
 			f.fixSchemaCSVEnumsAt(keyed.schemas[name], path.Child(keyed.name, name), result)
 		}
+	}
+}
+
+// csvEnumType returns the type an expanded enum of schema would have: number or
+// integer, the wider one where the schema names both, and "" where the schema
+// names neither or a string as well, which a CSV text is a valid value of.
+func csvEnumType(schema *parser.Schema) string {
+	if len(schema.Enum) == 0 {
+		return ""
+	}
+	types := schemautil.GetSchemaTypes(schema)
+	switch {
+	case slices.Contains(types, "string"):
+		return ""
+	case slices.Contains(types, "number"):
+		return "number"
+	case slices.Contains(types, "integer"):
+		return "integer"
+	default:
+		return ""
 	}
 }
 
@@ -557,18 +580,50 @@ func expandCSVEnumValues(schemaType string, enum []any, most int) (expanded []an
 	return expanded, skipped, hadExpansion
 }
 
+// maxExactInteger is the size from which a float64 may stand for an integer
+// other than the one written.
+const maxExactInteger = 1 << 53
+
+// maxNumberText is the longest text, in bytes, that is read as a number.
+// strconv.ParseFloat keeps 800 digits and reads the first five of an exponent.
+// Past the one, or with enough zeros to make up for the other, it reads some
+// texts as another number: 1 written as 0.000...1e100000 as 0.
+const maxNumberText = 800
+
 // parseNumericValue parses a string into the numeric type schemaType names, and
 // reports whether it is one. It makes no error to say why not: a CSV text can
-// hold any number of parts that are not.
+// hold any number of parts that are not. NaN and the infinities are none, since
+// JSON has no way to write them, and neither is a text over maxNumberText.
+//
+// A whole number written in digits alone is an int64 or a uint64 under either
+// type, and is read in base 10 whatever it begins with: a float64 would round a
+// large one, and YAML would spell a million 1e+06. One written with a point or an
+// exponent is a float64 under "number".
 func parseNumericValue(s string, schemaType string) (any, bool) {
-	switch schemaType {
-	case "integer":
-		v, err := strconv.ParseInt(s, 10, 64)
-		return v, err == nil
-	case "number":
-		v, err := strconv.ParseFloat(s, 64)
-		return v, err == nil
-	default:
+	if schemaType != "integer" && schemaType != "number" || len(s) > maxNumberText {
 		return nil, false
 	}
+	// A part that is no number is refused here, by the one call that makes an
+	// error of its own for it.
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil, false
+	}
+	if v != math.Trunc(v) {
+		return v, schemaType == "number"
+	}
+	if whole, err := strconv.ParseInt(s, 10, 64); err == nil {
+		return whole, true
+	}
+	if v >= math.MaxInt64 {
+		if whole, err := strconv.ParseUint(s, 10, 64); err == nil {
+			return whole, true
+		}
+	}
+	if schemaType == "number" {
+		return v, true
+	}
+	// JSON Schema counts 1.0 and 1e3 as integers, in JSON's spelling, and not
+	// 1.9999999999999999, which v holds as 2.
+	return int64(v), math.Abs(v) < maxExactInteger && equalutil.IsWholeJSONNumber(s)
 }

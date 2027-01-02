@@ -411,7 +411,7 @@ func (j *Joiner) mergeOAS2Arrays(joined, source *parser.OAS2Document, ctx docume
 	if j.config.MergeArrays && ctx.docIndex > 0 {
 		joined.Consumes = j.mergeUniqueStrings(joined.Consumes, source.Consumes)
 		joined.Produces = j.mergeUniqueStrings(joined.Produces, source.Produces)
-		joined.Security = append(joined.Security, copySecurityRequirements(source.Security)...)
+		joined.Security = mergeSecurityRequirements(joined.Security, source.Security)
 	}
 
 	// The first document's tags are copied with the joined document.

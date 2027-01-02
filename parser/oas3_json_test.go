@@ -119,11 +119,13 @@ func TestOAS3DocumentMarshalJSON(t *testing.T) {
 			},
 			validate: func(t *testing.T, result string) {
 				// Empty slices/maps/strings should be omitted
-				omittedFields := []string{"servers", "security", "tags", "jsonSchemaDialect"}
+				omittedFields := []string{"servers", "tags", "jsonSchemaDialect"}
 				for _, field := range omittedFields {
 					fieldPattern := `"` + field + `":`
 					assert.NotContains(t, result, fieldPattern)
 				}
+				// An empty security list is a value the author wrote (#819).
+				assert.Contains(t, result, `"security":[]`)
 				// An empty paths or webhooks is written: each satisfies a
 				// requirement that the field be present.
 				assert.Contains(t, result, `"paths":{}`)

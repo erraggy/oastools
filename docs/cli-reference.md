@@ -192,6 +192,7 @@ The fix command automatically corrects common validation errors in OpenAPI speci
 - **Path parameters missing `required`**: Sets `required: true` on existing `in: path` parameters that omit it, the only value any OAS version permits. Applies to reusable parameter definitions and to path item and operation parameters, under `paths`, `webhooks`, `components.pathItems` and callbacks; parameters that are a `$ref` are fixed in the definition they name
 - **Invalid schema names** (`--fix-schema-names`): Renames schemas whose names are illegal for the document's OAS version (OAS 3.x allows only `^[a-zA-Z0-9._-]+$` in Components keys, OAS 2.0 has no charset constraint but still gets bracket/special-character names cleaned up) using configurable naming strategies, then rewrites every `$ref` and discriminator mapping value that pointed to the old name
 - **Stub missing references** (`--stub-missing-refs`): Creates stub definitions for local `$ref` pointers to a component the document does not define. Schemas get empty `{}` stubs, responses get stubs with configurable descriptions, and request bodies, headers, examples, callbacks and (from OAS 3.1) path items get the emptiest stub that is valid. A missing parameter, link or security scheme gets none, since it needs something only the author knows, such as the parameter's name. Nor does a pointer that leads nowhere inside a component that is defined, or a request body, header, example, callback or path item under a name OAS 3.x does not allow. `validate` still reports these
+- **CSV enums** (`--expand-csv-enums`): Splits an `integer` or `number` enum written as one comma-separated string (`enum: ["1,2,3"]`, as some generators write it) into its values (`enum: [1, 2, 3]`). As written it allows no value at all. A part that is not a number of that type is left out and named in the report. Where the type also allows a string, the enum stays as it is. The comma is always read as a separator, so `"1,000"` becomes `1` and `0`: preview with `--dry-run`
 - **Prune unused schemas** (`--prune-schemas`): Removes schema definitions that are not referenced anywhere in the document
 - **Prune empty paths** (`--prune-paths`): Removes path items that have no HTTP operations defined
 - **Duplicate operationIds** (`--fix-duplicate-operationids`): Renames duplicate operationId values using a configurable template. Operations under `paths` keep their names first, then those under `webhooks`, `components.pathItems` and callbacks
@@ -211,6 +212,7 @@ The fix command automatically corrects common validation errors in OpenAPI speci
 | `--preserve-casing` | Preserve original casing of type parameters |
 | `--stub-missing-refs` | Create stubs for unresolved local $ref pointers |
 | `--stub-response-desc` | Description text for stub responses (default: auto-generated message) |
+| `--expand-csv-enums` | Split integer and number enums written as one comma-separated string |
 | `--prune-schemas` | Remove unreferenced schema definitions |
 | `--prune-paths` | Remove paths with no operations |
 | `--prune-all, --prune` | Apply all pruning fixes (schemas, paths) |
@@ -309,6 +311,9 @@ oastools fix --stub-missing-refs api.yaml
 
 # Create stubs with custom response description
 oastools fix --stub-missing-refs --stub-response-desc "TODO: implement" api.yaml
+
+# Split enums such as ["1,2,3"] into their values
+oastools fix --expand-csv-enums api.yaml
 
 # Fix duplicate operationIds (default template: {operationId}{n})
 oastools fix --fix-duplicate-operationids api.yaml
@@ -1362,6 +1367,7 @@ The command generates the following files in the output directory:
 - **`server_router.go`** (when `--server-router` or `--server-all` is used)
   - `ServerRouter` type implementing `http.Handler`
   - `NewServerRouter()` factory with options
+  - Each path served under the path of a server `url`, or under the OAS 2.0 `basePath`; `WithPathPrefix()` (stdlib) and `NewChiRouterAt()` (chi) set another prefix
   - Automatic path parameter extraction
   - Middleware support via `WithMiddleware()` option
 

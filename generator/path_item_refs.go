@@ -31,8 +31,8 @@ type pathItemParameters struct {
 }
 
 // withPathItemRefs returns pr over a view of its document in which a path item
-// under paths that has a $ref holds the operations of the path item it names. The
-// caller's document is not changed; the view shares everything it does not
+// under paths that has a $ref holds the operations and servers of the path item it
+// names. The caller's document is not changed; the view shares everything it does not
 // replace and is only read.
 //
 // What the $refs lead to is returned with the view. The parameters are left out
@@ -82,10 +82,10 @@ func followPathItemRefs(paths parser.Paths, components map[string]*parser.PathIt
 	return view
 }
 
-// followPathItemRef returns item with the operations of the path items its $ref
-// leads to, and records in behind what they hold. The specification leaves a field
+// followPathItemRef returns item with the operations and servers of the path items
+// its $ref leads to, and records in behind what they hold. The specification leaves a field
 // undefined that is written both beside the $ref and in the path item it names,
-// so one is reported: the operation beside the $ref is used, and the parameter
+// so one is reported: the operation or servers beside the $ref are used, and the parameter
 // lists are left for [withEffectiveParameters] to merge.
 func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths, components map[string]*parser.PathItem,
 	version parser.OASVersion, behind behindPathItemRefs, addIssue issueAdder) *parser.PathItem {
@@ -124,6 +124,13 @@ func followPathItemRef(item *parser.PathItem, pattern string, paths parser.Paths
 			}
 			*slot = op
 			behind.operations[operationKey{pattern, httpMethods[i]}] = true
+		}
+		if len(target.Servers) > 0 {
+			if len(view.Servers) > 0 {
+				twice("servers", besideUsed)
+			} else {
+				view.Servers = target.Servers
+			}
 		}
 		if len(target.Parameters) > 0 {
 			if view.Parameters != nil || len(behind.parameters[pattern]) > 0 {

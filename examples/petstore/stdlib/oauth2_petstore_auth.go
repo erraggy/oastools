@@ -53,7 +53,7 @@ func NewPetstoreAuthOAuth2Client(cfg PetstoreAuthOAuth2Config) *PetstoreAuthOAut
 		Config:           cfg,
 		AuthorizationURL: "https://petstore.swagger.io/oauth/authorize",
 		TokenURL:         "",
-		HTTPClient:       http.DefaultClient,
+		HTTPClient:       &http.Client{Timeout: 30 * time.Second},
 	}
 }
 

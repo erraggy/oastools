@@ -131,11 +131,13 @@ func TestOAS2DocumentMarshalJSON(t *testing.T) {
 			},
 			validate: func(t *testing.T, result string) {
 				// Empty slices and maps should be omitted (json:",omitempty" behavior)
-				omittedFields := []string{"schemes", "consumes", "produces", "definitions", "parameters", "responses", "securityDefinitions", "security", "tags"}
+				omittedFields := []string{"schemes", "consumes", "produces", "definitions", "parameters", "responses", "securityDefinitions", "tags"}
 				for _, field := range omittedFields {
 					fieldPattern := `"` + field + `":`
 					assert.NotContains(t, result, fieldPattern)
 				}
+				// An empty security list is a value the author wrote (#819).
+				assert.Contains(t, result, `"security":[]`)
 			},
 		},
 	}

@@ -152,6 +152,7 @@ type serverBuilderConfig struct {
 	notFoundHandler  http.Handler
 	methodNotAllowed http.Handler
 	enableRecovery   bool
+	pathPrefix       *string
 	requestLogger    func(method, path string, status int, duration time.Duration)
 }
 

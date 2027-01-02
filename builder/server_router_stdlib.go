@@ -2,40 +2,54 @@ package builder
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/erraggy/oastools/httpvalidator"
 )
 
-// stdlibRouter implements RouterStrategy using net/http and PathMatcherSet.
+// stdlibRouter implements RouterStrategy using net/http and the path matching
+// of httpvalidator.
 // This is the default router that adds no dependencies.
 type stdlibRouter struct {
 	notFound http.Handler
+
+	// match finds the path a request names, or is nil to match the paths of the
+	// routes as they are written.
+	match func(method, path string) (template string, params map[string]string, err error)
 }
 
-// Build creates an http.Handler that routes requests using PathMatcherSet.
+// Build creates an http.Handler that routes each request to the path it names.
 // Returns an error if the path patterns cannot be compiled (e.g., invalid path syntax).
 func (r *stdlibRouter) Build(routes []operationRoute, dispatcher http.Handler) (http.Handler, error) {
-	// Build PathMatcherSet from routes
-	patterns := make([]string, 0, len(routes))
-	seen := make(map[string]bool)
-	for _, route := range routes {
-		if !seen[route.Path] {
-			patterns = append(patterns, route.Path)
-			seen[route.Path] = true
+	match := r.match
+	if match == nil {
+		patterns := make([]string, 0, len(routes))
+		seen := make(map[string]bool)
+		for _, route := range routes {
+			if !seen[route.Path] {
+				patterns = append(patterns, route.Path)
+				seen[route.Path] = true
+			}
 		}
-	}
 
-	matcher, err := httpvalidator.NewPathMatcherSet(patterns)
-	if err != nil {
-		return nil, fmt.Errorf("builder: failed to create path matcher: %w", err)
+		matcher, err := httpvalidator.NewPathMatcherSet(patterns)
+		if err != nil {
+			return nil, fmt.Errorf("builder: failed to create path matcher: %w", err)
+		}
+		match = func(_, path string) (string, map[string]string, error) {
+			if template, params, found := matcher.Match(path); found {
+				return template, params, nil
+			}
+			return "", nil, errors.New("no matching path")
+		}
 	}
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// Match path
-		matched, params, found := matcher.Match(req.URL.Path)
-		if !found {
+		matched, params, err := match(req.Method, req.URL.Path)
+		if err != nil {
 			if r.notFound != nil {
 				r.notFound.ServeHTTP(w, req)
 			} else {
