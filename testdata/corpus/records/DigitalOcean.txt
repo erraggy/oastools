@@ -142,5 +142,5 @@ warnings 2179
   682 x warning path_collision paths: path '_' kept existing value: <corpus>/digitalocean-public.v2.yaml -> <corpus>/digitalocean-public.v2.yaml
   sha256 of all 2179 lines 3ca73ab1c172fd1d3dd5f913143e61662b4d64d92fa944d8d881227a1e6096da
 paths 682  operations 987  schemas 1497
-output sha256 f4cabf5d544d59b450d1f03d3d7b5ce3d0cd631a1806e8d5a86b3368c44d6346
+output sha256 882abe08de3ae80b3e3e030155e44beca10eaff61050e1ac848f89d6c82e2862
 changes from source 0

@@ -128,5 +128,5 @@ warnings 23
   warning schema_collision components.schemas.User: components.schemas 'User' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
   warning webhook_collision webhooks.newPlanet: webhook 'newPlanet' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
 paths 7  operations 11  schemas 15
-output sha256 eec25b3563eb174bd86ecf5fea4c6b9af29d1d38c4cf921fb941a6108b35b00d
+output sha256 1315bf23a49f706f2aa83a92a8ec79403f777a3ad603f4d3919dcd9f54b45330
 changes from source 0
