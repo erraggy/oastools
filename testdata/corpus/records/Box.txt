@@ -191,15 +191,15 @@ order sha256 02ac343dbb90f9fabbb30d9502355fc4f5b0f79fdf77e9c8d048a5d09cccc013
 == generate (client, server, types)
 files 209  types 325  operations 297
 issues: critical 0  warning 0  info 8
-  info components.schemas.MetadataFilterValue: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.MetadataInstanceValue: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.RetentionPolicyMaxExtensionLengthRequest: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.RetentionPolicyMaxExtensionLengthResponse: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.SharedLinkOtpWritable: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.SignRequestSignerInputValidation: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.SignRequestSignerVerificationMethod: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.TemplateSignerVerificationMethod: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 208  sha256 5de86537f1bb4ba861072fa691841dae83d75e66955ed3a9cad0fae7af098d6b
+  info components.schemas.MetadataFilterValue: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.MetadataInstanceValue: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.RetentionPolicyMaxExtensionLengthRequest: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.RetentionPolicyMaxExtensionLengthResponse: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.SharedLinkOtpWritable: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.SignRequestSignerInputValidation: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.SignRequestSignerVerificationMethod: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.TemplateSignerVerificationMethod: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 208  sha256 fa2597f473d3694feade3ac2e00b3052ce9eab7f6aebcf1a2c28292fdd0b044c
 other files (not hashed): README.md
 
 == diff with itself

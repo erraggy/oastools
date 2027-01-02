@@ -19,13 +19,16 @@ type pathParam struct {
 }
 
 // writeMethodDoc writes the documentation comment for a client method.
-func writeMethodDoc(buf *bytes.Buffer, op *parser.Operation, methodName, method, path string) {
+func writeMethodDoc(buf *bytes.Buffer, op *parser.Operation, methodName, method, path, responseType string) {
 	if op.Summary != "" {
 		buf.WriteString(formatMultilineComment(op.Summary, methodName, ""))
 	} else if op.Description != "" {
 		buf.WriteString(formatMultilineComment(op.Description, methodName, ""))
 	} else {
 		fmt.Fprintf(buf, "// %s calls %s %s\n", methodName, strings.ToUpper(method), oneLine(path))
+	}
+	if responseType == httpResponseType {
+		buf.WriteString("//\n// The caller closes the body of the returned response.\n")
 	}
 	if op.Deprecated {
 		buf.WriteString("// Deprecated: This operation is deprecated.\n")
@@ -214,18 +217,24 @@ func writeRequestEditors(buf *bytes.Buffer, responseType string) {
 	buf.WriteString("\t}\n")
 }
 
-// writeRequestExecution writes the request execution and error handling code.
+// writeRequestExecution writes the request execution and error handling code. A
+// response the method returns is left open for its caller to read.
 func writeRequestExecution(buf *bytes.Buffer, responseType string) {
 	buf.WriteString("\tresp, err := c.HTTPClient.Do(req)\n")
 	buf.WriteString("\tif err != nil {\n")
 	fmt.Fprintf(buf, "\t\treturn %s, fmt.Errorf(\"execute request: %%w\", err)\n", zeroValue(responseType))
 	buf.WriteString("\t}\n")
-	buf.WriteString("\tdefer resp.Body.Close()\n")
+	if responseType != httpResponseType {
+		buf.WriteString("\tdefer resp.Body.Close()\n")
+	}
 }
 
 // writeErrorResponseHandling writes the error response handling code.
 func writeErrorResponseHandling(buf *bytes.Buffer, responseType string) {
 	buf.WriteString("\tif resp.StatusCode >= 400 {\n")
+	if responseType == httpResponseType {
+		buf.WriteString("\t\tdefer resp.Body.Close()\n")
+	}
 	buf.WriteString("\t\t// Keep at most 1 MiB of the error body: a hostile server can send far more.\n")
 	buf.WriteString("\t\tbody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))\n")
 	fmt.Fprintf(buf, "\t\treturn %s, &APIError{StatusCode: resp.StatusCode, Body: body}\n", zeroValue(responseType))
@@ -282,7 +291,7 @@ func writeParamsStruct(buf *bytes.Buffer, methodName string, queryParams []*pars
 func writeClientMethod(buf *bytes.Buffer, op *parser.Operation, methodName, method, path string,
 	params []string, pathParams []pathParam, queryParams []*parser.Parameter,
 	hasBody bool, contentType, responseType string, paramToGoType func(*parser.Parameter) string, limit *outputLimit) {
-	writeMethodDoc(buf, op, methodName, method, path)
+	writeMethodDoc(buf, op, methodName, method, path, responseType)
 	writeMethodSignature(buf, methodName, params, responseType)
 	baseURL := writeURLBuilding(buf, path, pathParams, responseType)
 	fields := paramFieldNames(queryParams, map[string]bool{})

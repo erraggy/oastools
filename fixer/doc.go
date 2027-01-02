@@ -67,6 +67,8 @@
 //
 //   - Unused schemas (FixTypePrunedUnusedSchema): Removes schema definitions that are
 //     not referenced anywhere in the document. Useful for cleaning up orphaned schemas.
+//     A schema that inherits through allOf from a used one with a discriminator is kept,
+//     since a payload selects it by name.
 //
 //   - Empty paths (FixTypePrunedEmptyPath): Removes path items that have no HTTP
 //     operations defined (e.g., paths with only parameters but no get/post/etc).
