@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/erraggy/oastools/internal/yamlutil"
 	"go.yaml.in/yaml/v4"
@@ -85,41 +84,32 @@ type faults struct {
 	// positions holds where each fault is, those dropped past maxTypeFaults
 	// included. Nil when there is none.
 	positions *InvalidTypePositions
-	// dates holds the positions of dates where a string is expected, or is nil
-	// when there are none. The YAML decoder reads an unquoted date as a
-	// time.Time, which cannot be handed back as the text the document wrote.
-	dates *dateNode
-	// datesRead is set once the document has been read with its dates as text, so a
-	// date still found where a string belongs could not be, and is a fault.
-	datesRead bool
 	// unlisted counts the faults dropped past maxTypeFaults.
 	unlisted int
 	// rounded holds the positions of integer fields whose number was decoded
 	// into a float64 of 2^53 or more, where a float64 no longer holds every
 	// integer, so the number written may be another one.
-	rounded *dateNode
+	rounded *numberNode
 }
 
 type faultSeg struct {
 	key   string
 	idx   int
 	isIdx bool
-	// date is this position in faults.dates, once something under it needed one.
-	date *dateNode
-	// rounded is this position in faults.rounded, likewise.
-	rounded *dateNode
+	// rounded is this position in faults.rounded, once something under it was
+	// rounded.
+	rounded *numberNode
 	// hash has read the path up to this position, once something under it is a
 	// fault.
 	hash *maphash.Hash
 }
 
 // addRounded records the field named key at the current position in rounded,
-// which shares what positions have in common as dates does: a document nested
-// thousands deep with such a number at each level would otherwise hold a path
-// for each of them.
+// which shares what positions have in common: a document nested thousands deep
+// with such a number at each level would otherwise hold a path for each of them.
 func (f *faults) addRounded(key string) {
 	if f.rounded == nil {
-		f.rounded = &dateNode{}
+		f.rounded = &numberNode{}
 	}
 	node, from := f.rounded, 0
 	for i := len(f.segs) - 1; i >= 0; i-- {
@@ -135,51 +125,30 @@ func (f *faults) addRounded(key string) {
 	node.child(faultSeg{key: key}).here = true
 }
 
-// dateNode is a position in the document on the way to a value to be read a
-// second time: a date to be read as text, or an integer to be read from its
-// digits. A tree of them shares what paths share, so no path is spelled out.
-type dateNode struct {
+// numberNode is a position in the document on the way to an integer to be read a
+// second time, from its digits. A tree of them shares what paths share, so no
+// path is spelled out.
+type numberNode struct {
 	here  bool
-	keys  map[string]*dateNode
-	items map[int]*dateNode
+	keys  map[string]*numberNode
+	items map[int]*numberNode
 }
 
-// addDate records the current position in dates. Each segment on the stack
-// remembers its node, so a long key is looked up once however many dates are
-// under it.
-func (f *faults) addDate() {
-	if f.dates == nil {
-		f.dates = &dateNode{}
-	}
-	node, from := f.dates, 0
-	for i := len(f.segs) - 1; i >= 0; i-- {
-		if f.segs[i].date != nil {
-			node, from = f.segs[i].date, i+1
-			break
-		}
-	}
-	for i := from; i < len(f.segs); i++ {
-		node = node.child(f.segs[i])
-		f.segs[i].date = node
-	}
-	node.here = true
-}
-
-func (d *dateNode) child(s faultSeg) *dateNode {
+func (d *numberNode) child(s faultSeg) *numberNode {
 	if s.isIdx {
 		if d.items == nil {
-			d.items = make(map[int]*dateNode)
+			d.items = make(map[int]*numberNode)
 		}
 		if d.items[s.idx] == nil {
-			d.items[s.idx] = &dateNode{}
+			d.items[s.idx] = &numberNode{}
 		}
 		return d.items[s.idx]
 	}
 	if d.keys == nil {
-		d.keys = make(map[string]*dateNode)
+		d.keys = make(map[string]*numberNode)
 	}
 	if d.keys[s.key] == nil {
-		d.keys[s.key] = &dateNode{}
+		d.keys[s.key] = &numberNode{}
 	}
 	return d.keys[s.key]
 }
@@ -194,10 +163,6 @@ func (f *faults) pop() { f.segs = f.segs[:len(f.segs)-1] }
 func (f *faults) wrong(want string, got any) {
 	if got == nil {
 		// An entry written as null is an empty one, as it is for every decoder.
-		return
-	}
-	if _, ok := got.(time.Time); ok && !f.datesRead {
-		f.addDate()
 		return
 	}
 	f.addPosition()
@@ -295,8 +260,6 @@ func describeValue(v any) string {
 		return "object"
 	case float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return "number"
-	case time.Time:
-		return "date"
 	default:
 		return fmt.Sprintf("%T", t)
 	}
@@ -373,10 +336,6 @@ func (p *InvalidTypePositions) explainsAt(at structureFault) bool {
 
 // typeCheck is what checkDocumentTypes found in a document.
 type typeCheck struct {
-	// data is the document to read from here on: the one given, or when YAML
-	// wrote a date where a string belongs, the document read again with its dates
-	// kept as text.
-	data map[string]any
 	// faults are the wrong-typed values, in a stable order.
 	faults []error
 	// warnings are for values read as another type than written.
@@ -384,13 +343,13 @@ type typeCheck struct {
 }
 
 // checkDocumentTypes runs the check over a decoded document. root is the document's
-// yaml.Node when it is YAML, which is what lets a date be read as the text written;
-// it is nil for JSON, where raw holds the document's bytes instead. It returns no faults for a version it has no check for, which
+// yaml.Node when it is YAML, which holds the text of an unquoted info.version; it is
+// nil for JSON, where raw holds the document's bytes instead. It returns no faults for a version it has no check for, which
 // the decode that follows refuses.
 func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, raw []byte) typeCheck {
 	v, ok := ParseVersion(version)
 	if !ok {
-		return typeCheck{data: data}
+		return typeCheck{}
 	}
 	f := faults{segs: make([]faultSeg, 0, 32)}
 	run := func() {
@@ -408,23 +367,10 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 		f = faults{segs: f.segs[:0]}
 		run()
 	}
-	if dates := f.dates; dates != nil && root != nil {
-		// Only a document with a date in a string field pays for decoding again,
-		// and only those dates are read as text: a date in a field that holds any
-		// value stays what the decoder made it.
-		retagTimestampsAsText(root, dates)
-		var again map[string]any
-		if yamlutil.DecodeMap(root, &again) == nil {
-			data = again
-			f = faults{segs: f.segs[:0], datesRead: true}
-			readInfoVersionAsText(data, root, raw)
-			run()
-		}
-	}
 	// The checks range over maps, so the order they find faults in changes from
 	// run to run; listed sorts them by message, which carries the path.
 	errs := f.listed()
-	checked := typeCheck{data: data, faults: errs}
+	checked := typeCheck{faults: errs}
 	if coerced {
 		checked.warnings = []string{warning}
 	}
@@ -438,7 +384,7 @@ func checkDocumentTypes(data map[string]any, version string, root *yaml.Node, ra
 // holding an integer field of 2^53 or more pays for this second read, and only a
 // literal written as plain digits is replaced: `9007199254740993.0` stays the
 // float64 nearest to it.
-func readExactIntegers(data map[string]any, raw []byte, positions *dateNode) bool {
+func readExactIntegers(data map[string]any, raw []byte, positions *numberNode) bool {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var literals any
@@ -450,7 +396,7 @@ func readExactIntegers(data map[string]any, raw []byte, positions *dateNode) boo
 
 // exactIntegers walks data and literals, two decodings of one document, along
 // the positions under at, and replaces the numbers at those marked.
-func exactIntegers(at *dateNode, data, literals any) bool {
+func exactIntegers(at *numberNode, data, literals any) bool {
 	replaced := false
 	if holder, ok := data.(map[string]any); ok {
 		written, _ := literals.(map[string]any)
@@ -543,113 +489,6 @@ func retagKeysAsText(n *yaml.Node) error {
 		}
 	}
 	return nil
-}
-
-// retagTimestampsAsText retags as a string each date at a position marked in
-// dates, so that decoding again reads it as the text the document wrote. A node
-// is copied before it is changed, along with those leading to it, since an alias
-// may name any of them where a date is wanted as a date.
-func retagTimestampsAsText(root *yaml.Node, dates *dateNode) {
-	seen := map[retagVisit]*yaml.Node{}
-	for i, c := range root.Content {
-		root.Content[i] = retagged(c, dates, seen)
-	}
-}
-
-type retagVisit struct {
-	n  *yaml.Node
-	at *dateNode
-}
-
-// retagged returns n as it reads at the position at: n itself when no date under
-// it is wanted as text, and otherwise a copy. It follows an alias to the node it
-// names and the entries a `<<` key merges into the mapping that holds it, since a
-// value read through either sits at the position of the alias or of the merging
-// mapping. Only the positions leading to a date are entered, and a node is read
-// once for each: an alias can be written many times, and following every one
-// afresh is exponential.
-func retagged(n *yaml.Node, at *dateNode, seen map[retagVisit]*yaml.Node) *yaml.Node {
-	visit := retagVisit{n, at}
-	if done, ok := seen[visit]; ok {
-		return done
-	}
-	seen[visit] = n // a loop back to n reads it as written
-	out := n
-	switch n.Kind {
-	case yaml.AliasNode:
-		if named := retagged(n.Alias, at, seen); named != n.Alias {
-			out = named
-		}
-	case yaml.MappingNode:
-		var content []*yaml.Node
-		for i := 0; i+1 < len(n.Content); i += 2 {
-			key, value := n.Content[i], n.Content[i+1]
-			replacement := value
-			if key.ShortTag() == "!!merge" {
-				replacement = retaggedMerge(value, at, seen)
-			} else if child := at.keys[keyText(key)]; child != nil {
-				replacement = retagged(value, child, seen)
-			}
-			if replacement != value {
-				if content == nil {
-					content = slices.Clone(n.Content)
-				}
-				content[i+1] = replacement
-			}
-		}
-		out = withContent(n, content)
-	case yaml.SequenceNode:
-		var content []*yaml.Node
-		for i, child := range at.items {
-			if i >= len(n.Content) {
-				continue
-			}
-			if replacement := retagged(n.Content[i], child, seen); replacement != n.Content[i] {
-				if content == nil {
-					content = slices.Clone(n.Content)
-				}
-				content[i] = replacement
-			}
-		}
-		out = withContent(n, content)
-	case yaml.ScalarNode:
-		if at.here && n.ShortTag() == "!!timestamp" {
-			text := *n
-			text.Tag, text.Anchor = yamlTagStr, ""
-			out = &text
-		}
-	}
-	seen[visit] = out
-	return out
-}
-
-// retaggedMerge is retagged for what a `<<` key merges: one mapping, or a
-// sequence of them, each possibly an alias, at the position of the mapping that
-// merges them.
-func retaggedMerge(n *yaml.Node, at *dateNode, seen map[retagVisit]*yaml.Node) *yaml.Node {
-	if n.Kind != yaml.SequenceNode {
-		return retagged(n, at, seen)
-	}
-	var content []*yaml.Node
-	for i, c := range n.Content {
-		if replacement := retaggedMerge(c, at, seen); replacement != c {
-			if content == nil {
-				content = slices.Clone(n.Content)
-			}
-			content[i] = replacement
-		}
-	}
-	return withContent(n, content)
-}
-
-// withContent returns n when content is nil, and otherwise a copy of n holding it.
-func withContent(n *yaml.Node, content []*yaml.Node) *yaml.Node {
-	if content == nil {
-		return n
-	}
-	changed := *n
-	changed.Content, changed.Anchor = content, ""
-	return &changed
 }
 
 func faultString(m map[string]any, key string, f *faults) {

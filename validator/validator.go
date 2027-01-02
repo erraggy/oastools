@@ -475,6 +475,8 @@ func (v *Validator) ValidateParsed(parseResult parser.ParseResult) (*ValidationR
 		return nil, fmt.Errorf("validator: unsupported OAS version: %s", parseResult.OASVersion)
 	}
 
+	v.validateNumbersAreFinite(parseResult.Data, result)
+
 	// The rules walk Go maps, so the order the issues were found in changes from
 	// run to run. Ordering them makes the same document give the same result,
 	// and the issues kept under a limit are the first in that order.
