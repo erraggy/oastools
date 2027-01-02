@@ -291,7 +291,7 @@ func TestThePathAboveAnErrorIsReadOnce(t *testing.T) {
 	long := strings.Repeat("n", 1000)
 	var list []ValidationError
 	kept := newKeptIssues(1, -1)
-	run := schemaRun{kept: &kept, list: &list, report: reportAll, paths: &pathWriter{base: base}}
+	run := schemaRun{schemaIssues: schemaIssues{kept: &kept, list: &list}, report: reportAll, paths: &pathWriter{base: base}}
 	root := valuePath{}
 	above := valuePath{parent: &root, depth: 1}
 	item := valuePath{parent: &above, depth: 2, isItem: true}

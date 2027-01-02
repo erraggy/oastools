@@ -80,6 +80,8 @@ type RequestValidationResult struct {
 
 	// errs and warns decide what Errors and Warnings keep, until finish.
 	errs, warns keptIssues
+	// schemaWarnings is whether validating against a schema may add warnings.
+	schemaWarnings bool
 }
 
 // ResponseValidationResult contains the results of validating an HTTP response
@@ -117,6 +119,8 @@ type ResponseValidationResult struct {
 
 	// errs and warns decide what Errors and Warnings keep, until finish.
 	errs, warns keptIssues
+	// schemaWarnings is whether validating against a schema may add warnings.
+	schemaWarnings bool
 }
 
 // newRequestResult creates a new RequestValidationResult with initialized maps,
@@ -180,7 +184,11 @@ func (r *ResponseValidationResult) addWarning(path, message string) {
 // addSchemaErrors adds what is wrong with data under schema, and marks the
 // request as invalid if anything is.
 func (r *RequestValidationResult) addSchemaErrors(v *SchemaValidator, data any, schema *parser.Schema, path string) {
-	if !v.check(data, schema, path, &r.errs, &r.Errors) {
+	to := schemaIssues{in: inRequest, kept: &r.errs, list: &r.Errors}
+	if r.schemaWarnings {
+		to.warns, to.warnings = &r.warns, &r.Warnings
+	}
+	if !v.check(data, schema, path, to) {
 		r.Valid = false
 	}
 }
@@ -188,7 +196,11 @@ func (r *RequestValidationResult) addSchemaErrors(v *SchemaValidator, data any, 
 // addSchemaErrors adds what is wrong with data under schema, and marks the
 // response as invalid if anything is.
 func (r *ResponseValidationResult) addSchemaErrors(v *SchemaValidator, data any, schema *parser.Schema, path string) {
-	if !v.check(data, schema, path, &r.errs, &r.Errors) {
+	to := schemaIssues{in: inResponse, kept: &r.errs, list: &r.Errors}
+	if r.schemaWarnings {
+		to.warns, to.warnings = &r.warns, &r.Warnings
+	}
+	if !v.check(data, schema, path, to) {
 		r.Valid = false
 	}
 }

@@ -141,6 +141,8 @@ func newValidator(parsed *parser.ParseResult, resolveAll bool) (*Validator, erro
 		StrictMode:               false,
 	}
 
+	v.schemaValidator.access = accessRuleFor(parsed.OASVersion)
+	v.sensitiveSchemaValidator.access = v.schemaValidator.access
 	if parsed.OASVersion == parser.OASVersion20 {
 		// Not for headers and cookies, which the redacting validator reads: neither
 		// can be null.
@@ -431,6 +433,7 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 
 	result := newRequestResult()
 	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	result.schemaWarnings = flags.includeWarnings
 	defer result.finish()
 
 	// 1. Find matching path
@@ -494,6 +497,7 @@ func (v *Validator) ValidateResponse(req *http.Request, resp *http.Response) (*R
 
 	result := newResponseResult()
 	result.errs, result.warns = v.keptIssues(), v.keptIssues()
+	result.schemaWarnings = flags.includeWarnings
 	defer result.finish()
 	result.StatusCode = resp.StatusCode
 	result.ContentType = resp.Header.Get("Content-Type")
