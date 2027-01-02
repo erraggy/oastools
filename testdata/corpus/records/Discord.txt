@@ -99,8 +99,8 @@ order sha256 5e3c5d80fe599bba26451d085d0ee1a02cad95f2f346957654dd286e9281a6b1
 == generate (client, server, types)
 files 54  types 542  operations 250
 issues: critical 0  warning 0  info 1
-  info components.schemas.ErrorDetails: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 53  sha256 3b11821f865462c3d56c94bcf4905925c4de83412b34951c40457599bd75f2c4
+  info components.schemas.ErrorDetails: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 53  sha256 50b842b1a0e59a8f361756c80a2bb3e590bca200813fe3e3b6cef1fefae45f74
 other files (not hashed): README.md
 
 == diff with itself

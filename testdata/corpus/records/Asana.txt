@@ -90,11 +90,11 @@ output validate (not strict): errors 0  warnings 0
 == generate (client, server, types)
 files 178  types 340  operations 311
 issues: critical 0  warning 0  info 4
-  info components.schemas.MembershipCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.MembershipResponse: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.PortfolioItemCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.RateOrPlaceholderCompact: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 177  sha256 9d4c94a7fe1cd535a6f92dd80951c6632e7ff7222224081854a91a532a170ede
+  info components.schemas.MembershipCompact: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.MembershipResponse: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.PortfolioItemCompact: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.RateOrPlaceholderCompact: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 177  sha256 e0eabcb65caf4386014f35060b38dc3eed378ace523f43041ead55af4522202a
 other files (not hashed): README.md
 
 == diff with itself

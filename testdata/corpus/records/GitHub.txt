@@ -138,12 +138,12 @@ order sha256 77ce1114ea8b74897138b081861458e8763987f471b50148eeb396a8ab8fb573
 == generate (client, server, types)
 files 134  types 1021  operations 1295
 issues: critical 0  warning 0  info 5
-  info components.schemas.issue-event-for-issue: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.nullable-secret-scanning-first-detected-location: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.webhook-config-insecure-ssl: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.webhook-pull-request-review-request-removed: union types (oneOf/anyOf) are generated as structs with pointer fields
-  info components.schemas.webhook-pull-request-review-requested: union types (oneOf/anyOf) are generated as structs with pointer fields
-go files 133  sha256 c59dc2124763612150bf6bfafdc4a6290e7196525fc48a2149757d17ec34f8e9
+  info components.schemas.issue-event-for-issue: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.nullable-secret-scanning-first-detected-location: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.webhook-config-insecure-ssl: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.webhook-pull-request-review-request-removed: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  info components.schemas.webhook-pull-request-review-requested: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+go files 133  sha256 2c7ea312531bf63abd728a7bfa06f1006af59b1c16f058be1c9d51a16881d44b
 other files (not hashed): README.md
 
 == diff with itself

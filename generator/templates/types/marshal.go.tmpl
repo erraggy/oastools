@@ -1,0 +1,71 @@
+// MarshalJSON writes the variant that is set{{if .HasUnmarshal}}, with the value of the discriminator
+// that names it. With no variant set it writes the discriminator alone, or null
+// when that is empty too.{{else}}, or null when none is.{{end}}
+func (u {{.TypeName}}) MarshalJSON() ([]byte, error) {
+	var variant any
+{{if .HasUnmarshal}}	var value string
+{{end}}	set := 0
+{{$disc := .HasUnmarshal}}{{range .Variants}}	if u.{{.Name}} != nil {
+		variant = u.{{.Name}}
+{{if $disc}}		value = {{.Value | quote}}
+{{end}}		set++
+	}
+{{end}}	if set > 1 {
+		return nil, fmt.Errorf("{{.TypeName}}: %d variants are set, and only one can be written", set)
+	}
+{{if not .HasUnmarshal}}	return json.Marshal(variant)
+}
+{{else}}	type discriminator struct {
+		{{.DiscriminatorField}} string {{tagLiteral (printf "json:%s" (quote .DiscriminatorJSONName))}}
+	}
+	if set == 0 {
+		if u.{{.DiscriminatorField}} == "" {
+			return []byte("null"), nil
+		}
+		return json.Marshal(discriminator{u.{{.DiscriminatorField}}})
+	}
+	data, err := json.Marshal(variant)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(data, &object); err != nil || object == nil {
+		return nil, fmt.Errorf("{{.TypeName}}: the variant that is set holds no JSON object")
+	}
+	var own discriminator
+	if err := json.Unmarshal(data, &own); err != nil {
+		return nil, err
+	}
+	// The union says which variant it holds, else the variant does, else the
+	// schema of the variant.
+	if u.{{.DiscriminatorField}} != "" {
+		value = u.{{.DiscriminatorField}}
+	} else if own.{{.DiscriminatorField}} != "" {
+		value = own.{{.DiscriminatorField}}
+	}
+	if own.{{.DiscriminatorField}} != "" && own.{{.DiscriminatorField}} != value {
+		return nil, fmt.Errorf("{{.TypeName}}: %q is %q in the union and %q in its variant", {{.DiscriminatorJSONName | quote}}, value, own.{{.DiscriminatorField}})
+	}
+	named := false
+	switch value {
+{{range .UnmarshalCases}}	case {{.Value | quote}}:
+		named = u.{{.TypeName}} != nil
+{{end}}{{range .SharedValues}}	case {{range $i, $v := .Values}}{{if $i}}, {{end}}{{$v | quote}}{{end}}:
+		named = {{range $i, $v := .Variants}}{{if $i}} || {{end}}u.{{$v}} != nil{{end}}
+{{end}}{{if .HasUnnamed}}	default:
+		named = {{$first := true}}{{range .Variants}}{{if .Unnamed}}{{if not $first}} || {{end}}{{$first = false}}u.{{.Name}} != nil{{end}}{{end}}
+{{end}}	}
+	if !named {
+		return nil, fmt.Errorf("{{.TypeName}}: %q is %q, which does not name the variant that is set", {{.DiscriminatorJSONName | quote}}, value)
+	}
+{{if .NamesEmpty}}	// The empty value names a variant, so it is written and not left out.
+	if own.{{.DiscriminatorField}} == value && value != "" {
+{{else}}	if own.{{.DiscriminatorField}} == value {
+{{end}}		return data, nil
+	}
+	if object[{{.DiscriminatorJSONName | quote}}], err = json.Marshal(value); err != nil {
+		return nil, err
+	}
+	return json.Marshal(object)
+}
+{{end}}

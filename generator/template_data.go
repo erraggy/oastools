@@ -1,5 +1,7 @@
 package generator
 
+import "slices"
+
 // HeaderData contains data for file header templates
 type HeaderData struct {
 	PackageName string
@@ -54,6 +56,30 @@ type AllOfData struct {
 	TypeName      string
 	EmbeddedTypes []string
 	Fields        []FieldData
+	// EmbeddedJSON holds the embedded types once more when the type needs JSON methods because one embeds a union.
+	EmbeddedJSON []AllOfEmbedded
+	// Discriminators holds the discriminating properties of those unions.
+	Discriminators []string
+}
+
+// Alone reports whether the type is what the one type it embeds is, so that it
+// is written as that type writes itself, which need not be as an object.
+func (d *AllOfData) Alone() bool {
+	return len(d.EmbeddedJSON) == 1 && len(d.Fields) == 0 && !d.EmbeddedJSON[0].DiscriminatorOnly
+}
+
+// HasWithout reports whether a part is not given all the properties it has.
+func (d *AllOfData) HasWithout() bool {
+	return slices.ContainsFunc(d.EmbeddedJSON, func(e AllOfEmbedded) bool { return len(e.Without) > 0 })
+}
+
+// AllOfEmbedded says how the JSON methods of an allOf type treat a type it embeds
+type AllOfEmbedded struct {
+	Name string
+	// DiscriminatorOnly is for a union that can hold the allOf type itself.
+	DiscriminatorOnly bool
+	// Without holds the properties it is not given, since another part reads them.
+	Without []string
 }
 
 // OneOfData contains data for OneOf union type
@@ -66,18 +92,51 @@ type OneOfData struct {
 	Variants              []OneOfVariant
 	HasUnmarshal          bool
 	UnmarshalCases        []UnmarshalCase
+	// DefaultVariant is the variant read when no case has the value, or "".
+	DefaultVariant string
+	// SharedValues holds the values that several variants list, which say
+	// nothing when read.
+	SharedValues []SharedValue
+}
+
+// SharedValue holds the discriminator values that the same variants list in an enum or const
+type SharedValue struct {
+	Values   []string
+	Variants []string
+}
+
+// NamesEmpty reports whether the empty value names a variant, which is then
+// written with it.
+func (d *OneOfData) NamesEmpty() bool {
+	return slices.ContainsFunc(d.UnmarshalCases, func(c UnmarshalCase) bool { return c.Value == "" }) ||
+		slices.ContainsFunc(d.SharedValues, func(v SharedValue) bool { return slices.Contains(v.Values, "") })
+}
+
+// HasUnnamed reports whether a variant can be set with a discriminator value
+// that is in no case.
+func (d *OneOfData) HasUnnamed() bool {
+	return slices.ContainsFunc(d.Variants, func(v OneOfVariant) bool { return v.Unnamed })
 }
 
 // OneOfVariant contains data for a OneOf variant
 type OneOfVariant struct {
 	Name string
 	Type string
+	// Value is the discriminator value written for the variant when neither the
+	// union nor the variant holds one, or "" when it is not known.
+	Value string
+	// Unnamed is for a variant that no discriminator value names, or that is the
+	// default one.
+	Unnamed bool
 }
 
 // UnmarshalCase contains data for an unmarshal case
 type UnmarshalCase struct {
-	Value    string
+	Value string
+	// TypeName is the field of the variant, and its type unless Inline is set.
 	TypeName string
+	// Inline is for a variant written inline, whose field holds any value.
+	Inline bool
 }
 
 // TypesFileData contains all data for a types.go file

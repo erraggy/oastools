@@ -186,12 +186,19 @@ order sha256 36d5f18995c421636b920d1850a29f059249e3d242e5cc9bc393a4ac95769c2e
 
 == generate (client, server, types)
 files 124  types 2583  operations 425
-issues: critical 0  warning 1  info 271
-  messages 272  kinds 2
-  271 x info components: union types (oneOf/anyOf) are generated as structs with pointer fields
+issues: critical 0  warning 7  info 271
+  messages 278  kinds 9
+  146 x info components: union types (oneOf/anyOf) are generated as structs with pointer fields
+  125 x info components: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
+  1 x warning components: discriminator value '_' is listed by BetaEasyInputMessage and by BetaItem, and no mapping says which one is meant: reading is refused
+  1 x warning components: discriminator value '_' is listed by BetaInputMessageResource and by BetaOutputMessage, and no mapping says which one is meant: reading is refused
+  1 x warning components: discriminator value '_' is listed by EasyInputMessage and by InputMessage, and no mapping says which one is meant: reading is refused
+  1 x warning components: discriminator value '_' is listed by EasyInputMessage and by Item, and no mapping says which one is meant: reading is refused
+  1 x warning components: discriminator value '_' is listed by InputMessageResource and by OutputMessage, and no mapping says which one is meant: reading is refused
+  1 x warning components: discriminator value '_' is listed by RealtimeConversationItemMessageSystem and by RealtimeConversationItemMessageUser, and no mapping says which one is meant: reading is refused
   1 x warning components: duplicate type name Model - skipping
-  sha256 of all 272 lines 5ed4e7b209585bdd96d170936decffb5c322c742385d45b459c62faedf5c4eee
-go files 123  sha256 2085a390261459ad9f4a9400d826bdecc3252593a4b39ad95f5911ddd84ffc8a
+  sha256 of all 278 lines 1f6ec361551aa5bb0f936ba17f86f7013a639f1552c3e88dc3cc9b74a680067e
+go files 123  sha256 535247d7c624f33814ce519e0cdc315fe82803f444e3e72ac9f31da1112adb78
 other files (not hashed): README.md
 
 == diff with itself
