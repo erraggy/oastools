@@ -7,6 +7,7 @@ package fixer
 import (
 	"container/heap"
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,7 +29,7 @@ func collectPolymorphicSchemaRefs(refs *[]string, field any, names *refNames, vi
 		collectSchemaRefsRecursive(refs, s, names, visited)
 	}
 	if mapField, ok := field.(map[string]any); ok {
-		collectRefsFromMap(refs, mapField, names)
+		collectRefsFromMap(refs, mapField, names, make(map[uintptr]bool))
 	}
 }
 
@@ -686,43 +687,54 @@ func isComponentsEmpty(comp *parser.Components) bool {
 		len(comp.Extra) == 0
 }
 
-// collectRefsFromMap extracts schema references from a raw map[string]any.
-// This handles polymorphic schema fields (Items, AdditionalProperties, etc.) that may
-// remain as untyped maps after YAML/JSON unmarshaling. These fields are declared as
-// `any` in parser.Schema to support both *Schema and bool values per the OAS spec.
-func collectRefsFromMap(refs *[]string, m map[string]any, names *refNames) {
-	// Check for direct $ref
+// collectRefsFromMap extracts schema references from a raw map[string]any, which a
+// schema-or-bool field may hold in a document built in Go. It reads the keywords
+// [RefCollector] reads, and defaultMapping. visited holds the maps read already, since one may hold itself.
+func collectRefsFromMap(refs *[]string, m map[string]any, names *refNames, visited map[uintptr]bool) {
+	id := reflect.ValueOf(m).Pointer()
+	if visited[id] {
+		return
+	}
+	visited[id] = true
+
 	if refStr, ok := m["$ref"].(string); ok {
 		*refs = names.append(*refs, refStr)
 	}
-
-	// Check nested properties
-	if props, ok := m["properties"].(map[string]any); ok {
-		for _, propVal := range props {
-			if propMap, ok := propVal.(map[string]any); ok {
-				collectRefsFromMap(refs, propMap, names)
+	collect := func(value any) {
+		if schema, ok := value.(map[string]any); ok {
+			collectRefsFromMap(refs, schema, names, visited)
+		}
+	}
+	for _, key := range []string{
+		"items", "additionalProperties", "additionalItems", "unevaluatedProperties", "unevaluatedItems",
+		"contentSchema", "not", "if", "then", "else", "contains", "propertyNames",
+	} {
+		collect(m[key])
+	}
+	for _, key := range []string{"allOf", "anyOf", "oneOf", "prefixItems"} {
+		if list, ok := m[key].([]any); ok {
+			for _, item := range list {
+				collect(item)
 			}
 		}
 	}
-
-	// Check items
-	if items, ok := m["items"].(map[string]any); ok {
-		collectRefsFromMap(refs, items, names)
+	for _, key := range []string{"properties", "patternProperties", "dependentSchemas", "$defs"} {
+		if schemas, ok := m[key].(map[string]any); ok {
+			for _, schema := range schemas {
+				collect(schema)
+			}
+		}
 	}
-
-	// Check additionalProperties
-	if addProps, ok := m["additionalProperties"].(map[string]any); ok {
-		collectRefsFromMap(refs, addProps, names)
-	}
-
-	// Check allOf, anyOf, oneOf
-	for _, key := range []string{"allOf", "anyOf", "oneOf"} {
-		if arr, ok := m[key].([]any); ok {
-			for _, item := range arr {
-				if itemMap, ok := item.(map[string]any); ok {
-					collectRefsFromMap(refs, itemMap, names)
+	if disc, ok := m["discriminator"].(map[string]any); ok {
+		if mapping, ok := disc["mapping"].(map[string]any); ok {
+			for _, target := range mapping {
+				if name, ok := target.(string); ok {
+					*refs = appendDiscriminatorTargetNames(*refs, name, names)
 				}
 			}
+		}
+		if name, ok := disc["defaultMapping"].(string); ok {
+			*refs = appendDiscriminatorTargetNames(*refs, name, names)
 		}
 	}
 }

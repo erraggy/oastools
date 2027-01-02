@@ -113,3 +113,61 @@ func TestPruneKeepsALongLineOfSubtypes(t *testing.T) {
 	}
 	assert.Empty(t, prunedSchemas(t, "3.0.3", schemas.String()))
 }
+
+// A schema-or-bool field of a document built in Go may hold a raw map. What one in a kept
+// subtype refers to is kept under every keyword, and a map that holds itself is read once.
+func TestPruneReadsTheRawMapsOfASubtype(t *testing.T) {
+	ref := func(name string) map[string]any {
+		return map[string]any{"$ref": "#/components/schemas/" + name}
+	}
+	loop := map[string]any{"not": ref("InLoop")}
+	loop["items"] = loop
+	raw := map[string]any{"discriminator": map[string]any{
+		"mapping":        map[string]any{"mapped": "Mapped"},
+		"defaultMapping": "#/components/schemas/Default",
+	}}
+	schemas := map[string]*parser.Schema{
+		"Pet":     {Type: "object", Discriminator: &parser.Discriminator{PropertyName: "petType"}},
+		"Cat":     {AllOf: []*parser.Schema{{Ref: "#/components/schemas/Pet"}}, AdditionalProperties: raw, Items: loop},
+		"InLoop":  {Type: "string"},
+		"Mapped":  {Type: "object"},
+		"Default": {Type: "object"},
+		"Unused":  {Type: "object"},
+	}
+	add := func(key string, value func(name string) any) {
+		name := "In_" + strings.TrimPrefix(key, "$")
+		schemas[name] = &parser.Schema{Type: "string"}
+		raw[key] = value(name)
+	}
+	for _, key := range []string{
+		"items", "additionalProperties", "additionalItems", "unevaluatedProperties", "unevaluatedItems",
+		"contentSchema", "not", "if", "then", "else", "contains", "propertyNames",
+	} {
+		add(key, func(name string) any { return ref(name) })
+	}
+	for _, key := range []string{"allOf", "anyOf", "oneOf", "prefixItems"} {
+		add(key, func(name string) any { return []any{true, ref(name)} })
+	}
+	for _, key := range []string{"properties", "patternProperties", "dependentSchemas", "$defs"} {
+		add(key, func(name string) any { return map[string]any{"x": ref(name)} })
+	}
+	doc := &parser.OAS3Document{
+		OpenAPI:    "3.2.0",
+		OASVersion: parser.OASVersion320,
+		Info:       &parser.Info{Title: "Pets", Version: "1"},
+		Paths: parser.Paths{"/pets": {Get: &parser.Operation{Responses: &parser.Responses{Codes: map[string]*parser.Response{
+			"200": {Description: "ok", Content: map[string]*parser.MediaType{
+				"application/json": {Schema: &parser.Schema{Ref: "#/components/schemas/Pet"}},
+			}},
+		}}}}},
+		Components: &parser.Components{Schemas: schemas},
+	}
+	result, err := FixWithOptions(
+		WithParsed(parser.ParseResult{Document: doc, Version: "3.2.0", OASVersion: parser.OASVersion320}),
+		WithEnabledFixes(FixTypePrunedUnusedSchema),
+		WithMutableInput(true),
+	)
+	require.NoError(t, err)
+	require.Len(t, result.Fixes, 1)
+	assert.Equal(t, "components.schemas.Unused", result.Fixes[0].Path)
+}
