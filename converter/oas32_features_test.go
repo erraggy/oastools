@@ -382,7 +382,7 @@ func cyclicEncoding(cycling int) *parser.Encoding {
 func TestDetectOAS32EncodingFeaturesTerminatesOnACycle(t *testing.T) {
 	for _, cycling := range []int{1, 2, 3} {
 		var reported []string
-		report := func(at *docpath.Path, field string) {
+		report := func(at *docpath.Path, field string, _ bool) {
 			reported = append(reported, at.String()+": "+field)
 		}
 		var at docpath.Path
@@ -419,7 +419,7 @@ func TestDetectOAS32EncodingFeaturesStopsAtTheDepthBound(t *testing.T) {
 	}
 
 	var reported int
-	report := func(*docpath.Path, string) { reported++ }
+	report := func(*docpath.Path, string, bool) { reported++ }
 	var at docpath.Path
 	at.Field("content.x")
 	New().detectOAS32EncodingFeatures(head, &at, parser.OASVersion310, report, nil, 0)
@@ -870,7 +870,7 @@ func TestDetectOAS32CallbackGraph(t *testing.T) {
 	go func() {
 		defer close(done)
 		New().detectOAS32CallbackFeatures(callbacks, &at, parser.OASVersion310,
-			func(at *docpath.Path, field string) { reported = append(reported, at.String()+": "+field) },
+			func(at *docpath.Path, field string, _ bool) { reported = append(reported, at.String()+": "+field) },
 			make(map[*parser.PathItem]bool), 0)
 	}()
 	select {
@@ -895,7 +895,7 @@ func TestDetectOAS32CallbackDepth(t *testing.T) {
 	var at docpath.Path
 	var count int
 	New().detectOAS32PathItemFeatures(head, &at, parser.OASVersion310,
-		func(_ *docpath.Path, _ string) { count++ }, make(map[*parser.PathItem]bool), 0)
+		func(_ *docpath.Path, _ string, _ bool) { count++ }, make(map[*parser.PathItem]bool), 0)
 	assert.Equal(t, maxOAS32PathItemNestingDepth+1, count)
 	assert.Empty(t, at.String())
 }

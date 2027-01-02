@@ -1007,10 +1007,12 @@ reported:
 | XML Object (under a Schema) | `nodeType` |
 | Discriminator Object (under a Schema) | `defaultMapping` |
 
-Each is preserved in the output, so validate the output. `converter/oas32_features.go`
+Each is preserved in a 3.x output, so validate the output. An OAS 2.0 output keeps
+the Tag fields, `in: "querystring"` and `nodeType` and leaves the rest out; the
+issue's context says which happened. `converter/oas32_features.go`
 is what defines this set, so check there if this table and the tool disagree.
 
-**The field is preserved rather than dropped**, so the output is not a valid
+**In a 3.x output the field is preserved rather than dropped**, so the output is not a valid
 document for the version it now declares. That is deliberate: silently
 discarding a field the author wrote is worse than returning something that needs
 a decision, and the report names what to decide about. Validate the result
