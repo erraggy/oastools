@@ -215,7 +215,12 @@ type ProposedChange struct {
 	// MatchCount is the number of nodes that would be affected.
 	MatchCount int
 
-	// MatchedPaths lists the JSONPath locations of matched nodes (up to 10).
+	// MatchedPaths lists the JSONPath locations of matched nodes (up to 10), as
+	// normalized paths such as $['paths']['/users']['get']. The keys of an object
+	// are taken in alphabetical order.
+	//
+	// The paths of all changes of a dry run hold about 64 MiB of text together.
+	// Once they do, no more are listed, and MatchCount still counts every match.
 	MatchedPaths []string
 }
 
