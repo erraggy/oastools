@@ -510,3 +510,20 @@ func TestBuilder_WithSemanticDeduplication_OAS2KeepsExtensionsApart(t *testing.T
 	require.NoError(t, err)
 	assert.Len(t, doc.Definitions, 3)
 }
+
+// A schema that is only a $ref is not an empty one: two with the same target are
+// one schema, and {} still equals nothing (#742).
+func TestBuilder_DeduplicateSchemas_Aliases(t *testing.T) {
+	b := New(parser.OASVersion320)
+	b.addSchema("User", &parser.Schema{Type: "object"})
+	b.addSchema("Order", &parser.Schema{Type: "array"})
+	b.addSchema("Author", &parser.Schema{Ref: "#/components/schemas/User"})
+	b.addSchema("Editor", &parser.Schema{Ref: "#/components/schemas/User"})
+	b.addSchema("Item", &parser.Schema{Ref: "#/components/schemas/Order"})
+	b.addSchema("AnyA", &parser.Schema{})
+	b.addSchema("AnyB", &parser.Schema{})
+
+	b.DeduplicateSchemas()
+
+	assert.Equal(t, map[string]string{"Editor": "Author"}, b.schemaAliases)
+}

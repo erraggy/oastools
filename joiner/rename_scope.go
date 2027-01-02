@@ -1,6 +1,7 @@
 package joiner
 
 import (
+	"fmt"
 	"maps"
 
 	"github.com/erraggy/oastools/internal/schemarefs"
@@ -18,6 +19,16 @@ type renameScope struct {
 	// sources are the documents, whose own schema names tell what a reference in
 	// them names when it is percent-encoded (#774).
 	sources []any
+	// mergedAliases are the collisions checkMergedAliases looks at again.
+	mergedAliases []mergedAlias
+}
+
+// mergedAlias is a collision StrategyDeduplicateEquivalent settled by keeping
+// one of two schemas that hold the same $ref.
+type mergedAlias struct {
+	// label is the word errors use for the schema: "schema" or "definition".
+	label, name string
+	left, right *parser.Schema
 }
 
 // newRenameScope returns a scope sized for docCount source documents.
@@ -63,6 +74,43 @@ func (s *renameScope) registerLeft(docIndex int, oldName, newName string) {
 		}
 		s.renamesFor(e)[oldName] = newName
 	}
+}
+
+// registerMerged records a collision StrategyDeduplicateEquivalent settled by
+// keeping left, if right is a reference.
+func (s *renameScope) registerMerged(label, name string, left, right *parser.Schema) {
+	if s == nil || right == nil || right.Ref == "" {
+		return
+	}
+	s.mergedAliases = append(s.mergedAliases, mergedAlias{label: label, name: name, left: left, right: right})
+}
+
+// checkMergedAliases returns an error if two references merged for saying the
+// same turn out to name different schemas. A collision handler or a namespace
+// prefix can rename what one of them points at, and can do so after the merge
+// (#742).
+func (s *renameScope) checkMergedAliases(owner map[any]int) error {
+	if s == nil || len(s.mergedAliases) == 0 {
+		return nil
+	}
+	views := make([]*refView, len(s.byDoc))
+	for docIndex := range views {
+		views[docIndex] = s.view(docIndex)
+	}
+	merged := s.mergedView()
+	target := func(schema *parser.Schema) string {
+		if docIndex, known := owner[schema]; known {
+			return views[docIndex].ref(schema.Ref)
+		}
+		return merged.ref(schema.Ref)
+	}
+	for _, alias := range s.mergedAliases {
+		if left, right := target(alias.left), target(alias.right); left != right {
+			return fmt.Errorf("%s '%s' collision: not equivalent, deduplicate strategy requires identical schemas ($ref resolves to '%s' in one and '%s' in the other)",
+				alias.label, alias.name, left, right)
+		}
+	}
+	return nil
 }
 
 // redirect points whatever mapped onto from at to, because the schema under

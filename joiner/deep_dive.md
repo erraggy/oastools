@@ -303,6 +303,13 @@ One pass reaches what `rename-right` followed by semantic deduplication reaches,
 
 A schema that references itself is subject to the same limit, and so is a cycle of schemas that reference each other.
 
+An alias, a schema that is only a `$ref`, is not. It is compared after the schema it points at, so documents that agree on both keep one of each, through a chain of aliases too:
+
+```yaml
+User: {type: object, properties: {id: {type: string}}}
+UserRef: {$ref: '#/components/schemas/User'}   # one UserRef if the User schemas are one, two if they differ
+```
+
 ### Which Name Survives
 
 Two things consolidate equivalent schemas, and both have to choose one name out of several to keep:
@@ -1677,7 +1684,7 @@ Empty schemas (those with no structural constraints) are automatically excluded 
 - **"Any type" markers** that accept any value
 - **Context-specific wildcards** with meaning derived from their name or position
 
-A schema is considered "empty" if it has no type, format, properties, validation rules, or composition keywords. Metadata fields (title, description, example, deprecated) are NOT considered constraints.
+A schema is considered "empty" if it has no type, format, properties, validation rules, composition keywords, `$ref`, or `$dynamicRef`. Metadata fields (title, description, example, deprecated) are NOT considered constraints.
 
 ```yaml
 # users-api.yaml
@@ -1727,7 +1734,7 @@ func main() {
     
     // Configure comparison depth:
     // "none"    - No comparison, always treat as collision
-    // "shallow" - Compare top-level properties only
+    // "shallow" - Compare top-level properties and references only
     // "deep"    - Full recursive structural comparison
     config.EquivalenceMode = "deep"
     
@@ -1744,6 +1751,8 @@ func main() {
     log.Printf("Merged successfully, %d collisions resolved", result.CollisionCount)
 }
 ```
+
+Two schemas with the same `$ref` are equivalent, in both modes. If a collision handler or a namespace prefix renames the schema one of them points at, they name different schemas and the join fails.
 
 ### What Deep Comparison Reads
 

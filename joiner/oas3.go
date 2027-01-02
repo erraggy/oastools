@@ -250,6 +250,9 @@ func (j *Joiner) joinOAS3Documents(docs []parser.ParseResult, opening JoinWarnin
 		owner = ownersOAS3(sources)
 	}
 	if !result.scope.empty() {
+		if err := result.scope.checkMergedAliases(owner); err != nil {
+			return nil, err
+		}
 		j.collapseDeferredRenames(joined.Components.Schemas, owner, result)
 	}
 
@@ -457,6 +460,7 @@ func (j *Joiner) mergeSchemas(target, source map[string]*parser.Schema, strategy
 					eqResult := CompareSchemasWithOptions(target[effectiveName], schema, j.buildCompareOptions(mode))
 					if eqResult.Equivalent {
 						// Schemas are equivalent, keep existing and skip
+						result.scope.registerMerged(sectionSchema, effectiveName, target[effectiveName], schema)
 						line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.components.schemas.%s", name))
 						result.AddWarning(NewSchemaDedupWarning(effectiveName, sectionSchema, ctx.name(), line, col))
 						j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, strategy, resolutionDeduplicated, "")

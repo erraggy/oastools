@@ -1,6 +1,7 @@
 package joiner
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"reflect"
@@ -20,7 +21,7 @@ type EquivalenceMode string
 const (
 	// EquivalenceModeNone disables equivalence detection
 	EquivalenceModeNone EquivalenceMode = "none"
-	// EquivalenceModeShallow compares only top-level schema properties
+	// EquivalenceModeShallow compares only top-level schema properties and references
 	EquivalenceModeShallow EquivalenceMode = "shallow"
 	// EquivalenceModeDeep recursively compares all nested schemas
 	EquivalenceModeDeep EquivalenceMode = "deep"
@@ -116,10 +117,11 @@ type EquivalenceResult struct {
 
 // isEmptySchema reports whether a schema has no structural constraints.
 // A schema is considered "empty" if it has no type, format, properties,
-// validation rules, or composition keywords. Metadata fields (title,
+// validation rules, composition keywords, or reference. Metadata fields (title,
 // description, example, deprecated, extensions) are NOT considered constraints.
 //
 // Constraint fields checked:
+//   - References: Ref, DynamicRef
 //   - Basic: Type, Format, Enum, Const, Pattern, Required
 //   - OAS-specific: Nullable, ReadOnly, WriteOnly, CollectionFormat
 //   - Object: Properties, AdditionalProperties, MinProperties, MaxProperties,
@@ -149,6 +151,11 @@ func isEmptySchema(s *parser.Schema) bool {
 	// reported two identical `true` schemas as non-equivalent — with an empty
 	// Differences slice, since nothing had actually been compared.
 	if s.BoolForm != nil {
+		return false
+	}
+
+	// A reference constrains a value to what its target accepts.
+	if cmp.Or(s.Ref, s.DynamicRef) != "" {
 		return false
 	}
 
@@ -448,6 +455,10 @@ type refView struct {
 	// SchemaRewriter does.
 	prefix   string
 	declared map[string]struct{}
+	// collapsed maps the full $ref path of a schema the collapse removed to that
+	// of the one standing in for it. Only the view an alias is read through has
+	// it: see viewIndex.aliasView.
+	collapsed map[string]string
 }
 
 // ref returns the $ref path value resolves to once the renames are applied.
@@ -456,7 +467,10 @@ func (v *refView) ref(value string) string {
 		return value
 	}
 	if mapped, ok := v.renamed(value); ok {
-		return mapped
+		value = mapped
+	}
+	if kept, ok := v.collapsed[value]; ok {
+		return kept
 	}
 	return value
 }
@@ -626,6 +640,20 @@ func compareSchemaEntry(name string, left, right map[string]*parser.Schema, path
 	path.Pop()
 }
 
+// compareReferences compares what two schemas refer to. Shallow mode reads it
+// too: for an alias, a schema that is only a $ref, there is nothing else to tell
+// it from another.
+func compareReferences(left, right *parser.Schema, path *docpath.Path, st *compareState) {
+	// Each side goes through its own view, so what is compared is what the two
+	// references resolve to rather than how they are spelled.
+	if leftRef, rightRef := st.left.ref(left.Ref), st.right.ref(right.Ref); leftRef != rightRef {
+		st.result.record(path, "$ref", leftRef, rightRef, "$ref target mismatch")
+	}
+	if left.DynamicRef != right.DynamicRef {
+		st.result.record(path, "$dynamicRef", left.DynamicRef, right.DynamicRef, "$dynamicRef mismatch")
+	}
+}
+
 // compareStructuralSchemaFields compares the Schema fields that affect what a
 // document means but are not reached by the comparisons written out above.
 //
@@ -640,12 +668,7 @@ func compareStructuralSchemaFields(
 ) {
 	// JSON Schema identity and dialect: these decide what a $ref or $dynamicRef
 	// resolves to and which vocabulary validates it.
-	//
-	// Each side goes through its own view, so what is compared is what the two
-	// references resolve to rather than how they are spelled.
-	if leftRef, rightRef := st.left.ref(left.Ref), st.right.ref(right.Ref); leftRef != rightRef {
-		st.result.record(path, "$ref", leftRef, rightRef, "$ref target mismatch")
-	}
+	compareReferences(left, right, path, st)
 	if left.Schema != right.Schema {
 		st.result.record(path, "$schema", left.Schema, right.Schema, "$schema mismatch")
 	}
@@ -654,9 +677,6 @@ func compareStructuralSchemaFields(
 	}
 	if left.Anchor != right.Anchor {
 		st.result.record(path, "$anchor", left.Anchor, right.Anchor, "$anchor mismatch")
-	}
-	if left.DynamicRef != right.DynamicRef {
-		st.result.record(path, "$dynamicRef", left.DynamicRef, right.DynamicRef, "$dynamicRef mismatch")
 	}
 	if left.DynamicAnchor != right.DynamicAnchor {
 		st.result.record(path, "$dynamicAnchor", left.DynamicAnchor, right.DynamicAnchor, "$dynamicAnchor mismatch")
@@ -886,6 +906,7 @@ func compareCommonFields(left, right *parser.Schema, path *docpath.Path, st *com
 
 // compareShallow compares only the top-level properties of schemas
 func compareShallow(left, right *parser.Schema, path *docpath.Path, st *compareState) {
+	compareReferences(left, right, path, st)
 	compareCommonFields(left, right, path, st)
 }
 
