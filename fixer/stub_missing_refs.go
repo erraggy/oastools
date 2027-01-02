@@ -102,13 +102,16 @@ var (
 )
 
 // addStubs adds what build returns to entries, the document's components of one
-// kind, under each of names.
+// kind, under each of names. The field is given a map of its own first (see
+// ownMap).
 func addStubs[V any](f *Fixer, result *FixResult, kind stubKind, entries *map[string]*V, names []string, build func() *V) {
 	if len(names) == 0 {
 		return
 	}
 	if *entries == nil {
 		*entries = make(map[string]*V, len(names))
+	} else {
+		ownMap(entries)
 	}
 	for _, name := range names {
 		stub := build()
