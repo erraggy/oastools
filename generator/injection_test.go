@@ -151,6 +151,17 @@ func injectionSpecWith(site string, value func(site string) string) map[string]a
 					"oneOf":         []any{map[string]any{"$ref": "#/components/schemas/Cat"}, map[string]any{"$ref": "#/components/schemas/Dog"}},
 					"discriminator": map[string]any{"propertyName": v("disc.prop", "kind"), "mapping": map[string]any{v("disc.map.key", "cat"): "#/components/schemas/Cat", "dog": "#/components/schemas/Dog"}},
 				},
+				// Values a discriminating property lists name the variant: one of a
+				// component, one of an inline variant, and one two variants share.
+				"Ant": map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", enumKey: []any{v("disc.enum", "ant"), v("disc.shared", "both")}}}},
+				"Bee": map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", enumKey: []any{"bee", v("disc.shared", "both")}}}},
+				"Bug": map[string]any{
+					"oneOf": []any{
+						map[string]any{"$ref": "#/components/schemas/Ant"}, map[string]any{"$ref": "#/components/schemas/Bee"},
+						map[string]any{"type": "object", "properties": map[string]any{"kind": map[string]any{"type": "string", enumKey: []any{v("disc.inline.enum", "fly")}}}},
+					},
+					"discriminator": map[string]any{"propertyName": "kind"},
+				},
 				"Both": map[string]any{"allOf": []any{map[string]any{"$ref": "#/components/schemas/Cat"}, map[string]any{"type": "object", "properties": map[string]any{"z": map[string]any{"type": "string"}}}}},
 			},
 			"securitySchemes": map[string]any{
@@ -175,7 +186,7 @@ var injectionSiteNames = []string{
 	"param.item.header.name", "param.component.query.name", "param.component.query.desc", "param.component.header.name",
 	"sec.req.scope", "resp.desc", "resp.header.name", "resp.header.desc", "resp.media", "resp.default.desc", "req.desc", "req.media",
 	"schema.name", "schema.desc", "schema.title", "prop.name", "prop.desc", "prop.pattern", "prop.format", "prop.default", "prop.example", "prop.enum",
-	"ext.name", "ext.value", "enum.schema.name", "enum.value", "enum.desc", "disc.prop", "disc.map.key",
+	"ext.name", "ext.value", "enum.schema.name", "enum.value", "enum.desc", "disc.prop", "disc.map.key", "disc.enum", "disc.shared", "disc.inline.enum",
 	"sec.name", "sec.apikey.name", "sec.desc", "sec.bearer.format", "sec.authurl", "sec.tokenurl", "sec.refreshurl", "sec.scope", "sec.scope.desc", "sec.oidc.url",
 }
 
