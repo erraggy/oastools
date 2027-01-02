@@ -118,9 +118,9 @@ Overlay targets are JSONPath expressions. `internal/jsonpath` implements a subse
 - root `$`, child access in dot and bracket form (`.paths`, `['/pets']`), wildcard `*`
 - array index, including negative indexes
 - recursive descent `..` and `..name`
-- filters with `==`, `!=`, `<`, `<=`, `>`, `>=`, combined with `&&` and `||` (`[?@.in == 'query']`)
+- filters with `==`, `!=`, `<`, `<=`, `>`, `>=`, combined with `&&` and `||` (`[?@.in == 'query']`), and on whether a member is there (`[?@.x-internal]`, `[?!@.x-internal]`)
 
-Array slices (`[start:end:step]`), unions, negation, existence tests and filter functions (`length()`, `count()`) are not supported; [9.3](#93-jsonpath-support) has the full list.
+Array slices (`[start:end:step]`), unions, negation of a group and filter functions (`length()`, `count()`) are not supported; [9.3](#93-jsonpath-support) has the full list.
 
 ### 2.4 Go
 
@@ -775,11 +775,12 @@ An action whose target matches nothing is skipped with a `WarnNoMatch` warning; 
 | Array index, negative from the end | `$.servers[0]`, `$.tags[-1]` |
 | Recursive descent | `$..description`, `$..*` |
 | Filter comparing one member to a literal | `$.paths.*[?@.deprecated == true]` |
+| Filter on whether a member is there | `[?@.x-internal]`, `[?!@.x-internal]` |
 | Filter conditions joined by `&&` or <code>&#124;&#124;</code> | `[?@.a == 1 && @.b != 'x']` |
 
-A filter compares `@.name` (one member, of letters, digits, `_` and `-`) with `==`, `!=`, `<`, `<=`, `>` or `>=` against a string, a number, `true`, `false` or `null`. An absent member compares as `null`. Conditions are combined left to right with no precedence between `&&` and `||`, and parentheses may wrap a single condition only. A filter is applied to the children of the node before it, so `$.paths.*[?@.deprecated == true]` selects operations. The applier works from the typed document, so a value that document does not write (an explicit `deprecated: false`) is absent to a filter.
+A filter compares `@.name` (one member, of letters, digits, `_` and `-`) with `==`, `!=`, `<`, `<=`, `>` or `>=` against a string, a number, `true`, `false` or `null`. An absent member equals no value, `null` included, so `!=` is true of it. `@.name` by itself asks whether the member is there, whatever its value, and `!@.name` whether it is not. `&&` binds tighter than `||`, and parentheses group conditions. A filter is applied to the children of the node before it, so `$.paths.*[?@.deprecated == true]` selects operations. The applier works from the typed document, so a value that document does not write (an explicit `deprecated: false`) is absent to a filter.
 
-Not supported: slices (`[0:3]`), unions (`['a','b']`, `[0,1]`), negation (`!`), existence tests (`[?@.x]`), nested members in a filter (`@.a.b`), and functions (`length()`, `count()`, `match()`, `search()`, `value()`). A bracketed name is a literal key, not a pattern:
+Not supported: slices (`[0:3]`), unions (`['a','b']`, `[0,1]`), negation of a group (`!(...)`), nested members in a filter (`@.a.b`), and functions (`length()`, `count()`, `match()`, `search()`, `value()`). A bracketed name is a literal key, not a pattern:
 
 ```yaml
 - target: $.paths['/internal/*']   # matches only a path written as "/internal/*"
