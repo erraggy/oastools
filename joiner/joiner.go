@@ -522,7 +522,7 @@ func (j *Joiner) JoinParsed(parsedDocs []parser.ParseResult) (*JoinResult, error
 			return nil, fmt.Errorf("joiner: parsedDocs[%d].Document is nil", i)
 		}
 		if len(doc.Errors) > 0 {
-			return nil, fmt.Errorf("joiner: parsedDocs[%d].Errors is not empty: %d errors found", i, parseerrors.Count(doc.Errors))
+			return nil, refuseParseErrors(sourceName(doc.SourcePath, i), doc.Errors)
 		}
 		// Warn about generic source names that make collision reports less useful
 		if IsGenericSourceName(doc.SourcePath) {
@@ -613,7 +613,7 @@ func (j *Joiner) Join(specPaths []string) (*JoinResult, error) {
 			for idx, e := range result.Errors {
 				fmt.Fprintf(&msg, "\n  %d. %v", idx+1, e)
 			}
-			return nil, fmt.Errorf("%s", msg.String())
+			return nil, &parseErrorsError{message: msg.String(), errs: result.Errors}
 		}
 		parsedDocs = append(parsedDocs, *result)
 	}
