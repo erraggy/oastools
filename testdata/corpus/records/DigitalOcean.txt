@@ -127,7 +127,7 @@ issues: critical 0  warning 0  info 9
   info components.schemas.messages_tool_choice_param: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.partner_attachment_updatable: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.reserved_ip_create: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
-go files 191  sha256 91f0c59d75a8a0fa893f3556a539e31d64f488dcb52bed7fa5e903b8edc82cbc
+go files 191  sha256 cf76a718d7aea8b8969d86e835724a4e131ab28b4f63ec486eda82d4354490c7
 other files (not hashed): README.md
 
 == diff with itself

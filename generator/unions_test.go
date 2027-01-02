@@ -587,7 +587,7 @@ func TestFoldedNameIsAsEncodingJSONCompares(t *testing.T) {
 // Many variants of two enums that overlap are given one list of what both have.
 func TestOverlappingEnumsAreComparedOnce(t *testing.T) {
 	allocated := func(variants int) uint64 {
-		const values = 4000
+		const values = 12000
 		var doc strings.Builder
 		doc.WriteString("openapi: 3.0.3\ninfo: {title: T, version: '1'}\npaths: {}\ncomponents:\n  schemas:\n")
 		for _, name := range []string{"first", "second"} {
@@ -610,9 +610,10 @@ func TestOverlappingEnumsAreComparedOnce(t *testing.T) {
 		})
 	}
 	few, many := allocated(2), allocated(200)
-	// A list for each variant is 200 * 4000 * 16 bytes, near 13 MB, without what growing it takes.
+	// A list for each variant is 200 * 12000 * 16 bytes, near 38 MB, without what growing it takes.
+	// The variants themselves take about 5 MB, and 11 MB with the race detector.
 	t.Log(few, many)
-	assert.Less(t, many, few+8<<20, "%d bytes for 2 variants, %d for 200", few, many)
+	assert.Less(t, many, few+24<<20, "%d bytes for 2 variants, %d for 200", few, many)
 }
 
 // A property one schema has in two spellings is named in one of them.
