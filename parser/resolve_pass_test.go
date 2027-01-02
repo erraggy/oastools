@@ -1188,21 +1188,12 @@ defs:
 	assert.Equal(t, newRefOracle(written, "").resolve(), any(doc))
 }
 
-// The source maps of the external documents a parse reads are merged in path
-// order, so where two of them hold the same path the later file's location
-// wins on every run.
+// A RefResolver given a source map merges those of the external documents a
+// pass reads into it in path order, so where two of them hold the same path the
+// later file's location wins on every run.
 func TestResolveMergesExternalSourceMapsInPathOrder(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"openapi.yaml": `
-openapi: 3.0.3
-info: {title: t, version: "1"}
-paths: {}
-components:
-  schemas:
-    A: {$ref: './a.yaml'}
-    B: {$ref: './b.yaml'}
-`,
 		"a.yaml": `type: string
 `,
 		"b.yaml": `
@@ -1210,12 +1201,12 @@ description: b
 type: integer
 `,
 	})
-	path := filepath.Join(dir, "openapi.yaml")
 	for range resolveRuns {
-		result, err := ParseWithOptions(WithFilePath(path), WithResolveRefs(true), WithSourceMap(true))
-		require.NoError(t, err)
+		resolver := NewRefResolver(dir, 0, 0, 0)
+		resolver.SourceMap = NewSourceMap()
+		require.NoError(t, resolver.ResolveAllRefs(twoExternalSchemas(t)))
 		// a.yaml holds type on its first line, b.yaml on its third.
-		require.Equal(t, 3, result.SourceMap.Get("$.type").Line)
+		require.Equal(t, 3, resolver.SourceMap.Get("$.type").Line)
 	}
 }
 
@@ -1224,34 +1215,27 @@ type: integer
 func TestResolvePastALimitMergesNoExternalSourceMap(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"openapi.yaml": `
-openapi: 3.0.3
-info: {title: t, version: "1"}
-paths: {}
-components:
-  schemas:
-    A: {$ref: './a.yaml'}
-    B: {$ref: './b.yaml'}
-`,
 		"a.yaml": `x-a: 1
 type: string
 `,
 		"b.yaml": `type: integer
 `,
 	})
-	path := filepath.Join(dir, "openapi.yaml")
-	written, err := ParseWithOptions(WithFilePath(path), WithSourceMap(true))
-	require.NoError(t, err)
 	for range resolveRuns {
-		result, err := ParseWithOptions(WithFilePath(path), WithResolveRefs(true), WithSourceMap(true), WithMaxCachedDocuments(1))
-		require.NoError(t, err)
-		require.Len(t, result.Warnings, 1)
-		require.Contains(t, result.Warnings[0], "cached_documents")
-		// A parse that resolves nothing holds the root document's locations
-		// alone, so neither a.yaml's $.type nor b.yaml's may be added.
-		require.Equal(t, written.SourceMap.locations, result.SourceMap.locations)
-		require.Equal(t, written.SourceMap.keyLocations, result.SourceMap.keyLocations)
+		resolver := NewRefResolver(dir, 0, 1, 0)
+		resolver.SourceMap = NewSourceMap()
+		require.ErrorContains(t, resolver.ResolveAllRefs(twoExternalSchemas(t)), "cached_documents")
+		require.Zero(t, resolver.SourceMap.Len())
 	}
+}
+
+// twoExternalSchemas returns a document with a schema in a.yaml and one in
+// b.yaml.
+func twoExternalSchemas(t *testing.T) map[string]any {
+	t.Helper()
+	doc, ok := yamlValue(t, `{components: {schemas: {A: {$ref: ./a.yaml}, B: {$ref: ./b.yaml}}}}`).(map[string]any)
+	require.True(t, ok)
+	return doc
 }
 
 // pureChain returns a document whose schemas P0 to P{links-1} each refer to the
