@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.78.1<br>
+**Current as of:** v1.79.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
