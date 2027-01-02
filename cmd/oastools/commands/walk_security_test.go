@@ -114,7 +114,7 @@ func TestFilterSecuritySchemes_CombinedNoMatch(t *testing.T) {
 func TestHandleWalkSecurity_NoArgs(t *testing.T) {
 	err := handleWalkSecurity([]string{})
 	require.Error(t, err)
-	assert.Equal(t, "walk security requires a spec file argument", err.Error())
+	assert.Equal(t, "walk security requires exactly one file path, URL, or '-' for stdin", err.Error())
 }
 
 func TestHandleWalkSecurity_InvalidFormat(t *testing.T) {

@@ -59,10 +59,10 @@ func handleWalkSecurity(args []string) error {
 		return err
 	}
 
-	if fs.NArg() == 0 {
-		return fmt.Errorf("walk security requires a spec file argument")
+	specPath, err := walkSpecArg(fs, "security")
+	if err != nil {
+		return err
 	}
-	specPath := fs.Arg(0)
 
 	// 1. Collect: parse spec and collect security schemes
 	result, err := parseSpec(specPath, flags.ResolveRefs)
@@ -156,14 +156,14 @@ func renderSecuritySummary(schemes []*walker.SecuritySchemeInfo, flags WalkFlags
 
 // renderSecurityDetail renders each matched security scheme in full detail.
 func renderSecurityDetail(schemes []*walker.SecuritySchemeInfo, flags WalkFlags) error {
-	for _, info := range schemes {
-		view := securityDetailView{
+	view := func(info *walker.SecuritySchemeInfo) securityDetailView {
+		return securityDetailView{
 			Name:           info.Name,
 			SecurityScheme: info.SecurityScheme,
 		}
-		if err := RenderDetail(os.Stdout, view, flags.Format); err != nil {
-			return fmt.Errorf("walk security: rendering detail: %w", err)
-		}
+	}
+	if err := renderDetails(os.Stdout, schemes, view, flags.Format); err != nil {
+		return fmt.Errorf("walk security: rendering detail: %w", err)
 	}
 	return nil
 }

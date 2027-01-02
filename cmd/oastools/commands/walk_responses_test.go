@@ -187,7 +187,7 @@ func TestHandleWalkResponses_NoResults(t *testing.T) {
 func TestHandleWalkResponses_MissingSpec(t *testing.T) {
 	err := handleWalkResponses([]string{})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "missing spec file")
+	assert.Contains(t, err.Error(), "requires exactly one file path")
 }
 
 func TestHandleWalkResponses_InvalidFormat(t *testing.T) {
