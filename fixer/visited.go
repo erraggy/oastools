@@ -27,6 +27,6 @@ func (v *visited) first(object any) bool {
 
 // mapAsObject is what stands for m, which is no pointer and cannot be compared,
 // in a set of objects.
-func mapAsObject(m map[string]any) any {
+func mapAsObject[M ~map[K]V, K comparable, V any](m M) any {
 	return reflect.ValueOf(m).UnsafePointer()
 }
