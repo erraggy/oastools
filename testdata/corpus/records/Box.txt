@@ -207,12 +207,13 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.2
-collisions 513: 512 reported by a collision warning, 1 not reported
-warnings 512
-  messages 512  kinds 2
+collisions 513: 513 reported by a collision warning, 0 not reported
+warnings 513
+  messages 513  kinds 3
   325 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/box-openapi.json
   187 x warning path_collision paths: path '_' kept existing value: <corpus>/box-openapi.json -> <corpus>/box-openapi.json
-  sha256 of all 512 lines fadc925a9ce6a14548f7c305b0c7e3074f1d38ee5ed80b113f3a328b2907b124
+  1 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/box-openapi.json -> <corpus>/box-openapi.json
+  sha256 of all 513 lines c90d89a46d3127f255c7467661358f56cc1d4d69799328256a62975ab64fc6e6
 paths 187  operations 297  schemas 325
-output sha256 56e3d25c0a3e22f581ebf041e776985626fefbdca9fb2308b8ee504eeed8e4b7
+output sha256 13a52d06e569f482e0bf6567bc6d1944043ef10a1917c26aa84e69d3a4b687df
 changes from source 0

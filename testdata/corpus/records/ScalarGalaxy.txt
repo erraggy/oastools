@@ -4,20 +4,20 @@ document ScalarGalaxy  oas 3.1.1  yaml  sha256 840026c45ca4b3e474f3904d9402016ef
 version 3.1.1  format yaml
 errors 0  warnings 0
 paths 7  operations 11  schemas 15
-written back sha256 1315bf23a49f706f2aa83a92a8ec79403f777a3ad603f4d3919dcd9f54b45330
+written back sha256 86090d42ea1e925d2e8af8ac46f4689380321a78b7b041c646fee33da256f4b1
 
 == validate (strict)
 errors 0  warnings 0
 
 == fix (default fix types)
 fixes 0
-output sha256 1315bf23a49f706f2aa83a92a8ec79403f777a3ad603f4d3919dcd9f54b45330
+output sha256 86090d42ea1e925d2e8af8ac46f4689380321a78b7b041c646fee33da256f4b1
 output parse: version 3.1.1  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == fix (all fix types)
 fixes 0
-output sha256 1315bf23a49f706f2aa83a92a8ec79403f777a3ad603f4d3919dcd9f54b45330
+output sha256 86090d42ea1e925d2e8af8ac46f4689380321a78b7b041c646fee33da256f4b1
 output parse: version 3.1.1  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -61,7 +61,7 @@ issues: critical 13  warning 22  info 37
   1 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
   1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
   sha256 of all 72 lines 97d7dae5a0f2f81f30d49b2046b328fd3aaaa1e35d3716c0ad91f46be3010f9b
-output sha256 4ed17295422c8683e1a1a218ae01050050be895c5779ca8d7c1d590882fba25b
+output sha256 b94fc31e56d5ef58574f9a9ba11ccf335e9896c175a8c3cf60e13e854eb56108
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 4  warnings 0
   error paths./me.get.security[2].bearerAuth: Security requirement references undefined security scheme: bearerAuth [value "bearerAuth"] [op operationId: getMe] [spec https://spec.openapis.org/oas/v2.0.html#security-requirement-object]
@@ -77,7 +77,7 @@ issues: critical 0  warning 0  info 5
   info components.schemas.Planet.properties.image: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes the name of one type in 'type', and has no type of null)
   info components.schemas.Satellite.properties.description: 'null' in 'type' replaced by 'nullable: true' (context: OAS 3.0.3 takes the name of one type in 'type', and has no type of null)
   info openapi: Updated version from 3.1.1 to 3.0.3 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 ff1452c94b5698c9862dabc58bbfcc73289ccb0a5723376b99d77f805dc45710
+output sha256 83af39131d2a93fd03d4d608d4140b7e7c8f17b4508a4abc01705add2f9da7e5
 output parse: version 3.0.3  errors 1  warnings 0
   error: oas 3.0.3: 'webhooks' field is only supported in OAS 3.1.0 and later, not in version 3.0.3
 output validate (not strict): errors 1  warnings 0
@@ -86,7 +86,7 @@ output validate (not strict): errors 1  warnings 0
 == convert 3.2.0
 issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.1.1 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-output sha256 79aae8230f003bc2ff66b194c19ab9805f116dc25b667933e289a4fbeeb29b0a
+output sha256 dc0da3c5643acfc25bd411f103ba7209ae3f7f8767b743b4593b019293de3081
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -102,31 +102,18 @@ changes 0
 
 == join with itself (accept-left)
 version 3.1.1
-collisions 54: 23 reported by a collision warning, 31 not reported
-warnings 23
-  warning path_collision paths./auth/token: path '/auth/token' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
-  warning path_collision paths./celestial-bodies: path '/celestial-bodies' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
-  warning path_collision paths./me: path '/me' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
-  warning path_collision paths./planets/{planetId}/image: path '/planets/{planetId}/image' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
-  warning path_collision paths./planets/{planetId}: path '/planets/{planetId}' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
-  warning path_collision paths./planets: path '/planets' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
-  warning path_collision paths./user/signup: path '/user/signup' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.BadRequestError: components.schemas 'BadRequestError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.CelestialBody: components.schemas 'CelestialBody' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.Conflict: components.schemas 'Conflict' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.Credentials: components.schemas 'Credentials' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.ForbiddenError: components.schemas 'ForbiddenError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.ImageUploadedMessage: components.schemas 'ImageUploadedMessage' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.NotFoundError: components.schemas 'NotFoundError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.PaginatedResource: components.schemas 'PaginatedResource' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.Planet: components.schemas 'Planet' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.Satellite: components.schemas 'Satellite' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.Token: components.schemas 'Token' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.TooManyRequestsError: components.schemas 'TooManyRequestsError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.UnauthorizedError: components.schemas 'UnauthorizedError' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.UnprocessableEntity: components.schemas 'UnprocessableEntity' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning schema_collision components.schemas.User: components.schemas 'User' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
-  warning webhook_collision webhooks.newPlanet: webhook 'newPlanet' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+collisions 54: 54 reported by a collision warning, 0 not reported
+warnings 54
+  messages 54  kinds 8
+  15 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/scalar-galaxy-3.1.yaml
+  12 x warning component_collision components: components.headers '_' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  8 x warning component_collision components: components.responses '_' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  7 x warning component_collision components: components.securitySchemes '_' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  7 x warning path_collision paths: path '_' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  3 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  1 x warning component_collision components: components.links '_' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  1 x warning webhook_collision webhooks: webhook '_' kept existing value: <corpus>/scalar-galaxy-3.1.yaml -> <corpus>/scalar-galaxy-3.1.yaml
+  sha256 of all 54 lines fe2fcbd65d9abf66e1fdf27886ea59da882c7e90c8b8e99c1ff8be7ea4b5c58c
 paths 7  operations 11  schemas 15
-output sha256 eec25b3563eb174bd86ecf5fea4c6b9af29d1d38c4cf921fb941a6108b35b00d
+output sha256 86090d42ea1e925d2e8af8ac46f4689380321a78b7b041c646fee33da256f4b1
 changes from source 0

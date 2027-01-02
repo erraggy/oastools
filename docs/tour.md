@@ -7,7 +7,7 @@ description: A visual tour of oastools. Three ways in, one engine, and a worked 
 
 <div class="tour-facts">
   <span>OpenAPI <strong>2.0 to 3.2</strong></span>
-  <span>Current as of <strong>v1.78.1</strong></span>
+  <span>Current as of <strong>v1.79.0</strong></span>
   <span><strong>MIT</strong> license</span>
   <span>Go <strong>1.26</strong> or later</span>
 </div>
@@ -34,8 +34,8 @@ oastools replaces that patchwork with one Go engine that ships three ways: a com
   </div>
   <div class="tour-kpi">
     <span class="tour-kpi__label">Releases</span>
-    <span class="tour-kpi__value">153</span>
-    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.78.1 on December 30, 2026.</span>
+    <span class="tour-kpi__value">154</span>
+    <span class="tour-kpi__note">From v1.0.0 on November 10, 2025 to v1.79.0 on January 2, 2027.</span>
   </div>
 </div>
 
@@ -108,7 +108,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
 === "fix"
 
-    Repairs common errors. It adds path parameters the URL template uses but nobody declared, and sets `required: true` on path parameters that omit it. On request it renames illegal schema names (`--fix-schema-names`), creates placeholders for references that point at nothing (`--stub-missing-refs`), removes unused schemas and empty paths (`--prune-schemas`, `--prune-paths`), and renames duplicate operation IDs (`--fix-duplicate-operationids`).
+    Repairs common errors. It adds path parameters the URL template uses but nobody declared, sets `required: true` on path parameters that omit it, and writes a `nullable: true` left beside a `type` in an OAS 3.1 or later document as `"null"` in that type. It leaves one where a `oneOf`, `not` or `if` that accepts null could then refuse it, or where a reference it cannot follow keeps it from telling; the [fixer deep dive](packages/fixer.md) lists every exception. On request it renames illegal schema names (`--fix-schema-names`), creates placeholders for references that point at nothing (`--stub-missing-refs`), removes unused schemas and empty paths (`--prune-schemas`, `--prune-paths`), splits numeric enums written as one comma-separated string (`--expand-csv-enums`), and renames duplicate operation IDs (`--fix-duplicate-operationids`).
 
     - **Go package:** `fixer`
     - **Reads:** a file, a URL, or stdin
@@ -914,6 +914,7 @@ The repository was created on November 9, 2025, and v1.0.0 shipped a day later. 
     | Dec 28, 2026 | v1.77.0 | Limits on what a document or a request can cost, on by default |
     | Dec 29, 2026 | v1.78.0 | Breaking changes graded by the direction a schema travels, a limit on what fixes can add, and builds beside yaml v4.0.0 again |
     | Dec 30, 2026 | v1.78.1 | Generated clients encode path values, and fixes read a reference that goes on past a schema |
+    | Jan 2, 2027 | v1.79.0 | Requests are matched under the base path and to the operation that handles them, and fix exits 1 when its output is not valid |
 
 Two rules come up again and again in the release notes.
 

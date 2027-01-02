@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/fixer"
 	"github.com/erraggy/oastools/internal/fileutil"
+	"github.com/erraggy/oastools/parser"
 	"github.com/erraggy/oastools/validator"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,6 +113,8 @@ paths:
   /b:
     get: {operationId: dup, responses: {"200": {description: ok}}}
 `
+	csvEnum := fixSpec(t, `{parameters: [{name: id, in: path, required: true, schema: {type: integer, enum: ["1,2,3"]}}], `+described+"}")
+	nullable := writeTestSpec(t, "nullable.yaml", "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /a/{id}: {get: {"+described+"}}\ncomponents: {schemas: {S: {type: string, nullable: true}}}\n")
 	tests := []struct {
 		name, spec string
 		flags      []string
@@ -118,6 +122,10 @@ paths:
 	}{
 		{"nothing to fix", fixSpec(t, "{"+declaredID+", "+described+"}"), nil, "✓ No fixes needed - the output is valid\n"},
 		{"everything fixed", writeTestSpec(t, "dup.yaml", duplicates), []string{"--fix-duplicate-operationids"}, "✓ Applied 1 fix(es)\n"},
+		{"enum expanded", csvEnum, []string{"--expand-csv-enums"}, "✓ Applied 1 fix(es)\n"},
+		{"nullable fixed", nullable, nil, "✓ Applied 2 fix(es)\n"},
+		{"nullable left with the flag", nullable, []string{"--no-fix-nullable"}, "✓ Applied 1 fix(es)\n"},
+		{"enum left without the flag", csvEnum, nil, "✓ No fixes needed - the output is valid\n"},
 	}
 	for _, tt := range tests {
 		for _, mode := range [][]string{nil, {"-s"}, {"--dry-run"}, {"--dry-run", "-s"}} {
@@ -129,13 +137,51 @@ paths:
 
 				if slices.Contains(mode, "--dry-run") {
 					assert.NoFileExists(t, out)
-					assert.Contains(t, output, strings.Replace(tt.want, "✓ Applied 1 fix(es)", "⚡ Would apply 1 fix(es) (dry-run mode)", 1))
+					assert.Contains(t, output, regexp.MustCompile(`✓ Applied (\d) fix\(es\)`).ReplaceAllString(tt.want, "⚡ Would apply $1 fix(es) (dry-run mode)"))
 					return
 				}
 				assert.Contains(t, output, tt.want)
 				assert.NoError(t, HandleValidate([]string{"-q", out}))
 			})
 		}
+	}
+}
+
+// TestHandleFix_ExpandCSVEnums checks what each way of reading the document
+// writes: a file, a file with its source map, and stdin.
+func TestHandleFix_ExpandCSVEnums(t *testing.T) {
+	const doc = `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      parameters: [{name: size, in: query, type: integer, enum: ["10,20,50"]}]
+      responses: {"200": {description: ok}}
+definitions:
+  Ratio: {type: number, enum: ["0.5, 1.5"]}
+  Word: {type: string, enum: ["a,b"]}
+`
+	spec := writeTestSpec(t, "csv.yaml", doc)
+	for name, source := range map[string][]string{"file": {spec}, "source map": {"-s", spec}, "stdin": {StdinFilePath}} {
+		t.Run(name, func(t *testing.T) {
+			if name == "stdin" {
+				in, err := os.Open(spec)
+				require.NoError(t, err)
+				oldStdin := os.Stdin
+				os.Stdin = in
+				t.Cleanup(func() { os.Stdin = oldStdin; _ = in.Close() })
+			}
+			out := filepath.Join(t.TempDir(), "out.yaml")
+			require.NoError(t, HandleFix(slices.Concat([]string{"-q", "--expand-csv-enums", "-o", out}, source)))
+
+			parsed, err := parser.ParseWithOptions(parser.WithFilePath(out))
+			require.NoError(t, err)
+			fixed, ok := parsed.OAS2Document()
+			require.True(t, ok)
+			assert.Equal(t, []any{10, 20, 50}, fixed.Paths["/a"].Get.Parameters[0].Enum)
+			assert.Equal(t, []any{0.5, 1.5}, fixed.Definitions["Ratio"].Enum)
+			assert.Equal(t, []any{"a,b"}, fixed.Definitions["Word"].Enum, "a comma in a string value is the author's")
+		})
 	}
 }
 

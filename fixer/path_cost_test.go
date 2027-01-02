@@ -592,6 +592,15 @@ paths:
           headers:
             hEACH: {type: integer, enum: ['1,2']}
 `},
+		{"nullable schemas under a path", FixTypeNullableReplaced, pathcosttest.Count, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /LONG:
+    get:
+      parameters:
+        - {name: pEACH, in: query, schema: {type: string, nullable: true}}
+      responses: {"200": {description: ok}}
+`},
 		{"OAS 3 path parameters that are not required", FixTypePathParameterNotRequired, pathcosttest.Count, `openapi: 3.0.3
 info: {title: t, version: "1"}
 paths:

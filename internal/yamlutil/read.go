@@ -63,6 +63,11 @@ var tagDirectiveLine = regexp.MustCompile(`(?:\A\x{FEFF}?|[\r\n\x{85}\x{2028}\x{
 //
 // An alias of a merge key becomes a string scalar of its own for the same reason,
 // as a value and as a key: the library merges only at a key written out.
+//
+// A date is given the tag of a string as well, whether it is written plain or
+// tagged. OpenAPI allows a document the tags of the JSON schema ruleset, which has
+// none for a date, and the library would make `2024-01-01` a time.Time that no
+// longer has the text the document wrote.
 func ReadNode(data []byte, root *yaml.Node) error {
 	if err := checkTagDirectives(data); err != nil {
 		return err
@@ -196,7 +201,7 @@ func decodedUTF16(data []byte) ([]byte, binary.ByteOrder) {
 // string, which it does not try again however the text begins.
 //
 // Each node under n that is no key written out goes through textIsNoMerge on the
-// way.
+// way, and each date becomes the string it was written as.
 func checkNodes(n *yaml.Node, aliased bool) error {
 	if len(n.Tag) > maxTagLength {
 		return fmt.Errorf("yaml: line %d, column %d: a tag is %d bytes long, and may have at most %d",
@@ -205,10 +210,13 @@ func checkNodes(n *yaml.Node, aliased bool) error {
 	aliased = aliased || n.Anchor != ""
 	if aliased && len(n.Value) > maxNumberLength {
 		switch n.Tag {
-		case "!!int", "!!float", "!!timestamp":
+		case "!!int", "!!float", timestampTag:
 			return fmt.Errorf("yaml: line %d, column %d: a number or a date that an alias can name is %d bytes long, and may have at most %d",
 				n.Line, n.Column, len(n.Value), maxNumberLength)
 		}
+	}
+	if n.Kind == yaml.ScalarNode && n.Tag == timestampTag {
+		n.Tag = strTag
 	}
 	if n.Kind == yaml.MappingNode {
 		for i := 0; i+1 < len(n.Content); i += 2 {
@@ -230,6 +238,9 @@ func checkNodes(n *yaml.Node, aliased bool) error {
 	}
 	return nil
 }
+
+// timestampTag is the tag the library gives a plain date.
+const timestampTag = "!!timestamp"
 
 // mergeTag is the tag the library gives a plain `<<`, as a node holds it however
 // the document spelled it.

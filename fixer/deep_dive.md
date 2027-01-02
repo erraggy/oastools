@@ -41,6 +41,7 @@ The fixer analyzes OAS documents and applies fixes for issues that would cause v
 |----------|---------|-------------|
 | `FixTypeMissingPathParameter` | ✅ Enabled | Adds Parameter objects for undeclared path template variables |
 | `FixTypePathParameterNotRequired` | ✅ Enabled | Sets `required: true` on existing `in: path` parameters that omit it |
+| `FixTypeNullableReplaced` | ✅ Enabled | In OAS 3.1 and later, writes `nullable: true` beside a `type` as `"null"` in that type |
 | `FixTypeRenamedGenericSchema` | ❌ Disabled | Renames schemas containing URL-unsafe characters |
 | `FixTypePrunedUnusedSchema` | ❌ Disabled | Removes unreferenced schema definitions |
 | `FixTypePrunedEmptyPath` | ❌ Disabled | Removes paths with no HTTP operations |
@@ -106,12 +107,80 @@ operations there, which `validate` passes over.) A parity test
 validates a defective spec, fixes it, and re-validates to assert no
 `required: true` error survives.
 
+**What `FixTypeNullableReplaced` changes**
+
+OAS 3.1 removed `nullable`. A schema that still has it is valid, since JSON Schema
+ignores a keyword it does not know. Whether it accepts null is then up to its other
+keywords: `{nullable: true}` does, and `{type: string, nullable: true}` refuses the
+null its author meant to admit. In a document of OAS 3.1 or later the fix gives the keyword its 3.1
+spelling, wherever a schema stands:
+
+| Before | After |
+|---|---|
+| `{type: string, nullable: true}` | `{type: [string, "null"]}` |
+| `{type: [string, integer], nullable: true}` | `{type: [string, integer, "null"]}` |
+| `{type: [string, "null"], nullable: true}` | `{type: [string, "null"]}` |
+| `{type: string, enum: [a], nullable: true}` | `{type: [string, "null"], enum: [a]}`, and the fix says that null is still not accepted |
+| `{$ref: ..., nullable: true}`, or any other with no `type` | left as written |
+| `{type: string, nullable: true}` beside `{type: "null"}` in a `oneOf` | left as written |
+
+Only the type changes, as OAS 3.0 applies `nullable` only beside a `type` in the
+same Schema Object, and every other keyword keeps its say over null. Where there
+is no type, `validate` goes on warning. To admit null there, move the keywords that
+refuse it into one member of an `anyOf`, with `{type: "null"}` as the other:
+`{const: x, nullable: true}` becomes `{anyOf: [{const: x}, {type: "null"}]}`. An
+`anyOf` added beside the `const` would change nothing, since the `const` still
+refuses null.
+
+A schema that accepts null before the fix is not made to refuse it. A `oneOf`
+refuses a value that two of its members admit, so where it accepts null already, a
+member that refuses null keeps its `nullable`, and so does a component that a
+`$ref` in that member leads to. The same goes for a schema under a `not`, or under
+an `if` that has a `then` or an `else`. `validate` goes on warning
+about these: remove the `nullable` by hand if null is accepted as it should be.
+Where a reference leads out of the document, or is a `$dynamicRef` or
+the name an `$anchor` or `$id` gives, the fix cannot tell, and leaves the schemas
+beside it and those with such a name too. Where a schema of the document has an
+`$id`, it takes no reference as certain.
+
+The fix reads the one document it is given. Where another document refers to a
+schema in it, from a `oneOf` beside `{type: "null"}` for example, that `oneOf` can
+come to refuse null, and nothing here can say so. Preview with a dry run before
+you fix a document whose schemas others refer to.
+
+To run the other fixes without this one, leave it out of `EnabledFixes`. The CLI
+flag is `--no-fix-nullable` and the MCP server's option is `no_fix_nullable`.
+
+This is asked of null alone, and not of an object or a list with null in it. Two
+`oneOf` members told apart only by whether a property may be null can both accept
+the same object after the fix, so the `oneOf` refuses it, and `validate` says
+nothing of that. Nor is a schema read that stands under a key the specification
+does not define, such as `definitions` in place of `$defs`: one there is not fixed,
+and a `oneOf` there, or one that reaches a schema through it, is not kept.
+A schema under `additionalItems`, which OAS 3.1 dropped, or under a field that only
+OAS 3.2 has, such as `itemSchema` in an OAS 3.1 document, is not fixed either.
+
+The fix reads the document's version and, like the validator's schema rules, not
+its `jsonSchemaDialect`.
+
 **Where `FixTypeEnumCSVExpanded` applies**
 
 An enum written as one comma joined string is expanded only where the type
-resolves to `integer` or `number`. An OAS 3.1 type array counts, its first
-non-null entry deciding, so `["integer", "null"]` expands. A comma inside a
-`string` enum value is legitimate, so those are left as the document wrote them.
+is `integer` or `number`. An OAS 3.1 type array counts, so `["integer", "null"]`
+expands, and one naming both is read as `number`. A comma inside a `string` enum
+value is legitimate, so an enum whose type is or includes `string` is left as the
+document wrote it. The CLI flag is `--expand-csv-enums` and the MCP server's
+option is `expand_csv_enums`.
+
+A part that is no number of the type (`two`, or `NaN`, which JSON cannot write) is
+left out and named in the fix's description, which ends a long list of them with
+their number, and an enum with no other part is left as written. A part over 800
+bytes long is left out as well, since Go can read one as another number. Where the type
+is `integer`, a value past the 64-bit range is left out too, and so is one of 2^53
+or more written with a point or an exponent. Where it is `number`, a value past the
+64-bit range is rounded, as the parser rounds one written alone. The comma is always read
+as a separator: `"1,000"` becomes `1` and `0`. A value the enum lists twice is kept
+twice, and a string with no comma beside a CSV text stays a string.
 
 The enum does not have to be in a schema. OAS 2.0 gives a non-body parameter no
 schema at all: `type` and `enum` sit on the parameter object itself, as they do
@@ -597,7 +666,7 @@ This enables workflows like: `parse → fix → validate → convert → join`
 
 ## Best Practices
 
-1. **Start with defaults** - `DefaultEnabledFixes()` (`FixTypeMissingPathParameter`, `FixTypePathParameterNotRequired`) handles the most common issues
+1. **Start with defaults** - `DefaultEnabledFixes()` (`FixTypeMissingPathParameter`, `FixTypePathParameterNotRequired`, `FixTypeNullableReplaced`) handles the most common issues
 2. **Enable expensive fixes only when needed** - Schema pruning/renaming can be slow on large specs
 3. **Use dry-run in CI** - Verify what would change before applying
 4. **Validate after fixing** - Ensure the fixed document is valid

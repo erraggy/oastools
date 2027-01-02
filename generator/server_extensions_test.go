@@ -542,9 +542,9 @@ func TestGenerateServerRouterChi(t *testing.T) {
 	assert.Contains(t, content, "func WithMiddleware(mw ...func(http.Handler) http.Handler)")
 
 	// Check chi route registration
-	assert.Contains(t, content, `r.Get("/pets"`)
-	assert.Contains(t, content, `r.Post("/pets"`)
-	assert.Contains(t, content, `r.Get("/pets/{petId}"`)
+	assert.Contains(t, content, `r.Get(prefix+"/pets"`)
+	assert.Contains(t, content, `r.Post(prefix+"/pets"`)
+	assert.Contains(t, content, `r.Get(prefix+"/pets/{petId}"`)
 
 	// Check handler functions for operations (chi uses Chi suffix)
 	assert.Contains(t, content, "func handleListPetsChi(")
@@ -620,7 +620,7 @@ paths:
 	content := string(routerFile.Content)
 
 	// Check that QUERY method uses chi's generic Method() function
-	assert.Contains(t, content, `r.Method("QUERY", "/search"`)
+	assert.Contains(t, content, `r.Method("QUERY", prefix+"/search"`)
 	assert.Contains(t, content, "handleSearchDataChi")
 }
 
@@ -1011,8 +1011,8 @@ func TestGenerateServerRouter_OAS2_Chi(t *testing.T) {
 	assert.Contains(t, content, "func NewChiRouter(server ServerInterface")
 
 	// Check chi route registration
-	assert.Contains(t, content, `r.Get("/pets"`)
-	assert.Contains(t, content, `r.Post("/pets"`)
+	assert.Contains(t, content, `r.Get(prefix+"/pets"`)
+	assert.Contains(t, content, `r.Post(prefix+"/pets"`)
 
 	// Check chi path parameter extraction
 	assert.Contains(t, content, `bindChiPathParam(&srvReq.PetId, req, "petId", bindPathValue)`)
