@@ -26,11 +26,11 @@ import (
 // wrong-typed value, since such a document is only ever built from the map. err
 // is an unmarshal method refusing a document the parse reads without a fault.
 func decodeBothWays(data []byte) (fromStruct, fromMap any, ok bool, err error) {
-	tc, ver, isJSON, ok := checkedDocument(data)
+	raw, ver, isJSON, ok := checkedDocument(data)
 	if !ok {
 		return nil, nil, false, nil
 	}
-	fromMap, oasVersion, err := decodeDocumentFromMap(tc.data, ver)
+	fromMap, oasVersion, err := decodeDocumentFromMap(raw, ver)
 	if err != nil {
 		return nil, nil, false, err
 	}
@@ -51,30 +51,29 @@ func decodeBothWays(data []byte) (fromStruct, fromMap any, ok bool, err error) {
 // checkedDocument decodes data into the generic map and runs the type check, as
 // a parse does. ok is false when data is no document of a version the parser
 // reads, or holds a value of the wrong type.
-func checkedDocument(data []byte) (tc typeCheck, version string, isJSON, ok bool) {
+func checkedDocument(data []byte) (raw map[string]any, version string, isJSON, ok bool) {
 	p := New()
-	var raw map[string]any
 	var root *yaml.Node
 	isJSON = detectFormatFromContent(data) == SourceFormatJSON
 	if isJSON {
 		if json.Unmarshal(data, &raw) != nil {
-			return tc, "", isJSON, false
+			return raw, "", isJSON, false
 		}
 	} else {
 		var err error
 		if raw, root, err = decodeYAMLMap(data); err != nil {
-			return tc, "", isJSON, false
+			return raw, "", isJSON, false
 		}
 	}
 	version, err := p.detectVersion(raw)
 	if err != nil {
-		return tc, "", isJSON, false
+		return raw, "", isJSON, false
 	}
 	if _, known := ParseVersion(version); !known {
-		return tc, "", isJSON, false
+		return raw, "", isJSON, false
 	}
-	tc = checkDocumentTypes(raw, version, root, data)
-	return tc, version, isJSON, len(tc.faults) == 0
+	tc := checkDocumentTypes(raw, version, root, data)
+	return raw, version, isJSON, len(tc.faults) == 0
 }
 
 // differences lists up to limit places where a and b differ, each as a path

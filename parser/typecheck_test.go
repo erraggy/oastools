@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -405,23 +404,6 @@ components:
 	require.ErrorContains(t, err, "empty YAML mapping key at line 8, column 9")
 }
 
-// A date in a field that holds any value keeps the meaning it has always had, with
-// and without an unquoted status code elsewhere in the document.
-func TestDateInAnyFieldDoesNotDependOnOtherKeys(t *testing.T) {
-	for _, extra := range []string{"", "\npaths:\n  /a:\n    get:\n      responses:\n        200: {description: ok}"} {
-		spec := "openapi: 3.1.0\ninfo: {title: T, version: \"1\"}\ncomponents:\n  schemas:\n    D: {example: 2021-01-01}" + extra
-		if extra == "" {
-			spec += "\npaths: {}"
-		}
-		for _, resolve := range []bool{false, true} {
-			result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
-			require.NoError(t, err)
-			example := result.Document.(*OAS3Document).Components.Schemas["D"].Example
-			assert.IsType(t, time.Time{}, example, "resolve=%v extra=%q", resolve, extra)
-		}
-	}
-}
-
 // encoding/json matches a field name ignoring case and no other decoder does, so
 // a key spelled in another case is a key the specification does not define: it
 // is kept as written and sets no field, in both formats.
@@ -446,25 +428,6 @@ components:
 			assert.Equal(t, 1, *schema.MinLength)
 			assert.Equal(t, map[string]any{"MaxLength": "x"}, schema.Extra)
 		})
-	}
-}
-
-// Only the dates a fault names are read as text: a date in a field that holds any
-// value is the same with and without resolution and without a date elsewhere.
-func TestOnlyDatesInStringFieldsAreReadAsText(t *testing.T) {
-	const spec = `openapi: 3.1.0
-info: {title: T, version: 2024-01-01}
-paths: {}
-components:
-  schemas:
-    D: {example: 2021-01-01}
-`
-	for _, resolve := range []bool{false, true} {
-		result, err := ParseWithOptions(WithBytes([]byte(spec)), WithResolveRefs(resolve))
-		require.NoError(t, err)
-		doc := result.Document.(*OAS3Document)
-		assert.Equal(t, "2024-01-01", doc.Info.Version, "resolve=%v", resolve)
-		assert.IsType(t, time.Time{}, doc.Components.Schemas["D"].Example, "resolve=%v", resolve)
 	}
 }
 

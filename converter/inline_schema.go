@@ -738,7 +738,7 @@ func sameMembers(a, b []any) bool {
 			return maps.Equal(x, y)
 		}
 	}
-	// A value with no key, such as a date in YAML, which decodes to a time.Time.
+	// A value with no key, such as a time.Time in a document built in Go.
 	within := func(values, set []any) bool {
 		return !slices.ContainsFunc(values, func(v any) bool {
 			return !slices.ContainsFunc(set, func(member any) bool { return equalutil.JSONEqual(v, member) })
