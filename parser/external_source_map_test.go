@@ -76,4 +76,6 @@ type: string
 	assert.ElementsMatch(t, maputil.SortedKeys(written.SourceMap.refs), maputil.SortedKeys(resolved.SourceMap.refs))
 	own := resolved.SourceMap.GetRef("$.components.schemas.Own.items")
 	assert.Equal(t, 10, own.Target.Line)
+	assert.Equal(t, path, own.Target.File)
+	assert.Zero(t, resolved.SourceMap.GetRef("$.components.schemas.Ext").Target, "its target is in common.yaml")
 }
