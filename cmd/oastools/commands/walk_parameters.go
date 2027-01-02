@@ -64,10 +64,10 @@ func handleWalkParameters(args []string) error {
 		return err
 	}
 
-	if fs.NArg() == 0 {
-		return fmt.Errorf("walk parameters: missing spec file argument")
+	specPath, err := walkSpecArg(fs, "parameters")
+	if err != nil {
+		return err
 	}
-	specPath := fs.Arg(0)
 
 	// 1. Collect
 	result, err := parseSpec(specPath, flags.ResolveRefs)
@@ -125,15 +125,15 @@ func handleWalkParameters(args []string) error {
 	}
 
 	if flags.Detail {
-		for _, info := range filtered {
-			view := parameterDetailView{
+		view := func(info *walker.ParameterInfo) parameterDetailView {
+			return parameterDetailView{
 				Path:      info.PathTemplate,
 				Method:    httputil.RequestMethod(info.Method),
 				Parameter: info.Parameter,
 			}
-			if err := RenderDetail(os.Stdout, view, flags.Format); err != nil {
-				return fmt.Errorf("walk parameters: %w", err)
-			}
+		}
+		if err := renderDetails(os.Stdout, filtered, view, flags.Format); err != nil {
+			return fmt.Errorf("walk parameters: %w", err)
 		}
 		return nil
 	}

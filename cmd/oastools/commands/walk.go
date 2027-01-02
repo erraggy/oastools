@@ -2,6 +2,7 @@ package commands
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"slices"
@@ -54,6 +55,20 @@ type WalkFlags struct {
 	Detail      bool   // Show full node instead of summary table.
 	Extension   string // Extension filter expression (e.g., "x-internal=true").
 	ResolveRefs bool   // Resolve $ref pointers before output.
+}
+
+// walkSpecArg returns the one argument a walk subcommand takes. The flag package
+// stops at the first argument that is no flag, so a flag written after the file
+// would otherwise be ignored and the walk run without it.
+func walkSpecArg(fs *flag.FlagSet, subcommand string) (string, error) {
+	if fs.NArg() == 1 {
+		return fs.Arg(0), nil
+	}
+	err := fmt.Errorf("walk %s requires exactly one file path, URL, or '-' for stdin", subcommand)
+	if late := fs.Arg(1); len(late) > 1 && late[0] == '-' {
+		err = fmt.Errorf("%w; write %s before %s", err, late, fs.Arg(0))
+	}
+	return "", err
 }
 
 // parseSpec parses an OAS file from a file path, URL, or stdin ("-").
@@ -149,7 +164,8 @@ Subcommands:
 Common Flags:
   --format      Output format: text (default), json, yaml
   -q, --quiet   Suppress headers and decoration for piping
-  --detail      Show full node instead of summary table
+  --detail      Show full node instead of summary table (json: one array,
+                yaml: one sequence)
   --extension   Filter by extension (e.g., x-internal=true)
   --resolve-refs  Resolve $ref pointers in detail output
 
