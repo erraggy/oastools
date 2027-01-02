@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/erraggy/oastools/internal/yamlutil"
 	"github.com/erraggy/oastools/parser"
@@ -84,6 +85,8 @@ components:
 	written, err := yamlutil.Marshal(result.Document)
 	require.NoError(t, err)
 	var again map[string]any
-	require.NoError(t, yamlutil.Unmarshal(written, &again))
+	var root yaml.Node
+	require.NoError(t, yamlutil.ReadNode(written, &root))
+	require.NoError(t, yamlutil.DecodeMap(&root, &again))
 	assert.Equal(t, want, schemas(t, again), "written as\n%s", written)
 }

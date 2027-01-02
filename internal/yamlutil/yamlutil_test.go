@@ -10,7 +10,26 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-func TestUnmarshalRefusesARepeatedKey(t *testing.T) {
+// readMap reads the document in data with ReadNode and DecodeMap.
+func readMap(data []byte) (map[string]any, error) {
+	var root yaml.Node
+	if err := ReadNode(data, &root); err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	err := DecodeMap(&root, &out)
+	return out, err
+}
+
+// uniqueKeysOf returns what UniqueKeys says of the document in doc.
+func uniqueKeysOf(t *testing.T, doc string) error {
+	t.Helper()
+	var root yaml.Node
+	require.NoError(t, ReadNode([]byte(doc), &root))
+	return UniqueKeys(&root)
+}
+
+func TestUniqueKeysRefusesARepeatedKey(t *testing.T) {
 	tests := []struct {
 		name, doc string
 		want      []DuplicateKey
@@ -58,18 +77,16 @@ m:
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var out map[string]any
-			err := Unmarshal([]byte(tt.doc), &out)
+			err := uniqueKeysOf(t, tt.doc)
 			var dup *DuplicateKeyError
 			require.ErrorAs(t, err, &dup)
 			assert.Equal(t, tt.want, dup.Keys)
 			assert.False(t, dup.More)
-			assert.Nil(t, out)
 		})
 	}
 }
 
-func TestUnmarshalReadsWhatTheLibraryReads(t *testing.T) {
+func TestUniqueKeysPassesWhatTheLibraryReads(t *testing.T) {
 	for name, doc := range map[string]string{
 		"an empty document": ``,
 		"the same key in two mappings": `
@@ -89,17 +106,19 @@ get: 2
 		"a mapping larger than the small form": manyKeys(3*smallMapping, -1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			var got, want map[string]any
+			var want map[string]any
 			require.NoError(t, yaml.Unmarshal([]byte(doc), &want))
-			require.NoError(t, Unmarshal([]byte(doc), &got))
+			require.NoError(t, uniqueKeysOf(t, doc))
+			got, err := readMap([]byte(doc))
+			require.NoError(t, err)
 			assert.Equal(t, want, got)
 		})
 	}
 }
 
-func TestUnmarshalRefusesADocumentThatIsNoObject(t *testing.T) {
-	var out map[string]any
-	assert.EqualError(t, Unmarshal([]byte(`text`), &out), "yaml: construct errors: line 1: cannot construct !!str `text` into map[string]interface {}")
+func TestDecodeMapRefusesADocumentThatIsNoObject(t *testing.T) {
+	_, err := readMap([]byte(`text`))
+	assert.EqualError(t, err, "yaml: construct errors: line 1: cannot construct !!str `text` into map[string]interface {}")
 }
 
 // Keys of different kinds are different keys even when neither has text, as an
@@ -125,8 +144,7 @@ func TestUniqueKeysTellsKindsApart(t *testing.T) {
 func TestUniqueKeysFindsARepeatAtEverySize(t *testing.T) {
 	for size := 2; size <= 2*smallMapping+2; size++ {
 		for _, at := range []int{1, size / 2, size - 1} {
-			var out map[string]any
-			err := Unmarshal([]byte(manyKeys(size, at)), &out)
+			err := uniqueKeysOf(t, manyKeys(size, at))
 			var dup *DuplicateKeyError
 			require.ErrorAs(t, err, &dup, "size %d, repeat at %d", size, at)
 			assert.Equal(t, []DuplicateKey{{"k0", at + 1, 1}}, dup.Keys, "size %d, repeat at %d", size, at)
@@ -136,8 +154,7 @@ func TestUniqueKeysFindsARepeatAtEverySize(t *testing.T) {
 
 func TestErrorNamesTheFirstRepeatsAndStops(t *testing.T) {
 	doc := "a:\n" + strings.Repeat("  k: 1\n", repeats)
-	var out map[string]any
-	err := Unmarshal([]byte(doc), &out)
+	err := uniqueKeysOf(t, doc)
 	var dup *DuplicateKeyError
 	require.ErrorAs(t, err, &dup)
 	assert.Len(t, dup.Keys, maxReportedKeys)
@@ -151,17 +168,17 @@ func TestErrorNamesTheFirstRepeatsAndStops(t *testing.T) {
 	small := `k: 1
 k: 2
 `
-	assert.EqualError(t, Unmarshal([]byte(small), &out), `yaml: a mapping holds a key more than once:
+	assert.EqualError(t, uniqueKeysOf(t, small), `yaml: a mapping holds a key more than once:
   line 2: mapping key "k" already defined at line 1`)
 }
 
 // Refusing a mapping that repeats a key costs memory in proportion to the
 // document, where the library's own check costs the square of it.
 func TestRepeatedKeysAreRefusedCheaply(t *testing.T) {
-	doc := []byte("a:\n" + strings.Repeat("  k: 1\n", repeats))
+	var root yaml.Node
+	require.NoError(t, ReadNode([]byte("a:\n"+strings.Repeat("  k: 1\n", repeats)), &root))
 	allocated := testing.AllocsPerRun(3, func() {
-		var out map[string]any
-		_ = Unmarshal(doc, &out)
+		checked = UniqueKeys(&root)
 	})
 	assert.Less(t, allocated, float64(20*repeats), "allocations for %d repeats of one key", repeats)
 }
@@ -199,15 +216,14 @@ func TestDecodeMapLeavesOutTheLibrarysCheck(t *testing.T) {
 // An error holds the start of a long key, not all of it.
 func TestErrorShortensALongKey(t *testing.T) {
 	long := strings.Repeat("k", 5000)
-	var out map[string]any
-	err := Unmarshal([]byte(long+": 1\n"+long+": 2\n"), &out)
+	err := uniqueKeysOf(t, long+": 1\n"+long+": 2\n")
 	var dup *DuplicateKeyError
 	require.ErrorAs(t, err, &dup)
 	assert.Equal(t, strings.Repeat("k", maxKeyText)+"...", dup.Keys[0].Key)
 
 	// A character the cut would split is left out whole.
 	split := strings.Repeat("k", maxKeyText-1) + "é" + long
-	err = Unmarshal([]byte(split+": 1\n"+split+": 2\n"), &out)
+	err = uniqueKeysOf(t, split+": 1\n"+split+": 2\n")
 	require.ErrorAs(t, err, &dup)
 	assert.Equal(t, strings.Repeat("k", maxKeyText-1)+"...", dup.Keys[0].Key)
 }
