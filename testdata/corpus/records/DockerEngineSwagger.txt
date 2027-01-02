@@ -43,7 +43,7 @@ issues: critical 0  warning 12  info 114
   1 x info servers: No host specified in OAS 2.0 document, using default server
   1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
   sha256 of all 126 lines 82bb18c99989aa34543ba49758049eb2d9acc9a017c2dfc4a45f1fc880e34787
-output sha256 24a80da45eebb7b4f0381f9f478864783e8a4d35fe5beb0db7dbaeb827528156
+output sha256 9ba5901ece7973102bf7aa25c6e36b5c2f4d490d62b1668931217f5904db73eb
 output parse: version 3.0.3  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -59,7 +59,7 @@ issues: critical 0  warning 14  info 114
   1 x info servers: No host specified in OAS 2.0 document, using default server
   1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
   sha256 of all 128 lines eea186015c7acbd1a76f9716201920e9087d1ee2e07d0b637132ae87bf08bb7f
-output sha256 9e56f150c416041b9c138180e07ce6542f93e730ea83136d542691d9d8b42767
+output sha256 704560c7a92b1f19384397715a9fb2bc114c248479c9fe7dc5ec09d38506de1f
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -75,7 +75,7 @@ issues: critical 0  warning 14  info 114
   1 x info servers: No host specified in OAS 2.0 document, using default server
   1 x warning servers: The schemes (http, https) cannot be said without a host; dropped (context: An OAS 3.x server URL names a scheme only together with a host)
   sha256 of all 128 lines 7e98f98a2c6afe00128181a6af4a188e66fcfc15ebc7e2d6854f737488412ac3
-output sha256 0e3b4bfe2eebb054815796435e344da23f80a18d1a6396d8fbfdfa4ce5e486f4
+output sha256 03d15f40737a203f8d71dc78cab71a5426e37a457fe0058df12b00d31aaf2972
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

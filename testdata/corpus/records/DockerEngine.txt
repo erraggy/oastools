@@ -45,7 +45,7 @@ issues: critical 0  warning 170  info 2
   1 x info components: $ref #/definitions/RootFSStorageSnapshot moved into '_' with the keywords beside it, which OAS 3.2.0 applies and OAS 2.0 ignores beside a $ref (context: An '_' is read in every version, so the keywords keep applying)
   1 x warning paths: Response has multiple media types (3), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   sha256 of all 172 lines 3812cb0e97b001f8eeb72c9c9ef8c1871a1af0f9e3da19992bbc3f7456d0e731
-output sha256 7af1054c747920d4b30be869bb946ac0e8f8e569f94d464d0788628e373826e1
+output sha256 656c38c099cdab2f268357ee03c315829904b7d057f0daa6a693a73363ee8feb
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 

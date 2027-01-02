@@ -96,7 +96,7 @@ issues: critical 0  warning 19  info 874
   1 x warning paths: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: Schema uses '_' which is OAS 3.0+; dropped (context: OAS 2.0 declares the parameter or header without a schema, and x-nullable, x-write-only and x-deprecated do not describe the value there. Say it in the description if clients need it)
   sha256 of all 893 lines 002aa9b80a989f9593196ccc159f02ea3ee44365b95553898fe8066802ced756
-output sha256 349c89c0c3359838c3300baa594109f05941d3a9891c74a37da142bbec6fed18
+output sha256 106aba4b7fa54a85d7ecfd2f077d68ab3b6ba34c4b181530a096852c74501271
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 19  warnings 0
   error paths./files/{file_id}#add_shared_link: Invalid path template: path contains reserved character '#' [value "/files/{file_id}#add_shared_link"] [op path: /files/{file_id}#add_shared_link] [spec https://spec.openapis.org/oas/v2.0.html#paths-object]
