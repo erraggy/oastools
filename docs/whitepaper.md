@@ -2,7 +2,7 @@
 
 **White Paper**
 
-**Current as of:** v1.78.1<br>
+**Current as of:** v1.79.0<br>
 **Repository:** [github.com/erraggy/oastools](https://github.com/erraggy/oastools)<br>
 **Documentation:** [pkg.go.dev/github.com/erraggy/oastools](https://pkg.go.dev/github.com/erraggy/oastools)<br>
 **License:** MIT
@@ -909,7 +909,7 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | `oidc_discovery.go` | `-oidc-discovery` | `NewOIDCDiscoveryClient(discoveryURL, ...)` and `GetConfiguration(ctx)` |
 | `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that a scheme an operation lists is configured with the scopes it needs |
 | `server.go` | `-server` | `ServerInterface` with one method per operation, a request struct per operation, `UnimplementedServer` |
-| `server_router.go` | `-server-router` | `NewServerRouter` dispatching requests to a `ServerInterface` (`stdlib` or `chi`) |
+| `server_router.go` | `-server-router` | `NewServerRouter` (`stdlib`) or `NewChiRouter` (`chi`), dispatching requests to a `ServerInterface` and serving each path under the base path the document declares |
 | `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |
 | `README.md` | `-client`, unless `-no-readme` | What was generated and how to use it |
 
@@ -1056,7 +1056,7 @@ srv.AddOperation(http.MethodGet, "/pets",
 result, err := srv.BuildServer()
 ```
 
-Routing runs before validation: a path no operation matches gets 404, an undeclared method gets 405 with an `Allow` header, and an operation with no handler gets 501. Requests are then validated with [httpvalidator](#13-http-validator-package) (`WithoutValidation` turns that off); responses are not.
+A path is served where the document says it is: with a server `https://api.example.com/v1`, `/pets` is served at `/v1/pets` and not at `/pets`. `WithPathPrefix` sets another prefix, or none, for a server behind a proxy that changes the path. Routing runs before validation: a path no operation matches gets 404, an undeclared method gets 405 with an `Allow` header, and an operation with no handler gets 501. Requests are then validated with [httpvalidator](#13-http-validator-package) (`WithoutValidation` turns that off); responses are not.
 
 A request body up to 10 MiB is read into `Request.RawBody` (and decoded into `Request.Body` when it is JSON); a larger or multipart body is left for the handler to read from the request. With validation on, a body over the validator's own 10 MiB limit is refused with 400 before the handler runs. A request body whose schema is a `$ref`, which every named Go type is, is not checked against that schema (see [13.3](#133-limits-and-bounds)). OAS 3.2 methods, `QUERY` and custom ones, are routed as spelled.
 
@@ -1072,7 +1072,7 @@ The httpvalidator package checks live HTTP requests and responses against an Ope
 
 ### 13.1 What Is Checked
 
-**Requests:** the path matched against the document's path templates, path, query, header and cookie parameters (deserialized and coerced to their schema types, available afterwards in `PathParams`, `QueryParams`, `HeaderParams` and `CookieParams`), and the request body against its schema.
+**Requests:** the path, with the base path its `servers` or `basePath` declare, matched against the document's path templates, path, query, header and cookie parameters (deserialized and coerced to their schema types, available afterwards in `PathParams`, `QueryParams`, `HeaderParams` and `CookieParams`), and the request body against its schema.
 
 **Responses:** the status code against the documented responses (the exact code first, then its range such as `2XX`, then `default`), response headers, and the body.
 

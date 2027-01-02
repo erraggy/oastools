@@ -16,6 +16,9 @@ type RequestBinder struct {
 }
 
 // NewRequestBinder creates a new RequestBinder from a parsed OpenAPI specification.
+// A request is read under the base path the specification declares. For a server
+// that sees another prefix, or none, set PathPrefix on a validator and use
+// NewRequestBinderFromValidator.
 func NewRequestBinder(parsed *parser.ParseResult) (*RequestBinder, error) {
 	v, err := httpvalidator.New(parsed)
 	if err != nil {
@@ -102,15 +105,9 @@ func (b *RequestBinder) BindFindPetsByStatusRequest(r *http.Request) (*FindPetsB
 	}
 
 	// Bind query parameter: status
-	if v, ok := result.QueryParams["status"]; ok && v != nil {
-		if val, ok := v.([]any); ok {
-			arr := make([]string, len(val))
-			for i, item := range val {
-				if s, ok := item.(string); ok {
-					arr[i] = s
-				}
-			}
-			req.Status = arr
+	if v, ok := result.QueryParams["status"]; ok {
+		if err := bindValue(&req.Status, v); err != nil {
+			return nil, &BindingError{Message: "invalid query parameter: status"}
 		}
 	}
 
@@ -132,15 +129,9 @@ func (b *RequestBinder) BindFindPetsByTagsRequest(r *http.Request) (*FindPetsByT
 	}
 
 	// Bind query parameter: tags
-	if v, ok := result.QueryParams["tags"]; ok && v != nil {
-		if val, ok := v.([]any); ok {
-			arr := make([]string, len(val))
-			for i, item := range val {
-				if s, ok := item.(string); ok {
-					arr[i] = s
-				}
-			}
-			req.Tags = arr
+	if v, ok := result.QueryParams["tags"]; ok {
+		if err := bindValue(&req.Tags, v); err != nil {
+			return nil, &BindingError{Message: "invalid query parameter: tags"}
 		}
 	}
 
@@ -163,12 +154,8 @@ func (b *RequestBinder) BindGetPetByIdRequest(r *http.Request) (*GetPetByIdReque
 
 	// Bind path parameter: petId
 	if v, ok := result.PathParams["petId"]; ok {
-		if val, ok := v.(float64); ok {
-			req.PetId = int64(val)
-		} else if val, ok := v.(int); ok {
-			req.PetId = int64(val)
-		} else if val, ok := v.(int64); ok {
-			req.PetId = int64(val)
+		if err := bindValue(&req.PetId, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: petId"}
 		}
 	}
 
@@ -191,12 +178,8 @@ func (b *RequestBinder) BindUpdatePetWithFormRequest(r *http.Request) (*UpdatePe
 
 	// Bind path parameter: petId
 	if v, ok := result.PathParams["petId"]; ok {
-		if val, ok := v.(float64); ok {
-			req.PetId = int64(val)
-		} else if val, ok := v.(int); ok {
-			req.PetId = int64(val)
-		} else if val, ok := v.(int64); ok {
-			req.PetId = int64(val)
+		if err := bindValue(&req.PetId, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: petId"}
 		}
 	}
 
@@ -219,19 +202,15 @@ func (b *RequestBinder) BindDeletePetRequest(r *http.Request) (*DeletePetRequest
 
 	// Bind path parameter: petId
 	if v, ok := result.PathParams["petId"]; ok {
-		if val, ok := v.(float64); ok {
-			req.PetId = int64(val)
-		} else if val, ok := v.(int); ok {
-			req.PetId = int64(val)
-		} else if val, ok := v.(int64); ok {
-			req.PetId = int64(val)
+		if err := bindValue(&req.PetId, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: petId"}
 		}
 	}
 
 	// Bind header parameter: api_key
-	if v, ok := result.HeaderParams["api_key"]; ok && v != nil {
-		if val, ok := v.(string); ok {
-			req.ApiKey = &val
+	if v, ok := result.HeaderParams["api_key"]; ok {
+		if err := bindValue(&req.ApiKey, v); err != nil {
+			return nil, &BindingError{Message: "invalid header parameter: api_key"}
 		}
 	}
 
@@ -254,12 +233,8 @@ func (b *RequestBinder) BindUploadFileRequest(r *http.Request) (*UploadFileReque
 
 	// Bind path parameter: petId
 	if v, ok := result.PathParams["petId"]; ok {
-		if val, ok := v.(float64); ok {
-			req.PetId = int64(val)
-		} else if val, ok := v.(int); ok {
-			req.PetId = int64(val)
-		} else if val, ok := v.(int64); ok {
-			req.PetId = int64(val)
+		if err := bindValue(&req.PetId, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: petId"}
 		}
 	}
 
@@ -316,12 +291,8 @@ func (b *RequestBinder) BindGetOrderByIdRequest(r *http.Request) (*GetOrderByIdR
 
 	// Bind path parameter: orderId
 	if v, ok := result.PathParams["orderId"]; ok {
-		if val, ok := v.(float64); ok {
-			req.OrderId = int64(val)
-		} else if val, ok := v.(int); ok {
-			req.OrderId = int64(val)
-		} else if val, ok := v.(int64); ok {
-			req.OrderId = int64(val)
+		if err := bindValue(&req.OrderId, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: orderId"}
 		}
 	}
 
@@ -344,12 +315,8 @@ func (b *RequestBinder) BindDeleteOrderRequest(r *http.Request) (*DeleteOrderReq
 
 	// Bind path parameter: orderId
 	if v, ok := result.PathParams["orderId"]; ok {
-		if val, ok := v.(float64); ok {
-			req.OrderId = int64(val)
-		} else if val, ok := v.(int); ok {
-			req.OrderId = int64(val)
-		} else if val, ok := v.(int64); ok {
-			req.OrderId = int64(val)
+		if err := bindValue(&req.OrderId, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: orderId"}
 		}
 	}
 
@@ -422,16 +389,16 @@ func (b *RequestBinder) BindLoginUserRequest(r *http.Request) (*LoginUserRequest
 	}
 
 	// Bind query parameter: username
-	if v, ok := result.QueryParams["username"]; ok && v != nil {
-		if val, ok := v.(string); ok {
-			req.Username = val
+	if v, ok := result.QueryParams["username"]; ok {
+		if err := bindValue(&req.Username, v); err != nil {
+			return nil, &BindingError{Message: "invalid query parameter: username"}
 		}
 	}
 
 	// Bind query parameter: password
-	if v, ok := result.QueryParams["password"]; ok && v != nil {
-		if val, ok := v.(string); ok {
-			req.Password = val
+	if v, ok := result.QueryParams["password"]; ok {
+		if err := bindValue(&req.Password, v); err != nil {
+			return nil, &BindingError{Message: "invalid query parameter: password"}
 		}
 	}
 
@@ -471,8 +438,8 @@ func (b *RequestBinder) BindGetUserByNameRequest(r *http.Request) (*GetUserByNam
 
 	// Bind path parameter: username
 	if v, ok := result.PathParams["username"]; ok {
-		if val, ok := v.(string); ok {
-			req.Username = val
+		if err := bindValue(&req.Username, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: username"}
 		}
 	}
 
@@ -495,8 +462,8 @@ func (b *RequestBinder) BindUpdateUserRequest(r *http.Request) (*UpdateUserReque
 
 	// Bind path parameter: username
 	if v, ok := result.PathParams["username"]; ok {
-		if val, ok := v.(string); ok {
-			req.Username = val
+		if err := bindValue(&req.Username, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: username"}
 		}
 	}
 
@@ -519,8 +486,8 @@ func (b *RequestBinder) BindDeleteUserRequest(r *http.Request) (*DeleteUserReque
 
 	// Bind path parameter: username
 	if v, ok := result.PathParams["username"]; ok {
-		if val, ok := v.(string); ok {
-			req.Username = val
+		if err := bindValue(&req.Username, v); err != nil {
+			return nil, &BindingError{Message: "invalid path parameter: username"}
 		}
 	}
 

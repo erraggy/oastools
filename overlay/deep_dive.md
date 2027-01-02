@@ -280,6 +280,8 @@ if errs := overlay.Validate(o); len(errs) > 0 {
 | `[?@.key==value]` | Simple filter | Match by property |
 | `[?@.a==true && @.b==false]` | Compound AND | Multiple conditions |
 | `[?@.a==true \|\| @.b==true]` | Compound OR | Either condition |
+| `[?@.a==true && (@.b==1 \|\| @.c==2)]` | Grouping | `&&` binds tighter than `\|\|`; parentheses change that |
+| `[?@.key==null]` | Null | Match a property that is there and `null`, not a missing one |
 
 [Back to top](#top)
 

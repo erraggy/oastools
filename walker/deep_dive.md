@@ -609,7 +609,7 @@ The walker recursively visits all nested schemas:
 
 ### Cycle Detection
 
-The walker uses pointer-based cycle detection to prevent infinite loops in circular schema references. Visited schemas are tracked and skipped on subsequent encounters.
+The walker uses pointer-based cycle detection to prevent infinite loops. It skips a schema when the same schema pointer is already on the current traversal path. A shared schema reached through different paths is visited at each position, so a handler can run more than once on the same schema object.
 
 ```go
 // Circular reference example
@@ -617,8 +617,8 @@ schema := &parser.Schema{Type: "object"}
 schema.Properties = map[string]*parser.Schema{
     "self": schema,  // Points back to itself
 }
-// The walker will visit 'schema' once, then skip 'self'
-// since it's already been visited
+// The walker will visit 'schema', then skip 'self'
+// because it points back to a schema on the current path.
 ```
 
 ### Depth Limiting
@@ -661,7 +661,7 @@ walker.Walk(result,
 **Reason values:**
 
 - `"depth"` - Schema exceeded the configured `maxDepth` limit
-- `"cycle"` - Schema was already visited (circular reference detected)
+- `"cycle"` - Schema is already on the current traversal path (circular reference detected)
 
 This is useful for:
 

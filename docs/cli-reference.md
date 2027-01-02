@@ -128,7 +128,7 @@ curl -s https://example.com/openapi.yaml | oastools validate -q -
 OpenAPI Specification Validator
 ================================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 996 B
@@ -356,7 +356,7 @@ The report is written to stderr and the fixed document to stdout or the `-o` fil
 OpenAPI Specification Fixer
 ===========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Paths: 3
@@ -500,7 +500,7 @@ The document is written to stdout as JSON, whatever the format of the input, wit
 OpenAPI Specification Parser
 ============================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: petstore.yaml
 OAS Version: 3.0.3
 Source Size: 3.2 KiB
@@ -642,7 +642,7 @@ curl -s https://example.com/swagger.yaml | oastools convert -q -t 3.0.3 - > open
 OpenAPI Specification Converter
 ===============================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: swagger.yaml
 Source Version: 2.0
 Target Version: 3.0.3
@@ -955,7 +955,7 @@ oastools join --schema-strategy rename-right --operation-context \
 OpenAPI Specification Joiner
 ============================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Successfully joined 3 specification files
 Output: merged.yaml
 OAS Version: 3.0.3
@@ -1082,7 +1082,7 @@ The diff output includes document statistics showing paths, operations, and sche
 OpenAPI Specification Diff
 ==========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1109,7 +1109,7 @@ Simple mode assigns no severity, so every change shows the `✗` marker. The rep
 OpenAPI Specification Diff
 ==========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 
 Source: api-v1.yaml                      Target: api-v2.yaml
   OAS Version: 3.0.3                       OAS Version: 3.0.3
@@ -1368,6 +1368,7 @@ The command generates the following files in the output directory:
 - **`server_router.go`** (when `--server-router` or `--server-all` is used)
   - `ServerRouter` type implementing `http.Handler`
   - `NewServerRouter()` factory with options
+  - Each path served under the path of a server `url`, or under the OAS 2.0 `basePath`; `WithPathPrefix()` (stdlib) and `NewChiRouterAt()` (chi) set another prefix
   - Automatic path parameter extraction
   - Middleware support via `WithMiddleware()` option
 
@@ -1423,7 +1424,7 @@ The report is written to stdout:
 OpenAPI Code Generator
 =====================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 OAS Version: 3.0.3
 Source Size: 3.2 KiB
@@ -1541,7 +1542,7 @@ oastools overlay apply -q -s openapi.yaml changes.yaml > result.yaml
 OpenAPI Overlay Application
 ============================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.2ms
@@ -1593,7 +1594,7 @@ The output shows what *would* happen, naming each action by its `description`, o
 OpenAPI Overlay Dry Run
 =======================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Specification: openapi.yaml
 Overlay: changes.yaml
 Total Time: 1.1ms
@@ -1697,7 +1698,7 @@ oastools overlay validate -q overlay.yaml
 OpenAPI Overlay Validation
 ===========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Overlay: overlay.yaml
 Parse Time: 140µs
 Total Time: 150µs
@@ -1717,7 +1718,7 @@ Actions: 5
 OpenAPI Overlay Validation
 ===========================
 
-oastools version: 1.78.1
+oastools version: 1.79.0
 Overlay: invalid-overlay.yaml
 Parse Time: 100µs
 Total Time: 105µs

@@ -127,5 +127,5 @@ warnings 1969
   431 x warning path_collision paths: path '_' kept existing value: <corpus>/stripe-spec3.yaml -> <corpus>/stripe-spec3.yaml
   sha256 of all 1969 lines b0d45bfef7d599588ce46e41ba1f71a3fbb72ced89713df89dbffa1b57faa37d
 paths 431  operations 612  schemas 1538
-output sha256 866746e06fc4e639f146bbb8798dfa6ae7e9fe5e1b83ee83fb02a27bdd1ef12b
+output sha256 c59fed4871aa0e98f65447920b3b5da594853fea007ab83128e8e830d69bb888
 changes from source 0

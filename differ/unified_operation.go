@@ -261,6 +261,9 @@ func (d *Differ) diffRequestBodyMediaTypeUnified(source, target *parser.MediaTyp
 			d.grade(acceptedEffect(nil, target.Schema), SeverityError, SeverityWarning), nil, target.Schema, "request body schema added")
 	}
 
+	// OAS 3.2+ sequential media type: itemSchema
+	d.diffMediaTypeItemSchemaUnified(source.ItemSchema, target.ItemSchema, CategoryRequestBody, path+".itemSchema", SeverityWarning, result)
+
 	// Compare MediaType extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
