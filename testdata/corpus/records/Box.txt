@@ -199,7 +199,7 @@ issues: critical 0  warning 0  info 8
   info components.schemas.SignRequestSignerInputValidation: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.SignRequestSignerVerificationMethod: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
   info components.schemas.TemplateSignerVerificationMethod: union types (oneOf/anyOf) are generated as structs with pointer fields; this one has no discriminator, so reading JSON sets none of them
-go files 208  sha256 0deb3b6358e6b387725f5da8d8437d24e1098f9e681187ded7e320a757de5732
+go files 208  sha256 fa2597f473d3694feade3ac2e00b3052ce9eab7f6aebcf1a2c28292fdd0b044c
 other files (not hashed): README.md
 
 == diff with itself
