@@ -3,10 +3,12 @@
 // OAS 3.x says it with a Server Object, whose url may hold variables, and OAS
 // 2.0 with the three fields host, basePath and schemes. [Expand] gives a Server
 // Object's url with its variables at their defaults, and [Split] gives the parts
-// of a url that OAS 2.0 names separately.
+// of a url that OAS 2.0 names separately. [OAS2BasePaths] and [OAS3BasePaths] give
+// the base paths every path of a document is served under.
 package serverurl
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -22,9 +24,20 @@ import (
 // A name with no variable, or whose variable has no default, is left as written
 // and listed in missing, once, in the order the url uses the names.
 func Expand(server *parser.Server) (expanded string, missing []string) {
+	expanded, missing, _ = expandWithin(server, math.MaxInt)
+	return expanded, missing
+}
+
+// expandWithin is [Expand] for a url that may become limit bytes long. ok is
+// false, and nothing is expanded, for a longer one: a short url can name a long
+// default many times.
+func expandWithin(server *parser.Server, limit int) (expanded string, missing []string, ok bool) {
 	url := server.URL
+	if len(url) > limit {
+		return "", nil, false
+	}
 	if !strings.Contains(url, "{") {
-		return url, nil
+		return url, nil, true
 	}
 
 	var b strings.Builder
@@ -41,6 +54,9 @@ func Expand(server *parser.Server) (expanded string, missing []string) {
 		name := rest[open+1 : open+length]
 		b.WriteString(rest[:open])
 		if variable, declared := server.Variables[name]; declared && variable.HasDefault() {
+			if len(variable.Default) > limit-b.Len() {
+				return "", nil, false
+			}
 			b.WriteString(variable.Default)
 		} else {
 			b.WriteString(rest[open : open+length+1])
@@ -51,7 +67,7 @@ func Expand(server *parser.Server) (expanded string, missing []string) {
 		rest = rest[open+length+1:]
 	}
 	b.WriteString(rest)
-	return b.String(), missing
+	return b.String(), missing, b.Len() <= limit
 }
 
 // Prefix is what a server url says about where an API is served. Each part is
@@ -149,12 +165,18 @@ func CutPath(server *parser.Server) (base, path string, ok bool) {
 			continue
 		}
 		for _, value := range variable.Enum {
-			if strings.ContainsAny(value, "/?#") {
+			if reachesPath(value) {
 				return "", "", false
 			}
 		}
 	}
 	return url[:start], path, true
+}
+
+// reachesPath reports whether value, standing before the path of a url, can
+// say where that path begins.
+func reachesPath(value string) bool {
+	return strings.ContainsAny(value, "/?#")
 }
 
 // maskVariables returns url with each {name} replaced by as many x, so that
