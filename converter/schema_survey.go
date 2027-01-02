@@ -27,6 +27,9 @@ type schemaSurvey struct {
 	// typeForOAS30 is set, in a conversion to OAS 3.0, for a schema that
 	// spellTypesForOAS30 has to change or report.
 	typeForOAS30 bool
+	// constForOAS30 is set, in a conversion from OAS 3.1 or later to OAS 3.0, for
+	// a schema with a const.
+	constForOAS30 bool
 	// unevaluatedItems is set, in a conversion from OAS 3.1 or later to OAS 3.0,
 	// for a schema that unevaluatedItemsApply names.
 	unevaluatedItems bool
@@ -68,6 +71,7 @@ func surveySchemas(schema *parser.Schema, result *ConversionResult, first func(*
 		if toOAS30 {
 			held.readAndWriteOnly = held.readAndWriteOnly || holdsReadAndWriteOnly(s)
 			held.typeForOAS30 = held.typeForOAS30 || holdsTypeForOAS30(s, result.SourceOASVersion)
+			held.constForOAS30 = held.constForOAS30 || fromOAS31 && s.Const != nil
 			held.unevaluatedItems = held.unevaluatedItems || fromOAS31 && unevaluatedItemsApply(s)
 		}
 		if toOAS32 {

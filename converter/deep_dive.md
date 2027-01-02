@@ -334,7 +334,7 @@ fmt.Printf("Converted to %s\n", result.TargetVersion)
 
 ### OAS 3.1 or 3.2 to OAS 3.0 Conversion
 
-OAS 3.0 takes the name of one type in `type`, and has no `"null"` type. The conversion writes each spelling it lacks as one it has, with an Info issue at the schema, so that the schema accepts the same values, but for arrays an `unevaluatedItems` refused, below. That holds for a reader that applies the `const` the output keeps, which OAS 3.0 does not have: `{type: "null", const: x}` accepts nothing, and one that passes over the `const` accepts null from `{enum: [null], const: x}` ([#793](https://github.com/erraggy/oastools/issues/793)):
+OAS 3.0 takes the name of one type in `type`, and has no `"null"` type. The conversion writes each spelling it lacks as one it has, with an Info issue at the schema, so that the schema accepts the same values, but for arrays an `unevaluatedItems` refused, below:
 
 ```yaml
 # OAS 3.1
@@ -381,7 +381,20 @@ g: {type: string}                                                        # warni
   c: {type: array}
   ```
 
-- **A `const` that refuses null.** OAS 3.0 has no `const`, so a null that one refuses in the source is removed from beside other types or members, with Info, and no `nullable` is written: a reader that passes over the `const` would accept it. A null that stands alone becomes `enum: [null]` as it does without a `const`, since a schema without it accepts more. Beside a `$schema` whose dialect has no `const`, or that the converter does not know, the null is written as above:
+- **`const`.** OAS 3.0 has no `const`, so it is written as an `enum` of that one value, with no report, in place of an `enum` that allows the value. Beside an `enum` that does not, the schema accepts nothing and goes on doing so: the `enum` stays and the value goes in an `allOf`, with Info. Beside a `$schema` whose dialect has no `const` (draft-04), it had no effect and is dropped, with Info. A `const` in an OAS 3.0 source says nothing and is left as written:
+
+  ```yaml
+  # OAS 3.1
+  a: {type: string, const: x}
+  b: {const: x, enum: [x, y]}
+  c: {const: z, enum: [x, y]}
+  # OAS 3.0
+  a: {type: string, enum: [x]}
+  b: {enum: [x]}
+  c: {enum: [x, y], allOf: [{enum: [z]}]}
+  ```
+
+- **A `const` that refuses null.** A null that a `const` refuses in the source is removed from beside other types or members, with Info, and no `nullable` is written. A null that stands alone becomes `enum: [null]` as it does without a `const`, since a schema without it accepts more. Beside a `$schema` whose dialect has no `const`, or that the converter does not know, the null is written as above:
 
   ```yaml
   # OAS 3.1
@@ -389,9 +402,9 @@ g: {type: string}                                                        # warni
   b: {const: x, anyOf: [{type: string}, {type: "null"}]}
   c: {type: "null", const: x}
   # OAS 3.0
-  a: {type: string, const: x}
-  b: {const: x, anyOf: [{type: string}]}
-  c: {enum: [null], const: x}
+  a: {type: string, enum: [x]}
+  b: {enum: [x], anyOf: [{type: string}]}
+  c: {enum: [null], allOf: [{enum: [x]}]}
   ```
 
   A `oneOf` refuses null where two members admit it, so its null member is removed only where every other member is known to refuse null, by its `type` or `enum`, by those of each member of its `anyOf`, or by those of the component its `$ref` leads to. Elsewhere it is written as it is without a `const`:
@@ -400,7 +413,7 @@ g: {type: string}                                                        # warni
   # OAS 3.1
   d: {const: x, oneOf: [{type: [string, "null"]}, {type: "null"}]}
   # OAS 3.0
-  d: {const: x, oneOf: [{type: string, nullable: true}, {enum: [null]}]}
+  d: {enum: [x], oneOf: [{type: string, nullable: true}, {enum: [null]}]}
   ```
 
 - **`unevaluatedItems`.** It constrains only the elements no `items` describes, so beside a written `items: {}`, including the one that replaces the positions of a `prefixItems`, it refuses nothing, in the output or converted back to 3.1. That is a Warning at the schema holding it, which may have the array in its `allOf`, `anyOf` or another keyword applying to the same value. An `unevaluatedItems` of `true`, or of a schema holding only keywords that describe (`description`, `title`, an `x-` extension), refused nothing in the source and gets none. Behind a `$ref` it is not reported:
@@ -1368,7 +1381,8 @@ Understanding what information is lost during conversion is crucial for making i
 
 | Feature | Impact | Mitigation |
 |---------|--------|------------|
-| `nullable` vs type array | Rewritten in both directions | The schema accepts the same values, but for arrays an `unevaluatedItems` refused, which is reported, and where a reader of the 3.0 output passes over a `const` |
+| `nullable` vs type array | Rewritten in both directions | The schema accepts the same values, but for arrays an `unevaluatedItems` refused, which is reported |
+| `const` (3.1 only) | Written as an `enum` of one value going to 3.0, which a conversion back does not undo | The schema accepts the same values |
 | JSON Schema keywords | Available in 3.1 only | Document requirements |
 | Operation with no `responses` | Gains a `default` response going to 3.0, which a conversion back does not remove | Warning issued; document the operation's responses |
 

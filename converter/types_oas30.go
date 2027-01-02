@@ -74,8 +74,8 @@ func (c *Converter) typesForOAS30(schema *parser.Schema, held schemaSurvey, resu
 
 // spellTypesForOAS30 writes the type of each schema of found, deepest last, as
 // OAS 3.0 can, so that it accepts what it accepted in the source, but for an
-// array that an unevaluatedItems of holders refused, to a reader that applies the
-// const it keeps.
+// array that an unevaluatedItems of holders refused. A const is read here and
+// left for constsToEnums.
 func (c *Converter) spellTypesForOAS30(found []placedSchema, held schemaSurvey, holders unevaluatedHolders, result *ConversionResult) {
 	fromOAS31 := c.isOAS31OrLater(result.SourceOASVersion)
 	// The members admitting only null, which the schema holding them spells.
@@ -133,7 +133,7 @@ const sinceConstRefusesNull = "since 'const' is not null and refuses null"
 // removed from beside the others and nothing admits null in its place. Under a
 // oneOf that is only where refusesNullForOAS30 says that every other member
 // refuses null: beside one that admits it the null member makes the oneOf refuse
-// null, and without it a reader that passes over the const would accept null.
+// null.
 func (c *Converter) nullMemberForOAS30(s *parser.Schema, keyword string, constRefuses bool, holders unevaluatedHolders, result *ConversionResult, at docpath.Route) {
 	list := &s.AnyOf
 	if keyword == "oneOf" {

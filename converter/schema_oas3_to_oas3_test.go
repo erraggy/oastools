@@ -3,6 +3,7 @@
 package converter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/erraggy/oastools/internal/docpath"
@@ -645,4 +646,158 @@ components:
 	// check written as "large means lossy" would report it and should not.
 	assert.NotContains(t, messages, "1152921504606846976",
 		"a bound the model holds exactly must not be reported as a loss")
+}
+
+// OAS 3.0 has no const, so each one is written as an enum of its value, which
+// accepts what the const and any enum beside it accepted together.
+func TestConstWrittenAsAnEnumForOAS30(t *testing.T) {
+	const (
+		kept    = "info||'const' replaced by an 'allOf' member with an 'enum' of its value, beside an 'enum' that does not allow it"
+		dropped = "info||'const' dropped, where it had no effect"
+		draft04 = "$schema: 'http://json-schema.org/draft-04/schema#', "
+		draft07 = "$schema: 'http://json-schema.org/draft-07/schema#', "
+		owner   = "$ref: '#/components/schemas/Owner'"
+	)
+	moved := func(version string) string {
+		return "info||$ref #/components/schemas/Owner moved into 'allOf' with the keywords beside it, which OAS " + version +
+			" applies and OAS 3.0.3 ignores beside a $ref"
+	}
+	tests := []struct {
+		name, body, want string
+		issues           func(version string) []string
+	}{
+		{"beside a type", `{type: string, const: pet}`, `{type: string, enum: [pet]}`, nil},
+		{"alone", `{const: pet}`, `{enum: [pet]}`, nil},
+		{"false", `{const: false}`, `{enum: [false]}`, nil},
+		{"zero", `{const: 0}`, `{enum: [0]}`, nil},
+		{"an empty string", `{const: ""}`, `{enum: [""]}`, nil},
+		{"an array", `{const: [1, null]}`, `{enum: [[1, null]]}`, nil},
+		{"an object", `{const: {a: {b: null}}}`, `{enum: [{a: {b: null}}]}`, nil},
+		{"an enum that allows it", `{const: a, enum: [a, b, null]}`, `{enum: [a]}`, nil},
+		{"an enum that allows an object", `{const: {a: 1, b: 2}, enum: [{b: 2, a: 1}, x]}`, `{enum: [{a: 1, b: 2}]}`, nil},
+		{"an enum that writes the number otherwise", `{const: 1, enum: [1.0, 2]}`, `{enum: [1]}`, nil},
+		{"an enum that does not allow it", `{const: c, enum: [a, b]}`, `{enum: [a, b], allOf: [{enum: [c]}]}`,
+			func(string) []string { return []string{kept} }},
+		{"an enum of a string for a number", `{const: 1, enum: ["1"]}`, `{enum: ["1"], allOf: [{enum: [1]}]}`,
+			func(string) []string { return []string{kept} }},
+		{"an enum that allows nothing", `{const: a, enum: []}`, `{enum: [], allOf: [{enum: [a]}]}`,
+			func(string) []string { return []string{kept} }},
+		{"an enum that does not allow it, and an allOf", `{const: c, enum: [a], allOf: [{minLength: 1}]}`,
+			`{enum: [a], allOf: [{minLength: 1}, {enum: [c]}]}`, func(string) []string { return []string{kept} }},
+		{"under not", `{not: {const: a}}`, `{not: {enum: [a]}}`, nil},
+		{"on members of a oneOf", `{oneOf: [{const: a, title: A}, {const: b, title: B}]}`, `{oneOf: [{enum: [a], title: A}, {enum: [b], title: B}]}`, nil},
+		{"beside a $ref", `{` + owner + `, const: {id: 1}}`, `{enum: [{id: 1}], allOf: [{` + owner + `}]}`,
+			func(version string) []string { return []string{moved(version)} }},
+		{"beside a $ref in a dialect that ignores it there", `{` + draft07 + owner + `, const: a}`, `{` + draft07 + owner + `, enum: [a]}`, nil},
+		{"in a dialect without const", `{` + draft04 + `const: a, enum: [b]}`, `{` + draft04 + `enum: [b]}`,
+			func(string) []string { return []string{dropped} }},
+		{"below a dialect without const", `{` + draft04 + `properties: {p: {const: a}}}`, `{` + draft04 + `properties: {p: {}}}`,
+			func(string) []string { return []string{"info|.properties.p|'const' dropped, where it had no effect"} }},
+	}
+	for _, version := range []string{"3.1.0", "3.2.0"} {
+		for _, tt := range tests {
+			t.Run(version+" "+tt.name, func(t *testing.T) {
+				result := convertSpecText(t, typesSpec(version, tt.body), "3.0.3")
+				want, err := parser.ParseWithOptions(parser.WithBytes([]byte(typesSpec("3.0.3", tt.want))))
+				require.NoError(t, err)
+				wantDoc, _ := want.OAS3Document()
+				gotDoc, _ := result.Document.(*parser.OAS3Document)
+				assert.Equal(t, documentText(t, wantDoc.Components.Schemas["S"]), documentText(t, gotDoc.Components.Schemas["S"]))
+				var issues []string
+				if tt.issues != nil {
+					issues = tt.issues(version)
+				}
+				assert.Equal(t, issues, issuesBelow(result, "components.schemas.S"))
+			})
+		}
+	}
+}
+
+// What the output accepts, to a reader that knows only the keywords of OAS 3.0,
+// is what the const accepted.
+func TestConstForOAS30AcceptsTheSameValues(t *testing.T) {
+	for body, want := range map[string][]string{
+		`{const: a}`:                               {"string(a)"},
+		`{const: a, enum: [a, abcdef]}`:            {"string(a)"},
+		`{const: a, enum: [abcdef]}`:               nil,
+		`{type: [string, "null"], const: a}`:       {"string(a)"},
+		`{type: "null", const: a}`:                 nil,
+		`{anyOf: [{const: a}, {type: "null"}]}`:    {"<nil>(<nil>)", "string(a)"},
+		`{const: a, anyOf: [{}, {type: "null"}]}`:  {"string(a)"},
+		`{type: [string, number], const: 7}`:       {"float64(7)"},
+		`{type: string, nullable: true, const: a}`: {"string(a)"},
+	} {
+		t.Run(body, func(t *testing.T) {
+			result := convertSpecText(t, typesSpec("3.1.0", body), "3.0.3")
+			requireValidOutput(t, result)
+			assert.Equal(t, want, accepted(schemaS(t, result.Document)))
+		})
+	}
+}
+
+func TestConstWrittenForOAS30AtEveryPosition(t *testing.T) {
+	const list = `type: [string, "null"]`
+	source := strings.ReplaceAll(typePositions, list, "const: a")
+	outcomes := make(map[string]bool)
+	for range 50 {
+		result := convertSpecText(t, source, "3.0.3")
+		text := documentText(t, result.Document)
+		assert.NotContains(t, text, `"const"`)
+		// The two positions of the tuple become one schema, and additionalItems
+		// without a tuple is dropped.
+		assert.Equal(t, strings.Count(typePositions, list)-2, strings.Count(text, `"enum":["a"]`))
+		outcomes[issueText(result)+text] = true
+	}
+	assert.Len(t, outcomes, 1)
+
+	// Each is reported where the source wrote it, though the types move the items.
+	result := convertSpecText(t, typesSpec("3.1.0", `{type: [string, array], items: {const: a, enum: [b]}}`), "3.0.3")
+	assert.Contains(t, issuesBelow(result, "components.schemas.S.items"),
+		"info||'const' replaced by an 'allOf' member with an 'enum' of its value, beside an 'enum' that does not allow it")
+}
+
+// A schema held at two positions, which only Go code can build, and one that
+// refers to itself each have their const written once.
+func TestSharedAndRecursiveConstForOAS30(t *testing.T) {
+	shared := &parser.Schema{Const: "a", Enum: []any{"b"}}
+	node := &parser.Schema{
+		Const: "n",
+		Properties: map[string]*parser.Schema{
+			"next": {Ref: "#/components/schemas/Node"}, "x": shared, "y": shared,
+		},
+	}
+	source := &parser.OAS3Document{
+		OpenAPI: "3.1.0", OASVersion: parser.OASVersion310,
+		Info: &parser.Info{Title: "t", Version: "1"}, Paths: parser.Paths{},
+		Components: &parser.Components{Schemas: map[string]*parser.Schema{"Node": node, "Shared": shared}},
+	}
+	result, err := ConvertWithOptions(WithParsed(parser.ParseResult{
+		Document: source, Version: "3.1.0", OASVersion: parser.OASVersion310,
+	}), WithTargetVersion("3.0.3"))
+	require.NoError(t, err)
+
+	doc, _ := result.Document.(*parser.OAS3Document)
+	want := &parser.Schema{Enum: []any{"b"}, AllOf: []*parser.Schema{{Enum: []any{"a"}}}}
+	got := doc.Components.Schemas["Node"]
+	assert.Equal(t, []any{"n"}, got.Enum)
+	assert.Nil(t, got.Const)
+	assert.Equal(t, "#/components/schemas/Node", got.Properties["next"].Ref)
+	assert.Equal(t, want, got.Properties["x"])
+	assert.Equal(t, want, got.Properties["y"])
+	assert.Equal(t, want, doc.Components.Schemas["Shared"])
+	assert.Equal(t, &parser.Schema{Const: "a", Enum: []any{"b"}}, shared, "the source is unchanged")
+}
+
+// A const says nothing in an OAS 3.0 source, and needs no rewrite where the
+// target has it.
+func TestConstLeftAsWrittenBetweenOtherVersions(t *testing.T) {
+	for _, versions := range [][2]string{{"3.0.0", "3.0.4"}, {"3.0.3", "3.1.0"}, {"3.1.0", "3.2.0"}, {"3.2.0", "3.1.0"}} {
+		t.Run(versions[0]+" to "+versions[1], func(t *testing.T) {
+			result := convertSpecText(t, typesSpec(versions[0], `{type: string, const: a, enum: [a, b]}`), versions[1])
+			doc, _ := result.Document.(*parser.OAS3Document)
+			assert.Equal(t, "a", doc.Components.Schemas["S"].Const)
+			assert.Equal(t, []any{"a", "b"}, doc.Components.Schemas["S"].Enum)
+			assert.Empty(t, issuesBelow(result, "components.schemas.S"))
+		})
+	}
 }
