@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -179,9 +178,7 @@ func (d *dispatcher) buildRequest(r *http.Request, route operationRoute) *Reques
 	// Read and unmarshal body if present
 	// Note: We check for ContentLength != 0 to handle chunked encoding (ContentLength == -1)
 	// Skip reading for multipart requests to allow handlers to use FormFile()
-	// Use mime.ParseMediaType for case-insensitive handling per RFC 1521
-	contentType := r.Header.Get("Content-Type")
-	mediaType, _, _ := mime.ParseMediaType(contentType)
+	mediaType, _ := httputil.ParseContentType(r.Header.Get("Content-Type"))
 	isMultipart := strings.HasPrefix(mediaType, "multipart/")
 	if r.Body != nil && r.ContentLength != 0 && r.ContentLength <= maxDispatchBodySize && !isMultipart {
 		body, readErr := io.ReadAll(io.LimitReader(r.Body, maxDispatchBodySize+1))

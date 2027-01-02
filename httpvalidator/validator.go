@@ -40,8 +40,8 @@ type Validator struct {
 	// operation its request reaches, when the operation takes parameters.
 	operationParams map[operationKey]*operationParameters
 
-	// pathMatcherSet handles path template matching
-	pathMatcherSet *PathMatcherSet
+	// matcher finds the path a request names
+	matcher *RequestMatcher
 
 	// schemaValidator handles JSON Schema validation of data
 	schemaValidator *SchemaValidator
@@ -49,6 +49,17 @@ type Validator struct {
 	// sensitiveSchemaValidator handles validation of potentially sensitive data
 	// (headers, cookies) with value redaction in error messages
 	sensitiveSchemaValidator *SchemaValidator
+
+	// PathPrefix is the one prefix a request path has in front of the paths of
+	// the document, as req.URL.Path spells it: "/v1", or "" for none. It is for a
+	// deployment whose proxy or router adds, changes or removes the base path
+	// before the request arrives. A path without the prefix matches nothing, and
+	// neither does any path when the prefix is not empty and does not begin with
+	// a slash.
+	//
+	// Nil, the default, reads the document: a path is served under the path of a
+	// server url, or the OAS 2.0 basePath (see [RequestMatcher]).
+	PathPrefix *string
 
 	// IncludeWarnings determines whether to include best practice warnings
 	// in validation results. Default is true.
@@ -136,10 +147,12 @@ func newValidator(parsed *parser.ParseResult, resolveAll bool) (*Validator, erro
 		v.schemaValidator.xNullable = true
 	}
 
-	// Pre-compile all path matchers
-	if err := v.initPathMatchers(); err != nil {
+	// Compiles a matcher for every path
+	matcher, err := NewRequestMatcher(parsed)
+	if err != nil {
 		return nil, err
 	}
+	v.matcher = matcher
 
 	if resolveAll {
 		v.initOperationParams()
@@ -202,7 +215,7 @@ func (op *operationParameters) at(location string) *[]*parser.Parameter {
 // initOperationParams resolves the parameters of every operation in the
 // document, so a request reads them instead of merging and following $refs.
 func (v *Validator) initOperationParams() {
-	paths := v.getPaths()
+	paths := pathsOf(v.parsed)
 	v.operationParams = make(map[operationKey]*operationParameters)
 	for template, item := range paths {
 		if item == nil {
@@ -243,49 +256,18 @@ func (v *Validator) maxBodySizeOrDefault() int64 {
 	return defaultMaxBodySize
 }
 
-// initPathMatchers pre-compiles regex patterns for all paths in the spec.
-func (v *Validator) initPathMatchers() error {
-	paths := v.getPaths()
-	if len(paths) == 0 {
-		// Empty spec is valid but will match no requests
-		v.pathMatcherSet = &PathMatcherSet{}
-		return nil
-	}
-
-	// Sorted, so a document with several malformed templates is refused
-	// naming the first of them in sorted order.
-	templates := make([]string, 0, len(paths))
-	for template := range paths {
-		templates = append(templates, template)
-	}
-	slices.Sort(templates)
-	matcherSet, err := NewPathMatcherSet(templates)
-	if err != nil {
-		return fmt.Errorf("httpvalidator: %w", err)
-	}
-
-	v.pathMatcherSet = matcherSet
-	return nil
-}
-
-// getPaths returns the paths map from the parsed specification.
-func (v *Validator) getPaths() map[string]*parser.PathItem {
-	if accessor := v.parsed.AsAccessor(); accessor != nil {
-		return accessor.GetPaths()
-	}
-	return nil
-}
-
 // getPathItem returns the PathItem for the given path template.
 func (v *Validator) getPathItem(pathTemplate string) *parser.PathItem {
-	paths := v.getPaths()
-	if paths == nil {
-		return nil
-	}
-	return paths[pathTemplate]
+	return pathsOf(v.parsed)[pathTemplate]
 }
 
 // getOperation returns the Operation for the given path and HTTP method.
+func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation {
+	return operationOf(v.parsed, pathTemplate, method)
+}
+
+// operationOf returns the Operation a parsed document has for a path template and
+// an HTTP method, or nil.
 //
 // A fixed-field method matches whatever its capitalization, in a document whose
 // version has the field: TRACE from OAS 3.0 and QUERY from 3.2. The custom
@@ -293,8 +275,8 @@ func (v *Validator) getPathItem(pathTemplate string) *parser.PathItem {
 // key spelled exactly as sent, which is what the specification says the key is.
 // A method naming a fixed field never reaches additionalOperations, so an entry
 // keyed GET or get answers no request.
-func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation {
-	pathItem := v.getPathItem(pathTemplate)
+func operationOf(parsed *parser.ParseResult, pathTemplate, method string) *parser.Operation {
+	pathItem := pathsOf(parsed)[pathTemplate]
 	if pathItem == nil {
 		return nil
 	}
@@ -315,17 +297,17 @@ func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation 
 	case http.MethodOptions:
 		return pathItem.Options
 	case http.MethodTrace:
-		if !v.admits(parser.OASVersion300) {
+		if !admits(parsed.OASVersion, parser.OASVersion300) {
 			return nil
 		}
 		return pathItem.Trace
 	case methodQuery:
-		if !v.admits(parser.OASVersion320) {
+		if !admits(parsed.OASVersion, parser.OASVersion320) {
 			return nil
 		}
 		return pathItem.Query
 	default:
-		if !v.admits(parser.OASVersion320) {
+		if !admits(parsed.OASVersion, parser.OASVersion320) {
 			return nil
 		}
 		return pathItem.AdditionalOperations[method]
@@ -335,11 +317,10 @@ func (v *Validator) getOperation(pathTemplate, method string) *parser.Operation 
 // methodQuery is the QUERY method, which net/http names no constant for.
 const methodQuery = "QUERY"
 
-// admits reports whether the document's version is at least since, the version
+// admits reports whether a document's version is at least since, the version
 // that introduced a field. A document that names no version, as one built in
 // Go may, has every field it holds.
-func (v *Validator) admits(since parser.OASVersion) bool {
-	version := v.parsed.OASVersion
+func admits(version, since parser.OASVersion) bool {
 	return version == parser.Unknown || version >= since
 }
 
@@ -352,21 +333,17 @@ func operationPath(matchedPath, method string) string {
 	return matchedPath + "." + method
 }
 
-// matchPath finds the matching path template for the given request path.
-func (v *Validator) matchPath(requestPath string) (template string, params map[string]string, found bool) {
-	if v.pathMatcherSet == nil {
-		return "", nil, false
-	}
-	return v.pathMatcherSet.Match(requestPath)
-}
-
 // findMatchedOperation finds the matching path and operation for a request.
 // It updates the result with matched path/method and adds errors if not found.
 // Returns the operation or nil if not found.
 func (v *Validator) findMatchedOperation(req *http.Request, result *ResponseValidationResult) *parser.Operation {
-	matchedPath, _, found := v.matchPath(req.URL.Path)
-	if !found {
-		result.addError("request.path", "no matching path found for request", SeverityError)
+	matchedPath, under, pathParams, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
+	if err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
+		return nil
+	}
+	if err := v.matcher.conflict(v.PathPrefix, req, matchedPath, under, pathParams); err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
 		return nil
 	}
 	result.MatchedPath = matchedPath
@@ -457,10 +434,13 @@ func (v *Validator) ValidateRequest(req *http.Request) (*RequestValidationResult
 	defer result.finish()
 
 	// 1. Find matching path
-	matchedPath, pathParams, found := v.matchPath(req.URL.Path)
-	if !found {
-		sanitizedPath := truncateForError(req.URL.Path, maxErrorValueLen)
-		result.addError("request.path", fmt.Sprintf("no matching path found for %q", sanitizedPath), SeverityError)
+	matchedPath, under, pathParams, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
+	if err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
+		return result, nil
+	}
+	if err := v.matcher.conflict(v.PathPrefix, req, matchedPath, under, pathParams); err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
 		return result, nil
 	}
 	result.MatchedPath = matchedPath

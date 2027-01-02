@@ -289,6 +289,19 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 		if err != nil {
 			return nil, fmt.Errorf("builder: failed to create validator: %w", err)
 		}
+		validator.PathPrefix = s.config.pathPrefix
+	}
+
+	// The router serves a path where the document says it is, as the validator
+	// reads it.
+	matcher, err := httpvalidator.NewRequestMatcher(parseResult)
+	if err != nil {
+		return nil, fmt.Errorf("builder: failed to build router: %w", err)
+	}
+	if prefix := s.config.pathPrefix; prefix != nil {
+		if err := matcher.SetPathPrefix(*prefix); err != nil {
+			return nil, fmt.Errorf("builder: failed to build router: %w", err)
+		}
 	}
 
 	// Build route table
@@ -299,7 +312,7 @@ func (s *ServerBuilder) BuildServer() (*ServerResult, error) {
 
 	// Build router. Request validation runs inside the dispatcher, after a
 	// route and method have matched, so an unmatched request gets 404 or 405.
-	handler, err := s.routerForBuild().Build(routes, dispatcher)
+	handler, err := s.routerForBuild(matcher).Build(routes, dispatcher)
 	if err != nil {
 		return nil, fmt.Errorf("builder: failed to build router: %w", err)
 	}
@@ -341,15 +354,13 @@ func (s *ServerBuilder) handlerError() error {
 	return fmt.Errorf("builder: cannot register %d handler(s): %w", len(errs), errors.Join(errs...))
 }
 
-// routerForBuild returns the router to build with. A configured not-found
-// handler is applied to a copy of the stdlib router, so the router value held
-// by the options is never mutated.
-func (s *ServerBuilder) routerForBuild() RouterStrategy {
-	if s.config.notFoundHandler == nil {
-		return s.router
-	}
+// routerForBuild returns the router to build with. What finds a request's path
+// and a configured not-found handler are applied to a copy of the stdlib router,
+// so the router value held by the options is never mutated.
+func (s *ServerBuilder) routerForBuild(matcher *httpvalidator.RequestMatcher) RouterStrategy {
 	if sr, ok := s.router.(*stdlibRouter); ok && sr != nil {
 		r := *sr
+		r.match = matcher.Match
 		r.notFound = s.config.notFoundHandler
 		return &r
 	}

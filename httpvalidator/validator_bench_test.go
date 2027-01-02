@@ -257,33 +257,33 @@ func (c requestBench) checkBodyGivenBack(tb testing.TB, v *Validator) {
 var (
 	benchListUsersSmall = requestBench{
 		name: "SmallOAS3", specPath: benchSmallOAS3Path,
-		method: http.MethodGet, target: "/users", wantPath: "/users",
+		method: http.MethodGet, target: "/v1/users", wantPath: "/users",
 	}
 
 	validateRequestBenches = []requestBench{
 		benchListUsersSmall,
 		{
 			name: "MediumOAS3", specPath: benchMediumOAS3Path,
-			method: http.MethodGet, target: "/users", wantPath: "/users",
+			method: http.MethodGet, target: "/v1/users", wantPath: "/users",
 		},
 		{
 			name: "LargeOAS3", specPath: benchLargeOAS3Path,
-			method: http.MethodGet, target: "/resource1", wantPath: "/resource1",
+			method: http.MethodGet, target: "/v1/resource1", wantPath: "/resource1",
 		},
 	}
 
 	pathMatchingBenches = []requestBench{
 		{
 			name: "SmallOAS3", specPath: benchSmallOAS3Path,
-			method: http.MethodGet, target: "/users/123", wantPath: "/users/{id}",
+			method: http.MethodGet, target: "/v1/users/123", wantPath: "/users/{id}",
 		},
 		{
 			name: "MediumOAS3", specPath: benchMediumOAS3Path,
-			method: http.MethodGet, target: "/users/123", wantPath: "/users/{userId}",
+			method: http.MethodGet, target: "/v1/users/123", wantPath: "/users/{userId}",
 		},
 		{
 			name: "LargeOAS3", specPath: benchLargeOAS3Path,
-			method: http.MethodGet, target: "/resource20/123", wantPath: "/resource20/{id}",
+			method: http.MethodGet, target: "/v1/resource20/123", wantPath: "/resource20/{id}",
 		},
 	}
 
@@ -295,18 +295,18 @@ var (
 
 	withParamsBench = requestBench{
 		name: "WithParams", specPath: benchMediumOAS3Path,
-		method: http.MethodGet, target: "/users?limit=10&offset=20&sort=name", wantPath: "/users",
+		method: http.MethodGet, target: "/v1/users?limit=10&offset=20&sort=name", wantPath: "/users",
 		wantQuery: map[string]any{"limit": int64(10), "offset": int64(20), "sort": "name"},
 		refused: []benchRefusal{
-			{target: "/users?limit=ten&offset=20&sort=name", path: "query.limit", message: "expected type integer but got string"},
-			{target: "/users?limit=10&offset=twenty&sort=name", path: "query.offset", message: "expected type integer but got string"},
-			{target: "/users?limit=10&offset=20&sort=size", path: "query.sort", message: "value size is not one of the allowed values"},
+			{target: "/v1/users?limit=ten&offset=20&sort=name", path: "query.limit", message: "expected type integer but got string"},
+			{target: "/v1/users?limit=10&offset=twenty&sort=name", path: "query.offset", message: "expected type integer but got string"},
+			{target: "/v1/users?limit=10&offset=20&sort=size", path: "query.sort", message: "value size is not one of the allowed values"},
 		},
 	}
 
 	withBodyBench = requestBench{
 		name: "WithBody", specPath: benchSmallOAS3Path,
-		method: http.MethodPost, target: "/users", wantPath: "/users",
+		method: http.MethodPost, target: "/v1/users", wantPath: "/users",
 		body: `{"name":"John Doe","email":"john@example.com"}`,
 		refused: []benchRefusal{
 			{path: "requestBody", message: "request body is required but missing"},
@@ -318,10 +318,10 @@ var (
 
 	strictModeBench = requestBench{
 		name: "StrictMode", specPath: benchMediumOAS3Path, strict: true,
-		method: http.MethodGet, target: "/users?limit=10", wantPath: "/users",
+		method: http.MethodGet, target: "/v1/users?limit=10", wantPath: "/users",
 		wantQuery: map[string]any{"limit": int64(10)},
 		refused: []benchRefusal{
-			{target: "/users?limit=10&extra=1", path: "query.extra", message: `unknown query parameter "extra"`},
+			{target: "/v1/users?limit=10&extra=1", path: "query.extra", message: `unknown query parameter "extra"`},
 		},
 	}
 
