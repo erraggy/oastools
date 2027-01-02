@@ -1,0 +1,422 @@
+package validator
+
+import (
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/erraggy/oastools/internal/issues"
+	"github.com/erraggy/oastools/parser"
+)
+
+// TestRefTrackerFollowsSharedComponents checks that a component reached only
+// through another component names the operation that starts the chain, for each
+// kind of component that can hold a reference.
+func TestRefTrackerFollowsSharedComponents(t *testing.T) {
+	getA := issues.OperationContext{Method: "GET", Path: "/a", OperationID: "getA", IsReusableComponent: true}
+	pathA := issues.OperationContext{Path: "/a", IsReusableComponent: true}
+	unused := issues.OperationContext{IsReusableComponent: true, AdditionalRefs: -1}
+
+	tests := []struct {
+		name string
+		spec string
+		want map[string]issues.OperationContext
+	}{
+		{
+			name: "response, with its headers and links",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+components:
+  responses:
+    Ok:
+      description: ok
+      headers:
+        X-Rate: {$ref: '#/components/headers/Rate'}
+      links:
+        next: {$ref: '#/components/links/Next'}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Pet'}
+    Unused:
+      description: unused
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/OnlyUnused'}
+  headers:
+    Rate:
+      schema: {$ref: '#/components/schemas/Rate'}
+  links:
+    Next: {$ref: '#/components/links/Real'}
+    Real: {operationId: getA}
+  schemas:
+    Pet:
+      properties:
+        tag: {$ref: '#/components/schemas/Tag'}
+    Tag: {type: string}
+    Rate: {type: integer}
+    OnlyUnused: {type: string}
+`,
+			want: map[string]issues.OperationContext{
+				"components.responses.Ok":       getA,
+				"components.headers.Rate":       getA,
+				"components.links.Next":         getA,
+				"components.links.Real":         getA,
+				"components.schemas.Pet":        getA,
+				"components.schemas.Tag":        getA,
+				"components.schemas.Rate":       getA,
+				"components.responses.Unused":   unused,
+				"components.schemas.OnlyUnused": unused,
+			},
+		},
+		{
+			name: "parameter and request body, one of them through an alias",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      parameters:
+        - $ref: '#/components/parameters/Alias'
+      requestBody: {$ref: '#/components/requestBodies/Body'}
+      responses:
+        '200': {description: ok}
+components:
+  parameters:
+    Alias: {$ref: '#/components/parameters/Limit'}
+    Limit:
+      name: limit
+      in: query
+      schema: {$ref: '#/components/schemas/Limit'}
+  requestBodies:
+    Body:
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Payload'}
+  schemas:
+    Limit: {type: integer}
+    Payload: {type: object}
+`,
+			want: map[string]issues.OperationContext{
+				"components.parameters.Limit": getA,
+				"components.schemas.Limit":    getA,
+				"components.schemas.Payload":  getA,
+			},
+		},
+		{
+			name: "callback and path item",
+			spec: `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      callbacks:
+        done: {$ref: '#/components/callbacks/Alias'}
+      responses:
+        '200': {description: ok}
+  /b:
+    $ref: '#/components/pathItems/Shared'
+components:
+  callbacks:
+    Alias: {$ref: '#/components/callbacks/Done'}
+    Done:
+      '{$request.query.url}':
+        post:
+          requestBody:
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/Event'}
+          responses:
+            '200': {description: ok}
+  pathItems:
+    Shared:
+      get:
+        responses:
+          '200':
+            description: ok
+            content:
+              application/json:
+                schema: {$ref: '#/components/schemas/Shared'}
+  schemas:
+    Event: {type: object}
+    Shared: {type: object}
+`,
+			want: map[string]issues.OperationContext{
+				"components.callbacks.Done": getA,
+				"components.schemas.Event":  getA,
+				"components.schemas.Shared": {Path: "/b", IsReusableComponent: true},
+			},
+		},
+		{
+			name: "callbacks that lead back to each other",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      callbacks:
+        one: {$ref: '#/components/callbacks/One'}
+      responses:
+        '200': {description: ok}
+components:
+  callbacks:
+    One:
+      '{$request.query.url}':
+        post:
+          callbacks:
+            two: {$ref: '#/components/callbacks/Two'}
+          responses:
+            '200': {description: ok}
+    Two:
+      '{$request.query.url}':
+        post:
+          callbacks:
+            one: {$ref: '#/components/callbacks/One'}
+          responses:
+            '200':
+              description: ok
+              content:
+                application/json:
+                  schema: {$ref: '#/components/schemas/Pet'}
+  schemas:
+    Pet: {type: string}
+`,
+			want: map[string]issues.OperationContext{
+				"components.callbacks.Two": getA,
+				"components.schemas.Pet":   getA,
+			},
+		},
+		{
+			name: "a path-level parameter",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    parameters:
+      - $ref: '#/components/parameters/Limit'
+components:
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      schema: {$ref: '#/components/schemas/Limit'}
+  schemas:
+    Limit: {type: integer}
+`,
+			want: map[string]issues.OperationContext{"components.schemas.Limit": pathA},
+		},
+		{
+			name: "a name written with percent-encoding",
+			spec: `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      responses:
+        '200': {$ref: '#/components/responses/O%6B'}
+components:
+  responses:
+    Ok:
+      description: ok
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Pet'}
+  schemas:
+    Pet: {type: string}
+`,
+			want: map[string]issues.OperationContext{
+				"components.responses.Ok": getA,
+				"components.schemas.Pet":  getA,
+			},
+		},
+		{
+			name: "OAS 2.0 parameter and response",
+			spec: `swagger: "2.0"
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      parameters:
+        - $ref: '#/parameters/Body'
+      responses:
+        '200': {$ref: '#/responses/Ok'}
+parameters:
+  Body:
+    name: body
+    in: body
+    schema: {$ref: '#/definitions/Payload'}
+  Unused:
+    name: body
+    in: body
+    schema: {$ref: '#/definitions/OnlyUnused'}
+responses:
+  Ok:
+    description: ok
+    schema: {$ref: '#/definitions/Pet'}
+definitions:
+  Payload: {type: object}
+  Pet: {type: object}
+  OnlyUnused: {type: object}
+`,
+			want: map[string]issues.OperationContext{
+				"parameters.Body":        getA,
+				"responses.Ok":           getA,
+				"definitions.Payload":    getA,
+				"definitions.Pet":        getA,
+				"definitions.OnlyUnused": unused,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tracker, doc := trackerFor(t, tt.spec)
+			for path, want := range tt.want {
+				ctx := tracker.getOperationContext(path, doc)
+				require.NotNil(t, ctx, path)
+				assert.Equal(t, want, *ctx, path)
+			}
+		})
+	}
+}
+
+// TestRefTrackerCountsOperationsSharingAComponent checks the number of other
+// operations a label gives for a schema some hold directly and others share
+// through a response.
+func TestRefTrackerCountsOperationsSharingAComponent(t *testing.T) {
+	tracker, doc := trackerFor(t, `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      operationId: getA
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+        default: {$ref: '#/components/responses/Ok'}
+  /b:
+    get:
+      responses:
+        '200': {$ref: '#/components/responses/Ok'}
+  /c:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Pet'}
+components:
+  responses:
+    Ok:
+      description: ok
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Pet'}
+  schemas:
+    Pet: {type: string}
+`)
+	ctx := tracker.getOperationContext("components.schemas.Pet", doc)
+	require.NotNil(t, ctx)
+	assert.Equal(t, issues.OperationContext{
+		Method: "GET", Path: "/a", OperationID: "getA", IsReusableComponent: true, AdditionalRefs: 2,
+	}, *ctx)
+}
+
+// TestRefTrackerReadsASharedComponentOnce checks that what the tracker records
+// does not grow with operations times the references of a response they share.
+func TestRefTrackerReadsASharedComponentOnce(t *testing.T) {
+	const operations, properties = 50, 40
+	wide := &parser.Schema{Properties: map[string]*parser.Schema{}}
+	schemas := map[string]*parser.Schema{}
+	for i := range properties {
+		name := fmt.Sprintf("S%d", i)
+		wide.Properties[name] = &parser.Schema{Ref: "#/components/schemas/" + name}
+		schemas[name] = &parser.Schema{Type: "string"}
+	}
+	paths := parser.Paths{}
+	for i := range operations {
+		paths[fmt.Sprintf("/p%d", i)] = &parser.PathItem{Get: &parser.Operation{Responses: &parser.Responses{
+			Codes: map[string]*parser.Response{"200": {Ref: "#/components/responses/Ok"}},
+		}}}
+	}
+	tracker := newRefTrackerOAS3(&parser.OAS3Document{
+		Paths: paths,
+		Components: &parser.Components{
+			Responses: map[string]*parser.Response{"Ok": {Content: map[string]*parser.MediaType{"application/json": {Schema: wide}}}},
+			Schemas:   schemas,
+		},
+	})
+	count, _ := tracker.operationsUsing("components.schemas.S0")
+	assert.Equal(t, operations, count)
+
+	links := 0
+	for _, ref := range tracker.refs {
+		links += len(ref.ops) + len(ref.from)
+	}
+	assert.Equal(t, operations+properties, links)
+}
+
+// TestRefTrackerSurvivesNilComponents covers components a document built in code
+// declares with no value.
+func TestRefTrackerSurvivesNilComponents(t *testing.T) {
+	oas3 := &parser.OAS3Document{
+		Paths: parser.Paths{"/a": {
+			Ref: "#/components/pathItems/Nil",
+			Get: &parser.Operation{
+				Parameters:   []*parser.Parameter{{Ref: "#/components/parameters/Nil"}},
+				RequestBody:  &parser.RequestBody{Ref: "#/components/requestBodies/Nil"},
+				CallbackRefs: map[string]*parser.Reference{"c": {Ref: "#/components/callbacks/Nil"}, "r": {Ref: "#/components/callbacks/NilRef"}},
+				Responses: &parser.Responses{Codes: map[string]*parser.Response{
+					"200": {Ref: "#/components/responses/Nil"},
+					"201": {
+						Headers: map[string]*parser.Header{"X": {Ref: "#/components/headers/Nil"}},
+						Links:   map[string]*parser.Link{"l": {Ref: "#/components/links/Nil"}},
+					},
+				}},
+			},
+		}},
+		Components: &parser.Components{
+			PathItems:     map[string]*parser.PathItem{"Nil": nil},
+			Parameters:    map[string]*parser.Parameter{"Nil": nil},
+			RequestBodies: map[string]*parser.RequestBody{"Nil": nil},
+			Callbacks:     map[string]*parser.Callback{"Nil": nil},
+			CallbackRefs:  map[string]*parser.Reference{"NilRef": nil},
+			Responses:     map[string]*parser.Response{"Nil": nil},
+			Headers:       map[string]*parser.Header{"Nil": nil},
+			Links:         map[string]*parser.Link{"Nil": nil},
+		},
+	}
+	tracker := newRefTrackerOAS3(oas3)
+	for _, kind := range []string{"pathItems", "parameters", "requestBodies", "callbacks", "responses", "headers", "links"} {
+		count, _ := tracker.operationsUsing("components." + kind + ".Nil")
+		assert.Equal(t, 1, count, kind)
+	}
+
+	oas2 := newRefTrackerOAS2(&parser.OAS2Document{
+		Paths: parser.Paths{"/a": {Get: &parser.Operation{
+			Parameters: []*parser.Parameter{{Ref: "#/parameters/Nil"}},
+			Responses:  &parser.Responses{Default: &parser.Response{Ref: "#/responses/Nil"}},
+		}}},
+		Parameters: map[string]*parser.Parameter{"Nil": nil},
+		Responses:  map[string]*parser.Response{"Nil": nil},
+	})
+	for _, path := range []string{"parameters.Nil", "responses.Nil"} {
+		count, _ := oas2.operationsUsing(path)
+		assert.Equal(t, 1, count, path)
+	}
+
+	bare := newRefTrackerOAS3(&parser.OAS3Document{Paths: parser.Paths{"/a": {Ref: "#/components/pathItems/Gone"}}})
+	assert.Nil(t, bare.componentUsesFor("components.schemas.Any"))
+}
