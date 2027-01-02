@@ -123,16 +123,15 @@ func handleWalkSchemas(args []string) error {
 
 	// 3. Render: summary table or detail output
 	if flags.Detail {
-		views := make([]schemaDetailView, 0, len(filtered))
-		for _, info := range filtered {
-			views = append(views, schemaDetailView{
+		view := func(info *walkcollect.Schema) schemaDetailView {
+			return schemaDetailView{
 				Name:        info.Name,
 				JSONPath:    info.Path.String(),
 				IsComponent: info.IsComponent,
 				Schema:      info.Schema,
-			})
+			}
 		}
-		if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+		if err := renderDetails(os.Stdout, filtered, view, flags.Format); err != nil {
 			return fmt.Errorf("walk schemas: rendering detail: %w", err)
 		}
 		return nil

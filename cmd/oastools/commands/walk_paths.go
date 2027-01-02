@@ -212,14 +212,13 @@ func renderPathsSummary(paths []pathInfo, flags WalkFlags) error {
 
 // renderPathsDetail renders each matched path item in full detail.
 func renderPathsDetail(paths []pathInfo, flags WalkFlags) error {
-	views := make([]pathDetailView, 0, len(paths))
-	for _, p := range paths {
-		views = append(views, pathDetailView{
+	view := func(p pathInfo) pathDetailView {
+		return pathDetailView{
 			Path:     p.pathTemplate,
 			PathItem: p.pathItem,
-		})
+		}
 	}
-	if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+	if err := renderDetails(os.Stdout, paths, view, flags.Format); err != nil {
 		return fmt.Errorf("walk paths: rendering detail: %w", err)
 	}
 	return nil

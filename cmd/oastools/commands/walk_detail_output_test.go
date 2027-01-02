@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -122,6 +123,27 @@ func TestWalkTakesExactlyOneFile(t *testing.T) {
 			assert.EqualError(t, HandleWalk([]string{tt.subcommand, file, "extra.yaml"}), required)
 			assert.EqualError(t, HandleWalk([]string{tt.subcommand, file, "-"}), required)
 			assert.EqualError(t, HandleWalk([]string{tt.subcommand}), required)
+		})
+	}
+}
+
+// The view of a node is made once those before it are written, so that the paths of
+// all the nodes are not held at once.
+func TestWalkDetailMakesEachViewAsItIsWritten(t *testing.T) {
+	for _, format := range []string{FormatText, FormatJSON, FormatYAML} {
+		t.Run(format, func(t *testing.T) {
+			var out bytes.Buffer
+			var made []string
+			view := func(name string) map[string]string {
+				for _, before := range made {
+					assert.Contains(t, out.String(), before, "%s is made before %s is written", name, before)
+				}
+				made = append(made, name)
+				return map[string]string{"name": name}
+			}
+			nodes := []string{"first", "second", "third"}
+			require.NoError(t, renderDetails(&out, nodes, view, format))
+			assert.Equal(t, nodes, made)
 		})
 	}
 }

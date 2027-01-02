@@ -106,16 +106,15 @@ func handleWalkResponses(args []string) error {
 
 	// 3. Render
 	if flags.Detail {
-		views := make([]responseDetailView, 0, len(filtered))
-		for _, info := range filtered {
-			views = append(views, responseDetailView{
+		view := func(info *walker.ResponseInfo) responseDetailView {
+			return responseDetailView{
 				StatusCode: info.StatusCode,
 				Path:       info.PathTemplate,
 				Method:     httputil.RequestMethod(info.Method),
 				Response:   info.Response,
-			})
+			}
 		}
-		if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+		if err := renderDetails(os.Stdout, filtered, view, flags.Format); err != nil {
 			return fmt.Errorf("walk responses: %w", err)
 		}
 		return nil

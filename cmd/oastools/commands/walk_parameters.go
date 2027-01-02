@@ -125,15 +125,14 @@ func handleWalkParameters(args []string) error {
 	}
 
 	if flags.Detail {
-		views := make([]parameterDetailView, 0, len(filtered))
-		for _, info := range filtered {
-			views = append(views, parameterDetailView{
+		view := func(info *walker.ParameterInfo) parameterDetailView {
+			return parameterDetailView{
 				Path:      info.PathTemplate,
 				Method:    httputil.RequestMethod(info.Method),
 				Parameter: info.Parameter,
-			})
+			}
 		}
-		if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+		if err := renderDetails(os.Stdout, filtered, view, flags.Format); err != nil {
 			return fmt.Errorf("walk parameters: %w", err)
 		}
 		return nil

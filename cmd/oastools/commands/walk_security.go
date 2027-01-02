@@ -156,14 +156,13 @@ func renderSecuritySummary(schemes []*walker.SecuritySchemeInfo, flags WalkFlags
 
 // renderSecurityDetail renders each matched security scheme in full detail.
 func renderSecurityDetail(schemes []*walker.SecuritySchemeInfo, flags WalkFlags) error {
-	views := make([]securityDetailView, 0, len(schemes))
-	for _, info := range schemes {
-		views = append(views, securityDetailView{
+	view := func(info *walker.SecuritySchemeInfo) securityDetailView {
+		return securityDetailView{
 			Name:           info.Name,
 			SecurityScheme: info.SecurityScheme,
-		})
+		}
 	}
-	if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+	if err := renderDetails(os.Stdout, schemes, view, flags.Format); err != nil {
 		return fmt.Errorf("walk security: rendering detail: %w", err)
 	}
 	return nil

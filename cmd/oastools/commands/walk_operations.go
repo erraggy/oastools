@@ -190,15 +190,14 @@ type operationDetailView struct {
 
 // renderOperationsDetail renders each matched operation in full detail.
 func renderOperationsDetail(ops []*walker.OperationInfo, flags WalkFlags) error {
-	views := make([]operationDetailView, 0, len(ops))
-	for _, op := range ops {
-		views = append(views, operationDetailView{
+	view := func(op *walker.OperationInfo) operationDetailView {
+		return operationDetailView{
 			Method:    httputil.RequestMethod(op.Method),
 			Path:      op.PathTemplate,
 			Operation: op.Operation,
-		})
+		}
 	}
-	if err := renderDetails(os.Stdout, views, flags.Format); err != nil {
+	if err := renderDetails(os.Stdout, ops, view, flags.Format); err != nil {
 		return fmt.Errorf("walk operations: rendering detail: %w", err)
 	}
 	return nil
