@@ -205,6 +205,22 @@ func TestNullableLeftUnderAFieldTheVersionLacks(t *testing.T) {
 	assert.NotContains(t, strings.Join(fixPaths(result), "\n"), "itemSchema")
 }
 
+// A reference can still lead into such a field, so a oneOf there keeps the null it
+// accepts.
+func TestNullableLeftForAOneOfUnderAFieldTheVersionLacks(t *testing.T) {
+	result := fixWith(t, `openapi: 3.1.0
+info: {title: t, version: "1"}
+paths: {}
+components:
+  schemas:
+    Pet: {type: string, nullable: true}
+    S: {$ref: '#/components/mediaTypes/M/schema'}
+  mediaTypes:
+    M: {schema: {oneOf: [{$ref: '#/components/schemas/Pet'}, {type: "null"}]}}
+`)
+	assert.Empty(t, result.Fixes)
+}
+
 // A schema a field the version lacks holds is fixed where it stands elsewhere too.
 func TestNullableFixedAtItsDefinedPlace(t *testing.T) {
 	shared := &parser.Schema{Type: "string", Nullable: true}
