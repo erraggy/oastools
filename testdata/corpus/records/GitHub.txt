@@ -115,8 +115,8 @@ output validate (not strict): errors 2  warnings 1
 order sha256 f108480e74059a822fff3a8fa41b7cfc2a14bbdae7f8c4cb259c7fab6af5f947
 
 == convert 3.2.0
-issues: critical 0  warning 0  info 4148
-  messages 4148  kinds 7
+issues: critical 0  warning 1  info 4148
+  messages 4149  kinds 8
   3833 x info components: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
   142 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   91 x info paths: '_' replaced by '_' in '_' (context: OAS 3.2.0 has no '_' keyword)
@@ -124,7 +124,8 @@ issues: critical 0  warning 0  info 4148
   7 x info paths: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object. If the schema is meant to accept null and its other keywords do not, add an '_' branch of type '_')
   2 x info paths: '_' has no null member, so null is still not accepted (context: This matches OAS 3.0, where the other keywords still apply to null. Add null to '_' if it is meant to be accepted)
   1 x info openapi: Updated version from 3.0.3 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
-  sha256 of all 4148 lines ab1db99c5bf16dce1678ca7558f1ac6450147d9a95b375f538d01b18293c8269
+  1 x warning paths: discriminator has no '_', which OAS 3.2 requires because its property '_' is optional (context: The discriminator is preserved in the output, which is not a valid OAS 3.2.0 document; add a '_', or list the property in '_')
+  sha256 of all 4149 lines cb176f3d11ef0b240e6198b8b1771794aa502a45f7d96e53f0810a8b4da2aba2
 output sha256 dd45e98eec23dfdc2b6164c98ce48fabc8703f9d76617eb1a96d0a965e778e2e
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 3  warnings 1
