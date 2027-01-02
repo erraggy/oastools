@@ -455,7 +455,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 |----------|--------------|---------------|
 | `FixTypeMissingPathParameter` | Adds a parameter for a path template variable (`/users/{id}`) the operation never declares | yes |
 | `FixTypePathParameterNotRequired` | Sets `required: true` on an `in: path` parameter that omits it, the only value every OAS version allows. A `$ref` is fixed in the definition it names, not at each use | yes |
-| `FixTypeNullableReplaced` | In OAS 3.1 and later, writes `nullable: true` beside a `type` as `"null"` in that type. OAS 3.1 removed the keyword, so as written it admits nothing | yes |
+| `FixTypeNullableReplaced` | In OAS 3.1 and later, writes `nullable: true` beside a `type` as `"null"` in that type. OAS 3.1 removed the keyword, so as written it has no effect | yes |
 | `FixTypeRenamedGenericSchema` | Renames a schema whose name is illegal for the document's version (`Response[User]`) and rewrites the references to it | no |
 | `FixTypePrunedUnusedSchema` | Removes schemas nothing outside the schema definitions reaches, directly or through other schemas | no |
 | `FixTypePrunedEmptyPath` | Removes path items that hold no operation | no |
