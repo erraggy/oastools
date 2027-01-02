@@ -42,7 +42,7 @@ func TestLocations(t *testing.T) {
 	} {
 		path, err := Parse(expr)
 		require.NoError(t, err, expr)
-		assert.Equal(t, want, path.Locations(locationsDoc(), 10), expr)
+		assert.Equal(t, want, path.Locations(locationsDoc(), 10, math.MaxInt), expr)
 	}
 }
 
@@ -57,7 +57,7 @@ func TestLocationsAgreeWithGet(t *testing.T) {
 		path, err := Parse(expr)
 		require.NoError(t, err, expr)
 
-		locations := path.Locations(doc, math.MaxInt)
+		locations := path.Locations(doc, math.MaxInt, math.MaxInt)
 		located := make([]any, 0, len(locations))
 		seen := map[string]bool{}
 		for _, location := range locations {
@@ -82,8 +82,13 @@ func TestLocationsAgreeWithGet(t *testing.T) {
 func TestLocationsStopAtTheLimit(t *testing.T) {
 	path, err := Parse("$..*")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"$['info']", "$['paths']", "$['servers']"}, path.Locations(locationsDoc(), 3))
-	assert.Empty(t, path.Locations(locationsDoc(), 0))
+	assert.Equal(t, []string{"$['info']", "$['paths']", "$['servers']"}, path.Locations(locationsDoc(), 3, math.MaxInt))
+	assert.Empty(t, path.Locations(locationsDoc(), 0, math.MaxInt))
+
+	first := len("$['info']")
+	assert.Equal(t, []string{"$['info']", "$['paths']"}, path.Locations(locationsDoc(), 3, first+1))
+	assert.Equal(t, []string{"$['info']"}, path.Locations(locationsDoc(), 3, first))
+	assert.Empty(t, path.Locations(locationsDoc(), 3, 0))
 }
 
 // Chained descents, and containers that a document built in Go shares, would
@@ -95,5 +100,18 @@ func TestLocationsSearchAContainerOnce(t *testing.T) {
 	}
 	path, err := Parse("$..*..*..none")
 	require.NoError(t, err)
-	assert.Empty(t, path.Locations(shared, 10))
+	assert.Empty(t, path.Locations(shared, 10, math.MaxInt))
+}
+
+// A document read from a file is a tree, so one descent over it remembers nothing.
+func TestLocationsRememberNoContainerOfATree(t *testing.T) {
+	doc := make([]any, 20_000)
+	for i := range doc {
+		doc[i] = []any{i}
+	}
+	path, err := Parse("$..none")
+	require.NoError(t, err)
+	l := &locator{segments: path.segments, limit: 10, room: math.MaxInt}
+	l.match(doc, 1)
+	assert.Empty(t, l.descents)
 }

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"unicode/utf8"
 
+	"github.com/erraggy/oastools/internal/issuecap"
 	"github.com/erraggy/oastools/internal/jsonpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/yamlutil"
@@ -132,9 +133,10 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 	}
 
 	result := &DryRunResult{}
+	room := maxMatchedPathBytes
 
 	for i, action := range o.Actions {
-		change, kept, err := a.previewAction(doc, action, i)
+		change, kept, err := a.previewAction(doc, action, i, room)
 		if err != nil {
 			result.AddWarning(&ApplyWarning{
 				Category:    WarnActionError,
@@ -161,6 +163,9 @@ func (a *Applier) DryRun(spec *parser.ParseResult, o *Overlay) (*DryRunResult, e
 		for _, w := range kept {
 			result.AddWarning(w)
 		}
+		for _, path := range change.MatchedPaths {
+			room -= len(path)
+		}
 		result.Changes = append(result.Changes, *change)
 		result.WouldApply++
 	}
@@ -180,10 +185,16 @@ func refuseInvalidTypes(spec *parser.ParseResult) error {
 // maxMatchedPaths is how many matched locations a ProposedChange lists.
 const maxMatchedPaths = 10
 
+// maxMatchedPathBytes is about how much text the locations of all changes of a dry
+// run hold together. Each repeats the keys of the document that lead to it, so
+// without a limit the overlay's author multiplies what the document's wrote.
+const maxMatchedPathBytes = issuecap.DefaultMaxBytes
+
 // previewAction previews what a single action would do to the document as it
 // is, and returns a warning for each null in its update that would leave the
-// target's value as it is.
-func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedChange, []*ApplyWarning, error) {
+// target's value as it is. room is how much text the change may list, which
+// it goes past by less than one location.
+func (a *Applier) previewAction(doc any, action Action, index, room int) (*ProposedChange, []*ApplyWarning, error) {
 	path, err := jsonpath.Parse(action.Target)
 	if err != nil {
 		return nil, nil, &ApplyError{
@@ -202,7 +213,7 @@ func (a *Applier) previewAction(doc any, action Action, index int) (*ProposedCha
 	// Get matches
 	matches := path.Get(doc)
 	change.MatchCount = len(matches)
-	change.MatchedPaths = path.Locations(doc, min(len(matches), maxMatchedPaths))
+	change.MatchedPaths = path.Locations(doc, min(len(matches), maxMatchedPaths), room)
 
 	// Determine operation type
 	var kept []*ApplyWarning

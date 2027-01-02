@@ -2,6 +2,7 @@ package overlay
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,4 +41,33 @@ actions:
 	for i, path := range every.MatchedPaths {
 		assert.Equal(t, fmt.Sprintf("$['paths']['/p%02d']['get']", i), path)
 	}
+}
+
+// Each location repeats the document's keys, and the overlay says how many
+// actions there are, so the text is limited over all of them.
+func TestDryRunLimitsTheTextOfTheMatchedPaths(t *testing.T) {
+	long := "/" + strings.Repeat("a", 1<<20)
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(
+		"openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  ? " + long +
+			"\n  : {get: {responses: {'200': {description: ok}}}, put: {responses: {'200': {description: ok}}}}\n")))
+	require.NoError(t, err)
+	const actions = 100
+	o, err := ParseOverlay([]byte("overlay: 1.0.0\ninfo: {title: t, version: '1'}\nactions:\n" +
+		strings.Repeat("  - {target: '$.paths.*.*', update: {x-a: 1}}\n", actions)))
+	require.NoError(t, err)
+
+	result, err := DryRunWithOptions(WithSpecParsed(*parsed), WithOverlayParsed(o))
+	require.NoError(t, err)
+	require.Len(t, result.Changes, actions)
+	size := 0
+	for _, change := range result.Changes {
+		assert.Equal(t, 2, change.MatchCount)
+		for _, path := range change.MatchedPaths {
+			size += len(path)
+		}
+	}
+	assert.Len(t, result.Changes[0].MatchedPaths, 2)
+	assert.Empty(t, result.Changes[actions-1].MatchedPaths)
+	assert.GreaterOrEqual(t, size, maxMatchedPathBytes)
+	assert.Less(t, size, maxMatchedPathBytes+2*len(long))
 }
