@@ -62,6 +62,12 @@ type AllOfData struct {
 	Discriminators []string
 }
 
+// Alone reports whether the type is what the one type it embeds is, so that it
+// is written as that type writes itself, which need not be as an object.
+func (d *AllOfData) Alone() bool {
+	return len(d.EmbeddedJSON) == 1 && len(d.Fields) == 0 && !d.EmbeddedJSON[0].DiscriminatorOnly
+}
+
 // HasWithout reports whether a part is not given all the properties it has.
 func (d *AllOfData) HasWithout() bool {
 	return slices.ContainsFunc(d.EmbeddedJSON, func(e AllOfEmbedded) bool { return len(e.Without) > 0 })
@@ -97,6 +103,13 @@ type OneOfData struct {
 type SharedValue struct {
 	Values   []string
 	Variants []string
+}
+
+// NamesEmpty reports whether the empty value names a variant, which is then
+// written with it.
+func (d *OneOfData) NamesEmpty() bool {
+	return slices.ContainsFunc(d.UnmarshalCases, func(c UnmarshalCase) bool { return c.Value == "" }) ||
+		slices.ContainsFunc(d.SharedValues, func(v SharedValue) bool { return slices.Contains(v.Values, "") })
 }
 
 // HasUnnamed reports whether a variant can be set with a discriminator value

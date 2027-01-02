@@ -58,7 +58,7 @@ func addJSONImports(types []TypeDefinition, imports map[string]bool) {
 	for _, t := range types {
 		if t.OneOf != nil || t.AllOf != nil && len(t.AllOf.EmbeddedJSON) > 0 {
 			imports["encoding/json"] = true
-			imports["fmt"] = true
+			imports["fmt"] = true // taken out again where no method of the file needs it
 		}
 		if t.AllOf != nil && t.AllOf.HasWithout() {
 			imports["strings"] = true

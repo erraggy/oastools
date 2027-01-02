@@ -58,8 +58,10 @@ func (u {{.TypeName}}) MarshalJSON() ([]byte, error) {
 	if !named {
 		return nil, fmt.Errorf("{{.TypeName}}: %q is %q, which does not name the variant that is set", {{.DiscriminatorJSONName | quote}}, value)
 	}
-	if own.{{.DiscriminatorField}} == value {
-		return data, nil
+{{if .NamesEmpty}}	// The empty value names a variant, so it is written and not left out.
+	if own.{{.DiscriminatorField}} == value && value != "" {
+{{else}}	if own.{{.DiscriminatorField}} == value {
+{{end}}		return data, nil
 	}
 	if object[{{.DiscriminatorJSONName | quote}}], err = json.Marshal(value); err != nil {
 		return nil, err

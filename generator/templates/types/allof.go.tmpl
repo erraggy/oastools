@@ -48,7 +48,15 @@ type {{.TypeName}} struct {
 // MarshalJSON writes each schema {{.TypeName | comment}} combines into one object.
 {{range .EmbeddedJSON}}{{if .DiscriminatorOnly}}// {{.Name | comment}} can hold {{$.TypeName | comment}} itself, so only its discriminator is written.
 {{end}}{{end}}func (a {{.TypeName}}) MarshalJSON() ([]byte, error) {
-{{range $i, $e := .EmbeddedJSON}}{{if $e.DiscriminatorOnly}}	type embedded{{$i}} {{$e.Name}} // without its methods
+{{if .Alone}}	data, err := json.Marshal(a.{{(index .EmbeddedJSON 0).Name}})
+	if err != nil || string(data) != "null" {
+		return data, err
+	}
+	// A union with nothing set. A union that holds this type can write an
+	// object only.
+	return []byte("{}"), nil
+}
+{{else}}{{range $i, $e := .EmbeddedJSON}}{{if $e.DiscriminatorOnly}}	type embedded{{$i}} {{$e.Name}} // without its methods
 {{end}}{{end}}{{if .Fields}}	type ownFields struct {
 {{range .Fields}}		{{.Name}} {{.Type}} {{tagLiteral .Tags}}
 {{end}}	}
@@ -77,12 +85,18 @@ type {{.TypeName}} struct {
 			if i == {{$i}} && string(value) == "null" && ({{range $j, $p := $e.Without}}{{if $j}} || {{end}}strings.EqualFold(name, {{$p | quote}}){{end}}) {
 				continue
 			}
-{{end}}{{end}}{{if .Discriminators}}			if string(value) == `""` && object[name] != nil && ({{range $i, $p := .Discriminators}}{{if $i}} || {{end}}name == {{$p | quote}}{{end}}) {
-				continue
+{{end}}{{end}}{{if .Discriminators}}			if {{range $i, $p := .Discriminators}}{{if $i}} || {{end}}name == {{$p | quote}}{{end}} {
+				if string(value) == `""` && object[name] != nil {
+					continue
+				}
+				// Two values would be written as one, and read as the variant of either.
+				if said := string(object[name]); said != "" && said != "null" && said != `""` && said != string(value) {
+					return nil, fmt.Errorf("{{.TypeName}}: %q is %s in one schema and %s in another", name, said, value)
+				}
 			}
 {{end}}			object[name] = value
 		}
 	}
 	return json.Marshal(object)
 }
-{{end}}
+{{end}}{{end}}

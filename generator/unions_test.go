@@ -169,6 +169,25 @@ components:
     # A variant that leads back, and lists a value.
     Around: {oneOf: [{$ref: '#/components/schemas/Cat'}, {$ref: '#/components/schemas/Back'}], discriminator: {propertyName: kind}}
     Back: {oneOf: [{$ref: '#/components/schemas/Around'}], anyOf: [{properties: {kind: {type: string, enum: [back]}}}], discriminator: {propertyName: kind}}
+    # A union that writes no object, and an allOf of it alone.
+    Scalar: {oneOf: [{type: string}, {type: integer}]}
+    Wrapped: {allOf: [{$ref: '#/components/schemas/Scalar'}]}
+    OnlyPet: {allOf: [{$ref: '#/components/schemas/Implicit'}]}
+    Over: {oneOf: [{$ref: '#/components/schemas/Wrapped'}], discriminator: {propertyName: kind}}
+    # The empty value names a variant.
+    Blank:
+      oneOf: [{$ref: '#/components/schemas/Eel'}, {$ref: '#/components/schemas/Dog'}]
+      discriminator: {propertyName: kind, mapping: {"": '#/components/schemas/Eel'}}
+    SameBlank:
+      oneOf: [{type: object, properties: {kind: {type: string, enum: [""]}}}, {type: object, properties: {kind: {type: string, enum: [""]}}}]
+      discriminator: {propertyName: kind}
+    # An allOf of nothing but its own union.
+    Band: {oneOf: [{$ref: '#/components/schemas/Hoop'}], discriminator: {propertyName: form}}
+    Hoop: {allOf: [{$ref: '#/components/schemas/Band'}]}
+    # The discriminator is empty or null in the schema before the union.
+    MaybeKind: {type: object, required: [kind], properties: {kind: {type: string, nullable: true}}}
+    AfterEmpty: {allOf: [{$ref: '#/components/schemas/Dog'}, {$ref: '#/components/schemas/Implicit'}]}
+    AfterNull: {allOf: [{$ref: '#/components/schemas/MaybeKind'}, {$ref: '#/components/schemas/Implicit'}]}
     # A union that is its own variant.
     Loop:
       oneOf: [{$ref: '#/components/schemas/Cat'}, {$ref: '#/components/schemas/Loop'}]
@@ -290,6 +309,16 @@ func TestWrite(t *testing.T) {
 		{"one value two variants of it list", SomeLeft{Lefts: &Lefts{Left: &Left{}}}, ` + "`" + `{"type":"shared"}` + "`" + `},
 		{"allOf, null after a value", AllSized{Implicit: Implicit{Dog: &Dog{}}, Sized: Sized{Size: ptr(int64(3))}}, ` + "`" + `{"kind":"Dog","size":3}` + "`" + `},
 		{"extends its union, alone", Circle{Shape: Shape{Form: "Circle"}}, ` + "`" + `{"form":"Circle"}` + "`" + `},
+		{"allOf of one union, text", Wrapped{Scalar: Scalar{Variant0: "x"}}, ` + "`" + `"x"` + "`" + `},
+		{"allOf of one union, nothing", Wrapped{}, "{}"},
+		{"allOf of one union with nothing set, in a union", Over{Wrapped: &Wrapped{}}, ` + "`" + `{"kind":"Wrapped"}` + "`" + `},
+		{"allOf of one union", OnlyPet{Implicit: Implicit{Cat: &Cat{}}}, ` + "`" + `{"kind":"Cat"}` + "`" + `},
+		{"the empty value names it", Blank{Eel: &Eel{Volts: ptr(int64(3))}}, ` + "`" + `{"kind":"","volts":3}` + "`" + `},
+		{"the empty value names two", SameBlank{Variant0: map[string]any{"a": 1}}, ` + "`" + `{"a":1,"kind":""}` + "`" + `},
+		{"allOf of its own union alone", Band{Hoop: &Hoop{}}, ` + "`" + `{"form":"Hoop"}` + "`" + `},
+		{"allOf, a value after an empty one", AfterEmpty{Implicit: Implicit{Cat: &Cat{}}}, ` + "`" + `{"kind":"Cat"}` + "`" + `},
+		{"allOf, a value after null", AfterNull{Implicit: Implicit{Cat: &Cat{}}}, ` + "`" + `{"kind":"Cat"}` + "`" + `},
+		{"the empty value names it, and is set", Blank{Dog: &Dog{Kind: "Dog"}}, ` + "`" + `{"kind":"Dog"}` + "`" + `},
 	} {
 		got, err := json.Marshal(tc.value)
 		if err != nil {
@@ -316,6 +345,8 @@ func TestWriteRefuses(t *testing.T) {
 		{"another value than the one two list", SameInline{Kind: "y", Variant0: map[string]any{}}, ` + "`" + `"kind" is "y"` + "`" + `},
 		{"no object", Inline{Kind: "x", Variant1: json.RawMessage("null")}, "holds no JSON object"},
 		{"allOf of no object", PlainTagged{Plain: Plain{Variant2: "x"}}, "PlainTagged: "},
+		{"allOf, two values", WithOwn{Implicit: Implicit{Cat: &Cat{}}, Kind: "Dog"}, ` + "`" + `WithOwn: "kind" is "Cat" in one schema and "Dog" in another` + "`" + `},
+		{"allOf, two values of its parts", WithBase{Implicit: Implicit{Cat: &Cat{}}, Dog: Dog{Kind: "Dog"}}, ` + "`" + `WithBase: "kind" is "Cat" in one schema and "Dog" in another` + "`" + `},
 	} {
 		got, err := json.Marshal(tc.value)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -728,7 +759,7 @@ func TestUnionWithoutADiscriminatorIsReported(t *testing.T) {
 			got = append(got, issue.Path)
 		}
 	}
-	assert.Equal(t, []string{"components.schemas.Either", "components.schemas.Lefts", "components.schemas.Mixed", "components.schemas.Plain", "components.schemas.Untold"}, got)
+	assert.Equal(t, []string{"components.schemas.Either", "components.schemas.Lefts", "components.schemas.Mixed", "components.schemas.Plain", "components.schemas.Scalar", "components.schemas.Untold"}, got)
 }
 
 func TestUnionsAreGeneratedInOneOrder(t *testing.T) {
