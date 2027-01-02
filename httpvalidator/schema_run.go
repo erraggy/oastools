@@ -51,6 +51,10 @@ type schemaRun struct {
 	// said once however many schemas reach it at one path.
 	reported map[[sha256.Size]byte]struct{}
 
+	// applied holds the schemas that apply where the run stands (see scope). It is
+	// a pointer for the reason paths is.
+	applied *appliedSchemas
+
 	// paths writes the paths of the errors. It is a pointer for the same reason: an
 	// error keeps the text, and what is held beside the text goes to the heap too.
 	paths *pathWriter
@@ -127,7 +131,7 @@ func (r *schemaRun) addUnapplied(at *valuePath, message string) {
 // branch validates data against one member of a composition, writing no more
 // than report, and says what it found. What the run found before is left as it
 // was: the composition decides what a branch means for the value.
-func (v *SchemaValidator) branch(r *schemaRun, data any, schema *parser.Schema, at *valuePath, within *scope, report reporting) (failed, unapplied bool) {
+func (v *SchemaValidator) branch(r *schemaRun, data any, schema *parser.Schema, at *valuePath, within scope, report reporting) (failed, unapplied bool) {
 	outer := *r
 	r.report, r.failed, r.unapplied = report, false, false
 	v.validate(r, data, schema, at, within)
@@ -365,7 +369,7 @@ func (v *SchemaValidator) check(data any, schema *parser.Schema, path string, to
 		to.kept.offer(to.list, ValidationError{Path: path, Message: v.unreadNumberMessage(n), Severity: SeverityError})
 		return false
 	}
-	run := schemaRun{schemaIssues: to, report: reportAll, paths: &pathWriter{base: path}}
-	v.validate(&run, data, schema, &valuePath{}, &scope{schema: schema})
+	run := schemaRun{schemaIssues: to, report: reportAll, paths: &pathWriter{base: path}, applied: &appliedSchemas{}}
+	v.validate(&run, data, schema, &valuePath{}, run.applied.value(scope{}, schema))
 	return !run.failed && !run.unapplied
 }

@@ -96,7 +96,7 @@ func (v *SchemaValidator) ValidateCounted(data any, schema *parser.Schema, path 
 
 // validate finds what is wrong with data under schema, which within says
 // applies to the value.
-func (v *SchemaValidator) validate(r *schemaRun, data any, schema *parser.Schema, at *valuePath, within *scope) {
+func (v *SchemaValidator) validate(r *schemaRun, data any, schema *parser.Schema, at *valuePath, within scope) {
 	if schema == nil {
 		return
 	}
@@ -137,7 +137,7 @@ func (v *SchemaValidator) validate(r *schemaRun, data any, schema *parser.Schema
 	case bool:
 		// No additional constraints for boolean
 	case []any:
-		v.validateArray(r, d, schema, at)
+		v.validateArray(r, d, schema, at, within)
 	case map[string]any:
 		v.validateObject(r, d, schema, at, within)
 	}
@@ -329,7 +329,7 @@ func (v *SchemaValidator) validateNumber(r *schemaRun, n any, schema *parser.Sch
 }
 
 // validateArray validates array-specific constraints.
-func (v *SchemaValidator) validateArray(r *schemaRun, arr []any, schema *parser.Schema, at *valuePath) {
+func (v *SchemaValidator) validateArray(r *schemaRun, arr []any, schema *parser.Schema, at *valuePath, within scope) {
 	// minItems
 	if schema.MinItems != nil && len(arr) < *schema.MinItems && r.fails(at) {
 		r.add(at, SeverityError, fmt.Sprintf("array has %d items, minimum is %d", len(arr), *schema.MinItems))
@@ -349,12 +349,10 @@ func (v *SchemaValidator) validateArray(r *schemaRun, arr []any, schema *parser.
 	// OAS 2.0 tuple form constrains each position by the schema at its own
 	// index and hands the positions past its end to additionalItems.
 	step := valuePath{parent: at, depth: at.depth + 1, isItem: true}
-	var own scope // not made in the loop, which would put each one on the heap
 	for i, item := range arr {
 		if itemSchema := itemSchemaAt(schema, i); itemSchema != nil {
 			r.paths.toItem(&step, i)
-			own.schema = itemSchema
-			v.validate(r, item, itemSchema, &step, &own)
+			v.validate(r, item, itemSchema, &step, r.applied.value(within, itemSchema))
 		}
 	}
 
@@ -370,9 +368,8 @@ func (v *SchemaValidator) validateArray(r *schemaRun, arr []any, schema *parser.
 }
 
 // validateObject validates object-specific constraints.
-func (v *SchemaValidator) validateObject(r *schemaRun, obj map[string]any, schema *parser.Schema, at *valuePath, within *scope) {
+func (v *SchemaValidator) validateObject(r *schemaRun, obj map[string]any, schema *parser.Schema, at *valuePath, within scope) {
 	step := valuePath{parent: at, depth: at.depth + 1}
-	var own scope // as in validateArray
 
 	// required properties
 	for _, req := range schema.Required {
@@ -401,9 +398,8 @@ func (v *SchemaValidator) validateObject(r *schemaRun, obj map[string]any, schem
 	for name, value := range obj {
 		if propSchema, ok := schema.Properties[name]; ok {
 			r.paths.toProperty(&step, name)
-			v.checkAccess(r, propSchema, &step)
-			own.schema = propSchema
-			v.validate(r, value, propSchema, &step, &own)
+			v.checkAccess(r, schema, propSchema, &step)
+			v.validate(r, value, propSchema, &step, r.applied.value(within, propSchema))
 		}
 	}
 
@@ -487,7 +483,7 @@ func (v *SchemaValidator) validateEnum(r *schemaRun, data any, schema *parser.Sc
 // (see unreadBound) are left out. Those are passed on whether or not the member
 // matches: an error of the member that is not one of them may itself rest on a
 // keyword left out.
-func (v *SchemaValidator) validateComposition(r *schemaRun, data any, schema *parser.Schema, at *valuePath, within *scope) {
+func (v *SchemaValidator) validateComposition(r *schemaRun, data any, schema *parser.Schema, at *valuePath, within scope) {
 	// allOf - all schemas must match, so every error of a member is one of the
 	// value.
 	for i, subSchema := range schema.AllOf {
@@ -506,10 +502,8 @@ func (v *SchemaValidator) validateComposition(r *schemaRun, data any, schema *pa
 	// oneOf - exactly one schema must match
 	if oneOf := schemautil.Members(schema.OneOf); len(oneOf) > 0 {
 		matchCount := 0
-		member := scope{outer: within}
 		for _, subSchema := range oneOf {
-			member.schema = subSchema
-			failed, unapplied := v.branch(r, data, subSchema, at, &member, min(r.report, reportUnapplied))
+			failed, unapplied := v.branch(r, data, subSchema, at, r.applied.member(within, subSchema), min(r.report, reportUnapplied))
 			r.unapplied = r.unapplied || unapplied
 			if !failed {
 				matchCount++
@@ -526,12 +520,10 @@ func (v *SchemaValidator) validateComposition(r *schemaRun, data any, schema *pa
 // validateAnyOf validates anyOf. A member that matches with nothing left out
 // settles it, whatever came before, so the order of the members does not decide
 // what is reported.
-func (v *SchemaValidator) validateAnyOf(r *schemaRun, data any, anyOf []*parser.Schema, at *valuePath, within *scope) {
+func (v *SchemaValidator) validateAnyOf(r *schemaRun, data any, anyOf []*parser.Schema, at *valuePath, within scope) {
 	matched, unapplied := false, false
-	member := scope{outer: within}
 	for _, subSchema := range anyOf {
-		member.schema = subSchema
-		failed, left := v.branch(r, data, subSchema, at, &member, reportNone)
+		failed, left := v.branch(r, data, subSchema, at, r.applied.member(within, subSchema), reportNone)
 		if !failed && !left {
 			return
 		}
@@ -545,8 +537,7 @@ func (v *SchemaValidator) validateAnyOf(r *schemaRun, data any, anyOf []*parser.
 		r.unapplied = true
 		if r.report != reportNone {
 			for _, subSchema := range anyOf {
-				member.schema = subSchema
-				v.branch(r, data, subSchema, at, &member, reportUnapplied)
+				v.branch(r, data, subSchema, at, r.applied.member(within, subSchema), reportUnapplied)
 			}
 		}
 	}

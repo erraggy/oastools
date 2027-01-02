@@ -288,6 +288,50 @@ components:
 	}
 }
 
+// TestReadOnlyInPropertiesBesideARef: properties written beside a $ref are
+// ignored with the rest, so they mark nothing.
+func TestReadOnlyInPropertiesBesideARef(t *testing.T) {
+	for _, version := range []string{"2.0", "3.0.3"} {
+		t.Run(version, func(t *testing.T) {
+			ref, components := "'#/definitions/Plain'", "\ndefinitions:\n  Plain: {type: object}\n"
+			if version != "2.0" {
+				ref, components = "'#/components/schemas/Plain'", "\ncomponents:\n  schemas:\n    Plain: {type: object}\n"
+			}
+			beside := "{$ref: " + ref + ", properties: {id: {readOnly: true}}}"
+			v := newTestValidator(t, readWriteSpec(version, "{allOf: ["+beside+", {required: [id]}]}")+components)
+			assert.Equal(t, []string{"requestBody: allOf[1] validation failed", `requestBody.id: required property "id" is missing`},
+				requestErrors(t, v, `{}`))
+
+			result, err := v.ValidateRequest(jsonRequest(http.MethodPost, "/users", `{"id": 1}`))
+			require.NoError(t, err)
+			assert.Empty(t, result.Errors)
+			assert.Empty(t, result.Warnings)
+		})
+	}
+}
+
+// TestRequiredReadOnlyLookupIsMadeOnce: the sender chooses how many objects lack
+// a property, and one search answers for all of them.
+func TestRequiredReadOnlyLookupIsMadeOnce(t *testing.T) {
+	members := make([]*parser.Schema, 200)
+	for i := range members {
+		members[i] = &parser.Schema{}
+	}
+	members[199].Properties = map[string]*parser.Schema{"id": {ReadOnly: true}}
+	wide := &parser.Schema{AllOf: members}
+	var applied appliedSchemas
+	search := markSearch{left: maxMarkSteps}
+	require.True(t, applied.marked(search, wide, "id"))
+	require.False(t, applied.marked(search, wide, "name"))
+	assert.Equal(t, map[markedProperty]bool{{wide, "id"}: true, {wide, "name"}: false}, applied.marks)
+
+	wide.AllOf = nil // which a second search would see
+	assert.True(t, applied.marked(search, wide, "id"))
+
+	require.True(t, applied.marked(search, members[199], "id"))
+	assert.Len(t, applied.marks, 2, "a short search is not remembered")
+}
+
 // TestRequiredReadOnlyWherePropertyAndRequiredAreApart covers the schemas that
 // apply to one value together: the property can be marked in one and required
 // in another.
@@ -384,6 +428,16 @@ func TestRequiredReadOnlyWherePropertyAndRequiredAreApart(t *testing.T) {
 			body: `{}`,
 		},
 		{
+			name: "marked around three compositions, and within the second",
+			schema: `{
+  properties: {id: {readOnly: true}},
+  oneOf: [{anyOf: [
+    {properties: {code: {readOnly: true}}, oneOf: [{anyOf: [{required: [id, code, name]}]}]}
+  ]}]
+}`,
+			body: `{"name": "ada"}`,
+		},
+		{
 			name:   "readOnly false",
 			schema: `{type: object, required: [id], properties: {id: {type: string, readOnly: false, writeOnly: true}}}`,
 			body:   `{}`,
@@ -443,6 +497,26 @@ func TestRequiredReadOnlyLookupCountsSchemas(t *testing.T) {
 		v := newTestValidator(t, readWriteSpec("3.0.3", schema))
 		assert.Equal(t, want, requestErrors(t, v, `{}`), "%d members", members)
 	}
+}
+
+// TestRequiredReadOnlyFarBelowTheBody: the scopes of a value many levels down, and
+// those around it once it is done, are as they are at the top.
+func TestRequiredReadOnlyFarBelowTheBody(t *testing.T) {
+	const level = `{
+  properties: {id: {readOnly: true}, a: %s, b: {required: [id]}},
+  oneOf: [{required: [id, name]}]
+}`
+	schema, body := "{}", `{"name": 1}`
+	var want []string
+	for range 12 {
+		schema = fmt.Sprintf(level, schema)
+		body = `{"name": 1, "a": ` + body + `, "b": {}}`
+	}
+	for depth := 11; depth >= 0; depth-- {
+		want = append(want, "requestBody"+strings.Repeat(".a", depth)+`.b.id: required property "id" is missing`)
+	}
+	v := newTestValidator(t, readWriteSpec("3.0.3", schema))
+	assert.ElementsMatch(t, want, requestErrors(t, v, body))
 }
 
 // TestRequiredReadOnlyLookupEnds: a schema built in Go can hold itself in an

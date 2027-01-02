@@ -48,6 +48,17 @@ const (
 // required.
 const maxMarkSteps = 1024
 
+// rememberedSteps is how many schemas a search reads before a run remembers its
+// answer. A message chooses how many objects lack the property, so a long search
+// is made once, and a short one costs less than remembering it.
+const rememberedSteps = 16
+
+// markedProperty is a property as one schema of a scope has it.
+type markedProperty struct {
+	schema *parser.Schema
+	name   string
+}
+
 // markSearch looks for readOnly, or for writeOnly, on a property.
 type markSearch struct {
 	writeOnly bool
@@ -64,9 +75,10 @@ func (s *markSearch) step(schema *parser.Schema) bool {
 }
 
 // property reports whether schema, or a schema its allOf applies to the same
-// value, marks its property name.
+// value, marks its property name. The versions whose rules ask ignore what is
+// written beside a $ref, here and in marked.
 func (s *markSearch) property(schema *parser.Schema, name string) bool {
-	if !s.step(schema) {
+	if !s.step(schema) || schema.Ref != "" {
 		return false
 	}
 	if s.marked(schema.Properties[name]) {
@@ -81,8 +93,7 @@ func (s *markSearch) property(schema *parser.Schema, name string) bool {
 }
 
 // marked reports whether a property's schema carries the keyword, on itself or
-// on a schema its allOf applies to the same value. The versions whose rules ask
-// ignore what is written beside a $ref.
+// on a schema its allOf applies to the same value.
 func (s *markSearch) marked(schema *parser.Schema) bool {
 	if !s.step(schema) || schema.Ref != "" {
 		return false
@@ -98,13 +109,56 @@ func (s *markSearch) marked(schema *parser.Schema) bool {
 	return false
 }
 
-// scope holds the schemas that apply to the value being validated where a
-// keyword of it is read: schema and what its allOf leads to, and those of outer.
-// A value of its own begins one, and an anyOf or oneOf member begins another
-// inside the one around it, since what the member says holds only within it.
+// scope says which schemas apply to the value being validated where a keyword
+// of it is read: those an appliedSchemas holds from one place up to another, and
+// what the allOf of each leads to. A value of its own begins one, and an anyOf or
+// oneOf member adds itself to the one around it for as long as it is read, since
+// what the member says holds only within it.
 type scope struct {
-	schema *parser.Schema
-	outer  *scope
+	from, to int
+}
+
+// appliedSchemas holds the schemas of the scopes on the way to where a run
+// stands. It is the run's, and not a list linked through the scopes, because a run
+// remembers some of the schemas, and a scope that led to one by pointer would go
+// to the heap with it, once for each value.
+type appliedSchemas struct {
+	// near holds the first ones, which so cost no allocation, and far the others.
+	near [8]*parser.Schema
+	far  []*parser.Schema
+
+	// marks holds the answers of the searches worth remembering.
+	marks map[markedProperty]bool
+}
+
+// value begins the scope of a value of its own, an item or a property of the one
+// within is for, which is validated against schema.
+func (a *appliedSchemas) value(within scope, schema *parser.Schema) scope {
+	a.put(within.to, schema)
+	return scope{from: within.to, to: within.to + 1}
+}
+
+// member returns the scope of an anyOf or oneOf member.
+func (a *appliedSchemas) member(within scope, schema *parser.Schema) scope {
+	a.put(within.to, schema)
+	return scope{from: within.from, to: within.to + 1}
+}
+
+// put sets the schema at a place, over what an earlier scope left there. Every
+// place before it is taken.
+func (a *appliedSchemas) put(place int, schema *parser.Schema) {
+	if place < len(a.near) {
+		a.near[place] = schema
+		return
+	}
+	a.far = append(a.far[:place-len(a.near)], schema)
+}
+
+func (a *appliedSchemas) at(place int) *parser.Schema {
+	if place < len(a.near) {
+		return a.near[place]
+	}
+	return a.far[place-len(a.near)]
 }
 
 // notAsked reports whether a property some schema requires is not required of
@@ -116,17 +170,33 @@ type scope struct {
 // one marked around a oneOf whose member requires it, while a mark inside an
 // anyOf or oneOf member says nothing outside it: the member may not be the one
 // that applies.
-func (v *SchemaValidator) notAsked(r *schemaRun, name string, within *scope) bool {
+func (v *SchemaValidator) notAsked(r *schemaRun, name string, within scope) bool {
 	search, asks := v.markAgainst(r.in)
 	if !asks {
 		return false
 	}
-	for ; within != nil; within = within.outer {
-		if search.property(within.schema, name) {
+	for place := within.from; place < within.to; place++ {
+		if r.applied.marked(search, r.applied.at(place), name) {
 			return true
 		}
 	}
 	return false
+}
+
+// marked is search.property, and remembers the answer of a long search.
+func (a *appliedSchemas) marked(search markSearch, schema *parser.Schema, name string) bool {
+	key := markedProperty{schema, name}
+	if marked, known := a.marks[key]; known {
+		return marked
+	}
+	marked := search.property(schema, name)
+	if maxMarkSteps-search.left > rememberedSteps {
+		if a.marks == nil {
+			a.marks = make(map[markedProperty]bool)
+		}
+		a.marks[key] = marked
+	}
+	return marked
 }
 
 // markAgainst returns a search for the keyword that keeps a property out of a
@@ -143,13 +213,13 @@ func (v *SchemaValidator) markAgainst(in message) (search markSearch, asks bool)
 	return search, false
 }
 
-// checkAccess reports a property that a message holds and its schema keeps out
-// of it: as an error where OAS 2.0 says it MUST NOT be sent, and as a warning
+// checkAccess reports a property that a message holds and schema, by what it
+// says of property, keeps out of it: as an error where OAS 2.0 says it MUST NOT be sent, and as a warning
 // where OAS 3.0 says it SHOULD NOT. An anyOf or oneOf member only decides
 // whether it matches, so no warning comes from inside one.
-func (v *SchemaValidator) checkAccess(r *schemaRun, property *parser.Schema, at *valuePath) {
+func (v *SchemaValidator) checkAccess(r *schemaRun, schema, property *parser.Schema, at *valuePath) {
 	search, asks := v.markAgainst(r.in)
-	if !asks || v.access == accessOAS30 && (r.warns == nil || r.report != reportAll) || !search.marked(property) {
+	if !asks || schema.Ref != "" || v.access == accessOAS30 && (r.warns == nil || r.report != reportAll) || !search.marked(property) {
 		return
 	}
 	switch {
