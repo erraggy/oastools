@@ -27,6 +27,9 @@ type config struct {
 	skipHeaderValidation bool
 	skipCookieValidation bool
 
+	// Prefix in front of the document's paths (see Validator.PathPrefix)
+	pathPrefix *string
+
 	// Resource limits
 	maxBodySize int64 // max request/response body size (0 = default 10 MiB)
 
@@ -120,6 +123,20 @@ func WithSkipCookieValidation(skip bool) Option {
 	}
 }
 
+// WithPathPrefix sets the one prefix a request path has in front of the paths
+// of the document, such as "/v1", or "" for none (see Validator.PathPrefix). It
+// has to begin with a slash unless it is empty.
+// Default: where the document says its paths are served.
+func WithPathPrefix(prefix string) Option {
+	return func(c *config) error {
+		if err := checkPathPrefix(prefix); err != nil {
+			return err
+		}
+		c.pathPrefix = &prefix
+		return nil
+	}
+}
+
 // WithMaxBodySize sets the maximum request/response body size in bytes.
 // Bodies exceeding this limit will produce a validation error.
 // Default: 10 MiB.
@@ -192,6 +209,7 @@ func ValidateRequestWithOptions(req *http.Request, opts ...Option) (*RequestVali
 	// Apply config
 	v.IncludeWarnings = cfg.includeWarnings
 	v.StrictMode = cfg.strictMode
+	v.PathPrefix = cfg.pathPrefix
 	v.maxBodySize = cfg.maxBodySize
 	v.MaxIssues, v.MaxIssueBytes = cfg.maxIssues, cfg.maxIssueBytes
 
@@ -240,6 +258,7 @@ func ValidateResponseWithOptions(req *http.Request, resp *http.Response, opts ..
 	// Apply config
 	v.IncludeWarnings = cfg.includeWarnings
 	v.StrictMode = cfg.strictMode
+	v.PathPrefix = cfg.pathPrefix
 	v.maxBodySize = cfg.maxBodySize
 	v.MaxIssues, v.MaxIssueBytes = cfg.maxIssues, cfg.maxIssueBytes
 
@@ -282,6 +301,7 @@ func ValidateResponseDataWithOptions(req *http.Request, statusCode int, headers 
 	// Apply config
 	v.IncludeWarnings = cfg.includeWarnings
 	v.StrictMode = cfg.strictMode
+	v.PathPrefix = cfg.pathPrefix
 	v.maxBodySize = cfg.maxBodySize
 	v.MaxIssues, v.MaxIssueBytes = cfg.maxIssues, cfg.maxIssueBytes
 
@@ -308,10 +328,13 @@ func (v *Validator) validateRequestWithSkips(req *http.Request, cfg *config) (*R
 	defer result.finish()
 
 	// 1. Find matching path
-	matchedPath, pathParams, found := v.matchPath(req.URL.Path)
-	if !found {
-		sanitizedPath := truncateForError(req.URL.Path, maxErrorValueLen)
-		result.addError("request.path", fmt.Sprintf("no matching path found for %q", sanitizedPath), SeverityError)
+	matchedPath, under, pathParams, err := v.matcher.match(v.PathPrefix, req.Method, req.URL.Path)
+	if err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
+		return result, nil
+	}
+	if err := v.matcher.conflict(v.PathPrefix, req, matchedPath, under, pathParams); err != nil {
+		result.addError("request.path", err.Error(), SeverityError)
 		return result, nil
 	}
 	result.MatchedPath = matchedPath
