@@ -468,9 +468,10 @@ wherever the document does. Three things follow:
   fixes, and but for the cases below the document is written as the same
   JSON or YAML as when every place has an object of its own.
 - The result shares as the input did, so a change made to the result at one
-  place shows at every place that holds the object. Nothing in the result is an
-  object of the input, apart from what a field of type `any` holds that is not
-  an object, a list or a schema.
+  place shows at every place that holds the object. Nothing in the result of a
+  run on a copy is an object of the input, apart from a value Go code put in a
+  field of type `any` that no parse puts there, such as a `*parser.Schema` as a
+  `Default`.
 - Where two places need different fixes, the later one is given an object of
   its own. A path parameter belongs to one path template, so an operation or a
   path item that two paths hold stays one object only where both templates

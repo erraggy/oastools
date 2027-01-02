@@ -102,9 +102,14 @@ func (p *operationPlaces) readDocument() {
 			hold(item)
 		}
 	}
+	// Many operations can hold one map of callbacks, or one callback.
+	var been visited
 	holdCallbacks := func(callbacks map[string]*parser.Callback) {
+		if len(callbacks) == 0 || !been.first(mapAsObject(callbacks)) {
+			return
+		}
 		for _, callback := range callbacks {
-			if callback == nil {
+			if callback == nil || !been.first(callback) {
 				continue
 			}
 			for _, item := range *callback {

@@ -2,8 +2,10 @@ package fixer
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -714,6 +716,49 @@ func TestADiscriminatorHeldAtTwoPlacesIsRenamedOnce(t *testing.T) {
 				scopes := fixed.Components.SecuritySchemes["oauth"].Flows.Implicit.Scopes
 				assert.Equal(t, map[string]string{"a": "#/components/schemas/Pet@A"}, scopes)
 			})
+		})
+	}
+}
+
+// The callbacks that many paths lead to are read once: read again for each
+// path, they cost the paths times the entries of the callbacks.
+func TestCallbacksManyPathsShareAreReadOnce(t *testing.T) {
+	const size = 30_000
+	entries := make(parser.Callback, size)
+	for i := range size {
+		entries[fmt.Sprintf("http://h/%d", i)] = &parser.PathItem{}
+	}
+	callbacks := map[string]*parser.Callback{"event": &entries}
+	operation := &parser.Operation{Responses: okResponses(), Callbacks: callbacks}
+	item := &parser.PathItem{Get: operation, Post: &parser.Operation{Responses: okResponses(), Callbacks: callbacks}}
+
+	for name, at := range map[string]func() *parser.PathItem{
+		"a path item":  func() *parser.PathItem { return item },
+		"an operation": func() *parser.PathItem { return &parser.PathItem{Get: operation} },
+		"a map of callbacks": func() *parser.PathItem {
+			return &parser.PathItem{Get: &parser.Operation{Responses: okResponses(), Callbacks: callbacks}}
+		},
+		"a callback": func() *parser.PathItem {
+			return &parser.PathItem{Get: &parser.Operation{Responses: okResponses(), Callbacks: map[string]*parser.Callback{"event": &entries}}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			paths := make(parser.Paths, size)
+			for i := range size {
+				paths[fmt.Sprintf("/p%d/{id}", i)] = at()
+			}
+			places := operationPlaces{walk: pathItemsOAS3(&parser.OAS3Document{OASVersion: parser.OASVersion320, Paths: paths})}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				places.readDocument()
+			}()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				require.Fail(t, "the callbacks are read for each path")
+			}
+			assert.Len(t, places.elsewhereItems, size)
 		})
 	}
 }
