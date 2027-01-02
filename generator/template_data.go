@@ -259,6 +259,19 @@ type ServerRouterFileData struct {
 	// DeclareWriters has the router declare WriteJSON and WriteError, which
 	// server_responses.go otherwise declares.
 	DeclareWriters bool
+	// BasePaths holds the base paths of the document's servers, for the chi
+	// router, and UsesBasePaths reports that an operation is served under them.
+	BasePaths     []string
+	UsesBasePaths bool
+	// SharedRoutes holds each route of the chi router that two operations come
+	// to under the base paths of the document.
+	SharedRoutes []SharedRouteData
+}
+
+// SharedRouteData is a method and a route that two operations come to.
+type SharedRouteData struct {
+	Method string
+	Route  string
 }
 
 // RouteData contains data for a single route
@@ -279,6 +292,11 @@ type RouterOperationData struct {
 	RequestType  string          // e.g., "ListPetsRequest"
 	OperationID  string          // original operationId from spec
 	PathParams   []ParamBindData // path parameters for this operation
+
+	// OwnBasePaths reports that the operation has servers in place of the
+	// document's, which BasePaths holds the base paths of.
+	OwnBasePaths bool
+	BasePaths    []string
 }
 
 // ServerStubsFileData contains data for server_stubs.go

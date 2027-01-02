@@ -194,7 +194,7 @@ The parser's types (`OAS2Document`, `OAS3Document`, `Schema`, `Operation` and th
 | `internal/serverurl` | Expanding a Server Object's URL with its variable defaults, and splitting it into scheme, host and path. |
 | `internal/uriref` | Reading a URI reference by the RFC 3986 grammar. |
 | `internal/pathutil` | Reading a local `$ref` as a JSON Pointer. |
-| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML with the indentation of a block stated where its text begins with a tab or a space. |
+| `internal/yamlutil` | Reading YAML from outside the process, refusing a mapping that repeats a key, a list or an object used as a key, a long tag and a long number an alias can name before the YAML library spends far more on them than their size, and writing YAML text in one place, whose tests hold it to what is read back. |
 
 ### 3.3 Package Chaining
 
@@ -461,7 +461,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 | `FixTypeDuplicateOperationId` | Renames a repeated `operationId`, across `paths`, `webhooks` (from OAS 3.1), `components.pathItems` and callbacks | no |
 | `FixTypeStubMissingRef` | Creates an empty schema, a response with a description, or an empty request body, header, example, callback or (from OAS 3.1) path item for a local `$ref` that names nothing. A missing parameter, link or security scheme gets none | no |
 
-`DefaultEnabledFixes()` returns the two path parameter fixes: each repairs a defect the specification leaves no room to interpret, and both are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. The CSV enum expansion has no CLI flag; the other opt-in fixes each have one (see the [CLI reference](cli-reference.md)).
+`DefaultEnabledFixes()` returns the two path parameter fixes: each repairs a defect the specification leaves no room to interpret, and both are cheap. The rest walk every reference or compute reachability, so they are opt-in through `WithEnabledFixes`. An empty list enables every fix type. Each opt-in fix has a CLI flag (see the [CLI reference](cli-reference.md)).
 
 ### 6.2 What the Fixer Guarantees
 
@@ -477,7 +477,7 @@ The fixer repairs common defects that make a document fail validation, and recor
 
 **Duplicate operationIds** are renamed by a template. The default `{operationId}{n}` gives `getUser`, `getUser2`, `getUser3`. Placeholders are `{operationId}`, `{method}`, `{path}`, `{tag}`, `{tags}` and `{n}`, each with optional modifiers such as `:pascal` or `:upper` (`WithOperationIdNamingConfig`, `--operationid-template`).
 
-**Enums and type inference.** The CSV expansion applies only where the declared type is `integer` or `number` (a comma inside a string enum value is legitimate), and it reaches OAS 2.0 parameters, headers and `items` that declare `enum` on the object itself. `WithInferTypes(true)` gives an added path parameter `integer` for a name ending in `id`, `Id` or `ID`, `string` with format `uuid` for one containing `uuid` or `guid`, and `string` otherwise. Both are covered in the deep dive.
+**Enums and type inference.** The CSV expansion applies only where the declared type is `integer` or `number` and not also `string` (a comma inside a string enum value is legitimate), and it reaches OAS 2.0 parameters, headers and `items` that declare `enum` on the object itself. `WithInferTypes(true)` gives an added path parameter `integer` for a name ending in `id`, `Id` or `ID`, `string` with format `uuid` for one containing `uuid` or `guid`, and `string` otherwise. Both are covered in the deep dive.
 
 ### 6.3 Limits
 
@@ -663,7 +663,7 @@ When a strategy refuses paths, every refused path in every document is reported 
 
 **Version and presence.** The joined document declares the first document's version and leaves out what that version does not define (`webhooks` and `jsonSchemaDialect` below 3.1, `$self` below 3.2), with a `WarnFieldNotInVersion` warning per document and field. The `$self` of a later OAS 3.2 document is reported by a `WarnSelfDropped` warning instead. `components.pathItems` and `components.mediaTypes` are kept whatever the version, so a `$ref` to them still resolves, and reported (`WarnFieldBeyondVersion`). `components` is written only when a document wrote one.
 
-**Arrays.** With `MergeArrays`, root `security` (and OAS 2.0 `consumes` and `produces`) are merged. Root `servers` are not: a list at the root applies to every path, so documents served at different places keep their servers on their own path items. Tags are deduplicated by name.
+**Arrays.** With `MergeArrays`, root `security` (and OAS 2.0 `consumes` and `produces`) are merged, and an entry the list already holds is not added again. Root `servers` are not: a list at the root applies to every path, so documents served at different places keep their servers on their own path items. Tags are deduplicated by name.
 
 **Inputs are not changed.** Anything whose references change is copied before it is rewritten. Entries the join does not rewrite are shared with the input they came from, so edit the result in place only when the inputs are no longer in use. External `$ref` values are kept as written and not resolved.
 
@@ -907,7 +907,7 @@ The generator package writes Go source from an OAS 2.0 or 3.x document: a type f
 | `oidc_discovery.go` | `-oidc-discovery` | `NewOIDCDiscoveryClient(discoveryURL, ...)` and `GetConfiguration(ctx)` |
 | `security_enforce.go` | `-security-enforce` | `SecurityValidator`, which checks that a scheme an operation lists is configured with the scopes it needs |
 | `server.go` | `-server` | `ServerInterface` with one method per operation, a request struct per operation, `UnimplementedServer` |
-| `server_router.go` | `-server-router` | `NewServerRouter` dispatching requests to a `ServerInterface` (`stdlib` or `chi`) |
+| `server_router.go` | `-server-router` | `NewServerRouter` (`stdlib`) or `NewChiRouter` (`chi`), dispatching requests to a `ServerInterface` and serving each path under the base path the document declares |
 | `server_middleware.go`, `server_binder.go`, `server_responses.go`, `server_stubs.go` | `-server-middleware`, `-server-binder`, `-server-responses`, `-server-stubs` | Validation middleware, binding of a validated request into its request struct, a typed response per operation, and a stub server for tests |
 | `README.md` | `-client`, unless `-no-readme` | What was generated and how to use it |
 
@@ -1054,7 +1054,7 @@ srv.AddOperation(http.MethodGet, "/pets",
 result, err := srv.BuildServer()
 ```
 
-Routing runs before validation: a path no operation matches gets 404, an undeclared method gets 405 with an `Allow` header, and an operation with no handler gets 501. Requests are then validated with [httpvalidator](#13-http-validator-package) (`WithoutValidation` turns that off); responses are not.
+A path is served where the document says it is: with a server `https://api.example.com/v1`, `/pets` is served at `/v1/pets` and not at `/pets`. `WithPathPrefix` sets another prefix, or none, for a server behind a proxy that changes the path. Routing runs before validation: a path no operation matches gets 404, an undeclared method gets 405 with an `Allow` header, and an operation with no handler gets 501. Requests are then validated with [httpvalidator](#13-http-validator-package) (`WithoutValidation` turns that off); responses are not.
 
 A request body up to 10 MiB is read into `Request.RawBody` (and decoded into `Request.Body` when it is JSON); a larger or multipart body is left for the handler to read from the request. With validation on, a body over the validator's own 10 MiB limit is refused with 400 before the handler runs. A request body whose schema is a `$ref`, which every named Go type is, is not checked against that schema (see [13.3](#133-limits-and-bounds)). OAS 3.2 methods, `QUERY` and custom ones, are routed as spelled.
 
@@ -1070,7 +1070,7 @@ The httpvalidator package checks live HTTP requests and responses against an Ope
 
 ### 13.1 What Is Checked
 
-**Requests:** the path matched against the document's path templates, path, query, header and cookie parameters (deserialized and coerced to their schema types, available afterwards in `PathParams`, `QueryParams`, `HeaderParams` and `CookieParams`), and the request body against its schema.
+**Requests:** the path, with the base path its `servers` or `basePath` declare, matched against the document's path templates, path, query, header and cookie parameters (deserialized and coerced to their schema types, available afterwards in `PathParams`, `QueryParams`, `HeaderParams` and `CookieParams`), and the request body against its schema.
 
 **Responses:** the status code against the documented responses (the exact code first, then its range such as `2XX`, then `default`), response headers, and the body.
 

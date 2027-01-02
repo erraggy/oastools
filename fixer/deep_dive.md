@@ -109,9 +109,21 @@ validates a defective spec, fixes it, and re-validates to assert no
 **Where `FixTypeEnumCSVExpanded` applies**
 
 An enum written as one comma joined string is expanded only where the type
-resolves to `integer` or `number`. An OAS 3.1 type array counts, its first
-non-null entry deciding, so `["integer", "null"]` expands. A comma inside a
-`string` enum value is legitimate, so those are left as the document wrote them.
+is `integer` or `number`. An OAS 3.1 type array counts, so `["integer", "null"]`
+expands, and one naming both is read as `number`. A comma inside a `string` enum
+value is legitimate, so an enum whose type is or includes `string` is left as the
+document wrote it. The CLI flag is `--expand-csv-enums` and the MCP server's
+option is `expand_csv_enums`.
+
+A part that is no number of the type (`two`, or `NaN`, which JSON cannot write) is
+left out and named in the fix's description, which ends a long list of them with
+their number, and an enum with no other part is left as written. A part over 800
+bytes long is left out as well, since Go can read one as another number. Where the type
+is `integer`, a value past the 64-bit range is left out too, and so is one of 2^53
+or more written with a point or an exponent. Where it is `number`, a value past the
+64-bit range is rounded, as the parser rounds one written alone. The comma is always read
+as a separator: `"1,000"` becomes `1` and `0`. A value the enum lists twice is kept
+twice, and a string with no comma beside a CSV text stays a string.
 
 The enum does not have to be in a schema. OAS 2.0 gives a non-body parameter no
 schema at all: `type` and `enum` sit on the parameter object itself, as they do
