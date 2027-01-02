@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1761,7 +1762,7 @@ func TestDiffDirectionIsNotWorkedOutUnasked(t *testing.T) {
 		d.Mode = mode
 		// The run works on a copy of d, so its parts are driven here.
 		d.sourceRefs, d.targetRefs = newRefDoc(source), newRefDoc(target)
-		d.diffSchemasUnified(d.sourceRefs.schemas, d.targetRefs.schemas, "s", &DiffResult{})
+		d.diffSchemasUnified(d.sourceRefs.schemas, d.targetRefs.schemas, docpath.RouteOf("s"), &DiffResult{})
 		return d.uses != nil
 	}
 	assert.False(t, run(ModeBreaking, source))
@@ -1951,7 +1952,7 @@ func TestDiffUnrecognizedValuesBreak(t *testing.T) {
 		d.diffSchemaUnified(
 			&parser.Schema{Items: pair[0], AdditionalProperties: pair[0], AdditionalItems: pair[0], UnevaluatedItems: pair[0], UnevaluatedProperties: pair[0]},
 			&parser.Schema{Items: pair[1], AdditionalProperties: pair[1], AdditionalItems: pair[1], UnevaluatedItems: pair[1], UnevaluatedProperties: pair[1]},
-			"s", result)
+			docpath.RouteOf("s"), result)
 		assert.Len(t, result.Changes, 5)
 		for _, change := range result.Changes {
 			assert.Equal(t, SeverityError, change.Severity, change.Path)

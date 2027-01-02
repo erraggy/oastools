@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -143,7 +144,7 @@ func TestDiffResponseCodeTakenOverByNil(t *testing.T) {
 	listed := &parser.Response{Content: map[string]*parser.MediaType{"a/b": {Schema: &parser.Schema{Type: "string"}}}}
 	result := &DiffResult{}
 	d.diffResponsesUnified(&parser.Responses{Codes: map[string]*parser.Response{"4XX": nil, "404": listed}},
-		&parser.Responses{Codes: map[string]*parser.Response{"4XX": nil}}, "r", result)
+		&parser.Responses{Codes: map[string]*parser.Response{"4XX": nil}}, docpath.RouteOf("r"), result)
 	assert.Equal(t, []string{"error removed r[404]"}, gradedSummaries(result))
 }
 

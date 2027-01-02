@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,7 +32,7 @@ func TestDiffSchemaCircularReferences(t *testing.T) {
 	visited := newSchemaVisited()
 
 	// Should not panic or infinite loop
-	d.diffSchemaRecursiveUnified(schema1, schema2, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(schema1, schema2, docpath.RouteOf("test.schema"), visited, result)
 
 	assert.Empty(t, result.Changes, "Expected no changes for identical circular structures")
 }
@@ -58,7 +59,7 @@ func TestDiffSchemaCircularReferencesTargetOnly(t *testing.T) {
 	visited := newSchemaVisited()
 
 	// Should not panic or infinite loop
-	d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 	// We expect changes (property added/removed), but no infinite loop
 	assert.NotEmpty(t, result.Changes, "Expected changes for different structures")
@@ -130,7 +131,7 @@ func TestDiffSchemaPropertiesRequired(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+			d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 			require.NotEmpty(t, result.Changes, "Expected changes but got none")
 
@@ -238,7 +239,7 @@ func TestDiffSchemaItemsTypeChange(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+			d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 			hasChanges := len(result.Changes) > 0
 			assert.Equal(t, tt.expectChanges, hasChanges, "Expected changes=%v, got %d changes", tt.expectChanges, len(result.Changes))
@@ -314,7 +315,7 @@ func TestDiffSchemaAdditionalPropertiesBreaking(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+			d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 			hasChanges := len(result.Changes) > 0
 			assert.Equal(t, tt.expectChanges, hasChanges, "Expected changes=%v, got %d changes", tt.expectChanges, len(result.Changes))
@@ -370,7 +371,7 @@ func TestDiffSchemaNestedProperties(t *testing.T) {
 	result := &DiffResult{}
 	visited := newSchemaVisited()
 
-	d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 	require.NotEmpty(t, result.Changes, "Expected changes for nested property addition")
 
@@ -419,7 +420,7 @@ func TestDiffSchemaComplexCircular(t *testing.T) {
 	visited := newSchemaVisited()
 
 	// Should not panic or infinite loop
-	d.diffSchemaRecursiveUnified(schemaA, targetA, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(schemaA, targetA, docpath.RouteOf("test.schema"), visited, result)
 
 	// Identical circular structures should have no changes
 	assert.Empty(t, result.Changes, "Expected no changes for identical circular structures")
@@ -454,7 +455,7 @@ func TestDiffSchemaItemsRecursive(t *testing.T) {
 	result := &DiffResult{}
 	visited := newSchemaVisited()
 
-	d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 	require.NotEmpty(t, result.Changes, "Expected changes for items property addition")
 
@@ -495,7 +496,7 @@ func TestDiffSchemaAdditionalPropertiesRecursive(t *testing.T) {
 	result := &DiffResult{}
 	visited := newSchemaVisited()
 
-	d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 	require.NotEmpty(t, result.Changes, "Expected changes for additionalProperties schema modification")
 
@@ -532,7 +533,7 @@ func TestDiffSchemaUnknownTypesIdentical(t *testing.T) {
 	result := &DiffResult{}
 	visited := newSchemaVisited()
 
-	d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 	// Identical unknown types should be skipped, no changes reported
 	assert.Empty(t, result.Changes, "Expected no changes for identical unknown types")
@@ -554,7 +555,7 @@ func TestDiffSchemaUnknownTypesDifferent(t *testing.T) {
 	result := &DiffResult{}
 	visited := newSchemaVisited()
 
-	d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 	// Different types should be reported
 	require.NotEmpty(t, result.Changes, "Expected changes for different types")
@@ -581,7 +582,7 @@ func TestDiffSchemaSimpleMode(t *testing.T) {
 	result := &DiffResult{}
 	visited := newSchemaVisited()
 
-	d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 	require.NotEmpty(t, result.Changes, "Expected changes in simple mode")
 
@@ -670,7 +671,7 @@ func TestDiffSchemaItemsSimpleMode(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+			d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 			hasChanges := len(result.Changes) > 0
 			assert.Equal(t, tt.expectChanges, hasChanges, "Expected changes=%v, got %d changes", tt.expectChanges, len(result.Changes))
@@ -750,7 +751,7 @@ func TestDiffSchemaAdditionalPropertiesSimpleMode(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+			d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 			hasChanges := len(result.Changes) > 0
 			assert.Equal(t, tt.expectChanges, hasChanges, "Expected changes=%v, got %d changes", tt.expectChanges, len(result.Changes))
@@ -787,7 +788,7 @@ func TestDiffSchemaPropertiesSimpleMode(t *testing.T) {
 	result := &DiffResult{}
 	visited := newSchemaVisited()
 
-	d.diffSchemaRecursiveUnified(source, target, "test.schema", visited, result)
+	d.diffSchemaRecursiveUnified(source, target, docpath.RouteOf("test.schema"), visited, result)
 
 	require.NotEmpty(t, result.Changes, "Expected changes for property modifications")
 
