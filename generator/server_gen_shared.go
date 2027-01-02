@@ -162,6 +162,9 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 	chi := ctx.serverRouter == "chi"
 	var basePaths *serverurl.BasePaths
 	if chi {
+		if err := ctx.rejectChiRoutes(); err != nil {
+			return err
+		}
 		basePaths = ctx.basePaths()
 		data.BasePaths = ctx.chiBasePaths("the document", basePaths.Root())
 	}
@@ -223,9 +226,6 @@ func generateServerRouterShared(ctx *serverRouterContext) error {
 // route matches.
 var chiParameter = regexp.MustCompile(`\{[^{}]*\}`)
 
-// chiPattern is the beginning of a parameter that has a pattern.
-var chiPattern = regexp.MustCompile(`\{[^{}]*:`)
-
 // basePathsNest reports whether one base path begins, where a segment ends, with
 // another: only then can a path under the one be a path under the other.
 func basePathsNest(all []string) bool {
@@ -284,12 +284,7 @@ func (ctx *serverRouterContext) leaveOutSharedChiRoutes(data *ServerRouterFileDa
 		if op.OwnBasePaths {
 			bases = op.BasePaths
 		}
-		blank := op.Path
-		// A ":" after a name begins a pattern, which is part of what a chi
-		// route matches.
-		if !chiPattern.MatchString(blank) {
-			blank = chiParameter.ReplaceAllString(blank, "{}")
-		}
+		blank := chiParameter.ReplaceAllString(op.Path, "{}")
 		for _, base := range bases {
 			ctx.result.limit.build(len(base) + len(blank))
 			visit(base, route{op.Method, base + blank})

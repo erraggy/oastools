@@ -56,7 +56,7 @@ Key features include:
 - Response headers match declared headers
 - The response body conforms to the declared schema for that status code
 
-A status code matches its exact key first, then its class range, then `default`. Only the uppercase ranges `1XX` to `5XX` exist, so `2xx` or `20x` documents nothing. A media type is matched as HTTP compares it (case-insensitive type and subtype, parameters ignored), and the most specific key wins: the exact type, then `type/*`, then `*/*`. A header parameter named `Accept`, `Content-Type` or `Authorization`, and a response header named `Content-Type`, are ignored, as the specification requires.
+A status code matches its exact key first, then its class range, then `default`. Only the uppercase ranges `1XX` to `5XX` exist, so `2xx` or `20x` documents nothing. A media type is matched as HTTP compares it (case-insensitive type and subtype, parameters ignored), and the most specific key wins: the exact type, then `type/*`, then `*/*`. A `Content-Type` header longer than 1 KiB is reported as invalid. A header parameter named `Accept`, `Content-Type` or `Authorization`, and a response header named `Content-Type`, are ignored, as the specification requires.
 
 ### Validation vs Deserialization
 
@@ -85,13 +85,25 @@ Use strict mode when you need exact contract enforcement, such as in testing sce
 
 See also: [PathMatcher example](https://pkg.go.dev/github.com/erraggy/oastools/httpvalidator#example-PathMatcher), [PathMatcherSet example](https://pkg.go.dev/github.com/erraggy/oastools/httpvalidator#example-PathMatcherSet) on pkg.go.dev
 
-When multiple path templates could match a request (e.g., `/users/123` could match both `/users/{id}` and `/users/new`), the validator uses specificity-based ordering following OpenAPI best practices:
+When several path templates match a request, as `/users/{id}` and `/users/new` match `/users/new`, the one whose text is literal where they first differ is used:
 
-1. Static paths (no parameters) have highest priority
-2. Paths with fewer parameters have higher priority
-3. Paths with more static segments have higher priority
+1. A path with no parameters comes before every other.
+2. Otherwise the first segment in which two templates differ decides. There, literal text comes before a parameter, so `/books/{id}` takes `/books/settings` from `/{entity}/settings`.
+3. In a segment that holds both, the one with more literal text before its first parameter comes first, then the one with more literal text: `/jobs/{id}:stop` before `/jobs/{id}`.
+
+Of several paths with parameters, the first that defines the request's method and is served under its base path is the one meant. Where none does, the first that is served there answers, and the method is not allowed. A path without parameters gives way to no other: a request that fits it and has a method it lacks is not allowed, and one under a base path where it is not served names no path. Neither does a path item that is a `$ref` the parse did not resolve.
+
+The specification leaves the order of two paths with parameters to tools. This is the order of routers that search a tree, such as chi.
+
+Routers do not agree on a segment that mixes text and a parameter. chi ends the parameter of `{name}.json` at the first `.`, so for `/files/a.b.json` it runs `/files/{name}` where the document has both paths, while others run `/files/{name}.json`. Such a request is reported as invalid at `request.path`, since checking one operation while the other runs would skip what the other requires. With only one of the two paths in the document it is checked as usual.
+
+The same goes for the values of one path. For `/p/{a}-{b}` and `/p/x-y-z` the validator reads `x-y` for `a`, and chi hands its handler `x`, so the request is reported as invalid. A request that can be split in one way only, such as `/p/x-y`, is checked as usual. Two parameters with nothing between them, as in `{a}{b}`, are split differently for nearly every value.
 
 This ensures that `/users/new` (static) matches before `/users/{id}` (parameterized).
+
+The validator matches the decoded path. Some routers match the path as it was sent, or decode it one segment at a time, so they can choose another operation for a path that is percent-encoded: with both `/files/{name}` and `/files/{dir}/{name}` in the document, `/files/a%2Fb` can mean either. When another reading leads to an operation of another path template, or to the same one under another base path and so with other values, the validator reports the request as invalid at `request.path`, and a response to it too, because checking it against one operation says nothing about the other.
+
+This needs the path as the client sent it. Validate before any middleware that changes `URL.Path` or `URL.RawPath`, or change them with `http.StripPrefix`, which keeps the two in step. A path template that holds a percent escape itself (`/tags/a%20b`) is compared as written, while `net/http` decodes it, so for such a document the two can still differ.
 
 ### Base Path
 
@@ -120,7 +132,7 @@ v.PathPrefix = new("/edge") // requests arrive as /edge/pets
 
 **Several servers.** When the servers have different paths, a request can name two paths of the document. Served both at the root and under `/v1`, a document with `/pets` and `/{version}/pets` has two readings of `/v1/pets`. The request is refused with an error at `request.path` that names both, until `PathPrefix` says which is meant.
 
-**Routers.** `RequestMatcher` does the same matching alone, and is what the servers of the `builder` package and generated routers use, so a request is routed to the path it is validated against:
+**Routers.** `RequestMatcher` does the same matching alone, and is what the servers of the `builder` package and the generated stdlib router use, so a request is routed to the path it is validated against. The generated chi router leaves the matching to chi: the order of overlapping paths above is chi's, a request chi could read another way is refused with an error at `request.path`, and generation refuses a path chi reads otherwise than the document does (a `*` outside a parameter, a `:` or a `{` in one). The matcher is used like this:
 
 ```go
 matcher, err := httpvalidator.NewRequestMatcher(parsed)

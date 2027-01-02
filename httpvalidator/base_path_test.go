@@ -216,6 +216,43 @@ paths:
 	}
 }
 
+// A literal path hides a templated one under a base path where only the
+// templated one is served. A router that was given the routes served there runs
+// it, so a path that fits another base path as well is refused.
+func TestAHiddenPathStillCountsBesideAnotherBasePath(t *testing.T) {
+	const doc = `openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: /}]
+paths:
+  /a:
+    servers: [{url: /v2}]
+    get: {responses: {"200": {description: ok}}}
+  /{any}:
+    servers: [{url: /a}]
+    parameters:
+      - {name: any, in: path, required: true, schema: {type: string}}
+    get: {responses: {"200": {description: ok}}}
+  /{first}/a:
+    parameters:
+      - {name: first, in: path, required: true, schema: {type: string}}
+    get: {responses: {"200": {description: ok}}}
+    head: {responses: {"200": {description: ok}}}
+    post: {responses: {"200": {description: ok}}}
+`
+	v := basePathValidator(t, doc)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		result, err := v.ValidateRequest(httptest.NewRequest(method, "/a/a", nil))
+		require.NoError(t, err)
+		assert.Empty(t, result.MatchedPath, method)
+		require.Len(t, result.Errors, 1, method)
+		assert.Equal(t, `path "/a/a" names both /{any} under /a and /{first}/a at the root: set the path prefix to say which is meant`, result.Errors[0].Message)
+	}
+	// Only one operation can be meant.
+	template, ok := reading(t, v, http.MethodPost, "/a/a")
+	assert.True(t, ok)
+	assert.Equal(t, "/{first}/a", template)
+}
+
 func TestServersOfAPathItemAndAnOperation(t *testing.T) {
 	const doc = `openapi: 3.0.3
 info: {title: t, version: "1"}
