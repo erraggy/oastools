@@ -3,6 +3,7 @@ package differ
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -118,7 +119,7 @@ func TestDiffResponseLinksUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffResponseLinksUnified(tt.source, tt.target, "test", result)
+			d.diffResponseLinksUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 
@@ -217,7 +218,7 @@ func TestDiffResponseExamplesUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffResponseExamplesUnified(tt.source, tt.target, "test", result)
+			d.diffResponseExamplesUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 
@@ -352,7 +353,7 @@ func TestDiffMediaTypeUnified(t *testing.T) {
 			d.at = position{fixed: received}
 			result := &DiffResult{}
 
-			d.diffMediaTypeUnified(tt.source, tt.target, "test", result)
+			d.diffMediaTypeUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 
@@ -506,10 +507,10 @@ func TestDiffMediaTypeItemSchemaSeverities(t *testing.T) {
 
 			if tt.request {
 				d.at = position{fixed: sent}
-				d.diffRequestBodyMediaTypeUnified(tt.source, tt.target, "test", result)
+				d.diffRequestBodyMediaTypeUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 			} else {
 				d.at = position{fixed: received}
-				d.diffMediaTypeUnified(tt.source, tt.target, "test", result)
+				d.diffMediaTypeUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 			}
 
 			require.Len(t, result.Changes, 1)
@@ -572,7 +573,7 @@ func TestDiffResponseContentUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffResponseContentUnified(tt.source, tt.target, "test", result)
+			d.diffResponseContentUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 		})
@@ -632,7 +633,7 @@ func TestDiffResponseHeadersUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffResponseHeadersUnified(tt.source, tt.target, "test", result)
+			d.diffResponseHeadersUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			assert.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 		})
@@ -729,7 +730,7 @@ func TestDiffHeaderUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffHeaderUnified(tt.source, tt.target, "test", result)
+			d.diffHeaderUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount, "Expected %d changes, got %d", tt.expectedCount, len(result.Changes))
 
@@ -838,7 +839,7 @@ func TestDiffResponsesUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffResponsesUnified(tt.source, tt.target, "test.responses", result)
+			d.diffResponsesUnified(tt.source, tt.target, docpath.RouteOf("test.responses"), result)
 
 			assert.Len(t, result.Changes, tt.expectedCount)
 		})
@@ -912,7 +913,7 @@ func TestDiffLinkUnified(t *testing.T) {
 			d.Mode = tt.mode
 			result := &DiffResult{}
 
-			d.diffLinkUnified(tt.source, tt.target, "test", result)
+			d.diffLinkUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount)
 

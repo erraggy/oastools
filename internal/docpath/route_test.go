@@ -102,6 +102,7 @@ func TestRouteComparesAsItsTextDoes(t *testing.T) {
 		}
 		for _, other := range routes {
 			assert.Equal(t, Compare(route.String(), other.String()), route.Compare(other.String()))
+			assert.Equal(t, strings.Compare(route.String(), other.String()), route.CompareText(other), "%q against %q", route.String(), other.String())
 		}
 	}
 }
@@ -160,6 +161,35 @@ func TestRouteUnderALongKeyCostsNoTextUntilItIsWritten(t *testing.T) {
 
 // Paths made of the few bytes Compare reads in a way of their own, cut into
 // steps at every place, compare as their texts do.
+// Routes that share some of their steps, or none, are ordered as their texts.
+func TestRoutesOrderedByTextAreOrderedAsTheirTexts(t *testing.T) {
+	routes := []Route{{}, RouteOf("a"), RouteOf("ab")}
+	for from, round := 0, 0; round < 3; round++ {
+		made := routes[from:]
+		from = len(routes)
+		for _, r := range made {
+			routes = append(routes, r.Key("a"), r.Key(""), r.Field("b.a"), r.Text("a"), r.Index(1))
+		}
+	}
+	routes = append(routes, deepRoute(40), deepRoute(40).Key("z"), deepRoute(41))
+	for _, a := range routes {
+		for _, b := range routes {
+			if got, want := a.CompareText(b), strings.Compare(a.String(), b.String()); got != want {
+				require.Equal(t, want, got, "%q against %q", a, b)
+			}
+		}
+	}
+}
+
+// deepRoute has more steps than are held at once.
+func deepRoute(steps int) Route {
+	r := RouteOf("a")
+	for range steps {
+		r = r.Key("a")
+	}
+	return r
+}
+
 func TestRouteComparesAsItsTextDoesForEveryCut(t *testing.T) {
 	if testing.Short() {
 		t.Skip("compares over 250,000 pairs")

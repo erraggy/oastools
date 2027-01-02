@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -90,7 +91,7 @@ func TestDiffAddedRequiredIsBreaking(t *testing.T) {
 
 	severityOf := func(source, target []*parser.Parameter) Severity {
 		result := &DiffResult{}
-		d.diffParametersUnified(source, target, "p", result)
+		d.diffParametersUnified(source, target, docpath.RouteOf("p"), result)
 		require.Len(t, result.Changes, 1)
 		return result.Changes[0].Severity
 	}
@@ -100,7 +101,7 @@ func TestDiffAddedRequiredIsBreaking(t *testing.T) {
 	both := func(sourceRequired, targetRequired bool) Severity {
 		result := &DiffResult{}
 		d.diffParameterUnified(&parser.Parameter{Name: "id", In: "query", Required: sourceRequired},
-			&parser.Parameter{Name: "id", In: "query", Required: targetRequired}, "p", result)
+			&parser.Parameter{Name: "id", In: "query", Required: targetRequired}, docpath.RouteOf("p"), result)
 		require.Len(t, result.Changes, 1)
 		return result.Changes[0].Severity
 	}
@@ -109,7 +110,7 @@ func TestDiffAddedRequiredIsBreaking(t *testing.T) {
 
 	body := func(required bool) Severity {
 		result := &DiffResult{}
-		d.diffRequestBodyUnified(nil, &parser.RequestBody{Required: required}, "b", result)
+		d.diffRequestBodyUnified(nil, &parser.RequestBody{Required: required}, docpath.RouteOf("b"), result)
 		require.Len(t, result.Changes, 1)
 		return result.Changes[0].Severity
 	}

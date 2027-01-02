@@ -3,13 +3,14 @@ package differ
 import (
 	"fmt"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/parser"
 )
 
 // diffExtrasUnified compares Extra maps: extensions and any other key the type
 // has no field for.
-func (d *Differ) diffExtrasUnified(source, target map[string]any, path string, result *DiffResult) {
+func (d *Differ) diffExtrasUnified(source, target map[string]any, path docpath.Route, result *DiffResult) {
 	if len(source) == 0 && len(target) == 0 {
 		return
 	}
@@ -18,14 +19,14 @@ func (d *Differ) diffExtrasUnified(source, target map[string]any, path string, r
 	for key, sourceValue := range source {
 		targetValue, exists := target[key]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, key), ChangeTypeRemoved, CategoryExtension,
+			d.addChange(result, path.Key(key), ChangeTypeRemoved, CategoryExtension,
 				SeverityInfo, sourceValue, nil, fmt.Sprintf("extension %q removed", key))
 			continue
 		}
 
 		// Check if value changed
 		if !equalutil.JSONEqual(sourceValue, targetValue) {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, key), ChangeTypeModified, CategoryExtension,
+			d.addChange(result, path.Key(key), ChangeTypeModified, CategoryExtension,
 				SeverityInfo, sourceValue, targetValue, fmt.Sprintf("extension %q modified", key))
 		}
 	}
@@ -33,14 +34,14 @@ func (d *Differ) diffExtrasUnified(source, target map[string]any, path string, r
 	// Find added extensions
 	for key, targetValue := range target {
 		if _, exists := source[key]; !exists {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, key), ChangeTypeAdded, CategoryExtension,
+			d.addChange(result, path.Key(key), ChangeTypeAdded, CategoryExtension,
 				SeverityInfo, nil, targetValue, fmt.Sprintf("extension %q added", key))
 		}
 	}
 }
 
 // diffStringSlicesUnified compares string slices with mode-appropriate severity
-func (d *Differ) diffStringSlicesUnified(source, target []string, path string, category ChangeCategory, itemName string, result *DiffResult) {
+func (d *Differ) diffStringSlicesUnified(source, target []string, path docpath.Route, category ChangeCategory, itemName string, result *DiffResult) {
 	sourceMap := make(map[string]struct{})
 	for _, item := range source {
 		sourceMap[item] = struct{}{}
@@ -69,9 +70,9 @@ func (d *Differ) diffStringSlicesUnified(source, target []string, path string, c
 }
 
 // diffTagUnified compares individual Tag objects
-func (d *Differ) diffTagUnified(source, target *parser.Tag, path string, result *DiffResult) {
+func (d *Differ) diffTagUnified(source, target *parser.Tag, path docpath.Route, result *DiffResult) {
 	if source.Description != target.Description {
-		d.addChange(result, path+".description", ChangeTypeModified, CategoryInfo,
+		d.addChange(result, path.Field("description"), ChangeTypeModified, CategoryInfo,
 			SeverityInfo, source.Description, target.Description, "tag description changed")
 	}
 
@@ -80,7 +81,7 @@ func (d *Differ) diffTagUnified(source, target *parser.Tag, path string, result 
 }
 
 // diffTagsUnified compares Tag slices
-func (d *Differ) diffTagsUnified(source, target []*parser.Tag, path string, result *DiffResult) {
+func (d *Differ) diffTagsUnified(source, target []*parser.Tag, path docpath.Route, result *DiffResult) {
 	sourceMap := make(map[string]*parser.Tag)
 	for _, tag := range source {
 		if tag != nil {
@@ -99,31 +100,31 @@ func (d *Differ) diffTagsUnified(source, target []*parser.Tag, path string, resu
 	for name, sourceTag := range sourceMap {
 		targetTag, exists := targetMap[name]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s[%s]", path, name), ChangeTypeRemoved, CategoryInfo,
+			d.addChange(result, path.Text("["+name+"]"), ChangeTypeRemoved, CategoryInfo,
 				SeverityInfo, sourceTag, nil, fmt.Sprintf("tag %q removed", name))
 			continue
 		}
 
 		// Compare tag details
-		d.diffTagUnified(sourceTag, targetTag, fmt.Sprintf("%s[%s]", path, name), result)
+		d.diffTagUnified(sourceTag, targetTag, path.Text("["+name+"]"), result)
 	}
 
 	// Find added tags
 	for name, targetTag := range targetMap {
 		if _, exists := sourceMap[name]; !exists {
-			d.addChange(result, fmt.Sprintf("%s[%s]", path, name), ChangeTypeAdded, CategoryInfo,
+			d.addChange(result, path.Text("["+name+"]"), ChangeTypeAdded, CategoryInfo,
 				SeverityInfo, nil, targetTag, fmt.Sprintf("tag %q added", name))
 		}
 	}
 }
 
 // diffServerUnified compares individual Server objects
-func (d *Differ) diffServerUnified(source, target *parser.Server, path string, result *DiffResult) {
+func (d *Differ) diffServerUnified(source, target *parser.Server, path docpath.Route, result *DiffResult) {
 	// In simple mode, always report description changes
 	// In breaking mode, only report if source had a description
 	if source.Description != target.Description {
 		if d.Mode == ModeSimple || source.Description != "" {
-			d.addChange(result, path+".description", ChangeTypeModified, CategoryServer,
+			d.addChange(result, path.Field("description"), ChangeTypeModified, CategoryServer,
 				SeverityInfo, source.Description, target.Description, "server description changed")
 		}
 	}
@@ -133,7 +134,7 @@ func (d *Differ) diffServerUnified(source, target *parser.Server, path string, r
 }
 
 // diffServersUnified compares Server slices (OAS 3.x)
-func (d *Differ) diffServersUnified(source, target []*parser.Server, path string, result *DiffResult) {
+func (d *Differ) diffServersUnified(source, target []*parser.Server, path docpath.Route, result *DiffResult) {
 	if len(source) == 0 && len(target) == 0 {
 		return
 	}
@@ -157,26 +158,26 @@ func (d *Differ) diffServersUnified(source, target []*parser.Server, path string
 	for url, sourceSrv := range sourceMap {
 		targetSrv, exists := targetMap[url]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s[%s]", path, url), ChangeTypeRemoved, CategoryServer,
+			d.addChange(result, path.Text("["+url+"]"), ChangeTypeRemoved, CategoryServer,
 				SeverityWarning, url, nil, fmt.Sprintf("server %q removed", url))
 			continue
 		}
 
 		// Compare server details if both exist
-		d.diffServerUnified(sourceSrv, targetSrv, fmt.Sprintf("%s[%s]", path, url), result)
+		d.diffServerUnified(sourceSrv, targetSrv, path.Text("["+url+"]"), result)
 	}
 
 	// Find added servers
 	for url := range targetMap {
 		if _, exists := sourceMap[url]; !exists {
-			d.addChange(result, fmt.Sprintf("%s[%s]", path, url), ChangeTypeAdded, CategoryServer,
+			d.addChange(result, path.Text("["+url+"]"), ChangeTypeAdded, CategoryServer,
 				SeverityInfo, nil, url, fmt.Sprintf("server %q added", url))
 		}
 	}
 }
 
 // diffInfoUnified compares Info objects
-func (d *Differ) diffInfoUnified(source, target *parser.Info, path string, result *DiffResult) {
+func (d *Differ) diffInfoUnified(source, target *parser.Info, path docpath.Route, result *DiffResult) {
 	if source == nil && target == nil {
 		return
 	}
@@ -195,12 +196,12 @@ func (d *Differ) diffInfoUnified(source, target *parser.Info, path string, resul
 
 	// Compare fields
 	if source.Title != target.Title {
-		d.addChange(result, path+".title", ChangeTypeModified, CategoryInfo,
+		d.addChange(result, path.Field("title"), ChangeTypeModified, CategoryInfo,
 			SeverityInfo, source.Title, target.Title, fmt.Sprintf("title changed from %q to %q", source.Title, target.Title))
 	}
 
 	if source.Version != target.Version {
-		d.addChange(result, path+".version", ChangeTypeModified, CategoryInfo,
+		d.addChange(result, path.Field("version"), ChangeTypeModified, CategoryInfo,
 			SeverityInfo, source.Version, target.Version, fmt.Sprintf("API version changed from %q to %q", source.Version, target.Version))
 	}
 
@@ -208,7 +209,7 @@ func (d *Differ) diffInfoUnified(source, target *parser.Info, path string, resul
 	// In breaking mode, only report if source had a description
 	if source.Description != target.Description {
 		if d.Mode == ModeSimple || source.Description != "" {
-			d.addChange(result, path+".description", ChangeTypeModified, CategoryInfo,
+			d.addChange(result, path.Field("description"), ChangeTypeModified, CategoryInfo,
 				SeverityInfo, source.Description, target.Description, "description changed")
 		}
 	}
@@ -218,10 +219,10 @@ func (d *Differ) diffInfoUnified(source, target *parser.Info, path string, resul
 }
 
 // diffSecuritySchemeUnified compares individual SecurityScheme objects
-func (d *Differ) diffSecuritySchemeUnified(source, target *parser.SecurityScheme, path string, result *DiffResult) {
+func (d *Differ) diffSecuritySchemeUnified(source, target *parser.SecurityScheme, path docpath.Route, result *DiffResult) {
 	source, target = orEmpty(source), orEmpty(target)
 	if source.Type != target.Type {
-		d.addChange(result, path+".type", ChangeTypeModified, CategorySecurity,
+		d.addChange(result, path.Field("type"), ChangeTypeModified, CategorySecurity,
 			SeverityError, source.Type, target.Type, fmt.Sprintf("security scheme type changed from %q to %q", source.Type, target.Type))
 	}
 
@@ -230,31 +231,31 @@ func (d *Differ) diffSecuritySchemeUnified(source, target *parser.SecurityScheme
 }
 
 // diffSecuritySchemesUnified compares security scheme maps
-func (d *Differ) diffSecuritySchemesUnified(source, target map[string]*parser.SecurityScheme, path string, result *DiffResult) {
+func (d *Differ) diffSecuritySchemesUnified(source, target map[string]*parser.SecurityScheme, path docpath.Route, result *DiffResult) {
 	// Find removed schemes
 	for name, sourceScheme := range source {
 		targetScheme, exists := target[name]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeRemoved, CategorySecurity,
+			d.addChange(result, path.Key(name), ChangeTypeRemoved, CategorySecurity,
 				SeverityError, sourceScheme, nil, fmt.Sprintf("security scheme %q removed", name))
 			continue
 		}
 
 		// Compare security scheme details
-		d.diffSecuritySchemeUnified(sourceScheme, targetScheme, fmt.Sprintf("%s.%s", path, name), result)
+		d.diffSecuritySchemeUnified(sourceScheme, targetScheme, path.Key(name), result)
 	}
 
 	// Find added schemes
 	for name, targetScheme := range target {
 		if _, exists := source[name]; !exists {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeAdded, CategorySecurity,
+			d.addChange(result, path.Key(name), ChangeTypeAdded, CategorySecurity,
 				SeverityWarning, nil, targetScheme, fmt.Sprintf("security scheme %q added", name))
 		}
 	}
 }
 
 // diffWebhooksUnified compares webhook maps (OAS 3.1+)
-func (d *Differ) diffWebhooksUnified(source, target map[string]*parser.PathItem, path string, result *DiffResult) {
+func (d *Differ) diffWebhooksUnified(source, target map[string]*parser.PathItem, path docpath.Route, result *DiffResult) {
 	if len(source) == 0 && len(target) == 0 {
 		return
 	}
@@ -266,17 +267,17 @@ func (d *Differ) diffWebhooksUnified(source, target map[string]*parser.PathItem,
 	for name, sourceItem := range source {
 		targetItem, exists := target[name]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeRemoved, CategoryEndpoint,
+			d.addChange(result, path.Key(name), ChangeTypeRemoved, CategoryEndpoint,
 				SeverityError, sourceItem, nil, fmt.Sprintf("webhook %q removed", name))
 			continue
 		}
-		d.diffPathItemUnified(sourceItem, targetItem, fmt.Sprintf("%s.%s", path, name), result)
+		d.diffPathItemUnified(sourceItem, targetItem, path.Key(name), result)
 	}
 
 	// Find added webhooks
 	for name, targetItem := range target {
 		if _, exists := source[name]; !exists {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeAdded, CategoryEndpoint,
+			d.addChange(result, path.Key(name), ChangeTypeAdded, CategoryEndpoint,
 				SeverityInfo, nil, targetItem, fmt.Sprintf("webhook %q added", name))
 		}
 	}
