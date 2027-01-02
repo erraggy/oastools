@@ -1,6 +1,6 @@
 // {{.TypeName | comment}} {{.Comment | comment}}
 type {{.TypeName}} struct {
-{{range .EmbeddedTypes}}	{{.}}
+{{range .EmbeddedTypes}}	{{if ne . ($.FieldName .)}}{{$.FieldName .}} {{end}}{{.}}
 {{end}}{{range .Fields}}{{if .Comment}}	// {{.Comment | comment}}
 {{end}}	{{.Name}} {{.Type}} {{tagLiteral .Tags}}
 {{end}}}
@@ -26,10 +26,10 @@ type {{.TypeName}} struct {
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(rest{{$i}}, &a.{{$e.Name}}); err != nil {
+	if err := json.Unmarshal(rest{{$i}}, &a.{{$.FieldName $e.Name}}); err != nil {
 {{else if $e.DiscriminatorOnly}}	type embedded{{$i}} {{$e.Name}} // without its methods
-	if err := json.Unmarshal(data, (*embedded{{$i}})(&a.{{$e.Name}})); err != nil {
-{{else}}	if err := json.Unmarshal(data, &a.{{$e.Name}}); err != nil {
+	if err := json.Unmarshal(data, (*embedded{{$i}})(&a.{{$.FieldName $e.Name}})); err != nil {
+{{else}}	if err := json.Unmarshal(data, &a.{{$.FieldName $e.Name}}); err != nil {
 {{end}}		return err
 	}
 {{end}}{{if .Fields}}	type ownFields struct {
@@ -48,7 +48,7 @@ type {{.TypeName}} struct {
 // MarshalJSON writes each schema {{.TypeName | comment}} combines into one object.
 {{range .EmbeddedJSON}}{{if .DiscriminatorOnly}}// {{.Name | comment}} can hold {{$.TypeName | comment}} itself, so only its discriminator is written.
 {{end}}{{end}}func (a {{.TypeName}}) MarshalJSON() ([]byte, error) {
-{{if .Alone}}	data, err := json.Marshal(a.{{(index .EmbeddedJSON 0).Name}})
+{{if .Alone}}	data, err := json.Marshal(a.{{.FieldName (index .EmbeddedJSON 0).Name}})
 	if err != nil || string(data) != "null" {
 		return data, err
 	}
@@ -62,8 +62,8 @@ type {{.TypeName}} struct {
 {{end}}	}
 {{end}}	object := make(map[string]json.RawMessage)
 	for {{if .HasWithout}}i{{else}}_{{end}}, part := range []any{
-{{range $i, $e := .EmbeddedJSON}}{{if $e.DiscriminatorOnly}}		embedded{{$i}}(a.{{$e.Name}}),
-{{else}}		a.{{$e.Name}},
+{{range $i, $e := .EmbeddedJSON}}{{if $e.DiscriminatorOnly}}		embedded{{$i}}(a.{{$.FieldName $e.Name}}),
+{{else}}		a.{{$.FieldName $e.Name}},
 {{end}}{{end}}{{if .Fields}}		ownFields{
 {{range .Fields}}			a.{{.Name}},
 {{end}}		},

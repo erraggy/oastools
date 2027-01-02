@@ -15,12 +15,12 @@
 	*u = {{.TypeName}}{ {{- .DiscriminatorField}}: disc.{{.DiscriminatorField}}}
 	switch disc.{{.DiscriminatorField}} {
 {{range .UnmarshalCases}}	case {{.Value | quote}}:
-{{if .Inline}}		return json.Unmarshal(data, &u.{{.TypeName}})
-{{else}}		u.{{.TypeName}} = new({{.TypeName}})
-		return json.Unmarshal(data, u.{{.TypeName}})
+{{if .Inline}}		return json.Unmarshal(data, &u.{{$.FieldName .TypeName}})
+{{else}}		u.{{$.FieldName .TypeName}} = new({{.TypeName}})
+		return json.Unmarshal(data, u.{{$.FieldName .TypeName}})
 {{end}}{{end}}	default:
-{{if .DefaultVariant}}		u.{{.DefaultVariant}} = new({{.DefaultVariant}})
-		return json.Unmarshal(data, u.{{.DefaultVariant}})
+{{if .DefaultVariant}}		u.{{.FieldName .DefaultVariant}} = new({{.DefaultVariant}})
+		return json.Unmarshal(data, u.{{.FieldName .DefaultVariant}})
 {{else}}		return fmt.Errorf("{{.TypeName}}: %q is %q, which names no variant", {{.DiscriminatorJSONName | quote}}, disc.{{.DiscriminatorField}})
 {{end}}	}
 }
