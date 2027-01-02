@@ -114,7 +114,7 @@ func TestOAS32SchemaFeaturesReportedUnderEverySchemaKeyword(t *testing.T) {
 	}) {
 		t.Run(tt.field, func(t *testing.T) {
 			var got []string
-			report := func(at *docpath.Path, field string) {
+			report := func(at *docpath.Path, field string, _ bool) {
 				got = append(got, at.Under("root")+": "+field)
 			}
 			New().detectOAS32SchemaFeatures(tt.root, &docpath.Path{}, report, make(map[*parser.Schema]bool))

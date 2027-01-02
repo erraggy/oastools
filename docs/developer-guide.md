@@ -1786,6 +1786,9 @@ if len(errs) > 0 {
 // Compound filters with OR
 {Target: "$.paths[?@.deprecated==true || @.x-obsolete==true]", Remove: true}
 
+// Whether a member is there, whatever its value (! before @ asks for the opposite)
+{Target: "$.paths[?@.x-internal]", Remove: true}
+
 // Wildcard selectors
 {Target: "$.paths.*.get", Update: map[string]any{"x-cached": true}}
 ```

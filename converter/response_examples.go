@@ -18,6 +18,9 @@ import (
 // response at path, as the example of its media type in content. It reports each
 // whose media type content does not have.
 func (c *Converter) responseExamplesToContent(examples map[string]any, content map[string]*parser.MediaType, result *ConversionResult, path docpath.Route) {
+	if len(examples) == 0 {
+		return
+	}
 	byKey := sync.OnceValue(func() map[string]*parser.MediaType { return mediaTypesByKey(content) })
 	for _, name := range maputil.SortedKeys(examples) {
 		at := path.Child("examples", name)
