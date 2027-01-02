@@ -818,19 +818,29 @@ What `readOnly` and `writeOnly` do depends on the version the document declares:
 | 3.0 | A request may leave out a `readOnly` one, and a response a `writeOnly` one | A `readOnly` property in a request, or a `writeOnly` one in a response, is a warning |
 | 3.1, 3.2 | Required in both directions | Accepted |
 
+The warnings are in the result's `Warnings`, and are left out when `IncludeWarnings`
+is false (it is true by default).
+
 OAS 3.1 and 3.2 call both keywords annotations and say that this differs from 3.0,
 so a document moved from 3.0 to 3.1 can start to have its requests rejected for a
 server-assigned `id`. Leave the property out of `required`, or give requests and
 responses a schema each.
 
 The keyword may be on the property or on a schema its `allOf` names, and the
-property may be marked in one `allOf` member and required in another. That holds
-for the properties of one value: where two `allOf` members each define a property
-`owner`, and one marks `owner.id` while the other requires it, a request without
-it is still refused. There, mark `owner.id` in the member that requires it, under
-`properties.id`. In an `anyOf` or `oneOf` member, the keyword changes only what
-that member requires, and gives no warning. A `SchemaValidator` used by itself
-knows neither the version nor the direction, so it applies `required` as written.
+property may be marked in one `allOf` member and required in another. OAS 2.0 and
+3.0 ignore what is written beside a `$ref`, so a `readOnly` there has no effect.
+Put the `$ref` in an `allOf` and the keyword beside the `allOf`, or mark the schema
+the `$ref` names, which is read when the document is parsed with
+`parser.WithResolveRefs(true)`. At most 1,024 schemas are read to find the keyword
+for a missing property, and past that the property counts as required.
+
+The marks are read for the properties of one value: where two `allOf` members each
+define a property `owner`, and one marks `owner.id` while the other requires it, a
+request without it is still refused. There, mark `owner.id` in the member that
+requires it, under `properties.id`. In an `anyOf` or `oneOf` member, the keyword
+changes only what that member requires, and gives no warning. A `SchemaValidator`
+used by itself knows neither the version nor the direction, so it applies
+`required` as written.
 
 **Composition:**
 
