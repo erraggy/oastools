@@ -5,8 +5,8 @@ func (u {{.TypeName}}) MarshalJSON() ([]byte, error) {
 	var variant any
 {{if .HasUnmarshal}}	var value string
 {{end}}	set := 0
-{{$disc := .HasUnmarshal}}{{range .Variants}}	if u.{{.Name}} != nil {
-		variant = u.{{.Name}}
+{{$disc := .HasUnmarshal}}{{range .Variants}}	if u.{{$.FieldName .Name}} != nil {
+		variant = u.{{$.FieldName .Name}}
 {{if $disc}}		value = {{.Value | quote}}
 {{end}}		set++
 	}
@@ -49,11 +49,11 @@ func (u {{.TypeName}}) MarshalJSON() ([]byte, error) {
 	named := false
 	switch value {
 {{range .UnmarshalCases}}	case {{.Value | quote}}:
-		named = u.{{.TypeName}} != nil
+		named = u.{{$.FieldName .TypeName}} != nil
 {{end}}{{range .SharedValues}}	case {{range $i, $v := .Values}}{{if $i}}, {{end}}{{$v | quote}}{{end}}:
-		named = {{range $i, $v := .Variants}}{{if $i}} || {{end}}u.{{$v}} != nil{{end}}
+		named = {{range $i, $v := .Variants}}{{if $i}} || {{end}}u.{{$.FieldName $v}} != nil{{end}}
 {{end}}{{if .HasUnnamed}}	default:
-		named = {{$first := true}}{{range .Variants}}{{if .Unnamed}}{{if not $first}} || {{end}}{{$first = false}}u.{{.Name}} != nil{{end}}{{end}}
+		named = {{$first := true}}{{range .Variants}}{{if .Unnamed}}{{if not $first}} || {{end}}{{$first = false}}u.{{$.FieldName .Name}} != nil{{end}}{{end}}
 {{end}}	}
 	if !named {
 		return nil, fmt.Errorf("{{.TypeName}}: %q is %q, which does not name the variant that is set", {{.DiscriminatorJSONName | quote}}, value)
