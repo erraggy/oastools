@@ -171,10 +171,10 @@ func (j *Joiner) mergePathsMap(
 					Name:               path,
 					JSONPath:           jsonPath,
 					LeftSource:         leftSource,
-					LeftLocation:       j.getLocationPtr(leftSource, leftAt),
+					LeftLocation:       j.getKeyLocationPtr(leftSource, leftAt),
 					LeftValue:          target[path],
 					RightSource:        ctx.filePath,
-					RightLocation:      j.getLocationPtr(ctx.filePath, rightAt),
+					RightLocation:      j.getKeyLocationPtr(ctx.filePath, rightAt),
 					RightValue:         pathItem,
 					ConfiguredStrategy: strategy,
 				}
@@ -182,7 +182,7 @@ func (j *Joiner) mergePathsMap(
 				resolution, handlerErr := j.collisionHandler(collision)
 				if handlerErr != nil {
 					// Log warning and fall back to configured strategy
-					line, col := j.getLocation(ctx.filePath, rightAt)
+					line, col := j.getKeyLocation(ctx.filePath, rightAt)
 					result.AddWarning(NewHandlerErrorWarning(
 						jsonPath,
 						fmt.Sprintf("collision handler error: %v; using %s strategy", handlerErr, strategy),
@@ -209,8 +209,8 @@ func (j *Joiner) mergePathsMap(
 					return err
 				}
 				collision.FirstPath, collision.SecondPath = "paths."+leftKey, "paths."+rightKey
-				collision.FirstLine, collision.FirstColumn = j.getLocation(leftSource, leftAt)
-				collision.SecondLine, collision.SecondColumn = j.getLocation(ctx.filePath, rightAt)
+				collision.FirstLine, collision.FirstColumn = j.getKeyLocation(leftSource, leftAt)
+				collision.SecondLine, collision.SecondColumn = j.getKeyLocation(ctx.filePath, rightAt)
 				if servedApart(target[path], pathItem, result.root) {
 					collision.Note = differentURLsNote
 				}
@@ -221,10 +221,10 @@ func (j *Joiner) mergePathsMap(
 			if j.shouldOverwrite(strategy) {
 				target[path] = pathItem
 				result.recordOrigin(sectionPaths, path, ctx)
-				line, col := j.getLocation(ctx.filePath, rightAt)
+				line, col := j.getKeyLocation(ctx.filePath, rightAt)
 				result.AddWarning(pathCollisionWarning(path, "overwritten", left.name(), ctx.name(), line, col, apart))
 			} else {
-				line, col := j.getLocation(ctx.filePath, rightAt)
+				line, col := j.getKeyLocation(ctx.filePath, rightAt)
 				result.AddWarning(pathCollisionWarning(path, "kept existing value", left.name(), ctx.name(), line, col, apart))
 			}
 		} else {

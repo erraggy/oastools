@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -88,14 +89,14 @@ paths: {}
 func TestDiffEqualEnumsDoesNotAllocate(t *testing.T) {
 	fromYAML, fromJSON := []any{"a", "b", 1, 1000000}, []any{"a", "b", 1.0, 1000000.0}
 	d, result := New(), &DiffResult{}
-	assert.Zero(t, testing.AllocsPerRun(100, func() { d.diffEnumUnified(fromYAML, fromJSON, "e", result) }))
+	assert.Zero(t, testing.AllocsPerRun(100, func() { d.diffEnumUnified(fromYAML, fromJSON, docpath.RouteOf("e"), result) }))
 	assert.Empty(t, result.Changes)
 }
 
 // Neither the order of an enum nor a repeated member is a change.
 func TestDiffEnumIgnoresOrderAndRepeats(t *testing.T) {
 	result := &DiffResult{}
-	New().diffEnumUnified([]any{"a", 1, "b"}, []any{"b", "a", 1.0, "a"}, "e", result)
+	New().diffEnumUnified([]any{"a", 1, "b"}, []any{"b", "a", 1.0, "a"}, docpath.RouteOf("e"), result)
 	assert.Empty(t, result.Changes)
 }
 
@@ -132,7 +133,7 @@ components:
 func TestDiffEnumOfUnkeyedValues(t *testing.T) {
 	type pair struct{ a, b int }
 	result := &DiffResult{}
-	New().diffEnumUnified([]any{pair{1, 2}, pair{1, 2}, pair{3, 4}}, []any{pair{3, 4}}, "e", result)
+	New().diffEnumUnified([]any{pair{1, 2}, pair{1, 2}, pair{3, 4}}, []any{pair{3, 4}}, docpath.RouteOf("e"), result)
 	require.Len(t, result.Changes, 1)
 	assert.Equal(t, pair{1, 2}, result.Changes[0].OldValue)
 }
@@ -168,7 +169,7 @@ func TestDiffEnumTextTellsValuesApart(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := &DiffResult{}
-			New().diffEnumUnified(tc.source, tc.target, "e", result)
+			New().diffEnumUnified(tc.source, tc.target, docpath.RouteOf("e"), result)
 			messages := make([]string, len(result.Changes))
 			for i, change := range result.Changes {
 				messages[i] = change.Message
@@ -181,13 +182,13 @@ func TestDiffEnumTextTellsValuesApart(t *testing.T) {
 // A const is written by the same function as an enum member.
 func TestDiffConstText(t *testing.T) {
 	result := &DiffResult{}
-	New().diffSchemaValuesUnified(&parser.Schema{Const: []any{1000000.0}}, &parser.Schema{Const: []any{"1000000"}}, "s", result)
+	New().diffSchemaValuesUnified(&parser.Schema{Const: []any{1000000.0}}, &parser.Schema{Const: []any{"1000000"}}, docpath.RouteOf("s"), result)
 	require.Len(t, result.Changes, 1)
 	assert.Equal(t, `const changed from [1000000] to ["1000000"]`, result.Changes[0].Message)
 
 	// These are two values, so they are written as two.
 	result = &DiffResult{}
-	New().diffSchemaValuesUnified(&parser.Schema{Const: float32(0.1)}, &parser.Schema{Const: 0.1}, "s", result)
+	New().diffSchemaValuesUnified(&parser.Schema{Const: float32(0.1)}, &parser.Schema{Const: 0.1}, docpath.RouteOf("s"), result)
 	require.Len(t, result.Changes, 1)
 	assert.Equal(t, `const changed from 0.10000000149011612 to 0.1`, result.Changes[0].Message)
 }
@@ -204,7 +205,7 @@ func TestDiffEnumTextOfEveryPair(t *testing.T) {
 	for _, a := range values {
 		for _, b := range values {
 			result := &DiffResult{}
-			New().diffEnumUnified([]any{a}, []any{b}, "e", result)
+			New().diffEnumUnified([]any{a}, []any{b}, docpath.RouteOf("e"), result)
 			if len(result.Changes) == 0 {
 				assert.True(t, equalutil.JSONEqual(a, b), "%#v and %#v", a, b)
 				continue

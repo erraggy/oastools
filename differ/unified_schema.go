@@ -2,40 +2,39 @@ package differ
 
 import (
 	"fmt"
-	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
-	"github.com/erraggy/oastools/internal/schemautil"
 	"github.com/erraggy/oastools/parser"
 )
 
 // diffSchemasUnified compares schema maps
-func (d *Differ) diffSchemasUnified(source, target map[string]*parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemasUnified(source, target map[string]*parser.Schema, path docpath.Route, result *DiffResult) {
 	// Find removed schemas
 	for name, sourceSchema := range source {
 		d.at = position{component: componentKey{schemaComponent, name}, rooted: true}
 		targetSchema, exists := target[name]
 		if !exists {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeRemoved, CategorySchema,
+			d.addChange(result, path.Key(name), ChangeTypeRemoved, CategorySchema,
 				SeverityError, sourceSchema, nil, fmt.Sprintf("schema %q removed", name))
 			continue
 		}
 
 		// Compare schema details
-		d.diffSchemaUnified(sourceSchema, targetSchema, fmt.Sprintf("%s.%s", path, name), result)
+		d.diffSchemaUnified(sourceSchema, targetSchema, path.Key(name), result)
 	}
 
 	// Find added schemas
 	for name, targetSchema := range target {
 		if _, exists := source[name]; !exists {
-			d.addChange(result, fmt.Sprintf("%s.%s", path, name), ChangeTypeAdded, CategorySchema,
+			d.addChange(result, path.Key(name), ChangeTypeAdded, CategorySchema,
 				SeverityInfo, nil, targetSchema, fmt.Sprintf("schema %q added", name))
 		}
 	}
 }
 
 // diffSchemaUnified compares individual Schema objects
-func (d *Differ) diffSchemaUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	// Use recursive diffing with cycle detection
 	visited := newSchemaVisited()
 	d.diffSchemaInPlaceUnified(source, target, path, visited, result)
@@ -44,7 +43,7 @@ func (d *Differ) diffSchemaUnified(source, target *parser.Schema, path string, r
 // diffSchemaRecursiveUnified compares the schemas of a value inside the one being
 // compared, such as a property, or of the same value under a `not`. What is around
 // them says nothing about what they leave over.
-func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaRecursiveUnified(source, target *parser.Schema, path docpath.Route, visited *schemaVisited, result *DiffResult) {
 	scopes, whole, rooted := d.at.scopes, d.at.whole, d.at.rooted
 	d.at.scopes, d.at.whole, d.at.rooted = ownPlace, [documents]*parser.Schema{}, false
 	d.diffSchemaInPlaceUnified(source, target, path, visited, result)
@@ -59,16 +58,16 @@ const ignoredBesideRef = "; before OAS 3.1 what is written beside a $ref is igno
 // no client is held to.
 type ignoredPlace struct {
 	set  bool
-	path string
+	path docpath.Route
 }
 
 // notes reports whether a change at path is to say that it is ignored. The title,
 // description, deprecated and extensions beside a $ref still tell a reader something.
-func (p ignoredPlace) notes(path string, category ChangeCategory) bool {
+func (p ignoredPlace) notes(path docpath.Route, category ChangeCategory) bool {
 	if !p.set || category == CategoryExtension {
 		return false
 	}
-	switch strings.TrimPrefix(path, p.path) {
+	switch rest, _ := path.After(p.path); rest {
 	case ".title", ".description", ".deprecated":
 		return false
 	}
@@ -79,7 +78,7 @@ func (p ignoredPlace) notes(path string, category ChangeCategory) bool {
 // detection, for schemas that apply where d.at stands. Where the version decides whether
 // what is written beside a $ref applies, each schema is compared by what it asks in its own
 // document.
-func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path docpath.Route, visited *schemaVisited, result *DiffResult) {
 	// Nil handling
 	if source == nil && target == nil {
 		return
@@ -129,7 +128,7 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 	}
 
 	// Cycle detection
-	if visited.enter(source, target, path) {
+	if visited.enter(source, target) {
 		return
 	}
 	defer visited.leave(source, target)
@@ -206,46 +205,46 @@ func (d *Differ) diffSchemaInPlaceUnified(source, target *parser.Schema, path st
 }
 
 // diffSchemaMetadataUnified compares schema metadata fields
-func (d *Differ) diffSchemaMetadataUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaMetadataUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	if source.Title != target.Title {
-		d.addChange(result, path+".title", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("title"), ChangeTypeModified, CategorySchema,
 			SeverityInfo, source.Title, target.Title, "schema title changed")
 	}
 
 	if source.Description != target.Description {
-		d.addChange(result, path+".description", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("description"), ChangeTypeModified, CategorySchema,
 			SeverityInfo, source.Description, target.Description, "schema description changed")
 	}
 }
 
 // diffSchemaTypeUnified compares schema type and format fields
-func (d *Differ) diffSchemaTypeUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaTypeUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	// Type can be string or []string in OAS 3.1+
 	sourceTypeStr := formatSchemaType(source.Type)
 	targetTypeStr := formatSchemaType(target.Type)
 	if sourceTypeStr != targetTypeStr {
-		d.addChange(result, path+".type", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("type"), ChangeTypeModified, CategorySchema,
 			d.grade(typeEffect(source.Type, target.Type), SeverityError, SeverityWarning), source.Type, target.Type, "schema type changed")
 	}
 
 	if source.Format != target.Format {
-		d.addChange(result, path+".format", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("format"), ChangeTypeModified, CategorySchema,
 			d.grade(formatEffect(source.Format, target.Format), SeverityError, SeverityWarning), source.Format, target.Format, "schema format changed")
 	}
 }
 
 // diffSchemaNumericConstraintsUnified compares numeric validation constraints
-func (d *Differ) diffSchemaNumericConstraintsUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaNumericConstraintsUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	switch {
 	case source.MultipleOf == nil && target.MultipleOf == nil:
 	case source.MultipleOf == nil:
-		d.addChange(result, path+".multipleOf", ChangeTypeAdded, CategorySchema,
+		d.addChange(result, path.Field("multipleOf"), ChangeTypeAdded, CategorySchema,
 			d.grade(narrowed, SeverityError, SeverityWarning), nil, *target.MultipleOf, "multipleOf constraint added")
 	case target.MultipleOf == nil:
-		d.addChange(result, path+".multipleOf", ChangeTypeRemoved, CategorySchema,
+		d.addChange(result, path.Field("multipleOf"), ChangeTypeRemoved, CategorySchema,
 			d.grade(widened, SeverityError, SeverityWarning), *source.MultipleOf, nil, "multipleOf constraint removed")
 	case *source.MultipleOf != *target.MultipleOf:
-		d.addChange(result, path+".multipleOf", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("multipleOf"), ChangeTypeModified, CategorySchema,
 			d.grade(multipleOfEffect(*source.MultipleOf, *target.MultipleOf), SeverityError, SeverityWarning),
 			*source.MultipleOf, *target.MultipleOf, "multipleOf constraint changed")
 	}
@@ -259,7 +258,7 @@ func (d *Differ) diffSchemaNumericConstraintsUnified(source, target *parser.Sche
 // exclusive bound as a number (OAS 3.1), which side accepts more is not worked out,
 // unless the keyword stands beside `exclusive...: true` with that same number: that is
 // one bound in the spellings of two versions.
-func (d *Differ) diffBoundUnified(source, target *float64, sourceExclusive, targetExclusive any, upper bool, path, keyword string, result *DiffResult) {
+func (d *Differ) diffBoundUnified(source, target *float64, sourceExclusive, targetExclusive any, upper bool, path docpath.Route, keyword string, result *DiffResult) {
 	if (source == nil) == (target == nil) {
 		diffLimitUnified(d, source, target, upper, path, keyword, result)
 		return
@@ -274,10 +273,10 @@ func (d *Differ) diffBoundUnified(source, target *float64, sourceExclusive, targ
 		diffLimitUnified(d, source, target, upper, path, keyword, result)
 	case order == 0 && beside == true:
 	case change == ChangeTypeRemoved:
-		d.addChange(result, path+"."+keyword, change, CategorySchema,
+		d.addChange(result, path.Key(keyword), change, CategorySchema,
 			d.grade(unknown, SeverityError, SeverityWarning), *written, nil, keyword+" constraint removed")
 	default:
-		d.addChange(result, path+"."+keyword, change, CategorySchema,
+		d.addChange(result, path.Key(keyword), change, CategorySchema,
 			d.grade(unknown, SeverityError, SeverityWarning), nil, *written, keyword+" constraint added")
 	}
 }
@@ -285,48 +284,48 @@ func (d *Differ) diffBoundUnified(source, target *float64, sourceExclusive, targ
 // diffLimitUnified compares a limit on a number, a length or a count. One that is
 // removed lets through what it refused, as one that is relaxed does, and one that
 // refuses nothing (see [limitPresence]) has no effect.
-func diffLimitUnified[T int | float64](d *Differ, source, target *T, upper bool, path, keyword string, result *DiffResult) {
+func diffLimitUnified[T int | float64](d *Differ, source, target *T, upper bool, path docpath.Route, keyword string, result *DiffResult) {
 	switch {
 	case source == nil && target == nil:
 	case target == nil:
-		d.addChange(result, path+"."+keyword, ChangeTypeRemoved, CategorySchema,
+		d.addChange(result, path.Key(keyword), ChangeTypeRemoved, CategorySchema,
 			d.grade(limitPresence(*source, upper, widened), SeverityError, SeverityWarning), *source, nil, keyword+" constraint removed")
 	case source == nil:
-		d.addChange(result, path+"."+keyword, ChangeTypeAdded, CategorySchema,
+		d.addChange(result, path.Key(keyword), ChangeTypeAdded, CategorySchema,
 			d.grade(limitPresence(*target, upper, narrowed), SeverityError, SeverityWarning), nil, *target, keyword+" constraint added")
 	case *source != *target:
-		d.addChange(result, path+"."+keyword, ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Key(keyword), ChangeTypeModified, CategorySchema,
 			d.grade(limitEffect(*source, *target, upper), SeverityError, SeverityWarning),
 			*source, *target, keyword+" constraint changed")
 	}
 }
 
 // diffSchemaStringConstraintsUnified compares string validation constraints
-func (d *Differ) diffSchemaStringConstraintsUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaStringConstraintsUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	diffLimitUnified(d, source.MaxLength, target.MaxLength, true, path, "maxLength", result)
 	diffLimitUnified(d, source.MinLength, target.MinLength, false, path, "minLength", result)
 
 	// Pattern
 	if source.Pattern != target.Pattern {
-		d.addChange(result, path+".pattern", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("pattern"), ChangeTypeModified, CategorySchema,
 			d.grade(replacedEffect(source.Pattern, target.Pattern), SeverityError, SeverityWarning), source.Pattern, target.Pattern, "pattern constraint changed")
 	}
 }
 
 // diffSchemaArrayConstraintsUnified compares array validation constraints
-func (d *Differ) diffSchemaArrayConstraintsUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaArrayConstraintsUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	diffLimitUnified(d, source.MaxItems, target.MaxItems, true, path, "maxItems", result)
 	diffLimitUnified(d, source.MinItems, target.MinItems, false, path, "minItems", result)
 
 	// UniqueItems
 	if source.UniqueItems != target.UniqueItems {
-		d.addChange(result, path+".uniqueItems", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("uniqueItems"), ChangeTypeModified, CategorySchema,
 			d.grade(requiredEffect(target.UniqueItems), SeverityError, SeverityWarning), source.UniqueItems, target.UniqueItems, "uniqueItems constraint changed")
 	}
 }
 
 // diffSchemaObjectConstraintsUnified compares object validation constraints
-func (d *Differ) diffSchemaObjectConstraintsUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaObjectConstraintsUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	diffLimitUnified(d, source.MaxProperties, target.MaxProperties, true, path, "maxProperties", result)
 	diffLimitUnified(d, source.MinProperties, target.MinProperties, false, path, "minProperties", result)
 }
@@ -336,7 +335,7 @@ func (d *Differ) diffSchemaObjectConstraintsUnified(source, target *parser.Schem
 // of a readOnly one only on what is received (see [refDoc.requiredUnused]). So an entry
 // both documents have can hold for a request, or for a response, in one of them alone. One
 // that both ignore, because it stands beside a $ref, holds in neither.
-func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	sourceRequired := make(map[string]bool)
 	for _, req := range source.Required {
 		sourceRequired[req] = true
@@ -353,7 +352,7 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	for req := range sourceRequired {
 		if !targetRequired[req] {
 			d.at.hidden = at.hidden | d.sourceRefs.entryUnused(source, req)
-			d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeRemoved, CategorySchema,
+			d.addChange(result, path.Field("required").Text("["+req+"]"), ChangeTypeRemoved, CategorySchema,
 				d.grade(widened, SeverityError, SeverityInfo), req, nil, fmt.Sprintf("required field %q removed", req))
 		}
 	}
@@ -362,7 +361,7 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 	for req := range targetRequired {
 		if !sourceRequired[req] {
 			d.at.hidden = at.hidden | d.targetRefs.entryUnused(target, req)
-			d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeAdded, CategorySchema,
+			d.addChange(result, path.Field("required").Text("["+req+"]"), ChangeTypeAdded, CategorySchema,
 				d.grade(narrowed, SeverityError, SeverityInfo), nil, req, fmt.Sprintf("required field %q added", req))
 		}
 	}
@@ -379,7 +378,7 @@ func (d *Differ) diffSchemaRequiredFieldsUnified(source, target *parser.Schema, 
 		if !d.at.ignored && ways.breaks(requiredEffect(required)) {
 			severity = SeverityError
 		}
-		d.addChange(result, fmt.Sprintf("%s.required[%s]", path, req), ChangeTypeModified, CategorySchema, severity, req, req, message)
+		d.addChange(result, path.Field("required").Text("["+req+"]"), ChangeTypeModified, CategorySchema, severity, req, req, message)
 	}
 	for req := range sourceRequired {
 		if !targetRequired[req] {
@@ -503,10 +502,10 @@ func (d *Differ) requiredUnsent(s side, schema *parser.Schema, name string) unse
 }
 
 // diffSchemaOASFieldsUnified compares OAS-specific schema fields
-func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	// Nullable
 	if source.Nullable != target.Nullable {
-		d.addChange(result, path+".nullable", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("nullable"), ChangeTypeModified, CategorySchema,
 			d.grade(requiredEffect(source.Nullable), SeverityError, SeverityWarning), source.Nullable, target.Nullable, "nullable changed")
 	}
 
@@ -515,14 +514,14 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 		if source.ReadOnly {
 			in = inSource
 		}
-		d.addChange(result, path+".readOnly", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("readOnly"), ChangeTypeModified, CategorySchema,
 			d.readOnlyGrade(in), source.ReadOnly, target.ReadOnly, "readOnly changed")
 	}
 
 	// In OAS 2.0 and 3.0 a writeOnly property should not be received, and at every version
 	// its required entry holds only for what is sent.
 	if source.WriteOnly != target.WriteOnly {
-		d.addChange(result, path+".writeOnly", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("writeOnly"), ChangeTypeModified, CategorySchema,
 			d.gradeWhere(writeOnlyBreaks), source.WriteOnly, target.WriteOnly, "writeOnly changed")
 	}
 
@@ -532,14 +531,14 @@ func (d *Differ) diffSchemaOASFieldsUnified(source, target *parser.Schema, path 
 		if d.Mode == ModeBreaking && !source.Deprecated && target.Deprecated {
 			severity = SeverityWarning
 		}
-		d.addChange(result, path+".deprecated", ChangeTypeModified, CategorySchema,
+		d.addChange(result, path.Field("deprecated"), ChangeTypeModified, CategorySchema,
 			severity, source.Deprecated, target.Deprecated, "deprecated status changed")
 	}
 }
 
 // diffEnumUnified compares enum values as JSON values, which tells "1" from 1
 // and reads a number alike whatever its Go type.
-func (d *Differ) diffEnumUnified(source, target []any, path string, result *DiffResult) {
+func (d *Differ) diffEnumUnified(source, target []any, path docpath.Route, result *DiffResult) {
 	// Equal enums, which most are, need no set of keys.
 	if equalutil.JSONEqualSlices(source, target) {
 		return
@@ -596,7 +595,7 @@ func (d *Differ) diffEnumUnified(source, target []any, path string, result *Diff
 // accepts nothing and its required entry holds for nothing. An entry both documents
 // have therefore takes effect where such a property is removed, and loses it where
 // one is defined.
-func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path docpath.Route, visited *schemaVisited, result *DiffResult) {
 	if len(source.Properties) == 0 && len(target.Properties) == 0 {
 		return
 	}
@@ -607,7 +606,7 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 	}
 
 	for name, sourceSchema := range source.Properties {
-		propPath := fmt.Sprintf("%s.properties.%s", path, name)
+		propPath := path.Child("properties", name)
 		hidden := d.sourceRefs.unusedWays(sourceSchema)
 		if targetSchema, exists := target.Properties[name]; !exists {
 			severity := SeverityWarning
@@ -648,7 +647,7 @@ func (d *Differ) diffSchemaPropertiesUnified(source, target *parser.Schema, path
 				severity = graver(severity, d.gradeImpact(d.propertyAdded(name, parser.NewBoolSchema(false), source, target), SeverityInfo))
 			}
 			d.at.hidden = at.hidden | hidden
-			d.addChange(result, fmt.Sprintf("%s.properties.%s", path, name), ChangeTypeAdded, CategorySchema,
+			d.addChange(result, path.Child("properties", name), ChangeTypeAdded, CategorySchema,
 				graver(severity, d.propertyAddedSeverity(name, source, target)), nil, targetSchema, fmt.Sprintf("property %q added", name))
 		}
 	}
@@ -711,11 +710,11 @@ func (d *Differ) propertyAdded(name string, property, source, target *parser.Sch
 // a single-document traversal and breaks a paired one: a tuple position is
 // meaningful, and a nil on one side alone would shift every later index. Nil
 // elements are reachable, since YAML decodes `- null` to one (#510).
-func (d *Differ) diffSchemaTupleUnified(source, target []*parser.Schema, sourceRest, targetRest func() leftover, fieldPath, fieldName string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaTupleUnified(source, target []*parser.Schema, sourceRest, targetRest func() leftover, fieldPath docpath.Route, fieldName string, visited *schemaVisited, result *DiffResult) {
 	maxLen := max(len(source), len(target))
 
 	for i := range maxLen {
-		itemPath := fieldPath + schemautil.IndexSuffix(i)
+		itemPath := fieldPath.Index(i)
 		switch {
 		case i >= len(source):
 			d.addChange(result, itemPath, ChangeTypeAdded, CategorySchema,
@@ -738,7 +737,7 @@ func shapeChangeMessage(fieldName string, sourceKind, targetKind schemaOrBoolKin
 }
 
 // diffSchemaItemsUnified compares schema Items field
-func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schema, path docpath.Route, visited *schemaVisited, result *DiffResult) {
 	source, target := sourceSchema.Items, targetSchema.Items
 	grade := func() Severity {
 		if tupleRewritten(sourceSchema, targetSchema) {
@@ -748,7 +747,10 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	}
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
-	itemsPath := path + ".items"
+	if sourceType == schemaOrBoolNil && targetType == schemaOrBoolNil {
+		return
+	}
+	itemsPath := path.Field("items")
 
 	// Handle unknown types
 	if sourceType == schemaOrBoolUnknown && targetType == schemaOrBoolUnknown {
@@ -762,11 +764,6 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 	if targetType == schemaOrBoolUnknown {
 		d.addChange(result, itemsPath, ChangeTypeModified, CategorySchema,
 			d.grade(unknown, SeverityError, SeverityWarning), nil, target, "items holds an unrecognized value in target")
-		return
-	}
-
-	// Both nil
-	if sourceType == schemaOrBoolNil && targetType == schemaOrBoolNil {
 		return
 	}
 
@@ -814,14 +811,14 @@ func (d *Differ) diffSchemaItemsUnified(sourceSchema, targetSchema *parser.Schem
 }
 
 // diffSchemaAdditionalPropertiesUnified compares additionalProperties field
-func (d *Differ) diffSchemaAdditionalPropertiesUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaAdditionalPropertiesUnified(source, target *parser.Schema, path docpath.Route, visited *schemaVisited, result *DiffResult) {
 	change := func() impact { return d.takeover(properties, source.AdditionalProperties, target.AdditionalProperties) }
 	d.diffSchemaAdditionalUnified(source, source.AdditionalProperties, target.AdditionalProperties, properties, change, path, "additionalProperties", visited, result)
 }
 
 // diffSchemaAdditionalItemsUnified compares the additionalItems field, which
 // carries the same severity policy as additionalProperties.
-func (d *Differ) diffSchemaAdditionalItemsUnified(source, target *parser.Schema, path string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaAdditionalItemsUnified(source, target *parser.Schema, path docpath.Route, visited *schemaVisited, result *DiffResult) {
 	change := func() impact {
 		if tupleRewritten(source, target) {
 			return d.afterTuple(d.elementsAfter(inSource, source)(), d.elementsAfter(inTarget, target)())
@@ -835,10 +832,13 @@ func (d *Differ) diffSchemaAdditionalItemsUnified(source, target *parser.Schema,
 // additionalItems field, named by fieldName, which governs leftovers of the given
 // kind. sourceSchema is the schema of the source that may hold it, and change returns what
 // the change does.
-func (d *Differ) diffSchemaAdditionalUnified(sourceSchema *parser.Schema, source, target any, kind leftoverKind, change func() impact, path, fieldName string, visited *schemaVisited, result *DiffResult) {
+func (d *Differ) diffSchemaAdditionalUnified(sourceSchema *parser.Schema, source, target any, kind leftoverKind, change func() impact, path docpath.Route, fieldName string, visited *schemaVisited, result *DiffResult) {
 	sourceType := getSchemaOrBoolKind(source)
 	targetType := getSchemaOrBoolKind(target)
-	addPropsPath := path + "." + fieldName
+	if sourceType == schemaOrBoolNil && targetType == schemaOrBoolNil {
+		return
+	}
+	addPropsPath := path.Field(fieldName)
 
 	// Handle unknown types
 	if sourceType == schemaOrBoolUnknown && targetType == schemaOrBoolUnknown {
@@ -852,11 +852,6 @@ func (d *Differ) diffSchemaAdditionalUnified(sourceSchema *parser.Schema, source
 	if targetType == schemaOrBoolUnknown {
 		d.addChange(result, addPropsPath, ChangeTypeModified, CategorySchema,
 			d.grade(unknown, SeverityError, SeverityWarning), nil, target, fmt.Sprintf("%s holds an unrecognized value in target", fieldName))
-		return
-	}
-
-	// Both nil
-	if sourceType == schemaOrBoolNil && targetType == schemaOrBoolNil {
 		return
 	}
 

@@ -1,6 +1,7 @@
 package differ
 
 import (
+	"github.com/erraggy/oastools/internal/docpath"
 	"strconv"
 	"strings"
 )
@@ -59,14 +60,14 @@ func (d *Differ) severityWithRule(defaultSeverity Severity, key RuleKey) (Severi
 }
 
 // addChange is a helper to append a change with mode-appropriate severity.
-func (d *Differ) addChange(result *DiffResult, path string, changeType ChangeType, category ChangeCategory, breakingSeverity Severity, oldValue, newValue any, message string) {
+func (d *Differ) addChange(result *DiffResult, path docpath.Route, changeType ChangeType, category ChangeCategory, breakingSeverity Severity, oldValue, newValue any, message string) {
 	d.addChangeWithKey(result, path, changeType, category, breakingSeverity, oldValue, newValue, message, "")
 }
 
 // addChangeWithKey is like addChange but allows specifying a subtype for rule lookup.
 // The subType provides additional context (e.g., "operationId", "required") for
 // fine-grained rule matching.
-func (d *Differ) addChangeWithKey(result *DiffResult, path string, changeType ChangeType, category ChangeCategory, breakingSeverity Severity, oldValue, newValue any, message string, subType string) {
+func (d *Differ) addChangeWithKey(result *DiffResult, path docpath.Route, changeType ChangeType, category ChangeCategory, breakingSeverity Severity, oldValue, newValue any, message string, subType string) {
 	// Before the rule, which has the last word on the severity.
 	if d.besideRef.notes(path, category) {
 		breakingSeverity = SeverityInfo
@@ -78,7 +79,7 @@ func (d *Differ) addChangeWithKey(result *DiffResult, path string, changeType Ch
 		return
 	}
 	change := Change{
-		Path:     path,
+		Path:     path.String(),
 		Type:     changeType,
 		Category: category,
 		Severity: sev,
