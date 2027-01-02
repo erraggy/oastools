@@ -179,6 +179,9 @@
 //     and numeric forms, multipleOf)
 //   - Array constraints (minItems, maxItems, uniqueItems)
 //   - Object constraints (required, properties, additionalProperties)
+//   - readOnly and writeOnly, as the document's version has them: in OAS 2.0 and
+//     3.0 a request need not hold a required readOnly property, and in 3.0 a
+//     response need not hold a required writeOnly one
 //   - Composition (allOf, anyOf, oneOf)
 //   - Nullable fields (OAS 2.0 x-nullable, OAS 3.0 nullable, OAS 3.1 type arrays)
 //

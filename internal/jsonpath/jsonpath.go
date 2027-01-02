@@ -12,12 +12,14 @@
 //   - ..field (recursive descent for specific field)
 //   - [0] (array index)
 //   - [?@.field==value] (filter with comparison)
+//   - [?@.field] and [?!@.field] (filter on whether a member is there)
 //   - [?@.a==1 && @.b==2] (compound filter with AND)
 //   - [?@.a==1 || @.b==2] (compound filter with OR)
 //   - [?@.a==1 && (@.b==2 || @.c==3)] (grouping; && binds tighter than ||)
 //
 // Not supported (planned for future):
 //   - [start:end:step] (array slicing)
+//   - ! before a parenthesis in a filter
 //   - Filter functions like length(), count()
 package jsonpath
 
@@ -104,9 +106,9 @@ func (RecursiveSegment) segment() {}
 // FilterExpr represents a filter expression that can be a simple condition
 // or a compound expression using && or ||.
 type FilterExpr struct {
-	// For simple conditions: @.field op value
+	// For simple conditions: @.field op value, @.field or !@.field
 	Field    string // Field path after @ (e.g., "name" for @.name)
-	Operator string // ==, !=, <, >, <=, >=
+	Operator string // ==, !=, <, >, <=, >=, or opExists or opAbsent, which take no Value
 	Value    any    // The comparison value (string, number, bool, nil)
 
 	// For compound expressions: left && right or left || right
@@ -114,6 +116,13 @@ type FilterExpr struct {
 	Right   *FilterExpr // Right operand (nil for simple conditions)
 	LogicOp string      // "&&" or "||" (empty for simple conditions)
 }
+
+// The operators of a condition that is a name alone. Each is what the condition
+// has before the name.
+const (
+	opExists = ""  // @.field: the member is there, whatever its value
+	opAbsent = "!" // !@.field: it is not
+)
 
 // Parse parses a JSONPath expression string into a Path.
 //
@@ -383,10 +392,21 @@ func (p *parser) parseFilterOperand(nesting int) (*FilterExpr, error) {
 	return expr, nil
 }
 
-// parseFilterExpr parses a single filter condition: @.field op value
+// parseFilterExpr parses a single filter condition: @.field op value, or
+// @.field or !@.field, which ask whether the member is there
 func (p *parser) parseFilterExpr() (*FilterExpr, error) {
+	not := p.pos
+	negated := p.consume('!')
+	if negated {
+		p.skipWhitespace()
+		if p.peek() == '(' {
+			return nil, fmt.Errorf("jsonpath: '!' at position %d is not supported before '('", not)
+		}
+	}
+
 	// Skip optional @ at start
-	p.consume('@')
+	start := p.pos
+	current := p.consume('@')
 
 	// Must have . after @
 	if !p.consume('.') {
@@ -402,10 +422,24 @@ func (p *parser) parseFilterExpr() (*FilterExpr, error) {
 	// Skip whitespace
 	p.skipWhitespace()
 
+	if p.atConditionEnd() {
+		// The @ is optional before a comparison alone.
+		if !current {
+			return nil, fmt.Errorf("jsonpath: expected '@.' in filter expression at position %d", start)
+		}
+		if negated {
+			return &FilterExpr{Field: field, Operator: opAbsent}, nil
+		}
+		return &FilterExpr{Field: field, Operator: opExists}, nil
+	}
+
 	// Parse operator
 	op := p.parseOperator()
 	if op == "" {
 		return nil, fmt.Errorf("jsonpath: expected operator in filter at position %d", p.pos)
+	}
+	if negated {
+		return nil, fmt.Errorf("jsonpath: '!' at position %d applies to a name alone, not to a comparison", not)
 	}
 
 	// Skip whitespace
@@ -422,6 +456,14 @@ func (p *parser) parseFilterExpr() (*FilterExpr, error) {
 		Operator: op,
 		Value:    value,
 	}, nil
+}
+
+// atConditionEnd reports whether p is at what can follow a whole condition, or
+// at the end of the input, where the caller says what is missing.
+func (p *parser) atConditionEnd() bool {
+	rest := p.input[p.pos:]
+	return rest == "" || rest[0] == ']' || rest[0] == ')' ||
+		strings.HasPrefix(rest, "&&") || strings.HasPrefix(rest, "||")
 }
 
 func (p *parser) parseIdentifier() string {

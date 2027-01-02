@@ -32,8 +32,14 @@ func evalFilter(value any, expr *FilterExpr) bool {
 		}
 	}
 
-	// Simple condition: @.field op value
+	// Simple condition: @.field op value, @.field or !@.field
 	fieldValue, exists := getFieldValue(value, expr.Field)
+	switch expr.Operator {
+	case opExists:
+		return exists
+	case opAbsent:
+		return !exists
+	}
 	if !exists {
 		// RFC 9535 section 2.3.5.2.2: a member that is not there equals
 		// no value, null included.
@@ -130,5 +136,9 @@ func compareLess(left, right any) bool {
 
 // String returns a string representation of the filter expression.
 func (f *FilterExpr) String() string {
+	switch f.Operator {
+	case opExists, opAbsent:
+		return f.Operator + "@." + f.Field
+	}
 	return fmt.Sprintf("@.%s %s %v", f.Field, f.Operator, f.Value)
 }

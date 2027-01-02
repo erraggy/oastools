@@ -1758,6 +1758,8 @@ The overlay package supports these JSONPath expressions:
 | `$[0]` | Array index | `$.servers[0]` |
 | `$..field` | Recursive descent | `$..description` |
 | `$[?@.x==y]` | Filter expression | `$.paths[?@.x-internal==true]` |
+| `$[?@.x]` | Filter on a member that is there, whatever its value | `$.paths.*[?@.requestBody]` |
+| `$[?!@.x]` | Filter on a member that is not there | `$.paths.*[?!@.operationId]` |
 | `$[?@ && @]` | Compound AND filter | `$.paths[?@.deprecated==true && @.x-internal==true]` |
 | `$[?@ \|\| @]` | Compound OR filter | `$.paths[?@.deprecated==true \|\| @.x-obsolete==true]` |
 
@@ -1790,13 +1792,13 @@ oastools walk <subcommand> [flags] <file|url|->
 |------|-------------|
 | `--format <text\|json\|yaml>` | Output format (default: text) |
 | `-q`, `--quiet` | Suppress headers and decoration for piping |
-| `--detail` | Show full node instead of summary table (as YAML when the format is text) |
+| `--detail` | Show full node instead of summary table: one JSON array with `--format json`, one YAML sequence with `--format yaml`, and each node as YAML, one after another, when the format is text |
 | `--extension <expr>` | Filter by extension (e.g., `x-internal=true`) |
 | `--resolve-refs` | Resolve `$ref` pointers in detail output |
 
 A `--path` pattern without `*` must equal the path. In a pattern with `*`, each `*` stands for one whole path segment, so `/pets/*` matches `/pets/{petId}` but not `/pets` or `/pets/{petId}/photos`, and `/pets*` matches nothing. `--method` ignores case. `--status` takes a code, `default`, or a class such as `4xx`.
 
-A filter that matches nothing prints `No operations matched the given filters.` (or the same for the other subcommands) and exits 0. The exit code is 1 when the document cannot be read or a flag value is invalid.
+A filter that matches nothing prints `No operations matched the given filters.` (or the same for the other subcommands) and exits 0. The exit code is 1 when the document cannot be read or a flag value is invalid, and when a flag is written after the file.
 
 ### Examples
 

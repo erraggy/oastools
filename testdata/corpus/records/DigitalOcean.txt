@@ -34,8 +34,8 @@ output validate (not strict): errors 0  warnings 3
 order sha256 0a3a6554e146fe0701a9f84dfbb0987a0ec54a56149e23f8bea94baef1e2d140
 
 == convert 2.0
-issues: critical 994  warning 56  info 7282
-  messages 8332  kinds 36
+issues: critical 994  warning 56  info 7382
+  messages 8432  kinds 43
   2090 x info paths: '_' written as '_' (context: OAS 2.0 has no '_' here)
   1716 x info components: '_' written as '_' (context: OAS 2.0 has no '_' here)
   970 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: bearer_auth; the requirement is kept as written
@@ -48,10 +48,14 @@ issues: critical 994  warning 56  info 7282
   249 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
   72 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
   70 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
+  65 x info components: Response examples are dropped: none holds its value in the document (context: An OAS 2.0 response has one example for each media type, without a name)
   47 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   25 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: The servers name another host or basePath than the document's. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
   19 x critical paths: Security requirement names a security scheme the OAS 2.0 output does not define: inference_bearer_auth; the requirement is kept as written
+  13 x info components: Response has 2 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   10 x warning paths: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  9 x info paths: Response examples are dropped: none holds its value in the document (context: An OAS 2.0 response has one example for each media type, without a name)
+  8 x info components: Response has 3 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   6 x info paths: Inlined component header ref #/components/headers/X-Action-Gateway-Endpoint-Version
   6 x info paths: Inlined component header ref #/components/headers/X-Endpoint-Id
   5 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
@@ -62,18 +66,19 @@ issues: critical 994  warning 56  info 7282
   2 x critical components: Response contains links which are not supported in OAS 2.0
   2 x info components: Inlined component header ref #/components/headers/content-disposition
   2 x info components: Inlined component header ref #/components/headers/x-checksum-sha256
+  2 x info components: Response has 4 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
+  2 x info components: Response has 6 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   2 x warning components: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
   2 x warning components: Parameter schema uses '_', which an OAS 2.0 inline declaration cannot say (context: The declaration accepts values the source does not, or rejects ones it accepts)
   1 x critical security[]: Security requirement names a security scheme the OAS 2.0 output does not define: bearer_auth; the requirement is kept as written
   1 x info components: Inlined component header ref #/components/headers/content-type
   1 x info components: Inlined component header ref #/components/headers/x-request-id
+  1 x info paths: Response has 3 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   1 x warning components: Response has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning paths: '_' dropped, with 2 named example(s): an OAS 2.0 parameter has no field for them (context: Give it an '_' to keep one value, which is written as '_')
-  1 x warning paths: Operation servers have no OAS 2.0 equivalent; kept under x-servers (context: servers[0]: Server URL cannot be read: its host is not valid. OAS 2.0 names one host and one basePath for the whole document, so the operation is described at the document's)
-  1 x warning paths: Parameter schema offers alternatives under '_', which an OAS 2.0 inline declaration cannot (context: Only one alternative's type is kept)
-  1 x warning paths: Response has multiple media types (4), keeping the schema from '_' (context: An OAS 2.0 response has a single schema. The other media types are listed in '_', but only one schema comes across)
-  sha256 of all 8332 lines 8ee88c1308f489b7b440b0b9573eea2f025ce70a6392e255a1aa2b027aa83365
-output sha256 696b7b39b73f5bfd75b67c11e33523941f7b8652a1de28f1c0b3ce9e4d31fe12
+  ... and 3 more kinds
+  sha256 of all 8432 lines b88f9d99a2303dd3dbb4591329092f7de11ca148f2544c5b633d23c958572ff6
+output sha256 9d191c1a0814fcda2c14baee3cfb211caea7a3b13a9fc5de7d233132359b1fac
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 990  warnings 0
   messages 990  kinds 3
