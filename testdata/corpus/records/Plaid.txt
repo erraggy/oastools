@@ -33,19 +33,21 @@ output validate (not strict): errors 0  warnings 1
   warning components.schemas.TransferAuthorizationDecisionRationaleCode.enum[10]: Enum value must be a string (found null) [field enum] [op operationId: transferAuthorizationCreate, +2 operations] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
 
 == convert 2.0
-issues: critical 0  warning 21  info 2448
-  messages 2469  kinds 9
+issues: critical 0  warning 21  info 2455
+  messages 2476  kinds 11
   2201 x info components: '_' written as '_' (context: OAS 2.0 has no keyword for null)
   182 x info components: '_' written as '_' (context: OAS 2.0 has no '_' keyword)
   42 x info components: '_' without '_' dropped, where it had no effect (context: OAS 3.0 applies '_' only beside '_' in the same Schema Object)
   22 x info paths: RequestBody examples are dropped (context: An OAS 2.0 body parameter carries no example)
   15 x warning components: Schema admits null only where its other keywords do; left as written (context: '_' would admit null whatever the schema's $ref, $dynamicRef, allOf, anyOf, oneOf, not or if say, so it cannot stand in here)
+  5 x info paths: Response has 2 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   4 x warning components: Schema discriminator uses '_' which has no OAS 2.0 equivalent; mapping dropped (context: OAS 2.0 resolves the discriminator by schema name only; rename the target definitions to match the discriminator values)
+  2 x info paths: Response has 3 named examples, keeping the value of '_' (context: An OAS 2.0 response has one example for each media type, without a name)
   1 x info paths: RequestBody example is dropped (context: An OAS 2.0 body parameter carries no example)
   1 x warning paths: RequestBody has multiple media types (2), keeping the schema from '_' (context: An OAS 2.0 requestbody has a single schema. The other media types are listed in '_', but only one schema comes across)
   1 x warning servers: Multiple servers defined; servers[1] cannot be said in OAS 2.0 (context: OAS 2.0 names one host and one basePath, with a list of schemes, and these are taken from servers[0]. The whole list is kept under x-servers)
-  sha256 of all 2469 lines 0eb400dd4b0c281e7ad2db8848bb17df09ec0f82ce722538b53e4d8ef55186dc
-output sha256 8a18e07ad33b7c69b5bd3ac88988cfc919804727ed26230bb5333e4fc455266f
+  sha256 of all 2476 lines f50b2bb6479dc0163753c95aa068d16a8b82e2d73a42ff8e7a5fd8cfdabe33e3
+output sha256 0c468c280ccb1bcf090c8cfb48b972bdc81ae8b61190f409611eeb77e0bd8032
 output parse: version 2.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 2
   warning definitions.PayFrequencyValue.enum[5]: Enum value must be a string (found null) [field enum] [op unused component] [spec https://www.ietf.org/archive/id/draft-bhutton-json-schema-01.html]
