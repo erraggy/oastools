@@ -35,14 +35,15 @@ func (j *Joiner) collapseEquivalent(schemas map[string]*parser.Schema, owner map
 	// compared under the renames that will actually be applied to it.
 	views := newViewIndex(result.scope, owner, schemas)
 	generated := result.generated
-	// Always deep, whatever EquivalenceMode says. A shallow comparison reads
-	// neither $ref nor nested properties, so it cannot decide whether two
-	// schemas are interchangeable. EquivalenceDocs still applies.
+	// Always deep, whatever EquivalenceMode says. A shallow comparison does not
+	// read nested schemas, so it cannot decide whether two schemas are
+	// interchangeable. EquivalenceDocs still applies.
 	opts := j.buildCompareOptions(EquivalenceModeDeep)
 
 	aliases := make(map[string]string)
 	hasher := schemautil.NewSchemaHasher()
-	for _, group := range collapseGroups(result.deferred, schemas, views) {
+	groups := collapseGroups(result.deferred, schemas, views)
+	for _, group := range targetsFirst(groups, schemas, views) {
 		for _, class := range partitionEquivalent(group, schemas, views, opts, hasher) {
 			if len(class) < 2 {
 				continue
@@ -53,6 +54,7 @@ func (j *Joiner) collapseEquivalent(schemas map[string]*parser.Schema, owner map
 					continue
 				}
 				aliases[name] = canonical
+				views.collapsed[views.refTo(name)] = views.refTo(canonical)
 				// Withdraw the rename before the entry goes. Left in place, it
 				// rewrites references to a name the collapse just removed.
 				result.scope.redirect(views.docOf(name), name, canonical)
@@ -106,6 +108,10 @@ type viewIndex struct {
 	// handler produces with ResolutionCustom. It matches how rewriteUnowned
 	// rewrites them.
 	merged *refView
+	// version selects the $ref spelling, and collapsed holds the collapses made
+	// so far in it, which aliasView reads.
+	version   parser.OASVersion
+	collapsed map[string]string
 }
 
 func newViewIndex(scope *renameScope, owner map[any]int, schemas map[string]*parser.Schema) *viewIndex {
@@ -113,6 +119,9 @@ func newViewIndex(scope *renameScope, owner map[any]int, schemas map[string]*par
 		docs:   make(map[string]int, len(schemas)),
 		views:  make(map[int]*refView),
 		merged: scope.mergedView(),
+
+		version:   scope.version,
+		collapsed: make(map[string]string),
 	}
 	for name, schema := range schemas {
 		// Ownership is by pointer, not by name. A schema is read in the
@@ -145,6 +154,69 @@ func (i *viewIndex) view(name string) *refView {
 		return i.views[docIndex]
 	}
 	return i.merged
+}
+
+// refTo returns the $ref path of a schema in the joined document.
+func (i *viewIndex) refTo(name string) string {
+	return schemaRefPath(name, i.version)
+}
+
+// aliasView returns the view an alias is compared through, which also follows
+// the collapses made so far. targetsFirst settles what an alias points at before
+// the alias, so two of them are one exactly when their targets ended up as one
+// (#742).
+func (i *viewIndex) aliasView(name string) *refView {
+	view := &refView{}
+	if own := i.view(name); own != nil {
+		*view = *own
+	}
+	view.collapsed = i.collapsed
+	return view
+}
+
+// isAlias reports whether a schema is only a $ref, documentation aside.
+func isAlias(schema *parser.Schema) bool {
+	if schema == nil || schema.Ref == "" {
+		return false
+	}
+	rest := *schema
+	rest.Ref = ""
+	return isEmptySchema(&rest)
+}
+
+// targetsFirst orders groups so that one holding an alias comes after the group
+// the alias points into. Aliases that point at each other in a circle have no
+// such order, and keep their renames.
+func targetsFirst(groups [][]string, schemas map[string]*parser.Schema, views *viewIndex) [][]string {
+	groupOf := make(map[string]int)
+	for i, group := range groups {
+		for _, name := range group {
+			groupOf[views.refTo(name)] = i
+		}
+	}
+
+	ordered := make([][]string, 0, len(groups))
+	visited := make([]bool, len(groups))
+	var place func(i int)
+	place = func(i int) {
+		if visited[i] {
+			return
+		}
+		visited[i] = true
+		for _, name := range groups[i] {
+			if !isAlias(schemas[name]) {
+				continue
+			}
+			if target, ok := groupOf[views.view(name).ref(schemas[name].Ref)]; ok {
+				place(target)
+			}
+		}
+		ordered = append(ordered, groups[i])
+	}
+	for i := range groups {
+		place(i)
+	}
+	return ordered
 }
 
 // collapseGroups returns the sets of names a collapse may consider, one per
@@ -228,6 +300,10 @@ func partitionEquivalent(
 
 	for _, name := range group {
 		schema := schemas[name]
+		view := views.view
+		if isAlias(schema) {
+			view = views.aliasView
+		}
 		// The hash is a pre-filter, bounding the comparison when a group's
 		// members mostly differ. It reads reference spellings rather than what
 		// they resolve to, so two schemas that reach the same target by
@@ -243,7 +319,7 @@ func partitionEquivalent(
 			// rewrite. Comparing what the documents literally say instead merges
 			// schemas whose references diverge further down: see refView.
 			if compareSchemas(schemas[representative], schema, opts,
-				views.view(representative), views.view(name)).Equivalent {
+				view(representative), view(name)).Equivalent {
 				classes[index] = append(classes[index], name)
 				placed = true
 				break

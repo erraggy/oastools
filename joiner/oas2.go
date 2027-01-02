@@ -116,6 +116,9 @@ func (j *Joiner) joinOAS2Documents(docs []parser.ParseResult, opening JoinWarnin
 		owner = ownersOAS2(sources)
 	}
 	if !result.scope.empty() {
+		if err := result.scope.checkMergedAliases(owner); err != nil {
+			return nil, err
+		}
 		j.collapseDeferredRenames(joined.Definitions, owner, result)
 	}
 
@@ -283,6 +286,7 @@ func (j *Joiner) mergeOAS2Definitions(joined, source *parser.OAS2Document, ctx d
 					eqResult := CompareSchemasWithOptions(joined.Definitions[effectiveName], schema, j.buildCompareOptions(mode))
 					if eqResult.Equivalent {
 						// Schemas are equivalent, keep existing and skip
+						result.scope.registerMerged(sectionDefinition, effectiveName, joined.Definitions[effectiveName], schema)
 						line, col := j.getLocation(ctx.filePath, fmt.Sprintf("$.definitions.%s", name))
 						result.AddWarning(NewSchemaDedupWarning(effectiveName, sectionDefinition, ctx.name(), line, col))
 						j.recordCollisionEvent(result, effectiveName, leftSource, ctx.filePath, schemaStrategy, resolutionDeduplicated, "")

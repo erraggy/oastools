@@ -227,7 +227,8 @@
 // renames. That reaches what StrategyRenameRight followed by
 // SemanticDeduplication reaches, without renaming and rewriting twice. Schemas
 // that only become interchangeable once the schemas they reference have been
-// merged need SemanticDeduplication enabled as well; see the package deep dive.
+// merged need SemanticDeduplication enabled as well, unless they are only a $ref;
+// see the package deep dive.
 //
 // See the examples in example_test.go for more configuration patterns.
 //

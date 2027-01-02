@@ -1192,6 +1192,16 @@ func TestIsEmptySchema(t *testing.T) {
 			schema: &parser.Schema{CollectionFormat: "csv"},
 			want:   false,
 		},
+		{
+			name:   "with $ref",
+			schema: &parser.Schema{Ref: "#/components/schemas/User"},
+			want:   false,
+		},
+		{
+			name:   "with $dynamicRef",
+			schema: &parser.Schema{DynamicRef: "#node"},
+			want:   false,
+		},
 	}
 
 	for _, tt := range tests {
