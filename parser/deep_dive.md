@@ -252,6 +252,7 @@ components:
 - **A cycle through several schemas** (`A` to `B` to `C` to `A`) is unrolled from wherever it is entered until it returns to a schema already on the way.
 - **A chain**: `Chain` becomes `{type: string}`, the end of the chain. Each link of a chain is on the way as well, so given `X: {$ref: Y}` and `Y: {properties: {back: {$ref: X}}}`, a use of `X` becomes `Y` with `back` left as `{$ref: X}`.
 - **Keys beside a `$ref`** that is replaced, such as a `description`, are dropped, whatever the OAS version. In OAS 3.1 they carry meaning (a Reference Object's `summary` and `description` override the target's, and a Schema Object's other keywords apply beside its `$ref`), so `{$ref: '#/components/schemas/Name', description: a name}` resolves to `{type: string}`, losing the description.
+- **A Path Item `$ref`** under `paths`, `webhooks` or `components.pathItems` puts a copy of each operation where the `$ref` was. `Operation.ResolvedFrom` holds the reference it was copied from (`#/components/pathItems/Pets`, the last one of a chain), so a check over all operations can count it once. It is empty on an operation the document writes in place, and never written to JSON or YAML.
 - **A target used in many places** resolves to the same value at each. With `ResolveRefs`, a target that is not on a cycle and leads to none is one value shared by every place in `ParseResult.Data`.
 - **A target that leads to a cycle without being on one** is inlined at each use, holding the cycle unrolled as above.
 - **`#`** (the whole document) is never inlined.

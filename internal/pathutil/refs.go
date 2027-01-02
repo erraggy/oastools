@@ -244,6 +244,16 @@ func PathItemRef(name string) string {
 	return RefPrefixPathItems + EscapeRefToken(name)
 }
 
+// PathRef builds "#/paths/{name}".
+func PathRef(name string) string {
+	return "#/paths/" + EscapeRefToken(name)
+}
+
+// WebhookRef builds "#/webhooks/{name}" (OAS 3.1+ only).
+func WebhookRef(name string) string {
+	return "#/webhooks/" + EscapeRefToken(name)
+}
+
 // TokenSpellings lists the names a reference token may denote, in the order to
 // try them: the token with its "~1" and "~0" escapes undone, which is what RFC
 // 6901 says it means and what [ResolvePointer] reads, then as written, then

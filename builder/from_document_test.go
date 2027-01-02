@@ -763,9 +763,7 @@ components:
 			doc, ok := result.Document.(*parser.OAS3Document)
 			require.True(t, ok)
 
-			b := FromDocument(doc)
-			assert.False(t, b.repeatsAnOperationID(), "no repeat to sort out")
-			built, err := b.BuildOAS3()
+			built, err := FromDocument(doc).BuildOAS3()
 			require.NoError(t, err)
 			if tt.path != "" {
 				assert.NotNil(t, built.Paths[tt.path])
@@ -781,11 +779,11 @@ components:
 	}
 }
 
-// TestFromDocumentLeavesComponentPathItemsOutOfTheOperationIDCheck builds a
+// TestFromDocumentCountsAResolvedPathItemOnce builds a
 // document, parsed with its references resolved, where /a and /b repeat an
 // operationId and /pets references a component path item: only the repeat is
 // reported, and the component's operation is not counted a second time.
-func TestFromDocumentLeavesComponentPathItemsOutOfTheOperationIDCheck(t *testing.T) {
+func TestFromDocumentCountsAResolvedPathItemOnce(t *testing.T) {
 	spec := `openapi: 3.1.0
 info:
   title: t
@@ -986,8 +984,8 @@ func validatorDuplicateOperationIDs(t *testing.T, doc *parser.OAS3Document) []st
 }
 
 // TestFromDocumentOperationIDCheckAgreesWithTheValidator holds the build-time
-// duplicate operationId check over paths and webhooks to what the validator
-// reports for the same document.
+// duplicate operationId check over paths, webhooks and component path items to
+// what the validator reports for the same document.
 func TestFromDocumentOperationIDCheckAgreesWithTheValidator(t *testing.T) {
 	get := func(id string) *parser.PathItem {
 		return &parser.PathItem{Get: &parser.Operation{OperationID: id}}
@@ -1026,6 +1024,68 @@ func TestFromDocumentOperationIDCheckAgreesWithTheValidator(t *testing.T) {
 			},
 			want:          []string{"POST hook: x first at GET /a"},
 			wantValidator: []string{"webhooks.hook.post"},
+		},
+		{
+			name: "a path and a component path item",
+			doc: func() *parser.OAS3Document {
+				return &parser.OAS3Document{
+					OpenAPI:    "3.2.0",
+					Info:       info,
+					Paths:      parser.Paths{"/a": get("x")},
+					Components: &parser.Components{PathItems: map[string]*parser.PathItem{"shared": get("x")}},
+				}
+			},
+			want:          []string{"GET shared: x first at GET /a"},
+			wantValidator: []string{"components.pathItems.shared.get"},
+		},
+		{
+			name: "two component path items",
+			doc: func() *parser.OAS3Document {
+				return &parser.OAS3Document{
+					OpenAPI:    "3.2.0",
+					Info:       info,
+					Components: &parser.Components{PathItems: map[string]*parser.PathItem{"b": get("x"), "a": get("x")}},
+				}
+			},
+			want:          []string{"GET b: x first at component path item a (GET)"},
+			wantValidator: []string{"components.pathItems.b.get"},
+		},
+		{
+			name: "copies of one component path item, and a path with its id",
+			doc: func() *parser.OAS3Document {
+				shared := func() *parser.PathItem {
+					item := get("x")
+					item.Get.ResolvedFrom = "#/components/pathItems/shared"
+					return item
+				}
+				return &parser.OAS3Document{
+					OpenAPI:    "3.2.0",
+					Info:       info,
+					Paths:      parser.Paths{"/a": get("x"), "/b": shared(), "/c": shared()},
+					Components: &parser.Components{PathItems: map[string]*parser.PathItem{"shared": get("x")}},
+				}
+			},
+			want:          []string{"GET /b: x first at GET /a"},
+			wantValidator: []string{"paths./b.get"},
+		},
+		{
+			name: "an operation added under one method to two copies",
+			doc: func() *parser.OAS3Document {
+				shared := func() *parser.PathItem {
+					item := get("x")
+					item.Get.ResolvedFrom = "#/components/pathItems/shared"
+					item.Post = &parser.Operation{OperationID: "y"}
+					return item
+				}
+				return &parser.OAS3Document{
+					OpenAPI:    "3.2.0",
+					Info:       info,
+					Paths:      parser.Paths{"/a": shared(), "/b": shared()},
+					Components: &parser.Components{PathItems: map[string]*parser.PathItem{"shared": get("x")}},
+				}
+			},
+			want:          []string{"POST /b: y first at POST /a"},
+			wantValidator: []string{"paths./b.post"},
 		},
 		{
 			name: "distinct ids everywhere",

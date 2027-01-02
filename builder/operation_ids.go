@@ -3,6 +3,8 @@ package builder
 import (
 	"github.com/erraggy/oastools/internal/httputil"
 	"github.com/erraggy/oastools/internal/maputil"
+	"github.com/erraggy/oastools/internal/operationid"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -10,52 +12,71 @@ import (
 // operationId an earlier operation of the document already uses. Paths come
 // before webhooks, each in sorted order with its methods sorted, so the
 // operation an error names as first does not depend on the order of the calls
-// that built the document. Operations under components.pathItems and callbacks
-// are not counted.
+// that built the document. Those under components.pathItems come last, as in the
+// validator, and a copy of an operation in a resolved document is not counted
+// again. Operations in callbacks are not counted.
 func (b *Builder) duplicateOperationIDErrors() []*BuilderError {
 	if !b.repeatsAnOperationID() {
 		return nil
 	}
 	var errs []*BuilderError
-	first := make(map[string]operationLocation)
+	var seen operationid.Seen[operationLocation]
 	for _, items := range []struct {
 		byName    map[string]*parser.PathItem
-		isWebhook bool
-	}{{b.paths, false}, {b.webhooks, true}} {
+		refTo     func(name string) string
+		component ComponentType
+	}{
+		{b.paths, pathutil.PathRef, ComponentOperation},
+		{b.webhooks, pathutil.WebhookRef, ComponentWebhook},
+		{b.componentPathItems(), pathutil.PathItemRef, ComponentPathItem},
+	} {
 		for _, name := range maputil.SortedKeys(items.byName) {
 			item := items.byName[name]
 			if item == nil {
 				continue
 			}
+			ref := items.refTo(name)
 			ops := parser.GetOperations(item, b.version)
 			for _, key := range maputil.SortedKeys(ops) {
-				if ops[key] == nil || ops[key].OperationID == "" {
+				op := ops[key]
+				if op == nil {
 					continue
 				}
-				id := ops[key].OperationID
-				method := httputil.RequestMethod(key)
-				if loc, used := first[id]; used {
-					if items.isWebhook {
-						errs = append(errs, NewDuplicateWebhookOperationIDError(id, name, method, &loc))
-					} else {
-						errs = append(errs, NewDuplicateOperationIDError(id, method, name, &loc))
-					}
+				at := operationLocation{
+					Method:      httputil.RequestMethod(key),
+					Path:        name,
+					IsWebhook:   items.component == ComponentWebhook,
+					isComponent: items.component == ComponentPathItem,
+				}
+				first, duplicate := seen.Add(operationid.Of(ref, op.ResolvedFrom, key, op.OperationID), at)
+				if !duplicate {
 					continue
 				}
-				first[id] = operationLocation{Method: method, Path: name, IsWebhook: items.isWebhook}
+				err := NewDuplicateOperationIDError(op.OperationID, at.Method, name, &first)
+				err.Component = items.component
+				errs = append(errs, err)
 			}
 		}
 	}
 	return errs
 }
 
+// componentPathItems returns the component path items of the document the
+// builder was given, if any. The builder adds none of its own.
+func (b *Builder) componentPathItems() map[string]*parser.PathItem {
+	if b.source3 == nil || b.source3.Components == nil {
+		return nil
+	}
+	return b.source3.Components.PathItems
+}
+
 // repeatsAnOperationID reports whether two operations of the document may
 // share an operationId, which says whether the sorted pass is needed. It reads
 // every operation field of a Path Item whatever the version, in no particular
 // order and without building a map for each, so it may say yes for a document
-// whose repeat is in a field the version lacks or in an additionalOperations
-// entry keyed by a fixed field's name, and never says no for one that has a
-// repeat.
+// whose repeat is in a field the version lacks, in an additionalOperations
+// entry keyed by a fixed field's name or in a copy a resolved document holds,
+// and never says no for one that has a repeat.
 func (b *Builder) repeatsAnOperationID() bool {
 	var seen map[string]struct{}
 	repeats := func(op *parser.Operation) bool {
@@ -71,7 +92,7 @@ func (b *Builder) repeatsAnOperationID() bool {
 		seen[op.OperationID] = struct{}{}
 		return false
 	}
-	for _, byName := range [...]map[string]*parser.PathItem{b.paths, b.webhooks} {
+	for _, byName := range [...]map[string]*parser.PathItem{b.paths, b.webhooks, b.componentPathItems()} {
 		for _, item := range byName {
 			if item == nil {
 				continue

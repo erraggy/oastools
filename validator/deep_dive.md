@@ -722,7 +722,7 @@ components:
 
 **Errors:**
 
-- Duplicate `operationId` values across operations, webhooks, callbacks and `components.pathItems`
+- Duplicate `operationId` values across operations, webhooks, callbacks and `components.pathItems`. In a document parsed with `parser.WithResolveRefs(true)` each `$ref` to a path item is a copy of it, and an operation is counted once however many copies there are (`parser.Operation.ResolvedFrom` says which are)
 
 **Best Practice Warnings:**
 

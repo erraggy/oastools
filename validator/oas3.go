@@ -8,7 +8,9 @@ import (
 	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/naming"
+	"github.com/erraggy/oastools/internal/operationid"
 	"github.com/erraggy/oastools/internal/paramutil"
+	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -72,7 +74,7 @@ func (v *Validator) validateOAS3Info(doc *parser.OAS3Document, result *Validatio
 
 // validateOAS3OperationIds validates that operationIds are unique across the document
 func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *ValidationResult, baseURL string) {
-	operationIds := make(map[string]operationSite) // map of operationId -> where first seen
+	var seen operationid.Seen[operationSite]
 
 	// Check paths
 	if doc.Paths != nil {
@@ -84,7 +86,7 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 
 			operations := parser.GetOperations(pathItem, doc.OASVersion)
 
-			v.checkDuplicateOperationIds(pathItem, operations, "paths", pathPattern, operationIds, result, baseURL)
+			v.checkDuplicateOperationIds(pathItem, operations, "paths", pathPattern, pathutil.PathRef(pathPattern), &seen, result, baseURL)
 		}
 	}
 
@@ -97,7 +99,7 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 
 		operations := parser.GetOperations(pathItem, doc.OASVersion)
 
-		v.checkDuplicateOperationIds(pathItem, operations, "webhooks", webhookName, operationIds, result, baseURL)
+		v.checkDuplicateOperationIds(pathItem, operations, "webhooks", webhookName, pathutil.WebhookRef(webhookName), &seen, result, baseURL)
 	}
 
 	// Check reusable path items (OAS 3.1+).
@@ -109,11 +111,10 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 	// here: each entry counts exactly once, however many places `$ref` it, and
 	// whether or not anything does.
 	//
-	// Once rather than per use site, because a path item `$ref` is preserved
-	// verbatim rather than resolved in place. A use site carries no operations of
-	// its own, so it cannot double-count against the declaration, and counting
-	// resolved sites instead would make a twice-referenced path item collide with
-	// itself.
+	// Once rather than per use site, so a twice-referenced path item does not
+	// collide with itself. A `$ref` kept as written carries no operations of its
+	// own; where the parser resolved it, the use site holds a copy, which seen
+	// knows by its source and counts with the original (#773).
 	//
 	// An unreferenced entry counts too. It describes nothing today, but an
 	// `operationId` duplicating a live one is one `$ref` away from mattering.
@@ -130,7 +131,7 @@ func (v *Validator) validateOAS3OperationIds(doc *parser.OAS3Document, result *V
 
 			operations := parser.GetOperations(pathItem, doc.OASVersion)
 
-			v.checkDuplicateOperationIds(pathItem, operations, "components.pathItems", name, operationIds, result, baseURL)
+			v.checkDuplicateOperationIds(pathItem, operations, "components.pathItems", name, pathutil.PathItemRef(name), &seen, result, baseURL)
 		}
 	}
 }

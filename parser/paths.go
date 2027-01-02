@@ -75,6 +75,13 @@ type Operation struct {
 	Consumes []string `yaml:"consumes,omitempty" json:"consumes,omitzero"` // OAS 2.0
 	Produces []string `yaml:"produces,omitempty" json:"produces,omitzero"` // OAS 2.0
 	Schemes  []string `yaml:"schemes,omitempty" json:"schemes,omitempty"`  // OAS 2.0
+	// ResolvedFrom is the reference to the path item this operation is written in,
+	// when [WithResolveRefs] copied it to a path item of `paths`, `webhooks` or
+	// `components.pathItems` that the document writes as that $ref. For a chain of
+	// references within the document it is the last one, as a JSON Pointer with no
+	// percent-encoding ("#/components/pathItems/Pets"). It is never written to JSON
+	// or YAML, and two operations that differ only in it are equal.
+	ResolvedFrom string `yaml:"-" json:"-"`
 	// Extra holds each key of the object that has no field here: the specification
 	// extensions (keys starting with "x-") and any key the specification does not
 	// define.
