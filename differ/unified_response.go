@@ -247,6 +247,9 @@ func (d *Differ) diffMediaTypeInUnified(source, target *parser.MediaType, catego
 	// Compare schemas if present
 	d.diffWholeSchemaUnified(source.Schema, target.Schema, category, path+".schema", result)
 
+	// OAS 3.2+ sequential media type: itemSchema
+	d.diffMediaTypeItemSchemaUnified(source.ItemSchema, target.ItemSchema, category, path+".itemSchema", SeverityInfo, result)
+
 	// Compare MediaType extensions
 	d.diffExtrasUnified(source.Extra, target.Extra, path, result)
 }
