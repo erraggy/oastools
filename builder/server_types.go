@@ -27,12 +27,19 @@ type Request struct {
 	PathParams map[string]any
 
 	// QueryParams contains the extracted and validated query parameters.
+	// With validation disabled, the dispatcher uses the URL-decoded keys from
+	// r.URL.Query(). For ?f%5Ba%5D=1&n=2&n=3, QueryParams["f[a]"] == "1"
+	// and QueryParams["n"] holds []string{"2", "3"}.
 	QueryParams map[string]any
 
 	// HeaderParams contains the extracted and validated header parameters.
+	// With validation disabled, this map is empty. Handlers can read
+	// headers directly from req.HTTPRequest.Header.
 	HeaderParams map[string]any
 
 	// CookieParams contains the extracted and validated cookie parameters.
+	// With validation disabled, this map is empty. Handlers can read
+	// cookies directly from req.HTTPRequest.Cookie(name).
 	CookieParams map[string]any
 
 	// Body is the unmarshaled request body (typically a map or struct).

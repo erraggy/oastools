@@ -26,6 +26,10 @@ func WithStdlibRouter() ServerBuilderOption {
 
 // WithoutValidation disables automatic request validation.
 // Use when validation is handled elsewhere or for maximum performance.
+//
+// The dispatcher uses the URL-decoded keys from r.URL.Query() for QueryParams.
+// For ?f%5Ba%5D=1&n=2&n=3, QueryParams["f[a]"] == "1" and QueryParams["n"]
+// holds []string{"2", "3"}. HeaderParams and CookieParams are empty.
 func WithoutValidation() ServerBuilderOption {
 	return func(cfg *serverBuilderConfig) {
 		cfg.enableValidation = false
