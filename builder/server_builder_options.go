@@ -59,7 +59,9 @@ func WithNotFoundHandler(handler http.Handler) ServerBuilderOption {
 // WithMethodNotAllowedHandler sets the handler that serves the 405 for a
 // request whose path the document has, without an operation for the method. The
 // Allow header listing the path's methods is already set when the handler is
-// called, and is empty for a path with no operation at all. It is called whether or not request validation is enabled, since
+// called, and is empty for a path with no operation at all. It lists the methods
+// of the first path that fits the request: another templated path that fits it
+// too may have a method of its own, which the header then leaves out. It is called whether or not request validation is enabled, since
 // routing runs first. Default: a plain-text "Method Not Allowed" response.
 func WithMethodNotAllowedHandler(handler http.Handler) ServerBuilderOption {
 	return func(cfg *serverBuilderConfig) {

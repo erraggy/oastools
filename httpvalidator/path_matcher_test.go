@@ -1,6 +1,8 @@
 package httpvalidator
 
 import (
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -288,6 +290,40 @@ func TestPathMatcherSet_Specificity(t *testing.T) {
 		assert.Equal(t, "/users/me/profile", template)
 	})
 
+	// The order of a router that searches a tree, such as chi, which is what runs
+	// the operation.
+	for _, tt := range []struct {
+		path, first, second string
+	}{
+		{"/books/settings", "/books/{id}", "/{entity}/settings"},
+		{"/a/b/a-long-literal", "/a/{x}/{y}", "/{x}/b/a-long-literal"},
+		{"/v1/books/settings", "/v1/books/{id}", "/v1/{entity}/settings"},
+		{"/a/b/c", "/{x}/b/{z}", "/{x}/{y}/c"},
+		{"/jobs/7:stop", "/jobs/{id}:stop", "/jobs/{id}"},
+		{"/jobs/job-7.json", "/jobs/job-{id}", "/jobs/{id}.json"},
+		{"/a-b", "/{x}-b", "/{x}-{y}"},
+		{"/ab", "/a{x}", "/{x}{y}"},
+		{"/a.b-c", "/{x}-{y}", "/{x}.{y}"},
+		{"/a.b-c/d", "/{x}-{y}/{z}", "/{x}.{y}/d"},
+		{"/pets/1", "/pets/{a}", "/pets/{b}"},
+		{"/files/a.txt", "/files/{name}.{ext}", "/files/{name}"},
+		{"/reports/2024-05-06", "/reports/{year}-{month}-{day}", "/reports/{id}"},
+	} {
+		t.Run(tt.first+" before "+tt.second, func(t *testing.T) {
+			for _, templates := range [][]string{{tt.first, tt.second}, {tt.second, tt.first}} {
+				pms, err := NewPathMatcherSet(templates)
+				require.NoError(t, err)
+				for _, matcher := range pms.matchers {
+					matched, _ := matcher.Match(tt.path)
+					require.True(t, matched, "both fit the path")
+				}
+				template, _, found := pms.Match(tt.path)
+				assert.True(t, found)
+				assert.Equal(t, tt.first, template)
+			}
+		})
+	}
+
 	t.Run("alphabetical tiebreaker", func(t *testing.T) {
 		pms, _ := NewPathMatcherSet([]string{
 			"/pets/{a}",
@@ -356,4 +392,75 @@ func TestPathMatcher_EdgeCases(t *testing.T) {
 		assert.Equal(t, "1", params["x"])
 		assert.Equal(t, "2", params["y"])
 	})
+}
+
+func TestNewPathMatcherReadsALongSegmentOnce(t *testing.T) {
+	cost := func(size int) uint64 {
+		template := "/" + strings.Repeat("a", size)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		_, err := NewPathMatcher(template)
+		runtime.ReadMemStats(&after)
+		require.NoError(t, err)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	small, large := cost(20_000), cost(80_000)
+	assert.Less(t, large, 6*small, "four times the text is about four times the memory, and sixteen times when each byte copies the segment")
+}
+
+func TestFitsInTree(t *testing.T) {
+	for _, tt := range []struct {
+		template, path string
+		want           bool
+		values         []string
+	}{
+		{"/files/{n}.json", "/files/a.json", true, []string{"a"}},
+		{"/files/{n}.json", "/files/a.b.json", false, nil},
+		{"/files/{n}.json", "/files/a", false, nil},
+		{"/files/{n}.json", "/files/a/b.json", false, nil},
+		{"/files/{n}:go", "/files/:go", true, []string{""}},
+		{"/files/f-{n}", "/files/f-", false, nil},
+		{"/files/f-{n}", "/files/f-1", true, []string{"1"}},
+		{"/files/{n}", "/files/", false, nil},
+		{"/{a}/b", "//b", true, []string{""}},
+		{"/{a}/b", "/a/c", false, nil},
+		{"/{a}/b", "/a/b/c", false, nil},
+		{"/a/b", "/a", false, nil},
+		{"/{a}.{b}", "/x.y.z", true, []string{"x", "y.z"}},
+		{"/{a}-{b}/k", "/x-/k", true, []string{"x", ""}},
+		{"/{a}-{b}", "/x-", false, nil},
+		{"/{a}{b}", "/xyz", true, []string{"", "xyz"}},
+		{"/{a}{b}", "/x{y", true, []string{"x", "{y"}},
+		{"/{a}{b}.json", "/xyz.json", true, []string{"", "xyz"}},
+	} {
+		var values []string
+		assert.Equal(t, tt.want, fitsInTree(tt.template, tt.path, &values), "%s %s", tt.template, tt.path)
+		assert.Equal(t, tt.want, fitsInTree(tt.template, tt.path, nil), "%s %s", tt.template, tt.path)
+		if tt.want {
+			assert.Equal(t, tt.values, values, "%s %s", tt.template, tt.path)
+		}
+	}
+}
+
+func TestFirstInTree(t *testing.T) {
+	for _, tt := range []struct {
+		a, b           routeText
+		aFirst, bFirst bool
+	}{
+		{routeText{"", "/files/a.json"}, routeText{"", "/files/{n}.json"}, true, false},
+		{routeText{"", "/files/{n}.json"}, routeText{"", "/files/{n}"}, true, false},
+		{routeText{"", "/files/{n}.json/x"}, routeText{"", "/files/{m}/x"}, true, false},
+		{routeText{"", "/files/{n}.json"}, routeText{"", "/files/{m}.{ext}"}, true, false},
+		{routeText{"", "/{a}/b"}, routeText{"", "/{b}/{c}"}, true, false},
+		{routeText{"", "/{x}.json"}, routeText{"", "/{x}-{y}"}, false, false}, // the one added first
+		{routeText{"", "/{x}"}, routeText{"", "/{y}"}, true, true},
+		{routeText{"/v1", "/{x}"}, routeText{"", "/{v}/{x}"}, true, false},
+		{routeText{"/v1", "/{x}"}, routeText{"", "/v1/{x}.json"}, false, true},
+		// A base path is literal text whatever it holds.
+		{routeText{"/a{b", "/{x}.json"}, routeText{"/a{b", "/{x}"}, true, false},
+		{routeText{"/{b}", "/x"}, routeText{"", "/{b}/x"}, true, false},
+	} {
+		assert.Equal(t, tt.aFirst, firstInTree(tt.a, tt.b), "%v %v", tt.a, tt.b)
+		assert.Equal(t, tt.bFirst, firstInTree(tt.b, tt.a), "%v %v", tt.b, tt.a)
+	}
 }
