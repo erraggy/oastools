@@ -500,6 +500,16 @@ func main() {
 
 The validator performs comprehensive checks across all document sections. Understanding what's validated helps you interpret results and know what to expect.
 
+### Numbers With No JSON Form
+
+YAML can write an infinity and a NaN (`.inf`, `-.inf`, `.nan`) and JSON cannot, so a parsed document that holds one gets an error wherever it stands: a schema's `maximum` or `default`, an example, or an extension.
+
+```text
+components.schemas.N.maximum: The number .inf has no JSON form, so a document cannot hold it
+```
+
+A value that several references share is reported once. A document built in Go, whose `ParseResult` has no `Data`, is not searched.
+
 ### Version-Specific Field Gating
 
 A field is reported when the document's declared version does not define it. A
@@ -863,6 +873,7 @@ appears, so the same checks apply in each place.
 - `$ref` targets must resolve to existing schemas
 - Nested schema structures (`allOf`, `oneOf`, `anyOf`, `not`, `properties`, `items`, `additionalProperties`), and from OAS 3.1 those under `prefixItems`, `contains`, `patternProperties`, `propertyNames`, `dependentSchemas`, `if`, `then`, `else`, `contentSchema`, `$defs`, `unevaluatedItems` and `unevaluatedProperties`
 - `enum` members must match `type`; a mismatch is a warning. `null` is accepted with `nullable: true` at 3.0 and `x-nullable: true` at 2.0, integers beyond int64 are accepted, and NaN and infinity are not
+- `nullable: true` from OAS 3.1, which removed the keyword, is a warning that says how to admit null instead. The fixer rewrites it where the schema has a `type`, unless a `oneOf`, `not` or `if` around it could then refuse null
 - `minimum` above `maximum`, or `minLength` above `maxLength`, is a warning
 - `type` names a type: see [Type Names](#type-names)
 - `required` names need not appear in `properties`, since composition and `additionalProperties` can supply them

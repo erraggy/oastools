@@ -99,9 +99,10 @@ func repeatedTexts(text string) map[string]string {
 
 		"discriminator of many unions":    schemas("{propertyName: "+text+"}", repeated("    U%d: {discriminator: *x, oneOf: [{type: string}]}\n")),
 		"discriminator over many members": schemas("{type: string}", "    U:\n      discriminator: {propertyName: "+text+"}\n      oneOf: [*x"+again+"]\n"),
-		"mapping value":                   schemas("{propertyName: k, mapping: {"+text+": '#/components/schemas/U0'}}", repeated("    U%d: {discriminator: *x, oneOf: [{type: string}]}\n")),
-		"mapping reference":               schemas("t", "    U:\n      oneOf: [{type: string}]\n      discriminator:\n        propertyName: k\n        mapping:\n          first: &r '#/components/schemas/"+text+"'\n"+repeated("          m%d: *r\n")),
-		"member reference":                schemas("{$ref: '#/components/schemas/"+text+"'}", "    U: {oneOf: [*x"+again+"]}\n"),
+		"mapping value":                   schemas("{propertyName: k, mapping: {"+text+": A}}", "    A: {type: object}\n"+repeated("    U%d: {discriminator: *x, oneOf: [{$ref: '#/components/schemas/A'}]}\n")),
+		"mapping reference":               schemas("t", "    U:\n      oneOf: [{$ref: &r '#/components/schemas/"+text+"'}]\n      discriminator:\n        propertyName: k\n        mapping:\n          first: *r\n"+repeated("          m%d: *r\n")),
+		"member reference":                schemas("{$ref: '#/components/schemas/"+text+"'}", repeated("    U%d: {oneOf: [*x]}\n")),
+		"allOf of a union":                schemas("t", "    V: {oneOf: [{type: string}]}\n    U:\n      allOf:\n        - $ref: '#/components/schemas/V'\n        - properties:\n            "+text+": {type: string}\n"+repeated("            p%d: {type: string}\n")),
 		"allOf reference":                 schemas("{$ref: '#/components/schemas/"+text+"'}", "    U: {allOf: [*x"+again+"]}\n"),
 		"allOf property":                  schemas("{properties: {"+text+": {type: string}}}", "    U: {allOf: [*x"+again+"]}\n"),
 		"property of many schemas":        schemas("{type: object, properties: {"+text+": {type: string}}}", repeated("    U%d: *x\n")),
@@ -449,6 +450,16 @@ func TestAlignmentIsWhatFormattingAdds(t *testing.T) {
 	assert.Zero(t, alignment([]byte("func f() {\n\ta b\n\tlonger c\n}\n")))
 	assert.Zero(t, alignment([]byte("type A struct {")))
 	assert.Zero(t, alignment(nil))
+}
+
+// A type declared in a function is aligned as one outside is.
+func TestAlignmentCountsATypeInAFunction(t *testing.T) {
+	const source = "package api\n\nfunc f() {\n\ttype own struct {\n\t\tA int\n\t\tALongerName string\n\t}\n\tg(1)\n\tlongStatement := own{}\n}\n"
+	formatted, err := formatAndFixImports("generated.go", []byte(source))
+	require.NoError(t, err)
+	estimate := len(source) + alignment([]byte(source))
+	assert.GreaterOrEqual(t, estimate, len(formatted))
+	assert.LessOrEqual(t, estimate, len(formatted)+10)
 }
 
 func TestAlignmentCoversEveryFileGenerated(t *testing.T) {

@@ -604,7 +604,7 @@ paths:
 	// Use default fixer (no explicit enabled fixes for stub)
 	result, err := FixWithOptions(
 		WithParsed(*parseResult),
-		// Default EnabledFixes covers only the path parameter fixes
+		// Default EnabledFixes leaves the stub fix out
 	)
 	require.NoError(t, err)
 

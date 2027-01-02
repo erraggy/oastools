@@ -116,7 +116,7 @@ order sha256 aa08ee91a99e3fcce71360e607a5dae06bb9df6feeab6319d220755a14f85674
 files 5  types 13  operations 8
 issues: critical 0  warning 1  info 0
   warning paths./trips/{id}.additionalOperations.SUBSCRIBE: custom method SUBSCRIBE is not supported: no code is generated for the operation
-go files 4  sha256 f3865e15757508a0b9cc44d6fb722cb395a88a0ba8230065afe6e571c03798ce
+go files 4  sha256 67bf56a49f41cbc375ee6e7c0f86edff01b2d28333806fd2fff853e4128ef055
 other files (not hashed): README.md
 
 == diff with itself
@@ -124,8 +124,28 @@ changes 0
 
 == join with itself (accept-left)
 version 3.2.0
-collisions 40: 20 reported by a collision warning, 20 not reported
-warnings 20
+collisions 40: 40 reported by a collision warning, 0 not reported
+warnings 40
+  warning component_collision components.examples.CreateBookingResponse201ApplicationJson: components.examples 'CreateBookingResponse201ApplicationJson' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.examples.GetBookingResponse200ApplicationJson: components.examples 'GetBookingResponse200ApplicationJson' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.examples.GetBookingsResponse200ApplicationJson: components.examples 'GetBookingsResponse200ApplicationJson' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.examples.GetStationsResponse200ApplicationJson: components.examples 'GetStationsResponse200ApplicationJson' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.examples.GetTripsResponse200ApplicationJson: components.examples 'GetTripsResponse200ApplicationJson' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.examples.QueryStationsResponse200ApplicationJson: components.examples 'QueryStationsResponse200ApplicationJson' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.examples.RequestBodyBookingApplicationJson: components.examples 'RequestBodyBookingApplicationJson' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.headers.Cache-Control: components.headers 'Cache-Control' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.headers.RateLimit: components.headers 'RateLimit' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.headers.Retry-After: components.headers 'Retry-After' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.parameters.limit: components.parameters 'limit' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.parameters.page: components.parameters 'page' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.responses.BadRequest: components.responses 'BadRequest' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.responses.Conflict: components.responses 'Conflict' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.responses.Forbidden: components.responses 'Forbidden' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.responses.InternalServerError: components.responses 'InternalServerError' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.responses.NotFound: components.responses 'NotFound' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.responses.TooManyRequests: components.responses 'TooManyRequests' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.responses.Unauthorized: components.responses 'Unauthorized' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
+  warning component_collision components.securitySchemes.OAuth2: components.securitySchemes 'OAuth2' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
   warning path_collision paths./bookings/{bookingId}/payment: path '/bookings/{bookingId}/payment' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
   warning path_collision paths./bookings/{bookingId}: path '/bookings/{bookingId}' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
   warning path_collision paths./bookings: path '/bookings' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
@@ -147,5 +167,5 @@ warnings 20
   warning schema_collision components.schemas.Wrapper-Collection: components.schemas 'Wrapper-Collection' kept existing value: source <corpus>/train-travel-3.2.yaml
   warning webhook_collision webhooks.newBooking: webhook 'newBooking' kept existing value: <corpus>/train-travel-3.2.yaml -> <corpus>/train-travel-3.2.yaml
 paths 6  operations 8  schemas 13
-output sha256 e92e1312159b0f8608601f3d2a3c7d1982233689652d99370bb032a1a4902f33
+output sha256 fe2e150e5e090033ea6be7168d48b6b9e5614802d95f7ab13b165a328305f47a
 changes from source 0

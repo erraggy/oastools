@@ -10,13 +10,13 @@ import (
 // newRefTracker creates a tracker with no document, for tests that record
 // references directly.
 func newRefTracker() *refTracker {
-	return &refTracker{}
+	return &refTracker{built: true}
 }
 
 // addRef records ref, written somewhere other than a schema, as used by op,
 // which is identified by its method, path, webhook flag and custom flag. It
-// clears every cached answer, so a lookup made before it does not keep a stale
-// one.
+// clears the index and every cached answer, so a lookup made before it leaves
+// nothing stale.
 func (rt *refTracker) addRef(ref string, op operationRef) {
 	id := slices.IndexFunc(rt.ops, func(known operationRef) bool {
 		return known.Method == op.Method && known.Path == op.Path &&
@@ -25,7 +25,9 @@ func (rt *refTracker) addRef(ref string, op operationRef) {
 	if id < 0 {
 		id = rt.addOperation(op)
 	}
-	rt.recordRef(ref, operationReferrer(id))
+	rt.refer(toParameter, ref, operationReferrer(id))
+	rt.recordRef(ref, rt.refIDs[refKey{toParameter, ref}])
+	rt.used = nameIndex{}
 	for _, uses := range rt.uses {
 		uses.counted = false
 	}

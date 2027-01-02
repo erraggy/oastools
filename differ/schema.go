@@ -16,24 +16,24 @@ type schemaPair struct {
 // schemaVisited tracks visited schema pairs during recursive traversal to detect cycles.
 // It uses pointer-based identity to detect when we encounter the same comparison pair.
 type schemaVisited struct {
-	visited map[schemaPair]string // schema pair -> first occurrence path
+	visited map[schemaPair]struct{}
 }
 
 // newSchemaVisited creates a new visited tracker for schema traversal.
 func newSchemaVisited() *schemaVisited {
 	return &schemaVisited{
-		visited: make(map[schemaPair]string),
+		visited: make(map[schemaPair]struct{}),
 	}
 }
 
-// enter marks a schema pair as visited at the given path.
+// enter marks a schema pair as visited.
 // Returns true if this exact pair was already visited.
-func (v *schemaVisited) enter(source, target *parser.Schema, path string) bool {
+func (v *schemaVisited) enter(source, target *parser.Schema) bool {
 	pair := schemaPair{source: source, target: target}
 	if _, exists := v.visited[pair]; exists {
 		return true
 	}
-	v.visited[pair] = path
+	v.visited[pair] = struct{}{}
 	return false
 }
 

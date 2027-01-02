@@ -92,12 +92,15 @@ changes 0
 
 == join with itself (accept-left)
 version 2.0
-collisions 336: 294 reported by a collision warning, 42 not reported
-warnings 294
-  messages 294  kinds 2
+collisions 336: 336 reported by a collision warning, 0 not reported
+warnings 336
+  messages 336  kinds 5
   157 x warning schema_collision definitions: definitions '_' kept existing value: source <corpus>/harbor-swagger.yaml
   137 x warning path_collision paths: path '_' kept existing value: <corpus>/harbor-swagger.yaml -> <corpus>/harbor-swagger.yaml
-  sha256 of all 294 lines 3b63e58c7374b8dcba7d7702284ccfb7e3b7b2775feb258c8692deed7c9991cd
+  28 x warning component_collision parameters: parameters '_' kept existing value: <corpus>/harbor-swagger.yaml -> <corpus>/harbor-swagger.yaml
+  13 x warning component_collision responses: responses '_' kept existing value: <corpus>/harbor-swagger.yaml -> <corpus>/harbor-swagger.yaml
+  1 x warning component_collision securityDefinitions: securityDefinitions '_' kept existing value: <corpus>/harbor-swagger.yaml -> <corpus>/harbor-swagger.yaml
+  sha256 of all 336 lines ca46119fe3e4336d8d46d92b8846c40ed4252b215ee848dad035546f05f1b0ce
 paths 137  operations 208  schemas 157
-output sha256 c1c8a6f43bb63d4d46c9c572b9987b2dad83aadaeb309f21da451a2ff19a7cae
+output sha256 2e63c37dddd2ddfe298c879e522f537370b266a48ac362bc2c1516a08f23368c
 changes from source 0

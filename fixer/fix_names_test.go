@@ -370,11 +370,6 @@ func TestCollectorWarningsAreTheFirstOfTheSortedList(t *testing.T) {
 	for name, collect := range map[string]func(c *RefCollector, count int){
 		"2.0": func(c *RefCollector, count int) { c.CollectOAS2(doc2(count)) },
 		"3.x": func(c *RefCollector, count int) { c.CollectOAS3(doc3(count)) },
-		"one pass": func(c *RefCollector, count int) {
-			c.poolPrefix = "x."
-			c.outsidePool = map[string]bool{}
-			c.CollectOAS3(doc3(count))
-		},
 	} {
 		for _, limit := range []int{0, 1, 7, 29, 30, 31} {
 			c := NewRefCollector()

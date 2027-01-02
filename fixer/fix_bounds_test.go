@@ -1,10 +1,8 @@
 package fixer
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"maps"
 	"math/rand/v2"
 	"runtime"
@@ -564,17 +562,4 @@ func TestALongListOfSkippedValuesIsQuotedInPart(t *testing.T) {
 	long := quotedList(slices.Repeat([]string{"abcdefgh"}, 1000), 1000)
 	assert.Less(t, len(long), 600)
 	assert.True(t, strings.HasSuffix(long, "abcdefgh, ... and 948 more"), long)
-}
-
-func TestWarningsLeftOutAreLoggedAsACount(t *testing.T) {
-	var logged bytes.Buffer
-	before := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
-	defer slog.SetDefault(before)
-
-	(&RefCollector{Warnings: []string{"one"}}).logWarnings()
-	assert.Contains(t, logged.String(), "detail=one")
-	assert.NotContains(t, logged.String(), "count=")
-	(&RefCollector{OmittedWarnings: 7}).logWarnings()
-	assert.Contains(t, logged.String(), "count=7")
 }

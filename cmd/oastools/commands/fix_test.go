@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -113,6 +114,7 @@ paths:
     get: {operationId: dup, responses: {"200": {description: ok}}}
 `
 	csvEnum := fixSpec(t, `{parameters: [{name: id, in: path, required: true, schema: {type: integer, enum: ["1,2,3"]}}], `+described+"}")
+	nullable := writeTestSpec(t, "nullable.yaml", "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /a/{id}: {get: {"+described+"}}\ncomponents: {schemas: {S: {type: string, nullable: true}}}\n")
 	tests := []struct {
 		name, spec string
 		flags      []string
@@ -121,6 +123,8 @@ paths:
 		{"nothing to fix", fixSpec(t, "{"+declaredID+", "+described+"}"), nil, "✓ No fixes needed - the output is valid\n"},
 		{"everything fixed", writeTestSpec(t, "dup.yaml", duplicates), []string{"--fix-duplicate-operationids"}, "✓ Applied 1 fix(es)\n"},
 		{"enum expanded", csvEnum, []string{"--expand-csv-enums"}, "✓ Applied 1 fix(es)\n"},
+		{"nullable fixed", nullable, nil, "✓ Applied 2 fix(es)\n"},
+		{"nullable left with the flag", nullable, []string{"--no-fix-nullable"}, "✓ Applied 1 fix(es)\n"},
 		{"enum left without the flag", csvEnum, nil, "✓ No fixes needed - the output is valid\n"},
 	}
 	for _, tt := range tests {
@@ -133,7 +137,7 @@ paths:
 
 				if slices.Contains(mode, "--dry-run") {
 					assert.NoFileExists(t, out)
-					assert.Contains(t, output, strings.Replace(tt.want, "✓ Applied 1 fix(es)", "⚡ Would apply 1 fix(es) (dry-run mode)", 1))
+					assert.Contains(t, output, regexp.MustCompile(`✓ Applied (\d) fix\(es\)`).ReplaceAllString(tt.want, "⚡ Would apply $1 fix(es) (dry-run mode)"))
 					return
 				}
 				assert.Contains(t, output, tt.want)

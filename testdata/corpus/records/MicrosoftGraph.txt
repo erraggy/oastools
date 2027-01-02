@@ -71,7 +71,7 @@ output validate (not strict): errors 0  warnings 0
 == generate (client, server, types)
 files 1314  types 5436  operations 18239
 issues: critical 0  warning 0  info 0
-go files 1313  sha256 6a7d2f7da156e26eaac2444cbdf214c439d1128f1dbc23e02f6ca15de6e6cbbb
+go files 1313  sha256 72c60ac3bb9f05b60b202368fa5cccc571033506d9d0281826dcd50e1ddde71d
 other files (not hashed): README.md
 
 == diff with itself
@@ -79,12 +79,16 @@ changes 0
 
 == join with itself (accept-left)
 version 3.0.4
-collisions 21791: 17240 reported by a collision warning, 4551 not reported
-warnings 17240
-  messages 17240  kinds 2
+collisions 21791: 21791 reported by a collision warning, 0 not reported
+warnings 21791
+  messages 21791  kinds 6
   11804 x warning path_collision paths: path '_' kept existing value: <corpus>/msgraph-openapi.yaml -> <corpus>/msgraph-openapi.yaml
   5436 x warning schema_collision components: components.schemas '_' kept existing value: source <corpus>/msgraph-openapi.yaml
-  sha256 of all 17240 lines 7640ca52597120c09c287fd4f053e99adf0cf87129cb791b6502f0361da5bcd9
+  3192 x warning component_collision components: components.examples '_' kept existing value: <corpus>/msgraph-openapi.yaml -> <corpus>/msgraph-openapi.yaml
+  1344 x warning component_collision components: components.responses '_' kept existing value: <corpus>/msgraph-openapi.yaml -> <corpus>/msgraph-openapi.yaml
+  10 x warning component_collision components: components.requestBodies '_' kept existing value: <corpus>/msgraph-openapi.yaml -> <corpus>/msgraph-openapi.yaml
+  5 x warning component_collision components: components.parameters '_' kept existing value: <corpus>/msgraph-openapi.yaml -> <corpus>/msgraph-openapi.yaml
+  sha256 of all 21791 lines 0ab494c6318f8278a9643db35b3be3bef11ab2a8207061d9ea49e405a6cb4aaf
 paths 11804  operations 18239  schemas 5436
 output sha256 1aa919553e90d837ff14f7b814d997b72d56cb3db33f77736148d5a60b923021
 changes from source 0

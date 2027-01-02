@@ -513,7 +513,6 @@ func (p *Parser) parseBytesWithBaseDirAndURL(data []byte, baseDir, baseURL strin
 	// subtree at every place it is used, and a fault in one would be reported at
 	// each of them.
 	tc := checkDocumentTypes(rawData, version, rootNode, data)
-	rawData = tc.data
 
 	// Resolve references if enabled (before semver-specific parsing)
 	var hasCircularRefs bool
@@ -616,7 +615,6 @@ func (p *Parser) parseJSONFastPath(data []byte, baseDir, baseURL string, result 
 	// Check the types before references are resolved, so a fault in a shared
 	// subtree is reported once, not at each place resolution inlines it.
 	tc := checkDocumentTypes(rawData, version, nil, data)
-	rawData = tc.data
 
 	// Resolve references if enabled (before version-specific parsing)
 	var hasCircularRefs bool

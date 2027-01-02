@@ -5,8 +5,6 @@ package petstore
 import (
 	"context"
 	"net/http"
-	"slices"
-	"strconv"
 
 	"github.com/erraggy/oastools/httpvalidator"
 	"github.com/erraggy/oastools/parser"
@@ -15,7 +13,7 @@ import (
 // ServerRouter routes HTTP requests to ServerInterface handlers.
 type ServerRouter struct {
 	server       ServerInterface
-	pathMatcher  *httpvalidator.PathMatcherSet
+	pathMatcher  *httpvalidator.RequestMatcher
 	middleware   []func(http.Handler) http.Handler
 	errorHandler func(r *http.Request, err error) // called when handler returns error
 }
@@ -24,24 +22,11 @@ type ServerRouter struct {
 type RouterOption func(*ServerRouter) error
 
 // NewServerRouter creates a new ServerRouter that dispatches requests to the server.
-// The parsed OpenAPI specification is required for path matching.
+// The parsed OpenAPI specification is required for path matching: a path is
+// served under the path of a server url, or under the OAS 2.0 basePath. Parse a
+// specification whose path items have a $ref with parser.WithResolveRefs(true).
 func NewServerRouter(server ServerInterface, parsed *parser.ParseResult, opts ...RouterOption) (*ServerRouter, error) {
-	// Extract path templates from the spec
-	var paths []string
-	if doc, ok := parsed.OAS3Document(); ok {
-		for path := range doc.Paths {
-			paths = append(paths, path)
-		}
-	} else if doc, ok := parsed.OAS2Document(); ok {
-		for path := range doc.Paths {
-			paths = append(paths, path)
-		}
-	}
-
-	// Sorted, so that an error names the same path on every run.
-	slices.Sort(paths)
-
-	pathMatcher, err := httpvalidator.NewPathMatcherSet(paths)
+	pathMatcher, err := httpvalidator.NewRequestMatcher(parsed)
 	if err != nil {
 		return nil, err
 	}
@@ -66,6 +51,16 @@ func WithMiddleware(mw ...func(http.Handler) http.Handler) RouterOption {
 	return func(r *ServerRouter) error {
 		r.middleware = append(r.middleware, mw...)
 		return nil
+	}
+}
+
+// WithPathPrefix sets the one prefix a request path has in front of the paths of
+// the specification, in place of the base path it declares: "/v1", or "" for a
+// server behind a proxy or an http.StripPrefix that removes the base path. Give
+// ValidationConfig the same PathPrefix.
+func WithPathPrefix(prefix string) RouterOption {
+	return func(r *ServerRouter) error {
+		return r.pathMatcher.SetPathPrefix(prefix)
 	}
 }
 
@@ -98,8 +93,8 @@ func (r *ServerRouter) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 // serveHTTP is the internal handler that performs routing.
 func (r *ServerRouter) serveHTTP(w http.ResponseWriter, req *http.Request) {
-	template, params, found := r.pathMatcher.Match(req.URL.Path)
-	if !found {
+	template, params, err := r.pathMatcher.Match(req.Method, req.URL.Path)
+	if err != nil {
 		http.NotFound(w, req)
 		return
 	}
@@ -362,11 +357,9 @@ func (r *ServerRouter) handleGetPetById(w http.ResponseWriter, req *http.Request
 	}
 
 	// Extract path parameter: petId
-	if v, err := strconv.ParseInt(PathParam(req, "petId"), 10, 64); err != nil {
+	if err := bindPathValue(&srvReq.PetId, PathParam(req, "petId")); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: petId")
 		return
-	} else {
-		srvReq.PetId = int64(v)
 	}
 
 	// Call the server implementation
@@ -409,11 +402,9 @@ func (r *ServerRouter) handleUpdatePetWithForm(w http.ResponseWriter, req *http.
 	}
 
 	// Extract path parameter: petId
-	if v, err := strconv.ParseInt(PathParam(req, "petId"), 10, 64); err != nil {
+	if err := bindPathValue(&srvReq.PetId, PathParam(req, "petId")); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: petId")
 		return
-	} else {
-		srvReq.PetId = int64(v)
 	}
 
 	// Call the server implementation
@@ -456,11 +447,9 @@ func (r *ServerRouter) handleDeletePet(w http.ResponseWriter, req *http.Request)
 	}
 
 	// Extract path parameter: petId
-	if v, err := strconv.ParseInt(PathParam(req, "petId"), 10, 64); err != nil {
+	if err := bindPathValue(&srvReq.PetId, PathParam(req, "petId")); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: petId")
 		return
-	} else {
-		srvReq.PetId = int64(v)
 	}
 
 	// Call the server implementation
@@ -503,11 +492,9 @@ func (r *ServerRouter) handleUploadFile(w http.ResponseWriter, req *http.Request
 	}
 
 	// Extract path parameter: petId
-	if v, err := strconv.ParseInt(PathParam(req, "petId"), 10, 64); err != nil {
+	if err := bindPathValue(&srvReq.PetId, PathParam(req, "petId")); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: petId")
 		return
-	} else {
-		srvReq.PetId = int64(v)
 	}
 
 	// Call the server implementation
@@ -628,11 +615,9 @@ func (r *ServerRouter) handleGetOrderById(w http.ResponseWriter, req *http.Reque
 	}
 
 	// Extract path parameter: orderId
-	if v, err := strconv.ParseInt(PathParam(req, "orderId"), 10, 64); err != nil {
+	if err := bindPathValue(&srvReq.OrderId, PathParam(req, "orderId")); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: orderId")
 		return
-	} else {
-		srvReq.OrderId = int64(v)
 	}
 
 	// Call the server implementation
@@ -675,11 +660,9 @@ func (r *ServerRouter) handleDeleteOrder(w http.ResponseWriter, req *http.Reques
 	}
 
 	// Extract path parameter: orderId
-	if v, err := strconv.ParseInt(PathParam(req, "orderId"), 10, 64); err != nil {
+	if err := bindPathValue(&srvReq.OrderId, PathParam(req, "orderId")); err != nil {
 		WriteError(w, http.StatusBadRequest, "invalid path parameter: orderId")
 		return
-	} else {
-		srvReq.OrderId = int64(v)
 	}
 
 	// Call the server implementation
@@ -917,7 +900,10 @@ func (r *ServerRouter) handleGetUserByName(w http.ResponseWriter, req *http.Requ
 	}
 
 	// Extract path parameter: username
-	srvReq.Username = PathParam(req, "username")
+	if err := bindPathValue(&srvReq.Username, PathParam(req, "username")); err != nil {
+		WriteError(w, http.StatusBadRequest, "invalid path parameter: username")
+		return
+	}
 
 	// Call the server implementation
 	resp, err := r.server.GetUserByName(ctx, srvReq)
@@ -959,7 +945,10 @@ func (r *ServerRouter) handleUpdateUser(w http.ResponseWriter, req *http.Request
 	}
 
 	// Extract path parameter: username
-	srvReq.Username = PathParam(req, "username")
+	if err := bindPathValue(&srvReq.Username, PathParam(req, "username")); err != nil {
+		WriteError(w, http.StatusBadRequest, "invalid path parameter: username")
+		return
+	}
 
 	// Call the server implementation
 	resp, err := r.server.UpdateUser(ctx, srvReq)
@@ -1001,7 +990,10 @@ func (r *ServerRouter) handleDeleteUser(w http.ResponseWriter, req *http.Request
 	}
 
 	// Extract path parameter: username
-	srvReq.Username = PathParam(req, "username")
+	if err := bindPathValue(&srvReq.Username, PathParam(req, "username")); err != nil {
+		WriteError(w, http.StatusBadRequest, "invalid path parameter: username")
+		return
+	}
 
 	// Call the server implementation
 	resp, err := r.server.DeleteUser(ctx, srvReq)

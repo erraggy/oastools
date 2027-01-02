@@ -136,7 +136,7 @@ func TestRewriteSchemaRefs_TupleItems(t *testing.T) {
 	}
 
 	renames := map[string]string{"#/definitions/Pet[Details]": "#/definitions/PetDetails"}
-	rewriteSchemaRefs(schema, refRenameMap{refs: renames})
+	rewriteSchemaRefs(schema, refRenameMap{refs: renames, visited: new(visited)})
 
 	items, ok := schema.Items.([]*parser.Schema)
 	require.True(t, ok)
@@ -153,7 +153,7 @@ func TestRewriteSchemaRefs_ContentSchema(t *testing.T) {
 		ContentSchema: &parser.Schema{Ref: "#/definitions/Old"},
 	}
 
-	rewriteSchemaRefs(schema, refRenameMap{refs: map[string]string{"#/definitions/Old": "#/definitions/New"}})
+	rewriteSchemaRefs(schema, refRenameMap{refs: map[string]string{"#/definitions/Old": "#/definitions/New"}, visited: new(visited)})
 
 	assert.Equal(t, "#/definitions/New", schema.ContentSchema.Ref,
 		"a $ref in contentSchema was left pointing at the old name")

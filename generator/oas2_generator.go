@@ -8,6 +8,7 @@ import (
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
 	"github.com/erraggy/oastools/internal/schemautil"
+	"github.com/erraggy/oastools/internal/serverurl"
 	"github.com/erraggy/oastools/internal/stringutil"
 	"github.com/erraggy/oastools/parser"
 )
@@ -924,6 +925,7 @@ func (cg *oas2CodeGenerator) generateServerRouter() error {
 	}
 	return generateServerRouterShared(&serverRouterContext{
 		operations:   cg.operations,
+		basePaths:    func() *serverurl.BasePaths { return serverurl.OAS2BasePaths(cg.doc) },
 		packageName:  cg.result.PackageName,
 		serverRouter: cg.g.ServerRouter,
 		hasResponses: cg.g.ServerResponses,

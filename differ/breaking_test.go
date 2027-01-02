@@ -3,6 +3,7 @@ package differ
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -200,7 +201,7 @@ func TestDiffStringSlicesBreaking(t *testing.T) {
 			result := &DiffResult{Changes: []Change{}}
 
 			d.Mode = ModeBreaking
-			d.diffStringSlicesUnified(tt.source, tt.target, "test.schemes", CategoryServer, "scheme", result)
+			d.diffStringSlicesUnified(tt.source, tt.target, docpath.RouteOf("test.schemes"), CategoryServer, "scheme", result)
 
 			if tt.expectChange {
 				assert.NotEmpty(t, result.Changes, "Expected changes to be detected")
@@ -259,7 +260,7 @@ func TestDiffSecuritySchemeBreaking(t *testing.T) {
 			result := &DiffResult{Changes: []Change{}}
 
 			d.Mode = ModeBreaking
-			d.diffSecuritySchemeUnified(tt.source, tt.target, "test.securityScheme", result)
+			d.diffSecuritySchemeUnified(tt.source, tt.target, docpath.RouteOf("test.securityScheme"), result)
 
 			if tt.expectChange {
 				assert.NotEmpty(t, result.Changes, "Expected changes to be detected")
@@ -297,7 +298,7 @@ func TestDiffEnumBreaking(t *testing.T) {
 			result := &DiffResult{Changes: []Change{}}
 
 			d.Mode = ModeBreaking
-			d.diffEnumUnified(tt.source, tt.target, "test.enum", result)
+			d.diffEnumUnified(tt.source, tt.target, docpath.RouteOf("test.enum"), result)
 
 			if tt.expectError {
 				hasError := false
@@ -353,7 +354,7 @@ func TestDiffWebhooksBreaking(t *testing.T) {
 			result := &DiffResult{Changes: []Change{}}
 
 			d.Mode = ModeBreaking
-			d.diffWebhooksUnified(tt.source, tt.target, "test.webhooks", result)
+			d.diffWebhooksUnified(tt.source, tt.target, docpath.RouteOf("test.webhooks"), result)
 
 			if tt.expectChange {
 				assert.NotEmpty(t, result.Changes, "Expected changes to be detected")
@@ -404,7 +405,7 @@ func TestDiffHeaderBreaking(t *testing.T) {
 			result := &DiffResult{Changes: []Change{}}
 
 			d.Mode = ModeBreaking
-			d.diffHeaderUnified(tt.source, tt.target, "test.header", result)
+			d.diffHeaderUnified(tt.source, tt.target, docpath.RouteOf("test.header"), result)
 
 			if tt.expectChange {
 				assert.NotEmpty(t, result.Changes, "Expected changes to be detected")
@@ -453,7 +454,7 @@ func TestDiffLinkBreaking(t *testing.T) {
 			result := &DiffResult{Changes: []Change{}}
 
 			d.Mode = ModeBreaking
-			d.diffLinkUnified(tt.source, tt.target, "test.link", result)
+			d.diffLinkUnified(tt.source, tt.target, docpath.RouteOf("test.link"), result)
 
 			if tt.expectChange {
 				assert.NotEmpty(t, result.Changes, "Expected changes to be detected")

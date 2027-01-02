@@ -139,7 +139,7 @@ func (f *Fixer) rewriteAllRefsOAS3(doc *parser.OAS3Document, refRenames refRenam
 
 // rewritePathItemRefs rewrites $refs in a path item and all its operations.
 func (f *Fixer) rewritePathItemRefs(pathItem *parser.PathItem, refRenames refRenameMap) {
-	if pathItem == nil {
+	if pathItem == nil || !refRenames.visited.first(pathItem) {
 		return
 	}
 
@@ -246,7 +246,7 @@ func (f *Fixer) rewriteContentRefs(content map[string]*parser.MediaType, refRena
 
 // rewriteMediaTypeRefs rewrites $refs in a media type, its encoding headers included.
 func (f *Fixer) rewriteMediaTypeRefs(mt *parser.MediaType, refRenames refRenameMap) {
-	if mt == nil {
+	if mt == nil || !refRenames.visited.first(mt) {
 		return
 	}
 	if mt.Schema != nil {
@@ -273,7 +273,6 @@ func (f *Fixer) pruneUnusedSchemasOAS3(doc *parser.OAS3Document, result *FixResu
 	// Collect all refs in the document
 	collector := newPassCollector(doc.OASVersion)
 	collector.CollectOAS3(doc)
-	collector.logWarnings()
 
 	// Prune unreferenced schemas
 	f.pruneSchemas(doc.Components.Schemas, collector, doc, result)

@@ -91,7 +91,7 @@ order sha256 c5be0bc0b8aee4054078b3255d4ed7b2553d5aa7cb49a4a044121d0009e10ca3
 == generate (client, server, types)
 files 171  types 838  operations 1175
 issues: critical 0  warning 0  info 0
-go files 170  sha256 6ca950e661f2a5a50dce97c1c5f67bc1cc8a0c278a5095ee847b6f6a8f6e1c32
+go files 170  sha256 21908c5e51ac9a19b6daf708da0fb4512a7b0e80f557dfe69be83e87857f6420
 other files (not hashed): README.md
 
 == diff with itself
@@ -99,12 +99,14 @@ changes 0
 
 == join with itself (accept-left)
 version 2.0
-collisions 1475: 1426 reported by a collision warning, 49 not reported
-warnings 1426
-  messages 1426  kinds 2
+collisions 1475: 1475 reported by a collision warning, 0 not reported
+warnings 1475
+  messages 1475  kinds 4
   838 x warning schema_collision definitions: definitions '_' kept existing value: source <corpus>/kubernetes-swagger.json
   588 x warning path_collision paths: path '_' kept existing value: <corpus>/kubernetes-swagger.json -> <corpus>/kubernetes-swagger.json
-  sha256 of all 1426 lines d0471b89157949123c857e32a894b417f8784254c4fb7657d091cc16b52eae64
+  48 x warning component_collision parameters: parameters '_' kept existing value: <corpus>/kubernetes-swagger.json -> <corpus>/kubernetes-swagger.json
+  1 x warning component_collision securityDefinitions: securityDefinitions '_' kept existing value: <corpus>/kubernetes-swagger.json -> <corpus>/kubernetes-swagger.json
+  sha256 of all 1475 lines 3bffac77d564615e1d37279648bad1607a36a0e5bd531616f7102565ec469877
 paths 588  operations 1175  schemas 838
-output sha256 4cf039e953b15d956585119068eb375dde006be13c5024acc4a5962f1b3bad8d
+output sha256 0f97077d57d5c0a153c9637ab33a21fbcebd0807f8d07d98b2653d79712a1f13
 changes from source 0

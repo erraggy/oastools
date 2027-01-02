@@ -292,6 +292,9 @@ func handleOverlayDryRun(opts []overlay.Option, flags *OverlayApplyFlags, overla
 				for _, path := range change.MatchedPaths {
 					Writef(os.Stderr, "       → %s\n", escapeControl(path))
 				}
+				if more := change.MatchCount - len(change.MatchedPaths); more > 0 {
+					Writef(os.Stderr, "       ... and %d more\n", more)
+				}
 			}
 		}
 

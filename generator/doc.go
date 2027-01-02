@@ -222,7 +222,8 @@
 //   - server_responses.go: Per-operation response types with WriteTo() methods
 //   - server_binder.go: RequestBinder with Bind{Operation}Request() methods
 //   - server_middleware.go: ValidationMiddleware with configurable error handling
-//   - server_router.go: ServerRouter implementing http.Handler
+//   - server_router.go: ServerRouter implementing http.Handler, which serves
+//     a path under the base path of the document's servers or basePath
 //   - server_stubs.go: StubServer with configurable function fields for testing
 //
 // Example router setup with error logging:

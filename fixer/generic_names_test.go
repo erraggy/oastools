@@ -125,7 +125,7 @@ func TestGenericSchemaFixerRefCorruption(t *testing.T) {
 // TestFixInvalidSchemaNames_DiscriminatorMapping tests that discriminator mapping values
 // are correctly rewritten when generic-named schemas are renamed. This exercises both
 // full $ref paths and bare schema names in discriminator mappings, covering the
-// discriminator branch of rewriteSchemaRefsRecursive and extractSchemaNameFromRefPath.
+// discriminator branch of rewriteSchemaRefs and extractSchemaNameFromRefPath.
 func TestFixInvalidSchemaNames_DiscriminatorMapping(t *testing.T) {
 	spec := []byte(`openapi: "3.0.3"
 info:
