@@ -124,8 +124,9 @@ output validate (not strict): errors 3  warnings 1
 order sha256 794b8ab3b891a11094995b10ba5e97bbea88fb99b8b78439b52c677544ed4ceb
 
 == convert 3.2.0
-issues: critical 0  warning 0  info 1
+issues: critical 0  warning 1  info 1
   info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
+  warning paths./repos/{owner}/{repo}/check-runs.post.requestBody.content.application/json.schema.discriminator: discriminator has no 'defaultMapping', which OAS 3.2 requires because its property 'status' is optional (context: The discriminator is preserved in the output, which is not a valid OAS 3.2.0 document; add a 'defaultMapping', or list the property in 'required')
 output sha256 b93b56576bd2f60b77b277b5efb2db268ff04fa5b8de22bf87e45701a300b1cc
 output parse: version 3.2.0  errors 0  warnings 0
 output validate (not strict): errors 3  warnings 1

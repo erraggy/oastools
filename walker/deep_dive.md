@@ -609,7 +609,7 @@ The walker recursively visits all nested schemas:
 
 ### Cycle Detection
 
-The walker uses pointer-based cycle detection to prevent infinite loops. It skips a schema when the same schema pointer is already on the current traversal path. A shared schema reached through different paths is visited at each position, so a handler can run more than once on the same schema object.
+The walker uses pointer-based cycle detection to prevent infinite loops. It skips a schema when the same schema pointer is already on the current traversal path. A shared schema reached through different paths is visited at each position, so a handler can run more than once on the same schema object. The visits multiply where shared schemas nest: in a document built in Go, 18 levels of objects that each use the next one twice are 19 schemas and over 500,000 visits. Return `walker.SkipChildren` for a schema your handler has already seen when one visit is enough. That is safe only while no visit is cut short by the depth limit: a schema first met deep down may have lost its lower levels, and skipping a later, shallower visit then leaves them out. A `"depth"` reason in `WithSchemaSkippedHandler` says that this happened; raise `WithMaxSchemaDepth`, or skip only when the current visit is no shallower than the earlier one.
 
 ```go
 // Circular reference example

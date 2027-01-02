@@ -3,6 +3,7 @@ package differ
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -132,7 +133,7 @@ func TestDiffSchemaNumericConstraintsUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffSchemaNumericConstraintsUnified(tt.source, tt.target, "test", result)
+			d.diffSchemaNumericConstraintsUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount)
 
@@ -304,7 +305,7 @@ func TestDiffSchemaStringConstraintsUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffSchemaStringConstraintsUnified(tt.source, tt.target, "test", result)
+			d.diffSchemaStringConstraintsUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount)
 
@@ -464,7 +465,7 @@ func TestDiffSchemaArrayConstraintsUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffSchemaArrayConstraintsUnified(tt.source, tt.target, "test", result)
+			d.diffSchemaArrayConstraintsUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount)
 
@@ -596,7 +597,7 @@ func TestDiffSchemaObjectConstraintsUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffSchemaObjectConstraintsUnified(tt.source, tt.target, "test", result)
+			d.diffSchemaObjectConstraintsUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount)
 
@@ -679,7 +680,7 @@ func TestDiffSchemaRequiredFieldsUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffSchemaRequiredFieldsUnified(tt.source, tt.target, "test", result)
+			d.diffSchemaRequiredFieldsUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			assert.Len(t, result.Changes, tt.expectedCount)
 		})
@@ -801,7 +802,7 @@ func TestDiffSchemaOASFieldsUnified(t *testing.T) {
 			d.at = position{fixed: sent}
 			result := &DiffResult{}
 
-			d.diffSchemaOASFieldsUnified(tt.source, tt.target, "test", result)
+			d.diffSchemaOASFieldsUnified(tt.source, tt.target, docpath.RouteOf("test"), result)
 
 			require.Len(t, result.Changes, tt.expectedCount)
 

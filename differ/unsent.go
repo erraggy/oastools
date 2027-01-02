@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/equalutil"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/internal/pathutil"
@@ -726,8 +726,10 @@ func (r *refDoc) withoutRepeats(schema, other *parser.Schema) *parser.Schema {
 
 // leavesOut reports whether [refDoc.refAlone], which returned alone for a schema, can leave
 // out the keyword under which a change to the schema at path is reported.
-func leavesOut(schema, alone *parser.Schema, change *Change, path string) bool {
-	switch strings.TrimPrefix(change.Path, path) {
+func leavesOut(schema, alone *parser.Schema, change *Change, path docpath.Route) bool {
+	// The change was found while the schema was compared, so its path begins with the
+	// schema's own.
+	switch change.Path[path.Len():] {
 	case ".$ref", ".title", ".description", ".deprecated", ".nullable":
 		return false
 	case ".readOnly":
@@ -1282,7 +1284,7 @@ func elementAt(schema *parser.Schema, position int) *parser.Schema {
 // is what adding the keyword within one version does, so it is graded alike. A readOnly that
 // applies in one document alone is reported where it is written. holder is the schema of the
 // target that defines the property.
-func (d *Differ) diffReadOnlyByVersionUnified(name string, source, target, holder *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffReadOnlyByVersionUnified(name string, source, target, holder *parser.Schema, path docpath.Route, result *DiffResult) {
 	if d.Mode != ModeBreaking || d.sourceRefs.readOnlyUnsent || !d.targetRefs.readOnlyUnsent || d.direction()&readOnlyBreaks == 0 {
 		return
 	}
@@ -1316,7 +1318,7 @@ func (d *Differ) unsentByVersion(source, target, holder *parser.Schema) string {
 
 // diffValueSchemaUnified compares the schemas of a whole body, parameter or header. They
 // stand outside properties, so raising the version can make the value readOnly.
-func (d *Differ) diffValueSchemaUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffValueSchemaUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	d.diffReadOnlyRuleByVersionUnified(source, target, path, result)
 	d.diffSchemaUnified(source, target, path, result)
 }
@@ -1326,7 +1328,7 @@ func (d *Differ) diffValueSchemaUnified(source, target *parser.Schema, path stri
 // readOnly, where the version is raised to OAS 3.1 or later. The keyword starts to apply
 // there (see [Differ.readOnlyRuleGrade]), so a request that held such a value can be
 // refused for it.
-func (d *Differ) diffReadOnlyRuleByVersionUnified(source, target *parser.Schema, path string, result *DiffResult) {
+func (d *Differ) diffReadOnlyRuleByVersionUnified(source, target *parser.Schema, path docpath.Route, result *DiffResult) {
 	if d.Mode != ModeBreaking || !d.sourceRefs.readOnlyUnsent || d.targetRefs.readOnlyUnsent || d.targetRefs.annotated(target, saysReadOnly) != yes ||
 		d.sourceRefs.annotated(source, saysReadOnly) != yes || d.direction()&readOnlyBreaks == 0 {
 		return
