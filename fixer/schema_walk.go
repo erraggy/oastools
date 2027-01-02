@@ -61,10 +61,14 @@ func (w *schemaWalk) document(doc *parser.OAS3Document, visit func(*schemaWalk, 
 			walkHeld(w, "components.mediaTypes", comp.MediaTypes, w.mediaType)
 		}
 	}
-	pathItemsOAS3(doc).each(func(place pathItemPlace) bool {
+	items := pathItemsOAS3(doc)
+	if w.hasOAS32Fields() {
+		items.version = parser.OASVersion320 // query and additionalOperations too
+	}
+	items.each(func(place pathItemPlace) bool {
 		w.base = place.under
 		w.trail.Key(place.name)
-		w.pathItem(place.item, doc.OASVersion)
+		w.pathItem(place.item, items.version)
 		w.trail.Pop()
 		return true
 	})

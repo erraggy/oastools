@@ -8,7 +8,8 @@ import (
 
 // validateNullableRemoved warns about `nullable: true` in an OAS 3.1 or later
 // document. OAS 3.1 removed the keyword. JSON Schema ignores one it does not
-// know, so the schema is valid and refuses the null its author meant to admit.
+// know, so the schema is valid, and where its other keywords refuse null it goes
+// on refusing it, whatever its author meant.
 //
 // The fixer's nullable fix repairs those with a type beside it, but leaves one
 // that could make a oneOf, a not or an if around it refuse null.

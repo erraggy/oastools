@@ -110,8 +110,9 @@ validates a defective spec, fixes it, and re-validates to assert no
 **What `FixTypeNullableReplaced` changes**
 
 OAS 3.1 removed `nullable`. A schema that still has it is valid, since JSON Schema
-ignores a keyword it does not know, and it refuses the null its author meant to
-admit. In a document of OAS 3.1 or later the fix gives the keyword its 3.1
+ignores a keyword it does not know. Whether it accepts null is then up to its other
+keywords: `{nullable: true}` does, and `{type: string, nullable: true}` refuses the
+null its author meant to admit. In a document of OAS 3.1 or later the fix gives the keyword its 3.1
 spelling, wherever a schema stands:
 
 | Before | After |
@@ -125,8 +126,11 @@ spelling, wherever a schema stands:
 
 Only the type changes, as OAS 3.0 applies `nullable` only beside a `type` in the
 same Schema Object, and every other keyword keeps its say over null. Where there
-is no type, `validate` goes on warning, and an `anyOf` with `{type: "null"}` is
-the way to admit null.
+is no type, `validate` goes on warning. To admit null there, move the keywords that
+refuse it into one member of an `anyOf`, with `{type: "null"}` as the other:
+`{const: x, nullable: true}` becomes `{anyOf: [{const: x}, {type: "null"}]}`. An
+`anyOf` added beside the `const` would change nothing, since the `const` still
+refuses null.
 
 A schema that accepts null before the fix is not made to refuse it. A `oneOf`
 refuses a value that two of its members admit, so where it accepts null already, a

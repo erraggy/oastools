@@ -20,12 +20,12 @@ func NullOnly(version parser.OASVersion) *parser.Schema {
 // IsNullOnly reports whether s is a schema [NullOnly] returns for some version:
 // a type of "null" alone, written as a string or a one-element list, or an enum
 // of null alone. Any other keyword, an extension included, makes it something
-// else.
+// else, as an enum with no member does, which admits nothing.
 func IsNullOnly(s *parser.Schema) bool {
 	// The type and enum settle it for most schemas, before the copy below, which
 	// allocates.
 	switch {
-	case s == nil:
+	case s == nil || EnumIsEmpty(s):
 		return false
 	case len(s.Enum) == 0:
 		if !namesOnlyNull(s.Type) {

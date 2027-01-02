@@ -11,8 +11,8 @@ import (
 
 // fixNullable writes the `nullable: true` of a schema in an OAS 3.1 or later
 // document as "null" in its type. OAS 3.1 removed the keyword, so there it says
-// nothing, and a schema written with it refuses the null its author meant to
-// admit.
+// nothing, and a schema whose other keywords refuse null goes on refusing it,
+// whatever its author meant.
 //
 // OAS 3.0 applies the keyword only beside a type in the same Schema Object, and
 // every other keyword still has its say over null, so the type is all that
@@ -345,14 +345,16 @@ func (r *nullReader) leaveUnlessAdmits(s *parser.Schema) {
 }
 
 // mayName returns the schemas ref may lead to. Where that is no place in the
-// document, they are those with a name of their own, an $anchor, $dynamicAnchor
-// or $id, all that stands below an $id, and the ones at the same place in this
-// document, which the URL or file name in front of the "#" may be that of.
+// document, or not for certain, they are also those with a name of their own, an
+// $anchor, $dynamicAnchor or $id, all that stands below an $id, and the ones at
+// the same place in this document, which the URL or file name in front of the "#"
+// may be that of.
 func (r *nullReader) mayName(ref string) []*parser.Schema {
-	if targets := r.targetsOf(ref); len(targets) > 0 {
+	targets := r.targetsOf(ref)
+	if len(targets) > 0 && !r.ownResource {
 		return targets
 	}
-	may := r.named
+	may := append(r.named, targets...)
 	r.named = nil // all of them are left now
 	if at := strings.IndexByte(ref, '#'); at > 0 {
 		may = append(may, r.targetsOf(ref[at:])...)

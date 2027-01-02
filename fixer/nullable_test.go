@@ -208,17 +208,20 @@ func TestNullableLeftUnderAFieldTheVersionLacks(t *testing.T) {
 // A reference can still lead into such a field, so a oneOf there keeps the null it
 // accepts.
 func TestNullableLeftForAOneOfUnderAFieldTheVersionLacks(t *testing.T) {
-	result := fixWith(t, `openapi: 3.1.0
-info: {title: t, version: "1"}
-paths: {}
-components:
-  schemas:
-    Pet: {type: string, nullable: true}
-    S: {$ref: '#/components/mediaTypes/M/schema'}
-  mediaTypes:
-    M: {schema: {oneOf: [{$ref: '#/components/schemas/Pet'}, {type: "null"}]}}
-`)
-	assert.Empty(t, result.Fixes)
+	const (
+		held = `{schema: {oneOf: [{$ref: '#/components/schemas/Pet'}, {type: "null"}]}}`
+		op   = `{responses: {"200": {description: d, content: {application/json: ` + held + `}}}}`
+	)
+	for field, doc := range map[string]string{
+		"components.mediaTypes":  "paths: {}\ncomponents: {mediaTypes: {M: " + held + "}, ",
+		"query":                  "paths: {/a: {query: " + op + "}}\ncomponents: {",
+		"additionalOperations":   "paths: {/a: {additionalOperations: {COPY: " + op + "}}}\ncomponents: {",
+		"a callback under query": "paths: {/a: {query: {callbacks: {c: {'http://h/x': {post: " + op + "}}}, responses: {}}}}\ncomponents: {",
+	} {
+		t.Run(field, func(t *testing.T) {
+			assert.Empty(t, fixWith(t, "openapi: 3.1.0\ninfo: {title: t, version: '1'}\n"+doc+"schemas: {Pet: {type: string, nullable: true}}}").Fixes)
+		})
+	}
 }
 
 // A schema a field the version lacks holds is fixed where it stands elsewhere too.
@@ -412,6 +415,7 @@ func TestNullableFixTakesNullFromNoSchema(t *testing.T) {
 		{"oneOf by $dynamicAnchor", `{oneOf: [{$dynamicRef: '#pet'}, {type: "null"}]}`, `Pet: {$dynamicAnchor: pet, type: object, nullable: true}`, left},
 		{"oneOf inside an $id", `{$id: 'urn:e:use', $defs: {P: {type: string, nullable: true}}, oneOf: [{$ref: '#/$defs/P'}, {type: "null"}]}`, "", left},
 		{"oneOf inside an $id, by a pointer the document has too", `{$id: 'urn:e:use', components: 1, oneOf: [{type: string, nullable: true}, {$ref: '#/components/schemas/Any'}, {type: "null"}]}`, `Any: {}`, left},
+		{"oneOf inside an $id, by a $ref the document has too", `{$id: 'urn:e:use', $defs: {P: {type: string, nullable: true}}, oneOf: [{$ref: '#/components/schemas/Any'}, {type: "null"}]}`, `Any: {type: integer}`, left},
 		{"oneOf by an $id and a pointer", `{oneOf: [{$ref: 'urn:e:pet#/properties/a'}, {type: "null"}]}`, `Pet: {$id: 'urn:e:pet', properties: {a: {type: string, nullable: true}}}`, left},
 		{"oneOf with null and a $ref that names two", `{oneOf: [{type: string, nullable: true}, {$ref: '#/components/schemas/Box/properties/a%20b'}, {type: "null"}]}`, `Box: {properties: {"a b": {type: integer}, "a%20b": {}}}`, left},
 		{"oneOf with a $ref in a document with an $anchor", `{oneOf: [{type: string, nullable: true}, {$ref: '#/components/schemas/N'}]}`, `N: {$anchor: n, type: integer}`, fixed},
@@ -425,6 +429,7 @@ func TestNullableFixTakesNullFromNoSchema(t *testing.T) {
 		{"not of a nullable schema whose enum refuses null", `{type: string, enum: [a], nullable: true, not: {type: object, nullable: true}}`, "", fixed},
 		{"not", `{not: {type: string, nullable: true}}`, "", left},
 		{"not of what admits null", `{not: {anyOf: [{type: string, nullable: true}, {type: "null"}]}}`, "", fixed},
+		{"not with a null whose enum is empty", `{not: {anyOf: [{type: "null", enum: []}, {type: string, nullable: true}]}}`, "", left},
 		{"if", `{if: {type: string, nullable: true}, then: {type: string, minLength: 1}}`, "", left},
 		{"if with an else alone", `{if: {type: string, nullable: true}, else: {type: integer}}`, "", left},
 		{"if that decides nothing", `{if: {type: string, nullable: true}}`, "", fixed},
