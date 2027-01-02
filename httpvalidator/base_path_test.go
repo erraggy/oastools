@@ -557,3 +557,52 @@ func TestZeroValidatorMatchesNoPath(t *testing.T) {
 	require.NotEmpty(t, result.Errors)
 	assert.Contains(t, result.Errors[0].Message, "no matching path found")
 }
+
+func TestRequestMatcherMatchWithBaseAndServesMethod(t *testing.T) {
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: /read}]
+paths:
+  /pets/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get: {responses: {"204": {description: ok}}}
+    post:
+      servers: [{url: /write}, {url: /}]
+      responses: {"204": {description: ok}}
+`)))
+	require.NoError(t, err)
+	matcher, err := NewRequestMatcher(parsed)
+	require.NoError(t, err)
+	for _, tt := range []struct {
+		path, base string
+		get, post  bool
+	}{
+		{"/read/pets/7", "/read", true, false},
+		{"/write/pets/7", "/write", false, true},
+		{"/pets/7", "", false, true},
+	} {
+		template, base, params, err := matcher.MatchWithBase(http.MethodDelete, tt.path)
+		require.NoError(t, err)
+		assert.Equal(t, "/pets/{id}", template)
+		assert.Equal(t, tt.base, base)
+		assert.Equal(t, map[string]string{"id": "7"}, params)
+		original, originalParams, err := matcher.Match(http.MethodDelete, tt.path)
+		require.NoError(t, err)
+		assert.Equal(t, template, original)
+		assert.Equal(t, params, originalParams)
+		assert.Equal(t, tt.get, matcher.ServesMethod(template, base, http.MethodGet))
+		assert.Equal(t, tt.post, matcher.ServesMethod(template, base, http.MethodPost))
+		assert.False(t, matcher.ServesMethod(template, base, http.MethodDelete))
+	}
+	_, _, _, err = matcher.MatchWithBase(http.MethodDelete, "/missing/pets/7")
+	require.Error(t, err)
+	require.NoError(t, matcher.SetPathPrefix("/edge/"))
+	template, base, _, err := matcher.MatchWithBase(http.MethodDelete, "/edge/pets/7")
+	require.NoError(t, err)
+	assert.Equal(t, "/edge", base)
+	assert.True(t, matcher.ServesMethod(template, base, http.MethodGet))
+	assert.True(t, matcher.ServesMethod(template, base, http.MethodPost))
+	assert.False(t, matcher.ServesMethod(template, "/read", http.MethodGet))
+}
