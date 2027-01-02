@@ -72,6 +72,8 @@ func WithUserAgent(ua string) ClientOption {
 }
 
 // UpdatePet Update an existing pet
+//
+// The caller closes the body of the returned response.
 func (c *Client) UpdatePet(ctx context.Context, body Pet) (*http.Response, error) {
 	path := "/pet"
 	bodyData, err := json.Marshal(body)
@@ -96,8 +98,8 @@ func (c *Client) UpdatePet(ctx context.Context, body Pet) (*http.Response, error
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -106,6 +108,8 @@ func (c *Client) UpdatePet(ctx context.Context, body Pet) (*http.Response, error
 }
 
 // AddPet Add a new pet to the store
+//
+// The caller closes the body of the returned response.
 func (c *Client) AddPet(ctx context.Context, body Pet) (*http.Response, error) {
 	path := "/pet"
 	bodyData, err := json.Marshal(body)
@@ -130,8 +134,8 @@ func (c *Client) AddPet(ctx context.Context, body Pet) (*http.Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -269,6 +273,8 @@ func (c *Client) GetPetById(ctx context.Context, petId int64) (*Pet, error) {
 }
 
 // UpdatePetWithForm Updates a pet in the store with form data
+//
+// The caller closes the body of the returned response.
 func (c *Client) UpdatePetWithForm(ctx context.Context, petId int64) (*http.Response, error) {
 	path, err := c.requestPath("/pet/{petId}", "petId", petId)
 	if err != nil {
@@ -291,8 +297,8 @@ func (c *Client) UpdatePetWithForm(ctx context.Context, petId int64) (*http.Resp
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -301,6 +307,8 @@ func (c *Client) UpdatePetWithForm(ctx context.Context, petId int64) (*http.Resp
 }
 
 // DeletePet Deletes a pet
+//
+// The caller closes the body of the returned response.
 func (c *Client) DeletePet(ctx context.Context, petId int64) (*http.Response, error) {
 	path, err := c.requestPath("/pet/{petId}", "petId", petId)
 	if err != nil {
@@ -323,8 +331,8 @@ func (c *Client) DeletePet(ctx context.Context, petId int64) (*http.Response, er
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -476,6 +484,8 @@ func (c *Client) GetOrderById(ctx context.Context, orderId int64) (*Order, error
 }
 
 // DeleteOrder Delete purchase order by ID
+//
+// The caller closes the body of the returned response.
 func (c *Client) DeleteOrder(ctx context.Context, orderId int64) (*http.Response, error) {
 	path, err := c.requestPath("/store/order/{orderId}", "orderId", orderId)
 	if err != nil {
@@ -498,8 +508,8 @@ func (c *Client) DeleteOrder(ctx context.Context, orderId int64) (*http.Response
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -508,6 +518,8 @@ func (c *Client) DeleteOrder(ctx context.Context, orderId int64) (*http.Response
 }
 
 // CreateUser Create user
+//
+// The caller closes the body of the returned response.
 func (c *Client) CreateUser(ctx context.Context, body User) (*http.Response, error) {
 	path := "/user"
 	bodyData, err := json.Marshal(body)
@@ -532,8 +544,8 @@ func (c *Client) CreateUser(ctx context.Context, body User) (*http.Response, err
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -542,6 +554,8 @@ func (c *Client) CreateUser(ctx context.Context, body User) (*http.Response, err
 }
 
 // CreateUsersWithArrayInput Creates list of users with given input array
+//
+// The caller closes the body of the returned response.
 func (c *Client) CreateUsersWithArrayInput(ctx context.Context, body []User) (*http.Response, error) {
 	path := "/user/createWithArray"
 	bodyData, err := json.Marshal(body)
@@ -566,8 +580,8 @@ func (c *Client) CreateUsersWithArrayInput(ctx context.Context, body []User) (*h
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -576,6 +590,8 @@ func (c *Client) CreateUsersWithArrayInput(ctx context.Context, body []User) (*h
 }
 
 // CreateUsersWithListInput Creates list of users with given input array
+//
+// The caller closes the body of the returned response.
 func (c *Client) CreateUsersWithListInput(ctx context.Context, body []User) (*http.Response, error) {
 	path := "/user/createWithList"
 	bodyData, err := json.Marshal(body)
@@ -600,8 +616,8 @@ func (c *Client) CreateUsersWithListInput(ctx context.Context, body []User) (*ht
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -659,6 +675,8 @@ type LoginUserParams struct {
 }
 
 // LogoutUser Logs out current logged in user session
+//
+// The caller closes the body of the returned response.
 func (c *Client) LogoutUser(ctx context.Context) (*http.Response, error) {
 	path := "/user/logout"
 	req, err := http.NewRequestWithContext(ctx, "GET", c.BaseURL+path, nil)
@@ -678,8 +696,8 @@ func (c *Client) LogoutUser(ctx context.Context) (*http.Response, error) {
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -724,6 +742,8 @@ func (c *Client) GetUserByName(ctx context.Context, username string) (*User, err
 }
 
 // UpdateUser Updated user
+//
+// The caller closes the body of the returned response.
 func (c *Client) UpdateUser(ctx context.Context, username string, body User) (*http.Response, error) {
 	path, err := c.requestPath("/user/{username}", "username", username)
 	if err != nil {
@@ -751,8 +771,8 @@ func (c *Client) UpdateUser(ctx context.Context, username string, body User) (*h
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
@@ -761,6 +781,8 @@ func (c *Client) UpdateUser(ctx context.Context, username string, body User) (*h
 }
 
 // DeleteUser Delete user
+//
+// The caller closes the body of the returned response.
 func (c *Client) DeleteUser(ctx context.Context, username string) (*http.Response, error) {
 	path, err := c.requestPath("/user/{username}", "username", username)
 	if err != nil {
@@ -783,8 +805,8 @@ func (c *Client) DeleteUser(ctx context.Context, username string) (*http.Respons
 	if err != nil {
 		return nil, fmt.Errorf("execute request: %w", err)
 	}
-	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
 		// Keep at most 1 MiB of the error body: a hostile server can send far more.
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, &APIError{StatusCode: resp.StatusCode, Body: body}
