@@ -152,6 +152,8 @@ func TestAllStubKindsReadEncodedPrefixOnlyOnce(t *testing.T) {
 			assert.Empty(t, missingRefName(entries, prefix+"Rate%2DLimit", prefix))
 			assert.Empty(t, missingRefName(entries, encoded+"Rate%2DLimit%2Fproperties%2Fx", prefix))
 			assert.Empty(t, missingRefName(entries, encoded+"Rate%2G", prefix))
+			// An RFC 6901 escape other than ~0 or ~1 is not a pointer token.
+			assert.Empty(t, missingRefName(entries, encoded+"Rate%7E2", prefix))
 		})
 	}
 }
@@ -381,10 +383,88 @@ func TestStubShadowGuardIsOrderIndependentAndOnlyProtectsResolvedRefs(t *testing
 		assert.Empty(t, missingRefNames(entries, refs, prefix, nil))
 	}
 	assert.Equal(t, []string{"A%41"}, missingRefNames(entries, []string{unresolved, dangling}, prefix, nil))
+	// A malformed written token is not an already-resolved reference.
+	assert.Equal(t, []string{"A%41"}, missingRefNames(entries, []string{dangling}, prefix,
+		map[RefType]map[string]bool{RefTypeResponse: {prefix + "A%41~2": true}}))
+	// Multiple uses of the same decoded target must protect the potential
+	// stub, even when the first protected reference already blocked it.
+	assert.Empty(t, missingRefNames(entries, []string{resolved, prefix + "A%41", dangling}, prefix, nil))
 	assert.Empty(t, missingRefNames(entries, []string{dangling}, prefix, map[RefType]map[string]bool{
 		RefTypeResponse: {dangling: true},
 		RefTypeSchema:   {resolved: true},
 	}))
 	assert.Equal(t, []string{"Other%41"}, missingRefNames(entries,
 		[]string{prefix + "Direct%41", "#%2Fdefinitions%2FOther%2541"}, prefix, nil))
+}
+
+// TestStubDoesNotShadowResponseDescription distinguishes a written empty
+// string from a missing field. A ref through the decoded name to a present
+// description is already resolved, even when its target is the empty string.
+func TestStubDoesNotShadowResponseDescription(t *testing.T) {
+	for _, version := range []string{"2.0", "3.0.3"} {
+		for _, tt := range []struct {
+			name, fields string
+			want         string
+			present      bool
+		}{
+			{"empty", `description: ""`, "", true},
+			{"empty with extension", `description: "", x-note: "present"`, "", true},
+			{"nonempty", "description: wanted", "wanted", true},
+			{"missing", `x-note: "no description"`, "", false},
+		} {
+			t.Run(version+"/"+tt.name, func(t *testing.T) {
+				prefix := "#/responses/"
+				schema := "schema: {$ref: \"#/responses/R%41/description\"}"
+				start := "swagger: \"2.0\"\n"
+				responses := "responses:\n  RA: {" + tt.fields + "}\n  R%2541: {description: other}\n"
+				encoded := "#%2Fresponses%2FR%2541"
+				position := "#/paths/~1a/get/responses/200/schema/$ref"
+				if version != "2.0" {
+					prefix = "#/components/responses/"
+					schema = "content: {application/json: {schema: {$ref: \"#/components/responses/R%41/description\"}}}"
+					start = "openapi: 3.0.3\n"
+					responses = "components:\n  responses:\n    RA: {" + tt.fields + "}\n    R%2541: {description: other}\n"
+					encoded = "#%2Fcomponents%2Fresponses%2FR%2541"
+					position = "#/paths/~1a/get/responses/200/content/application~1json/schema/$ref"
+				}
+				spec := fmt.Sprintf(`%sinfo: {title: t, version: "1"}
+paths:
+  /a:
+    get:
+      responses:
+        "200":
+          description: ok
+          %s
+        "201":
+          $ref: "%s"
+%s`, start, schema, encoded, responses)
+				parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(spec)))
+				require.NoError(t, err)
+				before, found := resolvedRefValue(t, parsed.Document, prefix+"R%41/description")
+				require.Equal(t, tt.present, found)
+				if found {
+					require.Equal(t, tt.want, before)
+				}
+				_, found = resolvedRefValue(t, parsed.Document, encoded)
+				require.False(t, found)
+				result, err := FixWithOptions(WithParsed(*parsed), WithEnabledFixes(FixTypeStubMissingRef))
+				require.NoError(t, err)
+				if tt.present {
+					assert.Empty(t, result.Fixes)
+					assert.Equal(t, tt.want, resolvedAt(t, result.Document, position))
+					_, found = resolvedRefValue(t, result.Document, encoded)
+					assert.False(t, found)
+					validation, err := validator.New().ValidateParsed(*result.ToParseResult())
+					require.NoError(t, err)
+					assert.False(t, validation.Valid)
+				} else {
+					// A field that was absent must not inhibit otherwise valid stubs.
+					assert.Len(t, result.Fixes, 1)
+					assert.Equal(t, DefaultStubConfig().ResponseDescription, resolvedAt(t, result.Document, position))
+					_, found = resolvedRefValue(t, result.Document, encoded)
+					assert.True(t, found)
+				}
+			})
+		}
+	}
 }

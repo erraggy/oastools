@@ -94,6 +94,12 @@ func member(at reflect.Value, token string) (reflect.Value, bool) {
 			return reflect.Value{}, false
 		}
 		value := at.Field(field.index)
+		// Response writes an explicitly empty description despite its
+		// omitempty tag. Treat it as present just as the writer does.
+		if token == "description" && at.Type() == reflect.TypeFor[parser.Response]() &&
+			at.FieldByName("EmptyDescription").Bool() {
+			return value, true
+		}
 		bare := fields.extra < 0 || at.Field(fields.extra).Len() == 0
 		return value, !field.omitted || !leftOut(value, bare && !field.zeroOnly)
 	case reflect.Map:
