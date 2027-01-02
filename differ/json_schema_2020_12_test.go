@@ -3,6 +3,7 @@ package differ
 import (
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -99,7 +100,7 @@ func TestDiffSchemaUnevaluatedProperties(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaUnevaluatedPropertiesUnified(tt.source, tt.target, "schema", visited, result)
+			d.diffSchemaUnevaluatedPropertiesUnified(tt.source, tt.target, docpath.RouteOf("schema"), visited, result)
 
 			if tt.expectChanges {
 				require.NotEmpty(t, result.Changes, "Expected changes but got none")
@@ -175,7 +176,7 @@ func TestDiffSchemaUnevaluatedItems(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaUnevaluatedItemsUnified(tt.source, tt.target, "schema", visited, result)
+			d.diffSchemaUnevaluatedItemsUnified(tt.source, tt.target, docpath.RouteOf("schema"), visited, result)
 
 			if tt.expectChanges {
 				require.NotEmpty(t, result.Changes, "Expected changes but got none")
@@ -267,7 +268,7 @@ func TestDiffSchemaContentFields(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaContentFieldsUnified(tt.source, tt.target, "schema", visited, result)
+			d.diffSchemaContentFieldsUnified(tt.source, tt.target, docpath.RouteOf("schema"), visited, result)
 
 			assert.Len(t, result.Changes, tt.expectChanges)
 		})
@@ -356,7 +357,7 @@ func TestDiffSchemaPrefixItems(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaPrefixItemsUnified(&parser.Schema{PrefixItems: tt.source}, &parser.Schema{PrefixItems: tt.target}, "schema", visited, result)
+			d.diffSchemaPrefixItemsUnified(&parser.Schema{PrefixItems: tt.source}, &parser.Schema{PrefixItems: tt.target}, docpath.RouteOf("schema"), visited, result)
 
 			assert.Len(t, result.Changes, tt.expectChanges)
 		})
@@ -413,7 +414,7 @@ func TestDiffSchemaContains(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaContainsUnified(&parser.Schema{Contains: tt.source}, &parser.Schema{Contains: tt.target}, "schema", visited, result)
+			d.diffSchemaContainsUnified(&parser.Schema{Contains: tt.source}, &parser.Schema{Contains: tt.target}, docpath.RouteOf("schema"), visited, result)
 
 			if tt.expectChanges {
 				assert.NotEmpty(t, result.Changes, "Expected changes but got none")
@@ -467,7 +468,7 @@ func TestDiffSchemaPropertyNames(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaPropertyNamesUnified(tt.source, tt.target, "schema", visited, result)
+			d.diffSchemaPropertyNamesUnified(tt.source, tt.target, docpath.RouteOf("schema"), visited, result)
 
 			if tt.expectChanges {
 				assert.NotEmpty(t, result.Changes, "Expected changes but got none")
@@ -558,7 +559,7 @@ func TestDiffSchemaDependentSchemas(t *testing.T) {
 			result := &DiffResult{}
 			visited := newSchemaVisited()
 
-			d.diffSchemaDependentSchemasUnified(tt.source, tt.target, "schema", visited, result)
+			d.diffSchemaDependentSchemasUnified(tt.source, tt.target, docpath.RouteOf("schema"), visited, result)
 
 			assert.Len(t, result.Changes, tt.expectChanges)
 		})
@@ -623,7 +624,7 @@ func TestDiffMediaTypesUnified(t *testing.T) {
 			d := New()
 			result := &DiffResult{}
 
-			d.diffMediaTypesUnified(tt.source, tt.target, "components.mediaTypes", result)
+			d.diffMediaTypesUnified(tt.source, tt.target, docpath.RouteOf("components.mediaTypes"), result)
 
 			assert.Len(t, result.Changes, tt.expectChanges)
 		})

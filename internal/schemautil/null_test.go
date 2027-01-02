@@ -190,6 +190,7 @@ func TestNullOnly(t *testing.T) {
 		{"type string list of null", &parser.Schema{Type: []string{"null"}}, true},
 		{"type list with another", &parser.Schema{Type: []any{"string", "null"}}, false},
 		{"type list of null then another", &parser.Schema{Type: []any{"null", "string"}}, false},
+		{"a type and an empty enum", &parser.Schema{Type: "null", Enum: []any{}}, false},
 		{"a type and an enum", &parser.Schema{Type: "null", Enum: []any{nil}}, false},
 		{"enum of two", &parser.Schema{Enum: []any{nil, "a"}}, false},
 		{"enum of a value", &parser.Schema{Enum: []any{"a"}}, false},

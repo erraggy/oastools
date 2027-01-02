@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -283,7 +284,7 @@ func TestDiffNilResponseInABuiltDocument(t *testing.T) {
 	d.diffResponsesUnified(
 		&parser.Responses{Codes: map[string]*parser.Response{"200": nil}},
 		&parser.Responses{Codes: map[string]*parser.Response{"200": {Description: "ok"}}},
-		"r", result)
+		docpath.RouteOf("r"), result)
 	assert.Equal(t, []string{"modified r[200].description"}, changeSummaries(result))
 }
 

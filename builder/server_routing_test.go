@@ -2,8 +2,10 @@ package builder
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -299,4 +301,109 @@ func TestServer_LiteralPathWithoutTheMethodIsNotAllowed(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A method a path lacks gets 405 wherever another of its operations is served.
+func TestServer_MethodNotAllowedUnderTheServersOfAnOperation(t *testing.T) {
+	t.Parallel()
+
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+openapi: 3.0.3
+info: {title: t, version: "1"}
+servers: [{url: /read}]
+paths:
+  /pets:
+    get: {operationId: list, responses: {"204": {description: ok}}}
+    post:
+      operationId: add
+      servers: [{url: /write}]
+      responses: {"204": {description: ok}}
+`)))
+	require.NoError(t, err)
+	doc, ok := parsed.OAS3Document()
+	require.True(t, ok)
+	result, err := FromBuilder(FromDocument(doc)).BuildServer()
+	require.NoError(t, err)
+	for request, want := range map[string]int{
+		"DELETE /read/pets": 405, "DELETE /write/pets": 405, "DELETE /pets": 404,
+		"GET /write/pets": 404, "POST /read/pets": 404, "POST /write/pets": 501,
+	} {
+		method, target, _ := strings.Cut(request, " ")
+		assert.Equal(t, want, serve(result.Handler, method, target).Code, request)
+	}
+}
+
+// A path is served where the document says it is, and nowhere else.
+func TestServer_ServesTheBasePath(t *testing.T) {
+	t.Parallel()
+
+	build := func(t *testing.T, version parser.OASVersion, opts ...ServerBuilderOption) (*ServerResult, error) {
+		t.Helper()
+		srv := NewServerBuilder(version, opts...).
+			SetTitle("Routing API").
+			SetVersion("1.0.0").
+			AddServer("https://api.example.com/v1")
+		srv.AddOperation(http.MethodGet, "/pets/{petId}",
+			WithOperationID("getPet"),
+			WithPathParam("petId", int64(0)),
+			WithResponse(http.StatusOK, ""),
+			WithHandler(func(_ context.Context, req *Request) Response {
+				return JSON(http.StatusOK, req.MatchedPath+" "+fmt.Sprint(req.PathParams["petId"]))
+			}),
+		)
+		return srv.BuildServer()
+	}
+	tests := []struct {
+		name string
+		opts []ServerBuilderOption
+		want map[string]int
+	}{
+		{"from the document", nil, map[string]int{"/v1/pets/7": 200, "/v1/pets/x": 400, "/pets/7": 404, "/v2/pets/7": 404}},
+		{"another prefix", []ServerBuilderOption{WithPathPrefix("/edge")}, map[string]int{"/edge/pets/7": 200, "/edge/pets/x": 400, "/v1/pets/7": 404, "/pets/7": 404}},
+		{"no prefix", []ServerBuilderOption{WithPathPrefix("")}, map[string]int{"/pets/7": 200, "/pets/x": 400, "/v1/pets/7": 404}},
+	}
+	for _, version := range []parser.OASVersion{parser.OASVersion303, parser.OASVersion320} {
+		for _, tt := range tests {
+			t.Run(version.String()+" "+tt.name, func(t *testing.T) {
+				t.Parallel()
+				result, err := build(t, version, tt.opts...)
+				require.NoError(t, err)
+				for target, status := range tt.want {
+					rec := serve(result.Handler, http.MethodGet, target)
+					assert.Equal(t, status, rec.Code, "%s: %s", target, rec.Body)
+					if status == http.StatusOK {
+						assert.JSONEq(t, `"/pets/{petId} 7"`, rec.Body.String())
+					}
+				}
+			})
+		}
+	}
+	for _, opts := range [][]ServerBuilderOption{{WithPathPrefix("v1")}, {WithPathPrefix("v1"), WithoutValidation()}} {
+		_, err := build(t, parser.OASVersion320, opts...)
+		require.ErrorContains(t, err, `path prefix "v1" must begin with a slash`)
+	}
+}
+
+// A server made from an OAS 2.0 document serves its paths under the basePath.
+func TestServer_ServesTheBasePathOfADocument(t *testing.T) {
+	t.Parallel()
+
+	parsed, err := parser.ParseWithOptions(parser.WithBytes([]byte(`
+swagger: "2.0"
+info: {title: T, version: "1"}
+basePath: /v1/
+paths:
+  /pets:
+    get: {operationId: listPets, responses: {"200": {description: ok}}}
+`)))
+	require.NoError(t, err)
+	doc, ok := parsed.OAS2Document()
+	require.True(t, ok)
+	srv := FromBuilder(FromOAS2Document(doc))
+	srv.Handle(http.MethodGet, "/pets", func(context.Context, *Request) Response { return JSON(http.StatusOK, "ok") })
+	result, err := srv.BuildServer()
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusOK, serve(result.Handler, http.MethodGet, "/v1/pets").Code)
+	assert.Equal(t, http.StatusNotFound, serve(result.Handler, http.MethodGet, "/pets").Code)
 }

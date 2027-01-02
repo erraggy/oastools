@@ -342,7 +342,8 @@ func isFixTypeName(name string) bool {
 		fixer.FixTypeEnumCSVExpanded,
 		fixer.FixTypePrunedUnusedSchema,
 		fixer.FixTypePrunedEmptyPath,
-		fixer.FixTypeStubMissingRef:
+		fixer.FixTypeStubMissingRef,
+		fixer.FixTypeNullableReplaced:
 		return true
 	default:
 		return false

@@ -126,6 +126,39 @@
 //	template, params, found := set.Match("/users/42")
 //	// template: "/users/{userId}", params: {"userId": "42"}, found: true
 //
+// # Base Path
+//
+// The paths of a document are appended to the path of a server url, or to the
+// OAS 2.0 basePath, and a request has to name the whole path. Under "/v1":
+//
+//	GET /v1/pets    matches /pets
+//	GET /pets       matches nothing
+//
+// The servers of a path item or an operation replace the document's. A variable
+// is read at its default and at each value of its enum.
+//
+// Set the prefix of the paths the Validator sees when it is not the one the
+// document declares, as behind a proxy or an [net/http.StripPrefix] that removes
+// the base path. It is used in place of the document's:
+//
+//	v.PathPrefix = new("")      // /pets
+//	v.PathPrefix = new("/edge") // /edge/pets
+//
+// A document with several servers can give one request two readings: served both
+// at the root and under "/v1", a document with /pets and /{version}/pets has two
+// paths for /v1/pets. Such a request is refused until PathPrefix settles it.
+//
+// A [RequestMatcher] does the same matching alone, for a router.
+//
+// A [Validator] matches the decoded path. It reports a request as invalid when
+// its percent-encoded path, read as it was sent or one segment at a time, leads
+// to an operation of another template, since a router may run that one. So is a
+// request that routers split differently in a segment that mixes text and a
+// parameter: with both /files/{name}.json and /files/{name}, chi runs the second
+// for /files/a.b.json, and for /p/{a}-{b} it reads other values from /p/x-y-z
+// than a Validator does. Validate before any middleware that changes the path of
+// the URL.
+//
 // # Response Validation
 //
 // For middleware scenarios where you've already captured the response,

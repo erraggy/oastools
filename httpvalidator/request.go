@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -307,9 +306,10 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 	// presence is decided by whether it holds anything.
 	// As net/http does, a form already in PostForm or MultipartForm is the body:
 	// whoever parsed it has drained Body.
-	sent, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type"))
-	parsedForm := sent == mediaTypeForm && len(req.PostForm) > 0
-	parsedMultipart := strings.HasPrefix(sent, "multipart/") && req.MultipartForm != nil
+	contentType := req.Header.Get("Content-Type")
+	mediaType, contentTypeErr := httputil.ParseContentType(contentType)
+	parsedForm := mediaType == mediaTypeForm && len(req.PostForm) > 0
+	parsedMultipart := strings.HasPrefix(mediaType, "multipart/") && req.MultipartForm != nil
 	formParams := v.requiredFormParams(pathTemplate, operation)
 	if !parsedForm && !parsedMultipart && (bodyRequired || len(formParams) > 0) {
 		empty, err := isEmptyBody(req)
@@ -340,12 +340,12 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 		}
 	}
 	// Required form fields cannot arrive in a payload that is not a form.
-	if len(formParams) > 0 && sent != mediaTypeForm && !strings.HasPrefix(sent, "multipart/") {
+	if len(formParams) > 0 && mediaType != mediaTypeForm && !strings.HasPrefix(mediaType, "multipart/") {
 		for _, name := range formParams {
 			result.addError(
 				"requestBody."+name,
 				fmt.Sprintf("required form field %q is missing: Content-Type %q carries no form fields",
-					stringutil.Quoted(name), truncateForError(req.Header.Get("Content-Type"), maxErrorValueLen)),
+					stringutil.Quoted(name), truncateForError(contentType, maxErrorValueLen)),
 				SeverityError,
 			)
 		}
@@ -356,8 +356,7 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 		return
 	}
 
-	// Get and validate Content-Type
-	contentType := req.Header.Get("Content-Type")
+	// Validate Content-Type
 	if contentType == "" {
 		if flags.includeWarnings {
 			if empty, _ := isEmptyBody(req); !empty {
@@ -367,9 +366,7 @@ func (v *Validator) validateRequestBody(req *http.Request, pathTemplate string, 
 		return
 	}
 
-	// Parse media type
-	mediaType, _, err := mime.ParseMediaType(contentType)
-	if err != nil {
+	if contentTypeErr != nil {
 		result.addError(
 			string(LocationRequestBody),
 			fmt.Sprintf("invalid Content-Type header: %q", truncateForError(contentType, maxErrorValueLen)),

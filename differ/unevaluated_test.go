@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/erraggy/oastools/internal/docpath"
 	"github.com/erraggy/oastools/internal/maputil"
 	"github.com/erraggy/oastools/parser"
 	"github.com/stretchr/testify/assert"
@@ -350,7 +351,7 @@ func TestDiffUnevaluatedUnasked(t *testing.T) {
 		ReadOnly:   true,
 		Properties: map[string]*parser.Schema{"a": {Type: "string"}},
 		AllOf:      []*parser.Schema{{Properties: map[string]*parser.Schema{"a": {}}}},
-	}}, map[string]*parser.Schema{"S": {}}, "s", result)
+	}}, map[string]*parser.Schema{"S": {}}, docpath.RouteOf("s"), result)
 	assert.Len(t, result.Changes, 3)
 	assert.Nil(t, d.uses)
 }

@@ -206,6 +206,9 @@ type Generator struct {
 
 	// ServerRouter enables HTTP router generation with path matching and handler dispatch.
 	// Valid values: "" (disabled), "stdlib" (net/http), "chi" (go-chi/chi)
+	// Generation of the chi router fails for a document with a path chi reads
+	// otherwise than the document does: a "*" outside a parameter, a ":" or a
+	// "{" in one, or a parameter that is not closed.
 	// Default: "" (disabled)
 	ServerRouter string
 
@@ -729,6 +732,9 @@ func WithSourceMap(sm *parser.SourceMap) Option {
 
 // WithServerRouter enables HTTP router generation with path matching and handler dispatch.
 // Valid values: "stdlib" (net/http), "chi" (go-chi/chi)
+// Generation of the chi router fails for a document with a path chi reads
+// otherwise than the document does: a "*" outside a parameter, a ":" or a "{"
+// in one, or a parameter that is not closed.
 // Default: "" (disabled)
 func WithServerRouter(framework string) Option {
 	return func(cfg *generateConfig) error {

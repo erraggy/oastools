@@ -736,17 +736,6 @@ paths:
 	assert.True(t, result.Valid, "the path item's required header is overridden: %v", result.Errors)
 }
 
-func TestValidator_MatchPath_NilMatcherSet(t *testing.T) {
-	v := &Validator{
-		pathMatcherSet: nil,
-	}
-
-	template, params, found := v.matchPath("/any/path")
-	assert.False(t, found)
-	assert.Empty(t, template)
-	assert.Nil(t, params)
-}
-
 // =============================================================================
 // truncateForError Tests
 // =============================================================================

@@ -31,6 +31,9 @@ const (
 	FixTypeDuplicateOperationId FixType = "duplicate-operation-id"
 	// FixTypeStubMissingRef indicates a stub was created for an unresolved reference
 	FixTypeStubMissingRef FixType = "stub-missing-ref"
+	// FixTypeNullableReplaced indicates that nullable: true, which OAS 3.1
+	// removed, was replaced by "null" in the schema's type
+	FixTypeNullableReplaced FixType = "nullable-replaced"
 )
 
 // Fix represents a single fix applied to the document
@@ -179,8 +182,8 @@ type Fixer struct {
 	// and all others become string type.
 	InferTypes bool
 	// EnabledFixes specifies which fix types to apply.
-	// Defaults to [DefaultEnabledFixes]: the path parameter fixes, which are
-	// mechanical, and cheap enough to leave on.
+	// Defaults to [DefaultEnabledFixes]: the path parameter fixes and the
+	// nullable fix, which are mechanical and remove nothing a reader acts on.
 	// Set to include other FixType values to enable additional fixes.
 	// Set to empty slice ([]FixType{}) or nil to enable all fix types
 	// (for backward compatibility with pre-v1.28.1 behavior).
@@ -264,14 +267,16 @@ type Fixer struct {
 
 // DefaultEnabledFixes returns the fix types enabled when a caller names none.
 //
-// Both repair a path parameter defect that the spec leaves no room to interpret —
+// Two repair a path parameter defect that the spec leaves no room to interpret:
 // one adds a parameter the path template declares, the other sets required: true,
-// which is the only value the spec permits. The remaining fix types rename or
-// remove content and stay opt-in.
+// which is the only value the spec permits. The third writes nullable: true in an
+// OAS 3.1 or later document, where the keyword says nothing, as "null" in the
+// type beside it, which is what it meant in OAS 3.0. The remaining fix types
+// rename, remove, expand or invent content and stay opt-in.
 //
 // A fresh slice per call: callers own the value and may append to it.
 func DefaultEnabledFixes() []FixType {
-	return []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired}
+	return []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired, FixTypeNullableReplaced}
 }
 
 // New creates a new Fixer instance with default settings

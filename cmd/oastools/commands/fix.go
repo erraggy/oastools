@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/erraggy/oastools"
@@ -46,6 +47,9 @@ type FixFlags struct {
 
 	// ExpandCSVEnums splits numeric enums written as one comma-separated string
 	ExpandCSVEnums bool
+
+	// NoFixNullable leaves every nullable of an OAS 3.1 or later document as written
+	NoFixNullable bool
 
 	// Dry run flag
 	DryRun bool
@@ -91,6 +95,9 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 	// CSV enum flag
 	fs.BoolVar(&flags.ExpandCSVEnums, "expand-csv-enums", false, "split integer and number enums written as one comma-separated string")
 
+	// Nullable flag
+	fs.BoolVar(&flags.NoFixNullable, "no-fix-nullable", false, "don't rewrite 'nullable: true' in OAS 3.1 and later documents")
+
 	// Dry run flag
 	fs.BoolVar(&flags.DryRun, "dry-run", false, "preview changes without modifying the document")
 
@@ -106,6 +113,11 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 		Writef(fs.Output(), "  - Path parameters missing required: Sets 'required: true' on existing\n")
 		Writef(fs.Output(), "    'in: path' parameters that omit it, the only value the spec allows.\n")
 		Writef(fs.Output(), "    A $ref is fixed in the definition it names, not at the use site.\n")
+		Writef(fs.Output(), "  - Nullable in OAS 3.1 and later: Writes 'nullable: true' beside a\n")
+		Writef(fs.Output(), "    'type' as \"null\" in that type. OAS 3.1 removed the keyword, so as\n")
+		Writef(fs.Output(), "    written it does not admit null. One that could make a oneOf, not\n")
+		Writef(fs.Output(), "    or if around it refuse null is left as written.\n")
+		Writef(fs.Output(), "    Use --no-fix-nullable to leave all of them.\n")
 		Writef(fs.Output(), "  - Invalid schema names (--fix-schema-names): Renames schemas whose\n")
 		Writef(fs.Output(), "    names are illegal for the document's OAS version, using configurable\n")
 		Writef(fs.Output(), "    strategies, and rewrites the $refs that pointed to them.\n")
@@ -149,6 +161,7 @@ func SetupFixFlags() (*flag.FlagSet, *FixFlags) {
 		Writef(fs.Output(), "  oastools fix --stub-missing-refs api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --stub-missing-refs --stub-response-desc 'TODO: implement' api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --expand-csv-enums api.yaml\n")
+		Writef(fs.Output(), "  oastools fix --no-fix-nullable api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --prune-all api.yaml\n")
 		Writef(fs.Output(), "  oastools fix --dry-run --prune-schemas api.yaml\n")
 		Writef(fs.Output(), "  cat openapi.yaml | oastools fix -q - > fixed.yaml\n")
@@ -214,6 +227,11 @@ func HandleFix(args []string) error {
 	// Build enabled fixes list based on flags, starting from the fixer's own
 	// defaults so a new mechanical fix reaches the CLI without a flag.
 	enabledFixes := fixer.DefaultEnabledFixes()
+	if flags.NoFixNullable {
+		enabledFixes = slices.DeleteFunc(enabledFixes, func(t fixer.FixType) bool {
+			return t == fixer.FixTypeNullableReplaced
+		})
+	}
 
 	// Add explicit fixes based on flags
 	if flags.FixSchemaNames {

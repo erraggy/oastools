@@ -13,7 +13,7 @@ func TestNew(t *testing.T) {
 	f := New()
 	require.NotNil(t, f)
 	assert.False(t, f.InferTypes)
-	assert.Equal(t, []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired}, f.EnabledFixes)
+	assert.Equal(t, []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired, FixTypeNullableReplaced}, f.EnabledFixes)
 }
 
 // TestDefaultEnabledFixes_FreshSlice guards the contract that callers own the
@@ -24,7 +24,7 @@ func TestDefaultEnabledFixes_FreshSlice(t *testing.T) {
 	first := DefaultEnabledFixes()
 	first[0] = FixTypePrunedUnusedSchema
 
-	assert.Equal(t, []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired}, DefaultEnabledFixes())
+	assert.Equal(t, []FixType{FixTypeMissingPathParameter, FixTypePathParameterNotRequired, FixTypeNullableReplaced}, DefaultEnabledFixes())
 }
 
 // TestFixWithOptions_NoInput tests that FixWithOptions fails with no input
@@ -57,7 +57,7 @@ func TestFixWithOptions_EmptyPath(t *testing.T) {
 func TestIsFixEnabled(t *testing.T) {
 	f := New()
 
-	// By default, only missing params fix is enabled
+	// By default, the missing parameter fix is enabled and pruning is not
 	assert.True(t, f.isFixEnabled(FixTypeMissingPathParameter))
 	assert.False(t, f.isFixEnabled(FixTypePrunedUnusedSchema))
 
@@ -338,7 +338,7 @@ func TestWithEnabledFixes(t *testing.T) {
 func TestIsFixEnabled_MultipleTypes(t *testing.T) {
 	f := New()
 
-	// By default, only missing path parameter fix is enabled
+	// By default, the missing parameter fix is enabled and pruning is not
 	assert.True(t, f.isFixEnabled(FixTypeMissingPathParameter))
 	assert.False(t, f.isFixEnabled(FixTypePrunedUnusedSchema))
 	assert.False(t, f.isFixEnabled(FixTypeRenamedGenericSchema))
