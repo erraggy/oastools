@@ -653,6 +653,8 @@ func TestFilterExpr_String(t *testing.T) {
 	}
 
 	assert.Equal(t, "@.status == active", expr.String())
+	assert.Equal(t, "@.status", (&FilterExpr{Field: "status"}).String())
+	assert.Equal(t, "!@.status", (&FilterExpr{Field: "status", Operator: "!"}).String())
 }
 
 // TestSetInParent tests setting values at nested paths.
