@@ -152,6 +152,35 @@ components:
 	}
 }
 
+func TestFixTool_NoFixNullable(t *testing.T) {
+	const spec = `openapi: "3.1.0"
+info: {title: Nullable Test, version: "1.0.0"}
+paths:
+  /a/{id}:
+    get: {responses: {"200": {description: ok}}}
+components:
+  schemas:
+    Name: {type: string, nullable: true}
+`
+	both := []string{string(fixer.FixTypeMissingPathParameter), string(fixer.FixTypeNullableReplaced)}
+	for leave, want := range map[bool][]string{false: both, true: both[:1]} {
+		t.Run(fmt.Sprint(leave), func(t *testing.T) {
+			_, output, err := handleFix(context.Background(), &mcp.CallToolRequest{}, fixInput{
+				Spec:            specInput{Content: spec},
+				NoFixNullable:   leave,
+				IncludeDocument: true,
+			})
+			require.NoError(t, err)
+			var types []string
+			for _, fix := range output.Fixes {
+				types = append(types, fix.Type)
+			}
+			assert.Equal(t, want, types)
+			assert.Equal(t, leave, strings.Contains(output.Document, "nullable: true"))
+		})
+	}
+}
+
 func TestFixTool_MissingPathParameter(t *testing.T) {
 	input := fixInput{
 		Spec: specInput{Content: specWithMissingPathParam},

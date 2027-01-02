@@ -1,4 +1,4 @@
-openapi: 3.0.3
+openapi: 3.1.0
 info:
   title: Problematic API (for fixer demo)
   version: 1.0.0
@@ -87,7 +87,9 @@ components:
         name:
           type: string
         status:
+          # Nullable fix: OAS 3.1 removed the keyword, so this does not admit null
           type: string
+          nullable: true
     # Generic schema name fix: brackets require URL encoding in $ref
     Response[Pet]:
       type: object
