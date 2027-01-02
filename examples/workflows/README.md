@@ -52,6 +52,7 @@ The [fixer-showcase](fixer-showcase/) workflow demonstrates all available fix ty
 6. `required: true` repair on declared path parameters
 7. Unused schema pruning
 8. Stub creation for unresolved `$ref`s
+9. `nullable: true` written as `"null"` in `type` (OAS 3.1 and later)
 
 **Use cases:** Understanding all fixer capabilities, comparing fix types, learning the API
 

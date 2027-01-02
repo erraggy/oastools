@@ -7,16 +7,23 @@ paths 26  operations 28  schemas 264
 written back sha256 800541bed9c7df724566ae7bc8bba1695d514fafd3060e1c187b359d0ea1bf6a
 
 == validate (strict)
-errors 0  warnings 0
+errors 0  warnings 2
+  warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, make "type" a list and add "null" to it, and add null to "enum"; if a oneOf, not or if around it accepts null already, remove "nullable" instead [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.1.0.html#schema-object]
+  warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, make "type" a list and add "null" to it, and add null to "enum"; if a oneOf, not or if around it accepts null already, remove "nullable" instead [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.1.0.html#schema-object]
+order sha256 8d4fdc99f466c608610254e7c5b1868d213bbd4c95c2bbe503bc452765e7f207
 
 == fix (default fix types)
-fixes 0
-output sha256 800541bed9c7df724566ae7bc8bba1695d514fafd3060e1c187b359d0ea1bf6a
+fixes 2
+  nullable-replaced components.schemas.PaymentRefundRequest.properties.merchantRefundReason: replaced 'nullable: true' by 'null' in 'type'; null is still not accepted, since 'enum' or 'const' leaves it out
+  nullable-replaced components.schemas.PaymentRefundResponse.properties.merchantRefundReason: replaced 'nullable: true' by 'null' in 'type'; null is still not accepted, since 'enum' or 'const' leaves it out
+output sha256 f28d367612a047ed701039bb527a146ade3c07dda5ea77b15b9bd070d37f479a
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
 == fix (all fix types)
-fixes 25
+fixes 27
+  nullable-replaced components.schemas.PaymentRefundRequest.properties.merchantRefundReason: replaced 'nullable: true' by 'null' in 'type'; null is still not accepted, since 'enum' or 'const' leaves it out
+  nullable-replaced components.schemas.PaymentRefundResponse.properties.merchantRefundReason: replaced 'nullable: true' by 'null' in 'type'; null is still not accepted, since 'enum' or 'const' leaves it out
   pruned-unused-schema components.schemas.AdditionalData3DSecure: removed unreferenced schema 'AdditionalData3DSecure'
   pruned-unused-schema components.schemas.AdditionalDataAirline: removed unreferenced schema 'AdditionalDataAirline'
   pruned-unused-schema components.schemas.AdditionalDataCarRental: removed unreferenced schema 'AdditionalDataCarRental'
@@ -42,7 +49,7 @@ fixes 25
   pruned-unused-schema components.schemas.ResponseAdditionalDataOpi: removed unreferenced schema 'ResponseAdditionalDataOpi'
   pruned-unused-schema components.schemas.ResponseAdditionalDataSepa: removed unreferenced schema 'ResponseAdditionalDataSepa'
   pruned-unused-schema components.schemas.ResponseAdditionalDataSwish: removed unreferenced schema 'ResponseAdditionalDataSwish'
-output sha256 e4b53c48a60801222200bf75b45bdd139889953caee9f22c6bb26e9f05180565
+output sha256 07c02189471824b46f45dc4b3615e67eeaff8effb2d112be31bb870b6249ac7c
 output parse: version 3.1.0  errors 0  warnings 0
 output validate (not strict): errors 0  warnings 0
 
@@ -76,7 +83,10 @@ issues: critical 0  warning 0  info 1
   info openapi: Updated version from 3.1.0 to 3.2.0 (context: OAS 3.x versions are generally compatible, but verify features are supported)
 output sha256 1c680f93c4502fb9915477c4b6612980f10c41c232aebd7c03e0b6c01b611fc1
 output parse: version 3.2.0  errors 0  warnings 0
-output validate (not strict): errors 0  warnings 0
+output validate (not strict): errors 0  warnings 2
+  warning components.schemas.PaymentRefundRequest.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, make "type" a list and add "null" to it, and add null to "enum"; if a oneOf, not or if around it accepts null already, remove "nullable" instead [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+  warning components.schemas.PaymentRefundResponse.properties.merchantRefundReason: "nullable" has no meaning from OAS 3.1 on, so it does not admit null; to admit null, make "type" a list and add "null" to it, and add null to "enum"; if a oneOf, not or if around it accepts null already, remove "nullable" instead [field nullable] [value true] [op operationId: post-payments-paymentPspReference-refunds] [spec https://spec.openapis.org/oas/v3.2.0.html#schema-object]
+order sha256 891938f2b5be1df7231ba1bada83f62d0edb52a5bfe65d746fea4d3c429d5114
 
 == generate (client, server, types)
 files 26  types 264  operations 28

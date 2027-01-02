@@ -108,7 +108,7 @@ Pick a command to see what it does, what it reads, what exit code 1 means, and a
 
 === "fix"
 
-    Repairs common errors. It adds path parameters the URL template uses but nobody declared, and sets `required: true` on path parameters that omit it. On request it renames illegal schema names (`--fix-schema-names`), creates placeholders for references that point at nothing (`--stub-missing-refs`), removes unused schemas and empty paths (`--prune-schemas`, `--prune-paths`), splits numeric enums written as one comma-separated string (`--expand-csv-enums`), and renames duplicate operation IDs (`--fix-duplicate-operationids`).
+    Repairs common errors. It adds path parameters the URL template uses but nobody declared, sets `required: true` on path parameters that omit it, and writes a `nullable: true` left beside a `type` in an OAS 3.1 or later document as `"null"` in that type. It leaves one where a `oneOf`, `not` or `if` that accepts null could then refuse it, or where a reference it cannot follow keeps it from telling; the [fixer deep dive](packages/fixer.md) lists every exception. On request it renames illegal schema names (`--fix-schema-names`), creates placeholders for references that point at nothing (`--stub-missing-refs`), removes unused schemas and empty paths (`--prune-schemas`, `--prune-paths`), splits numeric enums written as one comma-separated string (`--expand-csv-enums`), and renames duplicate operation IDs (`--fix-duplicate-operationids`).
 
     - **Go package:** `fixer`
     - **Reads:** a file, a URL, or stdin
