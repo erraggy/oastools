@@ -2,6 +2,7 @@ package validator
 
 import (
 	"cmp"
+	"iter"
 	"net/url"
 	"strings"
 
@@ -70,12 +71,11 @@ type refTracker struct {
 // componentUses is what uses one component, or one value inside a component that
 // a $ref names directly.
 type componentUses struct {
+	// path is the normalized path of it.
+	path string
 	// refs are the $ref strings that name it, and inside those that name a value
 	// inside it.
 	refs, inside []int
-	// within holds the paths of the component and of the values this one is inside
-	// of, whose refs use it as well. It is empty for a component.
-	within []string
 
 	// counted is set once count and lowest hold the answer for this component.
 	counted bool
@@ -652,7 +652,7 @@ func (rt *refTracker) recordRef(ref string, by int) {
 	}
 	decoded := normalizeDecodedRef(ref)
 	if strings.HasPrefix(ref, "#/") {
-		rt.addUse(normalized, strings.TrimPrefix(ref, "#/"), by)
+		rt.addUse(normalized, by)
 		if decoded == "" || decoded == normalized || rt.exact[ref] {
 			return
 		}
@@ -660,20 +660,15 @@ func (rt *refTracker) recordRef(ref string, by int) {
 	// A fragment as written that does not open with "/" names nothing as written,
 	// and only the decoded spelling is read.
 	if decoded != "" {
-		// normalizeDecodedRef has decoded ref already, so this cannot fail.
-		body, _ := url.PathUnescape(ref[1:])
-		rt.addUse(decoded, strings.TrimPrefix(body, "/"), by)
+		rt.addUse(decoded, by)
 	}
 }
 
 // addUse records the $ref string with the id by as using what is at the normalized
-// path, which the pointer body names.
-func (rt *refTracker) addUse(normalized, body string, by int) {
+// path.
+func (rt *refTracker) addUse(normalized string, by int) {
 	uses := rt.usesOf(normalized)
 	uses.refs = appendID(uses.refs, by)
-	if uses.within == nil && isReusableComponentPath(normalized) {
-		uses.within = pathsAround(body)
-	}
 }
 
 // usesOf returns the entry for a normalized path, adding one when there is none.
@@ -683,30 +678,80 @@ func (rt *refTracker) usesOf(normalized string) *componentUses {
 		if rt.uses == nil {
 			rt.uses = make(map[string]*componentUses)
 		}
-		uses = &componentUses{}
+		uses = &componentUses{path: normalized}
 		rt.uses[normalized] = uses
 	}
 	return uses
 }
 
-// pathsAround returns the normalized paths of the component the pointer body leads
-// into and of each value between it and the one the pointer names. They are read
-// from the pointer's tokens, since a dot in the joined path may be part of a name.
-func pathsAround(body string) []string {
-	name := 1
-	if strings.HasPrefix(body, "components/") {
-		name = 2
+// visitAround calls visit for what uses the component the value uses describes is
+// inside of, and for what uses each value in between.
+//
+// Where each of them ends is read from the $ref strings that name the value, since
+// a dot in the joined path may be part of a name. Two strings can divide one path
+// differently, and every division counts, so the answer does not depend on which
+// was read first. Each path is a slice of the value's own and is never written out.
+func (rt *refTracker) visitAround(uses *componentUses, visit func(around *componentUses)) {
+	if !isReusableComponentPath(uses.path) {
+		return
 	}
-	var paths []string
-	for i := range len(body) {
-		if body[i] != '/' {
-			continue
-		}
-		if name--; name < 0 {
-			paths = append(paths, unescapeRefBody(body[:i]))
+	visited := make(map[int]bool)
+	for _, id := range uses.refs {
+		for _, body := range pointerBodies(rt.refs[id].ref) {
+			if unescapeRefBody(body) != uses.path {
+				continue // the other reading of the reference names this value
+			}
+			for end := range endsAround(body) {
+				if visited[end] {
+					continue
+				}
+				visited[end] = true
+				if around := rt.uses[uses.path[:end]]; around != nil {
+					visit(around)
+				}
+			}
 		}
 	}
-	return paths
+}
+
+// pointerBodies returns what follows "#/" in the readings [refTracker.recordRef]
+// gives a $ref: as written, and percent-decoded.
+func pointerBodies(ref string) []string {
+	var bodies []string
+	if body, ok := strings.CutPrefix(ref, "#/"); ok {
+		bodies = append(bodies, body)
+	}
+	if strings.Contains(ref, "%") && pathutil.IsLocalPointerRef(ref) {
+		if decoded, err := url.PathUnescape(ref[1:]); err == nil {
+			bodies = append(bodies, strings.TrimPrefix(decoded, "/"))
+		}
+	}
+	return bodies
+}
+
+// endsAround yields where the component a pointer body leads into ends in the
+// body's normalized path, and where each value between it and the one the pointer
+// names does.
+func endsAround(body string) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		names := 1 // tokens before the component's own
+		if strings.HasPrefix(body, "components/") {
+			names = 2
+		}
+		escapes := 0 // each is one byte shorter in the normalized path
+		for i := range len(body) {
+			switch body[i] {
+			case '~':
+				if i+1 < len(body) && (body[i+1] == '0' || body[i+1] == '1') {
+					escapes++
+				}
+			case '/':
+				if names--; names < 0 && !yield(i-escapes) {
+					return
+				}
+			}
+		}
+	}
 }
 
 // heldComponent is an entry of a components map a reference leads into.
@@ -894,11 +939,7 @@ func (rt *refTracker) visitOperations(uses *componentUses, visit func(op int)) {
 
 	push(uses.refs)
 	push(uses.inside)
-	for _, path := range uses.within {
-		if around := rt.uses[path]; around != nil {
-			push(around.refs)
-		}
-	}
+	rt.visitAround(uses, func(around *componentUses) { push(around.refs) })
 	for len(stack) > 0 {
 		ref := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]

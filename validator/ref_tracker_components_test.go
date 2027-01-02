@@ -2,12 +2,14 @@ package validator
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/erraggy/oastools/internal/issues"
+	"github.com/erraggy/oastools/internal/pathcosttest"
 	"github.com/erraggy/oastools/parser"
 )
 
@@ -353,6 +355,43 @@ components:
 		ctx := tracker.getOperationContext(path, doc)
 		require.NotNil(t, ctx, path)
 		assert.Equal(t, want, *ctx, path)
+	}
+}
+
+// TestRefTrackerPointerCostsItsLength checks that a $ref with many steps costs a
+// few copies of itself to record and to ask about, and not one for each step.
+func TestRefTrackerPointerCostsItsLength(t *testing.T) {
+	pathcosttest.SkipInRaceBuild(t)
+	ref := "#/components/schemas/A" + strings.Repeat("/properties/a~1b", 2000)
+	path := "components.schemas.A" + strings.Repeat(".properties.a/b", 2000)
+	doc := &parser.OAS3Document{Paths: parser.Paths{"/a": {Get: &parser.Operation{
+		Parameters: []*parser.Parameter{{Schema: &parser.Schema{Ref: ref}}},
+	}}}}
+	allocated := pathcosttest.Allocated(func() {
+		tracker := newRefTrackerOAS3(doc)
+		count, _ := tracker.operationsUsing(path)
+		assert.Equal(t, 1, count)
+	})
+	assert.Less(t, allocated, uint64(20*len(ref)))
+}
+
+// TestRefTrackerPointersThatReadTheSame checks that two references whose pointers
+// divide one path differently always give one answer: the operations that use what
+// either is inside of.
+func TestRefTrackerPointersThatReadTheSame(t *testing.T) {
+	uses := func(ref string) *parser.PathItem {
+		return &parser.PathItem{Get: &parser.Operation{Parameters: []*parser.Parameter{{Schema: &parser.Schema{Ref: ref}}}}}
+	}
+	for range 50 {
+		tracker := newRefTrackerOAS3(&parser.OAS3Document{Paths: parser.Paths{
+			"/a": uses("#/components/schemas/A"),
+			"/b": uses("#/components/schemas/A.b"),
+			"/c": uses("#/components/schemas/A/b/c"),
+			"/d": uses("#/components/schemas/A.b/c"),
+		}})
+		count, first := tracker.operationsUsing("components.schemas.A.b.c")
+		require.Equal(t, 4, count)
+		require.Equal(t, "/a", first.Path)
 	}
 }
 
