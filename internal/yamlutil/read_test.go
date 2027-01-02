@@ -17,7 +17,7 @@ import (
 
 // A key is text wherever the mapping is and however the key is written, and
 // the error says where it is and not what it holds.
-func TestUnmarshalRefusesAKeyThatIsNoScalar(t *testing.T) {
+func TestReadNodeRefusesAKeyThatIsNoScalar(t *testing.T) {
 	for name, tt := range map[string]struct {
 		doc          string
 		line, column int
@@ -58,24 +58,22 @@ null: {[a]: 1}
 `, 2, 8},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var out map[string]any
 			want := fmt.Sprintf("yaml: line %d, column %d: a list or an object is used as a key, and a key must be a scalar", tt.line, tt.column)
-			assert.EqualError(t, Unmarshal([]byte(tt.doc), &out), want)
-			assert.Nil(t, out)
+			assert.EqualError(t, ReadNode([]byte(tt.doc), new(yaml.Node)), want)
 		})
 	}
 }
 
 // A merge key takes an object or a list of them as its value, and a key may be
 // an alias of a scalar.
-func TestUnmarshalKeepsMergeKeysAndScalarAliases(t *testing.T) {
-	var out map[string]any
-	require.NoError(t, Unmarshal([]byte(`
+func TestMergeKeysAndScalarAliasesAreKept(t *testing.T) {
+	out, err := readMap([]byte(`
 bases: [&a {x: 1}, &b {y: 2}, &name z]
 one: {<<: *a}
 two: {<<: [*a, *b], *name : 3}
 inline: {<<: {w: 4}}
-`), &out))
+`))
+	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"x": 1}, out["one"])
 	assert.Equal(t, map[string]any{"x": 1, "y": 2, "z": 3}, out["two"])
 	assert.Equal(t, map[string]any{"w": 4}, out["inline"])
@@ -96,7 +94,7 @@ var longPrefix = "t:" + strings.Repeat("a", maxTagLength-1)
 // The YAML library reads a directive after a byte order mark, in UTF-16, after
 // each of its line breaks and after comments. Each of these declares the prefix
 // as far as the library is concerned, which the test asks it, so none may pass.
-func TestUnmarshalRefusesALongTagPrefix(t *testing.T) {
+func TestReadNodeRefusesALongTagPrefix(t *testing.T) {
 	directive := "%TAG !e! " + longPrefix
 	const body = "\n---\na: !e!b 1\n"
 	documents := map[string]string{
@@ -120,18 +118,15 @@ func TestUnmarshalRefusesALongTagPrefix(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal([]byte(doc), &root))
 			require.Greater(t, len(root.Content[0].Content[1].Tag), maxTagLength, "the library applies the prefix")
 
-			var out map[string]any
-			assert.EqualError(t, Unmarshal([]byte(doc), &out),
+			assert.EqualError(t, ReadNode([]byte(doc), new(yaml.Node)),
 				"yaml: a %TAG directive declares a prefix of 129 bytes, and a tag may have at most 128")
-			assert.Nil(t, out)
 		})
 	}
 
 	// The length is that of the prefix a tag gets, with its escapes read.
-	var out map[string]any
-	assert.EqualError(t, Unmarshal([]byte("%TAG !e! "+strings.Repeat("%61", 300)+body), &out),
+	assert.EqualError(t, ReadNode([]byte("%TAG !e! "+strings.Repeat("%61", 300)+body), new(yaml.Node)),
 		"yaml: a %TAG directive declares a prefix of 300 bytes, and a tag may have at most 128")
-	assert.NoError(t, Unmarshal([]byte("%TAG !e! "+strings.Repeat("%61", 100)+body), &out))
+	assert.NoError(t, ReadNode([]byte("%TAG !e! "+strings.Repeat("%61", 100)+body), new(yaml.Node)))
 }
 
 // What a document may declare, and text that only looks like a directive, is
@@ -169,7 +164,7 @@ func TestReadNodeReadsShortTagPrefixesAndTextThatLooksLikeOne(t *testing.T) {
 }
 
 // What the library cannot read is reported in its own words.
-func TestUnmarshalReportsWhatTheLibraryRefuses(t *testing.T) {
+func TestReadNodeReportsWhatTheLibraryRefuses(t *testing.T) {
 	directive := "%TAG !e! " + longPrefix
 	for name, doc := range map[string]string{
 		"a directive after a space":              " " + directive + "\n---\na: 1\n",
@@ -184,8 +179,7 @@ func TestUnmarshalReportsWhatTheLibraryRefuses(t *testing.T) {
 			var root yaml.Node
 			want := yaml.Unmarshal([]byte(doc), &root)
 			require.Error(t, want)
-			var out map[string]any
-			assert.EqualError(t, Unmarshal([]byte(doc), &out), want.Error())
+			assert.EqualError(t, ReadNode([]byte(doc), new(yaml.Node)), want.Error())
 		})
 	}
 }
@@ -201,7 +195,7 @@ func manyTagDirectives(n int) string {
 
 // The library compares every directive with those before it, and every tag with
 // all of them. A comment before them that shows directives does not hide them.
-func TestUnmarshalRefusesManyTagDirectives(t *testing.T) {
+func TestReadNodeRefusesManyTagDirectives(t *testing.T) {
 	doc := manyTagDirectives(maxTagDirectives+1) + "---\na: 1\n"
 	for name, doc := range map[string]string{
 		"one more than allowed":                    doc,
@@ -220,9 +214,7 @@ func TestUnmarshalRefusesManyTagDirectives(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var root yaml.Node
 			require.NoError(t, yaml.Unmarshal([]byte(doc), &root))
-			var out map[string]any
-			assert.EqualError(t, Unmarshal([]byte(doc), &out), "yaml: the document begins with more than 64 %TAG directives")
-			assert.Nil(t, out)
+			assert.EqualError(t, ReadNode([]byte(doc), new(yaml.Node)), "yaml: the document begins with more than 64 %TAG directives")
 		})
 	}
 }
@@ -382,7 +374,7 @@ func FuzzTagDirectivesAreThoseTheLibraryReads(f *testing.F) {
 
 // A tag written in full is written once, but the library puts it into the error
 // for each alias of its value that does not fit where it is read.
-func TestUnmarshalRefusesALongTag(t *testing.T) {
+func TestReadNodeRefusesALongTag(t *testing.T) {
 	long := strings.Repeat("a", maxTagLength)
 	for name, tt := range map[string]struct {
 		doc            string
@@ -396,20 +388,17 @@ func TestUnmarshalRefusesALongTag(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			line := 1 + strings.Count(tt.doc, "\n") - 1
-			var out map[string]any
-			assert.EqualError(t, Unmarshal([]byte(tt.doc), &out),
+			assert.EqualError(t, ReadNode([]byte(tt.doc), new(yaml.Node)),
 				fmt.Sprintf("yaml: line %d, column %d: a tag is %d bytes long, and may have at most 128", line, tt.column, tt.length))
-			assert.Nil(t, out)
 		})
 	}
-	var out map[string]any
-	assert.NoError(t, Unmarshal([]byte("a: !<"+long+"> 1\n"), &out))
+	assert.NoError(t, ReadNode([]byte("a: !<"+long+"> 1\n"), new(yaml.Node)))
 }
 
 // The library reads a number or a date again at each alias that leads to it, so
 // one that an alias can name is refused by its length, whatever the library
 // would spend on it: digits cost it memory, and underscores time alone.
-func TestUnmarshalRefusesALongNumberAnAliasMayName(t *testing.T) {
+func TestReadNodeRefusesALongNumberAnAliasMayName(t *testing.T) {
 	const length = maxNumberLength + 1
 	fraction := "0." + strings.Repeat("1", length-2)
 	for name, tt := range map[string]struct {
@@ -437,18 +426,16 @@ a: {b: &a [{c: ` + fraction + `}]}
 `, 2, 16},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var out map[string]any
-			assert.EqualError(t, Unmarshal([]byte(tt.doc), &out),
+			assert.EqualError(t, ReadNode([]byte(tt.doc), new(yaml.Node)),
 				fmt.Sprintf("yaml: line %d, column %d: a number or a date that an alias can name is 1025 bytes long, and may have at most 1024",
 					tt.line, tt.column))
-			assert.Nil(t, out)
 		})
 	}
 }
 
 // Text is read once however it begins, and so is a number no alias can name.
 // Neither has a limit, and both are read as the library reads them.
-func TestUnmarshalReadsLongTextAndNumbers(t *testing.T) {
+func TestLongTextAndNumbersAreRead(t *testing.T) {
 	const length = 4 * maxNumberLength
 	digits := strings.Repeat("1", length)
 	for name, value := range map[string]string{
@@ -473,17 +460,19 @@ func TestUnmarshalReadsLongTextAndNumbers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			data := []byte("a: &a " + value + "\nb: [*a, {c: *a}]\n")
-			var got, want map[string]any
+			var want map[string]any
 			require.NoError(t, yaml.Unmarshal(data, &want))
-			require.NoError(t, Unmarshal(data, &got))
+			got, err := readMap(data)
+			require.NoError(t, err)
 			assert.Equal(t, want, got)
 			assert.Equal(t, got["a"], got["b"].([]any)[0])
 		})
 	}
 	data := []byte("a: &a [1]\nb: 0." + digits + "\nc: [*a, {d: 1" + strings.Repeat("_", length) + "}]\n")
-	var got, want map[string]any
+	var want map[string]any
 	require.NoError(t, yaml.Unmarshal(data, &want))
-	require.NoError(t, Unmarshal(data, &got))
+	got, err := readMap(data)
+	require.NoError(t, err)
 	assert.Equal(t, want, got)
 	assert.InDelta(t, 0.1111, got["b"], 0.001)
 }
@@ -508,10 +497,9 @@ func TestHostileDocumentsAreRefusedCheaply(t *testing.T) {
 	for name, doc := range hostileDocuments() {
 		t.Run(name, func(t *testing.T) {
 			data := []byte(doc)
-			var out map[string]any
 			var before, after runtime.MemStats
 			runtime.ReadMemStats(&before)
-			err := Unmarshal(data, &out)
+			err := ReadNode(data, new(yaml.Node))
 			runtime.ReadMemStats(&after)
 			require.Error(t, err)
 			assert.Less(t, len(err.Error()), 300)
