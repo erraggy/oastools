@@ -196,13 +196,8 @@ func (b *Builder) DeduplicateSchemas() *Builder {
 	}
 
 	// An alias from an earlier pass is kept, following its target into
-	// whatever this pass folded the target into. One whose name was added
-	// again took part in this pass as a schema, so this pass's result alone
-	// decides it.
+	// whatever this pass folded the target into.
 	for alias, target := range b.schemaAliases {
-		if _, readded := b.schemas[alias]; readded {
-			continue
-		}
 		if folded, ok := result.Aliases[target]; ok {
 			target = folded
 		}
