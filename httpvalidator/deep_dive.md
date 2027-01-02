@@ -824,12 +824,13 @@ server-assigned `id`. Leave the property out of `required`, or give requests and
 responses a schema each.
 
 The keyword may be on the property or on a schema its `allOf` names, and the
-property may be marked in one `allOf` member and required in another.That holds for the properties of one value: where two `allOf` members each define a
-property `owner`, and one marks `owner.id` while the other requires it, a request
-without it is still refused. Put the keyword beside the `required` there. In an
-`anyOf` or `oneOf` member, the keyword changes only what that member requires,
-and gives no warning. A `SchemaValidator` used by itself knows neither the version
-nor the direction, so it applies `required` as written.
+property may be marked in one `allOf` member and required in another. That holds
+for the properties of one value: where two `allOf` members each define a property
+`owner`, and one marks `owner.id` while the other requires it, a request without
+it is still refused. Put the keyword beside the `required` there. In an `anyOf` or
+`oneOf` member, the keyword changes only what that member requires, and gives no
+warning. A `SchemaValidator` used by itself knows neither the version nor the
+direction, so it applies `required` as written.
 
 **Composition:**
 
